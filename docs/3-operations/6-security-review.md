@@ -124,14 +124,24 @@ and claiming SRT only gets such a publish refused.
 ### RTMPS output certificates are not verified
 
 FFmpeg's default for `rtmps://` destinations is not to verify the server certificate, and
-Bunryu keeps that default. The risk is an attacker who can intercept the connection
-between the server and a streaming platform and read the stream key sent to it. It is
-accepted because the destinations are platforms the operator chose, from a server in a data
-centre, and turning verification on without a tested trust store would make live outputs
-fail on a host without a certificate bundle, which is the worse failure in the middle of an
-event. The output environment already passes `SSL_CERT_FILE` and `SSL_CERT_DIR` so
-verification can be switched on later. Revisit when it can be tested against the
-platforms in use. See [Design decisions](../4-reference/3-design-decisions.md#give-up-on-a-blocked-rtmprtmps-destination-with-an-output--rw_timeout).
+Bunryu keeps that default. The risk is an attacker on the network path between the server
+and a streaming platform who presents their own certificate and reads the stream key. It is
+accepted for three reasons:
+
+- Outputs leave from a server in a data centre, so the attacker needs a position on the
+  provider or platform side of the path (a BGP or DNS hijack, a compromised network
+  provider), not on a venue's network.
+- Most destinations in use are plain `rtmp://`, which sends the stream key in clear text
+  to anyone on the same path without any certificate. Verifying RTMPS alone would not
+  change what such an attacker can obtain; moving a destination to `rtmps://` where the
+  platform offers it protects more than verification would.
+- A verification failure (a platform's certificate chain change, an outdated CA bundle,
+  how the pinned static FFmpeg finds certificates) stops a live output, which is the worse
+  failure in the middle of an event.
+
+The output environment already passes `SSL_CERT_FILE` and `SSL_CERT_DIR`, so verification
+can be switched on later. Revisit if outputs move mostly to RTMPS, or when verification
+has been tested against the platforms in use. See [Design decisions](../4-reference/3-design-decisions.md#give-up-on-a-blocked-rtmprtmps-destination-with-an-output--rw_timeout).
 
 ### The server connects to destinations an operator types in
 
