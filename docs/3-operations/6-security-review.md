@@ -257,8 +257,9 @@ have no fixed IPs has this exposure on the RTMP port; a per-source limit on the 
 tracked in [issue #35](https://github.com/live-miracles/bunryu/issues/35). For a large
 or high-risk event, put a provider DDoS layer or an ingest edge in front of the origin.
 
-The other unauthenticated surfaces are bounded. A flood of refused publishes is counted in a fixed-size structure and logged once
-a minute per key. Login attempts are rate limited and their hashing does not block the
+The other unauthenticated surfaces are bounded. A flood of refused publishes is counted
+in a fixed-size structure and logged once a minute per key, with the stream name cut to
+128 characters. Login attempts are rate limited and their hashing does not block the
 event loop. Request bodies are capped at 1 MB. The dashboard is sized for about ten
 clients; authenticated API calls are not rate limited because the users are the operators.
 

@@ -18,6 +18,18 @@ import {
 const MAX_LOG_READ_BYTES = 100 * 1024;
 const MAX_LOG_TAIL_LINES = 200;
 
+// A refused publisher chooses its stream and app names, which can be tens of KB.
+// They are logged so a typo in an encoder's key can be spotted, but cut to this
+// many characters so a flood of long names cannot crowd the journal and the
+// diagnostics out of their size caps.
+const MAX_LOGGED_NAME_CHARS = 128;
+
+function loggedName(name: string): string {
+    // The hook body is JSON, so guard against a non-string despite the type.
+    if (typeof name !== 'string' || name.length <= MAX_LOGGED_NAME_CHARS) return name;
+    return `${name.slice(0, MAX_LOGGED_NAME_CHARS)}…(${name.length} chars)`;
+}
+
 // All three only ever log to the journal (never a file), and only exist as
 // systemd units in production — `npm run dev`/`npm run srs`/`npm run goryu`
 // aren't systemd-managed, so these read as empty (source 'none') locally.
@@ -177,11 +189,11 @@ export function registerSrsHooks(
             const suppressed =
                 result.suppressed > 0 ? ` (${result.suppressed} similar attempts suppressed)` : '';
             console.log(
-                `[srs-hook] rejected publish from ${ip}: ${JSON.stringify(name)} (${protocol}, ${why})${suppressed}`,
+                `[srs-hook] rejected publish from ${ip}: ${JSON.stringify(loggedName(name))} (${protocol}, ${why})${suppressed}`,
             );
             diagnostics?.event('publish-rejected', {
-                stream: name,
-                app: hookApp ?? null,
+                stream: loggedName(name),
+                app: hookApp === undefined ? null : loggedName(hookApp),
                 protocol,
                 ip,
                 why,
@@ -233,7 +245,11 @@ export function registerSrsHooks(
         // Pipelines are published, read and probed only under live/<key>. A valid key
         // on another app would be allowed here and then never show up as the input.
         if (hookApp !== 'live') {
-            noteRejection(stream, 'assigned', `app ${JSON.stringify(hookApp ?? null)} is not live`);
+            noteRejection(
+                stream,
+                'assigned',
+                `app ${JSON.stringify(hookApp === undefined ? null : loggedName(hookApp))} is not live`,
+            );
             return res.status(403).json({ code: 403 });
         }
 
@@ -296,7 +312,7 @@ export function registerSrsHooks(
                         ? ` (${result.suppressed} similar attempts suppressed)`
                         : '';
                 console.log(
-                    `[srs-hook] rejected play from ${ip || 'unknown'}: ${JSON.stringify(stream)} (${protocol})${suppressed}`,
+                    `[srs-hook] rejected play from ${ip || 'unknown'}: ${JSON.stringify(loggedName(stream))} (${protocol})${suppressed}`,
                 );
             }
             return res.status(403).json({ code: 403 });

@@ -289,6 +289,25 @@ describe('SRS publish hook integration', () => {
         assert.ok(logs.some((l) => l.includes('rejected play') && l.includes('"abc"')));
     });
 
+    test('a long attacker-chosen stream or app name is cut short in logs and diagnostics', async (t) => {
+        const harness = createHarness(['key01_good']);
+        const lines: string[] = [];
+        t.mock.method(console, 'log', (line: unknown) => lines.push(String(line)));
+        const long = `key07_${'x'.repeat(60_000)}`;
+
+        await harness.publish({ app: 'live', stream: long, ip: '203.0.113.5' });
+        await harness.publish({ app: 'y'.repeat(60_000), stream: 'key01_good', ip: '203.0.113.5' });
+        await harness.play({ app: 'live', stream: long, ip: '203.0.113.5' });
+
+        assert.equal(lines.length, 3);
+        for (const line of lines) assert.ok(line.length < 500, line.slice(0, 200));
+        assert.ok(lines[0].includes(`"key07_xxx`) && lines[0].includes('60006 chars'));
+        assert.ok(lines[2].includes('rejected play') && lines[2].includes('60006 chars'));
+        const rejected = harness.events.filter((e) => e.event === 'publish-rejected');
+        assert.equal(rejected.length, 2);
+        for (const e of rejected) assert.ok(JSON.stringify(e).length < 500);
+    });
+
     test('loopback plays (the app own ffmpeg) are allowed and not recorded', async () => {
         const harness = createHarness(['key01_good']);
 

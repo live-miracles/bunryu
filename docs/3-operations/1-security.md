@@ -113,8 +113,9 @@ and they're also hardened at the SRS/relay layer:
   directly.
 - RTMP listens on a non-default port (`21935`, not `1935`) to cut down on
   generic scanner noise.
-- Rejected publish/play attempts are logged with the attempted stream name
-  (repeated rejections of the same key are throttled to one line a minute),
+- Rejected publish/play attempts are logged with the attempted stream name, cut
+  to its first 128 characters (repeated rejections of the same key are throttled
+  to one line a minute),
   but this app does not install fail2ban; see [Don't ban abusive ingest clients with fail2ban](../4-reference/3-design-decisions.md#dont-ban-abusive-ingest-clients-with-fail2ban).
 - Rejected publishes also appear in the dashboard under the pipeline list
   ("Rejected publish attempts", kept for 5 minutes): one row per `keyNN` label,
