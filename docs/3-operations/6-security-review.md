@@ -7,16 +7,21 @@ themselves are described in [Security](1-security.md); this page links to them i
 repeating them.
 
 Scope: the Node.js control plane (REST API and dashboard), its use of SRS, the Goryu SRT
-relay and FFmpeg, the native installer and the Docker evaluation image. Version 3.1.0,
-reviewed November 2026.
+relay and FFmpeg, and the native installer, which is the supported production deployment.
+Version 3.1.0, reviewed November 2026.
+
+Out of scope: the Docker image (`Dockerfile`, `compose.yaml`, `docker/`). It is for
+testing, demos and development, not production ([Docker](../1-getting-started/2-docker.md)),
+and does not get the native install's service users and systemd hardening. Its
+defaults, such as publishing the dashboard port on every interface, are not findings.
 
 ## System and trust boundaries
 
 | Listener | Exposure | Protection |
 |---|---|---|
 | Dashboard and API, `8080/tcp` | Not opened by the installer. Meant to be reached through a zero-trust tunnel ([Remote access](2-remote-access.md)) | Tunnel identity check, then the dashboard password and a session cookie |
-| RTMP ingest, `21935/tcp` | Public, so encoders can reach it | Per-pipeline stream key checked by SRS's `on_publish` hook; playback refused |
-| SRT ingest, `10080/udp` and `10081/udp` | Public | Passphrase checked at the handshake, then the same stream key check |
+| RTMP ingest, `21935/tcp` | Reachable by encoders; the recommended setup allows only their IPs in the cloud firewall | Per-pipeline stream key checked by SRS's `on_publish` hook; playback refused |
+| SRT ingest, `10080/udp` and `10081/udp` | Reachable by encoders; allowlisted like RTMP where the encoders' IPs are fixed | Passphrase checked at the handshake, then the same stream key check |
 | SRS HTTP API, `1985/tcp` | Loopback only | Bound to `127.0.0.1` in `srs.conf` |
 | SRS hooks, `8082/tcp` | Loopback only | Bound to `127.0.0.1`; a separate listener from the dashboard |
 | Relay status, `8081/tcp` | Loopback only | Goryu binds it to `127.0.0.1`; read by the app only |
@@ -93,10 +98,9 @@ HTML, so the policy is a second line of defence, not the only one.
 setup, and the password can be changed straight away in Settings. Neither reaches a
 production system:
 
-- The installer and the Docker image refuse to start without a dashboard password you
-  supply, and never generate, print or default one.
-- The installer replaces the SRT passphrase with a per-server random value; the Docker
-  entrypoint does the same.
+- The installer refuses to run without a dashboard password you supply, and never
+  generates, prints or defaults one.
+- The installer replaces the SRT passphrase with a per-server random value.
 - A production start that still has the public or an empty passphrase logs a warning.
 
 ### Ingest over RTMP is not encrypted and its only credential is the stream key
@@ -170,7 +174,7 @@ and the destination URL as arguments, so any local account on the host can read 
 the process list. There is no way to pass them through an option file or environment
 variable to FFmpeg's network protocols without losing the URL-based configuration, and the
 server is meant to be a dedicated machine with no untrusted local users. The installer
-and the Docker entrypoint also pass the SRT passphrase to short-lived helper commands, for
+also passes the SRT passphrase to short-lived helper commands, for
 seconds. The dashboard password only ever travels in the environment, never in arguments.
 
 ### Connections through the relay reach SRS from loopback
@@ -207,14 +211,6 @@ application needs. The remaining trust is in the project's own repository and in
 NodeSource script, the same trust a package-manager install of any server software places
 in its source.
 
-### The Docker image publishes the dashboard on every interface
-
-`compose.yaml` publishes port 8080 as Docker does by default. The image is an evaluation
-tool for trying the product on a laptop or a test machine, not for production, and it
-refuses to start without a password. For anything reachable from a network, bind it to
-the loopback address (`127.0.0.1:8080:8080`) or put the tunnel in front of it, as in
-production.
-
 ### The login limit is per client address
 
 The five-failure limit is keyed on the client address. Behind a proxy with
@@ -241,8 +237,17 @@ would have to be stored on the same machine.
 
 ### Denial of service
 
-The unauthenticated surfaces are bounded. The ingest ports are limited by SRS's connection
-cap, and a flood of refused publishes is counted in a fixed-size structure and logged once
+SRS's connection cap (1000) on the ingest ports is shared by every
+client, including the server's own FFmpeg processes on loopback, and has no per-source
+limit, so one host holding enough idle connections could stop encoders and outputs from
+reconnecting. The control for this is the deployment: the recommended production setup
+opens the ingest ports only to the encoders' IPs in the cloud firewall
+([Install](../1-getting-started/3-install.md#firewall-ports)). A server whose encoders
+have no fixed IPs has this exposure on the RTMP port; a per-source limit on the host is
+tracked in [issue #35](https://github.com/live-miracles/bunryu/issues/35). For a large
+or high-risk event, put a provider DDoS layer or an ingest edge in front of the origin.
+
+The other unauthenticated surfaces are bounded. A flood of refused publishes is counted in a fixed-size structure and logged once
 a minute per key. Login attempts are rate limited and their hashing does not block the
 event loop. Request bodies are capped at 1 MB. The dashboard is sized for about ten
 clients; authenticated API calls are not rate limited because the users are the operators.
@@ -254,4 +259,4 @@ better-sqlite3), and `npm audit --omit=dev` reports no known vulnerabilities. Th
 ships one vendored library, hls.js, which only parses playlists produced by the
 application's own FFmpeg on the same origin. SRS is an official static build, so it
 receives no distribution patches; it is updated by changing the pinned version in the
-installer and the Docker image. Both are tracked in [Install](../1-getting-started/3-install.md).
+installer. The pins are listed in [Install](../1-getting-started/3-install.md).

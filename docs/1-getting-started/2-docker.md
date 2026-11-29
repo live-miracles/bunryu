@@ -1,7 +1,11 @@
 # Docker
 
-Docker is the quickest way to try Bunryu. For long-running production
-servers, use the [native install](3-install.md).
+Docker is the quickest way to try Bunryu. The image is for testing, demos
+and development; it is not a supported production deployment. Production servers
+use the [native install](3-install.md), which runs SRS and the relay as a separate,
+restricted user under systemd. The image runs on a laptop or a test machine; it does
+not get that hardening and the [security review](../3-operations/6-security-review.md)
+does not cover it.
 
 ## Quick start
 

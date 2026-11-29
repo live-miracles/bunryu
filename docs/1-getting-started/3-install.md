@@ -1,7 +1,7 @@
 # Native install
 
-The native install is the recommended way to run Bunryu in production. It
-targets Debian/Ubuntu on x86_64 and sets up three systemd services:
+The native install is the supported way to run Bunryu in production; the
+[Docker image](2-docker.md) is for testing and demos. It targets Debian/Ubuntu on x86_64 and sets up three systemd services:
 
 | Service | Purpose |
 |---------|---------|
@@ -87,6 +87,22 @@ publish/play hooks go to the app's separate loopback-only hook port (`hook_port`
 default **8082**), so neither can be reached from outside even with a permissive
 firewall. Neither port needs a firewall rule; check with `ss -tlnp` after install
 that 1985 and 8082 listen only on `127.0.0.1`.
+
+**Allow only your encoders' IPs (recommended).** On a cloud server, open the ingest
+ports (21935, 10080, 10081) only to the public IPs your encoders publish from, in the
+provider's firewall (on GCP, a VPC firewall rule with those source ranges). This is
+the recommended production setup: SRS's connection limit is shared by every client,
+including the server's own FFmpeg processes, and one host that holds enough
+connections open could block encoders from reconnecting. The allowlist keeps
+everyone else off the ingest ports. Before you turn it on:
+
+- Add every network an encoder publishes from: the venue's line, a backup line and
+  each SRT bonding leg. Cellular legs usually change IP, so if you cannot list them,
+  leave the SRT ports open (they need the passphrase) and allowlist only the RTMP
+  port.
+- An encoder that is not on the list gets a refused or timed-out connection, with no
+  sign of the cause in the dashboard. Keep the addresses in one rule that the event
+  crew knows how to edit, and add a new venue's IP before the event.
 
 ## SRS and SRT relay config
 

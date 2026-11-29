@@ -98,9 +98,10 @@ Hardening that is on by default:
 - **Hooks:** `/api/srs/*` is served only on `127.0.0.1:<hook_port>`; client IPs in
   hook bodies must be IP literals, so a request cannot forge log lines.
 
-**RTMP/SRT ingest ports (21935, 10080, 10081) are different** — they have
-to stay open to the raw internet so OBS/hardware encoders can reach them, so
-they're hardened at the SRS/relay layer instead:
+**RTMP/SRT ingest ports (21935, 10080, 10081) are different** — encoders
+have to reach them. The recommended setup opens them only to the encoders' IPs in the
+cloud firewall (see [Firewall ports](../1-getting-started/3-install.md#firewall-ports)),
+and they're also hardened at the SRS/relay layer:
 - SRT (`10080`, `10081`) requires a passphrase, checked at the handshake
   before a connection is accepted at all. It can be replaced from Settings; see
   [SRS and SRT relay config](../1-getting-started/3-install.md#srs-and-srt-relay-config).
