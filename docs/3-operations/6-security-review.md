@@ -148,7 +148,8 @@ has been tested against the platforms in use. See [Design decisions](../4-refere
 An output URL makes the server open a connection, so a stolen session could aim it at
 internal hosts. Link-local addresses (cloud metadata), the unspecified address and
 loopback outside the server's own ingest ports are refused, judged by what the name
-resolves to and with the host parsed as FFmpeg parses it. Private LAN ranges are
+resolves to and with the host parsed as FFmpeg parses it; a URL with no host, which
+FFmpeg would resolve to this machine, is refused. Private LAN ranges are
 allowed on purpose, because pushing to a venue encoder or a local media server is a
 real use. DNS that changes between the check and FFmpeg's own lookup cannot be ruled out. Key Vault
 reports use the same host check and refuse redirects. The connection speaks RTMP or SRT,

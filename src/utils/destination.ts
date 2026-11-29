@@ -61,8 +61,12 @@ export async function resolveAddresses(host: string): Promise<string[]> {
 // that is where FFmpeg's URL parser (av_url_split) starts the host: for
 // `rtmp://a@b@10.0.0.1/x` it connects to 10.0.0.1. Stopping at the first '@' would read
 // `b@10.0.0.1` as the host, which resolves to nothing and would pass every check here.
+// The host never contains '@' and the authority must end after it, so `user@:21935`
+// (an empty host, which FFmpeg resolves to this machine) is not read as host `user`.
 function parseDestination(url: string): { host: string; port: number | null } | null {
-    const m = /^(rtmps?|srt):\/\/(?:[^/?#]*@)?(\[[^\]]+\]|[^:/?#]+)(?::(\d+))?/i.exec(url);
+    const m = /^(rtmps?|srt):\/\/(?:[^/?#]*@)?(\[[^\]]+\]|[^:/?#@]+)(?::(\d+))?(?=[/?#]|$)/i.exec(
+        url,
+    );
     if (!m) return null;
     const scheme = m[1].toLowerCase();
     const port = m[3] ? Number(m[3]) : scheme === 'rtmp' ? 1935 : scheme === 'rtmps' ? 443 : null;
@@ -109,7 +113,9 @@ export async function checkOutputDestination(url: string): Promise<string | null
     // is a supported feature and has no remote host to check.
     if (isSrtListener(url)) return null;
     const dest = parseDestination(url);
-    if (!dest) return null;
+    // FFmpeg resolves an empty host ("rtmp://:1985/...", "rtmp:///...") to this
+    // machine, so a URL whose host cannot be read is refused, not left unchecked.
+    if (!dest) return 'destination URL has no host';
     const own = readSrsConfigValues();
     const ownPorts = new Set([own.rtmpPort, own.srtPort]);
     for (const address of await resolveAddresses(dest.host)) {

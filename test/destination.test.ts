@@ -99,6 +99,21 @@ describe('checkOutputDestination', () => {
         assert.match(await refusal('srt://localhost:8080'), /own RTMP\/SRT ports/);
     });
 
+    // FFmpeg resolves an empty host to this machine, so a URL without one is refused
+    // rather than left unchecked.
+    test('a destination with no host is refused', async () => {
+        for (const url of [
+            'rtmp://:1985/live/k',
+            'rtmp:///live/k',
+            'rtmps://:443/live/k',
+            'rtmp://user@:21935/internal/x',
+            'srt://:8081?streamid=x',
+        ]) {
+            assert.match(await refusal(url), /no host/, url);
+        }
+        assert.equal(await check('srt://:9000?mode=listener'), null);
+    });
+
     test('private LAN and public destinations pass', async () => {
         assert.equal(await check('rtmp://192.168.1.50:1935/live/k'), null);
         assert.equal(await check('srt://10.0.0.7:9000?mode=caller'), null);
