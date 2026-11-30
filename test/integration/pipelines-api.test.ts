@@ -562,6 +562,91 @@ describe('Pipelines API integration', () => {
         });
     });
 
+    describe('DELETE /api/settings/pipeline-groups/:id', () => {
+        // A group with two pipelines, each with one output.
+        function groupWithPipelines(harness: ReturnType<typeof createHarness>) {
+            const [group] = harness.db.replacePipelineGroups([{ name: 'Main' }]);
+            const pipelines = [harness.db.createPipeline(), harness.db.createPipeline()];
+            const outputs = pipelines.map((p) => {
+                harness.db.updatePipeline(p.id, p.name, undefined, group.id);
+                return harness.db.createOutput({
+                    pipelineId: p.id,
+                    name: 'X',
+                    url: `rtmp://x/${p.id}`,
+                });
+            });
+            return { group, pipelines, outputs };
+        }
+
+        test('400s for a non-numeric id and 404s for an unknown group', async () => {
+            const harness = createHarness();
+            assert.equal(
+                (await harness.request('DELETE', '/api/settings/pipeline-groups/abc')).status,
+                400,
+            );
+            assert.equal(
+                (await harness.request('DELETE', '/api/settings/pipeline-groups/99')).status,
+                404,
+            );
+        });
+
+        test('deletes the group, its pipelines and their outputs, retiring every output', async () => {
+            const harness = createHarness();
+            const { group, pipelines, outputs } = groupWithPipelines(harness);
+            const other = harness.db.createPipeline();
+
+            const res = await harness.request(
+                'DELETE',
+                `/api/settings/pipeline-groups/${group.id}`,
+            );
+
+            assert.equal(res.status, 200);
+            assert.deepEqual(harness.db.listPipelineGroups(), []);
+            for (const p of pipelines) assert.equal(harness.db.getPipeline(p.id), undefined);
+            assert.deepEqual(
+                new Set(harness.outputService.retired),
+                new Set(outputs.map((o) => o.id)),
+            );
+            assert.deepEqual(
+                new Set(harness.previewService.stopped),
+                new Set(pipelines.map((p) => p.id)),
+            );
+            assert.ok(harness.db.getPipeline(other.id));
+        });
+
+        test('409s naming the pipelines with a running output and deletes nothing', async () => {
+            const harness = createHarness();
+            const { group, pipelines, outputs } = groupWithPipelines(harness);
+            harness.db.setOutputDesiredState(outputs[1].id, 'running');
+
+            const res = await harness.request(
+                'DELETE',
+                `/api/settings/pipeline-groups/${group.id}`,
+            );
+
+            assert.equal(res.status, 409);
+            assert.ok(res.body.error.includes(`"${pipelines[1].name}"`));
+            assert.ok(!res.body.error.includes(`"${pipelines[0].name}"`));
+            assert.equal(harness.db.listPipelineGroups().length, 1);
+            for (const p of pipelines) assert.ok(harness.db.getPipeline(p.id));
+            assert.deepEqual(harness.outputService.retired, []);
+            assert.deepEqual(harness.previewService.stopped, []);
+        });
+
+        test('deletes an empty group', async () => {
+            const harness = createHarness();
+            const [group] = harness.db.replacePipelineGroups([{ name: 'Empty' }]);
+
+            const res = await harness.request(
+                'DELETE',
+                `/api/settings/pipeline-groups/${group.id}`,
+            );
+
+            assert.equal(res.status, 200);
+            assert.deepEqual(harness.db.listPipelineGroups(), []);
+        });
+    });
+
     describe('GET /api/pipelines/:id/logs', () => {
         test('400s for a non-numeric id', async () => {
             const harness = createHarness();

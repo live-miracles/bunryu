@@ -166,6 +166,11 @@ export const updatePipelineGroups = (groups: { id?: number; name: string }[]) =>
         body: { groups },
     });
 
+// Deletes the group and every pipeline in it; the server refuses while one of them has an
+// output that is not stopped.
+export const deletePipelineGroup = (id: number) =>
+    apiRequest(`/api/settings/pipeline-groups/${id}`, { method: 'DELETE' });
+
 // With no options the server picks the name and the next free stream key.
 export const createPipeline = (opts?: {
     name: string;

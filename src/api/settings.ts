@@ -41,7 +41,8 @@ function normalizeLayoutOrder(value: unknown): { id: number; outs: string[] }[] 
 // Whole-collection replace for pipeline groups: [{id?, name}], in the array's
 // order (which becomes each group's position). An id is only present for a
 // group the client already knows about; an id absent from the array means
-// "delete this group" (its member pipelines fall back to ungrouped).
+// "delete this group", which is only allowed for an empty one: deleting a group with
+// pipelines in it deletes them too, which is DELETE /api/settings/pipeline-groups/:id.
 function normalizePipelineGroups(value: unknown): { id?: number; name: string }[] | null {
     if (!Array.isArray(value)) return null;
     if (value.length > MAX_PIPELINE_GROUPS) return null;
@@ -144,6 +145,15 @@ export function registerSettingsApi(
         const groups = normalizePipelineGroups(req.body?.groups);
         if (groups === null) {
             return res.status(400).json({ error: 'Invalid pipeline group configuration' });
+        }
+
+        const kept = new Set(groups.map((g) => g.id));
+        const pipelines = db.listPipelines();
+        for (const group of db.listPipelineGroups()) {
+            if (kept.has(group.id) || !pipelines.some((p) => p.groupId === group.id)) continue;
+            return res.status(409).json({
+                error: `Group "${group.name}" still has pipelines; delete the group to delete them with it`,
+            });
         }
 
         const saved = db.replacePipelineGroups(groups);

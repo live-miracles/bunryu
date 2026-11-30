@@ -104,5 +104,5 @@ _Avoid_: telemetry, metrics
 ## Organising
 
 **Pipeline group**:
-A collapsible section of the pipeline list that pipelines are assigned to.
+A collapsible section of the pipeline list that pipelines are assigned to. Deleting a group deletes its pipelines.
 _Avoid_: folder, category

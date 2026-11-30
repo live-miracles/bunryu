@@ -210,14 +210,11 @@ describe('Settings API integration', () => {
             assert.equal(second.body.groups[0].name, 'Renamed');
         });
 
-        test('omitting a group from the array deletes it and unassigns member pipelines', async () => {
+        test('omitting an empty group from the array deletes it', async () => {
             const harness = createHarness();
-            const first = await harness.request('POST', '/api/settings/pipeline-groups', {
+            await harness.request('POST', '/api/settings/pipeline-groups', {
                 groups: [{ name: 'Main' }],
             });
-            const groupId = first.body.groups[0].id;
-            const pipeline = harness.db.createPipeline();
-            harness.db.updatePipeline(pipeline.id, pipeline.name, undefined, groupId);
 
             const res = await harness.request('POST', '/api/settings/pipeline-groups', {
                 groups: [],
@@ -225,7 +222,28 @@ describe('Settings API integration', () => {
 
             assert.equal(res.status, 200);
             assert.deepEqual(harness.db.listPipelineGroups(), []);
-            assert.equal(harness.db.getPipeline(pipeline.id)?.groupId, null);
+        });
+
+        test('omitting a group that still has pipelines is refused and changes nothing', async () => {
+            const harness = createHarness();
+            const first = await harness.request('POST', '/api/settings/pipeline-groups', {
+                groups: [{ name: 'Main' }, { name: 'Backup' }],
+            });
+            const [main, backup] = first.body.groups;
+            const pipeline = harness.db.createPipeline();
+            harness.db.updatePipeline(pipeline.id, pipeline.name, undefined, main.id);
+
+            const res = await harness.request('POST', '/api/settings/pipeline-groups', {
+                groups: [{ id: backup.id, name: 'Renamed' }],
+            });
+
+            assert.equal(res.status, 409);
+            assert.match(res.body.error, /Main/);
+            assert.deepEqual(
+                harness.db.listPipelineGroups().map((g) => g.name),
+                ['Main', 'Backup'],
+            );
+            assert.equal(harness.db.getPipeline(pipeline.id)?.groupId, main.id);
         });
 
         test('rejects a missing name', async () => {

@@ -1,6 +1,7 @@
 import * as api from '../core/api.js';
 import { state } from '../core/state.js';
-import { withBusy, confirmDialog } from '../core/utils.js';
+import { withBusy, confirmDialog, getUrlParam, setUrlParam } from '../core/utils.js';
+import { isRenditionUrl } from '../core/renditions.js';
 import { refreshAfterMutation } from './dashboard.js';
 import { MAX_NAME_LENGTH, MAX_PIPELINE_GROUPS } from '../core/config-payload.js';
 import type { PipelineGroup } from '../types.js';
@@ -93,20 +94,49 @@ export async function submitPipelineGroupForm(btn?: HTMLButtonElement | null): P
     }
 }
 
+// Deleting a group deletes its pipelines and their outputs, so, as for one pipeline, an
+// output that is not stopped blocks it; the server enforces this too, this only says so
+// before asking.
 export async function removePipelineGroup(id: number): Promise<void> {
     const group = sortedGroups().find((g) => g.id === id);
     if (!group) return;
-    const members = (state.config.pipelines ?? []).filter((p) => p.groupId === id).length;
+    const members = (state.config.pipelines ?? []).filter((p) => p.groupId === id);
+    const outputsOf = (pipelineId: string) =>
+        (state.config.outputs ?? []).filter(
+            (o) => String(o.pipelineId) === String(pipelineId) && !isRenditionUrl(o.url),
+        );
+    const running = members.filter((p) =>
+        outputsOf(p.id).some((o) => o.desiredState !== 'stopped'),
+    );
+    if (running.length > 0) {
+        const names = running.map((p) => `"${p.name}"`).join(', ');
+        api.showError(
+            `Stop the outputs of ${names}, or move ${running.length === 1 ? 'it' : 'them'} out of the group, before deleting "${group.name}".`,
+        );
+        return;
+    }
+
+    let message = `Delete the group "${group.name}"?`;
+    if (members.length > 0) {
+        const outputCount = members.reduce((sum, p) => sum + outputsOf(p.id).length, 0);
+        message +=
+            `\nIts ${members.length === 1 ? 'pipeline' : `${members.length} pipelines`} will be deleted too, ` +
+            `with ${outputCount === 1 ? '1 output' : `${outputCount} outputs`}: ` +
+            members.map((p) => `"${p.name}"`).join(', ') +
+            '.\nThis cannot be undone.';
+    }
     const confirmed = await confirmDialog({
         title: 'Delete group?',
-        message:
-            `Delete the group "${group.name}"?` +
-            (members
-                ? `\n${members} pipeline${members === 1 ? '' : 's'} in it will move out of any group.`
-                : ''),
+        message,
         confirmLabel: 'Delete',
         danger: true,
     });
     if (!confirmed) return;
-    await saveGroups(groupDrafts().filter((g) => g.id !== id));
+    const result = await api.deletePipelineGroup(id);
+    if (!result) return;
+    const selected = getUrlParam('p');
+    if (selected !== null && members.some((p) => String(p.id) === selected)) {
+        setUrlParam('p', null);
+    }
+    await refreshAfterMutation();
 }

@@ -147,20 +147,20 @@ export function registerPipelineApi(
         }
     });
 
-    app.delete('/api/pipelines/:id', async (req, res) => {
-        const id = parseInt(req.params.id);
-        if (isNaN(id)) return res.status(400).json({ error: 'invalid id' });
-        if (!db.getPipeline(id)) return res.status(404).json({ error: 'Pipeline not found' });
+    // Shared encodes follow their outputs and idle-stop 15 s after the last one
+    // stops, so one may still be desired-running right after the user stopped
+    // everything; only the user's own outputs block a delete.
+    const hasRunningOutputs = (pipelineId: number): boolean =>
+        splitOutputs(db.listOutputsForPipeline(pipelineId)).outputs.some(
+            (o) => o.desiredState !== 'stopped',
+        );
 
-        // Shared encodes follow their outputs and idle-stop 15 s after the last one
-        // stops, so one may still be desired-running right after the user stopped
-        // everything; only the user's own outputs block the delete.
-        const { outputs: ownOutputs } = splitOutputs(db.listOutputsForPipeline(id));
-        if (ownOutputs.some((o) => o.desiredState !== 'stopped')) {
-            return res
-                .status(409)
-                .json({ error: 'Stop all outputs before deleting this pipeline' });
-        }
+    // The one way a pipeline is deleted (by itself or with its group): stop the preview,
+    // retire every output row (an output still winding down is awaited before its row
+    // goes), then delete the pipeline. Refuses while an output of the operator runs.
+    async function removePipeline(id: number): Promise<{ error: string } | null> {
+        if (hasRunningOutputs(id))
+            return { error: 'Stop all outputs before deleting this pipeline' };
 
         previewService.stop(id);
         const outputs = db.listOutputsForPipeline(id);
@@ -168,11 +168,58 @@ export function registerPipelineApi(
 
         try {
             db.deletePipeline(id);
-            return res.json({ ok: true });
+            return null;
         } catch (error) {
-            const message = error instanceof Error ? error.message : 'could not delete pipeline';
-            return res.status(409).json({ error: message });
+            return { error: error instanceof Error ? error.message : 'could not delete pipeline' };
         }
+    }
+
+    app.delete('/api/pipelines/:id', async (req, res) => {
+        const id = parseInt(req.params.id);
+        if (isNaN(id)) return res.status(400).json({ error: 'invalid id' });
+        if (!db.getPipeline(id)) return res.status(404).json({ error: 'Pipeline not found' });
+
+        const failure = await removePipeline(id);
+        if (failure) return res.status(409).json(failure);
+        return res.json({ ok: true });
+    });
+
+    // Deleting a group deletes the pipelines in it, under the rule for deleting one pipeline:
+    // if any has an output that is not stopped, nothing is deleted and the answer names them
+    // (stop the outputs or move the pipelines to another group first).
+    app.delete('/api/settings/pipeline-groups/:id', async (req, res) => {
+        const id = parseInt(req.params.id);
+        if (isNaN(id)) return res.status(400).json({ error: 'invalid id' });
+        const group = db.listPipelineGroups().find((g) => g.id === id);
+        if (!group) return res.status(404).json({ error: 'Group not found' });
+
+        const members = db.listPipelines().filter((p) => p.groupId === id);
+        const running = members.filter((p) => hasRunningOutputs(p.id));
+        if (running.length > 0) {
+            const names = running.map((p) => `"${p.name}"`).join(', ');
+            return res.status(409).json({
+                error: `Stop the outputs of ${names}, or move ${running.length === 1 ? 'it' : 'them'} out of the group, before deleting "${group.name}"`,
+            });
+        }
+
+        for (const pipeline of members) {
+            // An output may have been started since the check above; stop at the first
+            // pipeline that refuses and keep the group with what is left in it.
+            const failure = await removePipeline(pipeline.id);
+            if (failure) {
+                return res.status(409).json({
+                    error: `"${pipeline.name}" was not deleted: ${failure.error}. The group was kept`,
+                });
+            }
+        }
+
+        db.replacePipelineGroups(
+            db
+                .listPipelineGroups()
+                .filter((g) => g.id !== id)
+                .map(({ id: keptId, name }) => ({ id: keptId, name })),
+        );
+        return res.json({ ok: true });
     });
 
     app.get('/api/pipelines/:id/logs', (req, res) => {

@@ -1,5 +1,6 @@
 import { describe, test, beforeEach, afterEach } from 'node:test';
 import assert from 'node:assert/strict';
+import type { Output, Pipeline } from '../public/ts/types';
 
 // The parts of a DOM element the dashboard code touches; a test adds the others it needs.
 interface FakeElement {
@@ -13,6 +14,9 @@ interface FakeElement {
     };
     close?: () => void;
     showModal?: () => unknown;
+    open?: boolean;
+    returnValue?: string;
+    addEventListener?: (type: string, listener: () => void, opts?: unknown) => void;
     focus?: () => void;
     select?: () => void;
 }
@@ -41,6 +45,10 @@ const settle = () => new Promise((resolve) => setImmediate(resolve));
 describe('pipeline groups save as soon as they change', () => {
     let elements: Record<string, FakeElement>;
     let groupSaves: unknown[];
+    let groupDeletes: string[];
+    // What the confirm dialog showed, and whether the test confirms it.
+    let confirmShown: string[];
+    let confirmAnswer: 'confirm' | 'cancel';
     const realDocument = globals.document;
     const realFetch = globals.fetch;
     const realWindow = globals.window;
@@ -55,8 +63,27 @@ describe('pipeline groups save as soon as they change', () => {
             'pipe-group-modal-title': fakeElement(),
             'error-msg': fakeElement(),
             'error-alert': fakeElement(),
+            'confirm-modal-title': fakeElement(),
+            'confirm-modal-message': fakeElement(),
+            'confirm-modal-ok': fakeElement(),
+            'confirm-modal-cancel': Object.assign(fakeElement(), { focus() {} }),
         };
         elements['error-alert'].classList.add('hidden');
+        confirmShown = [];
+        confirmAnswer = 'confirm';
+        let onClose: () => void = () => {};
+        Object.assign(elements, {
+            'confirm-modal': Object.assign(fakeElement(), {
+                open: false,
+                returnValue: 'cancel',
+                addEventListener: (_type: string, listener: () => void) => (onClose = listener),
+                showModal() {
+                    confirmShown.push(elements['confirm-modal-message'].textContent);
+                    elements['confirm-modal'].returnValue = confirmAnswer;
+                    setImmediate(() => onClose());
+                },
+            }),
+        });
         globals.document = {
             getElementById: (id: string) => elements[id] ?? null,
             querySelectorAll: () => [],
@@ -67,8 +94,16 @@ describe('pipeline groups save as soon as they change', () => {
         // Importing the module pulls in the dashboard, which starts a refresh on load.
         globals.window = { location: { search: '', href: '' }, addEventListener() {} };
         groupSaves = [];
-        // Only the groups save is answered; the refresh after it never settles.
-        globals.fetch = (url: unknown, opts: { body: string }) => {
+        groupDeletes = [];
+        // Only the groups save and delete are answered; the refresh after them never settles.
+        globals.fetch = (url: unknown, opts: { body: string; method?: string }) => {
+            if (
+                opts.method === 'DELETE' &&
+                String(url).includes('/api/settings/pipeline-groups/')
+            ) {
+                groupDeletes.push(String(url));
+                return Promise.resolve({ ok: true, status: 200, json: async () => ({ ok: true }) });
+            }
             if (!String(url).endsWith('/api/settings/pipeline-groups')) {
                 return new Promise(() => {});
             }
@@ -88,6 +123,7 @@ describe('pipeline groups save as soon as they change', () => {
             { id: 2, name: 'Backup', position: 1 },
         ];
         state.config.pipelines = [];
+        state.config.outputs = [];
     });
 
     afterEach(() => {
@@ -189,5 +225,71 @@ describe('pipeline groups save as soon as they change', () => {
 
         assert.equal(toast(), 'At most 50 groups are allowed.');
         assert.deepEqual(groupSaves, []);
+    });
+
+    // A group "Main" (id 1) with two pipelines, each with one output, plus a pipeline in
+    // "Backup" that the delete must not touch.
+    function fillGroupMembers(desiredState: 'running' | 'stopped') {
+        const { state } =
+            require('../public/ts/core/state') as typeof import('../public/ts/core/state');
+        const pipe = (id: string, name: string, groupId: number) =>
+            ({ id, name, groupId }) as Pipeline;
+        state.config.pipelines = [
+            pipe('1', 'Stage', 1),
+            pipe('2', 'Hall', 1),
+            pipe('3', 'Spare', 2),
+        ];
+        const out = (pipelineId: string, state_: 'running' | 'stopped', url: string) =>
+            ({ pipelineId, desiredState: state_, url }) as Output;
+        state.config.outputs = [
+            out('1', 'stopped', 'rtmp://a/1'),
+            out('2', desiredState, 'rtmp://a/2'),
+            // A shared encode still winding down does not block the delete.
+            out('1', 'running', 'rtmp://127.0.0.1:21935/internal/r1_720p_a0'),
+        ];
+    }
+
+    test('deleting a group asks first, naming its pipelines and outputs, then deletes it', async () => {
+        const { removePipelineGroup } =
+            require('../public/ts/features/pipeline-groups') as typeof import('../public/ts/features/pipeline-groups');
+        fillGroupMembers('stopped');
+
+        void removePipelineGroup(1);
+        await settle();
+
+        assert.equal(confirmShown.length, 1);
+        assert.match(confirmShown[0], /"Main"/);
+        assert.match(confirmShown[0], /2 pipelines/);
+        assert.match(confirmShown[0], /2 outputs/);
+        assert.match(confirmShown[0], /"Stage", "Hall"/);
+        assert.doesNotMatch(confirmShown[0], /Spare/);
+        assert.deepEqual(groupDeletes, ['/api/settings/pipeline-groups/1']);
+        assert.deepEqual(groupSaves, []);
+    });
+
+    test('cancelling the confirmation deletes nothing', async () => {
+        const { removePipelineGroup } =
+            require('../public/ts/features/pipeline-groups') as typeof import('../public/ts/features/pipeline-groups');
+        fillGroupMembers('stopped');
+        confirmAnswer = 'cancel';
+
+        void removePipelineGroup(1);
+        await settle();
+
+        assert.equal(confirmShown.length, 1);
+        assert.deepEqual(groupDeletes, []);
+    });
+
+    test('a pipeline with a running output blocks the group delete, named, without asking', async () => {
+        const { removePipelineGroup } =
+            require('../public/ts/features/pipeline-groups') as typeof import('../public/ts/features/pipeline-groups');
+        fillGroupMembers('running');
+
+        await removePipelineGroup(1);
+
+        assert.match(toast(), /Stop the outputs of "Hall"/);
+        assert.doesNotMatch(toast(), /Stage/);
+        assert.deepEqual(confirmShown, []);
+        assert.deepEqual(groupDeletes, []);
     });
 });
