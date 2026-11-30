@@ -753,10 +753,17 @@ into SRS, with a bonded encoder behind it) was stuck after 3 of 3 full restarts:
 it as publishing at 12 Mbps and sent its ten readers nothing. Detection fired about 25 s
 after the publisher went live. The outputs' stall watchdog then restarted every output twice
 and the stream stayed stuck for the whole 200 s, with every Track input fed by it down.
-Disconnecting that publisher through SRS's API cured it in about 5 s: the relay published
-again, the waiting readers were served, and all 12 streams were up after 40 s. Without the
-delay, 8 further full restarts (hook round trip 1-2 ms, 15 ms at most) stuck nothing, so
-the SRT case is the same race and only the window differs. No separate rule for SRT.
+Disconnecting that publisher through SRS's API cured it: the relay published again within
+about 6 s and the new session was served. With the shipped reconnect, and the delay removed
+as soon as the kick was logged, 3 of 3 full restarts recovered the same way: detection 25 s
+after the publisher went live, the relay publishing again 6 s later. The outputs that had
+been waiting on the stuck SRT stream did not resume by themselves (unlike RTMP readers), so
+the Track inputs came back when their stall watchdog restarted them, 95 s after they
+started (about 75 s after the kick). With the delay left on, the new session was stuck
+again (each publish loses the race about 2.5 s in 3 s) and the 10-minute interval applied;
+a hook that stays slow is not the case this covers. Without any delay, 8 further full
+restarts (hook round trip 1-2 ms, 15 ms at most) stuck nothing, so the SRT case is the same
+race and only the window differs. No separate rule for SRT.
 
 **Why not patch SRS:** a fork release to carry a three-line fix, against an upgrade that
 brings it. The check is generic (any SRS fault where a publisher and its players end up
