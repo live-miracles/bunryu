@@ -21,8 +21,8 @@ import type { ProbeScheduler } from './probeScheduler.js';
 // frame-rate alert. One `observe` per poll per pipeline records the transitions
 // (pipeline log, diagnostics, output restarts); `alerts` then reads the same state.
 
-// An encoder that reconnects with another codec, resolution or audio track count
-// breaks the running outputs, so they are restarted. At most one such restart per
+// An encoder that reconnects with other video or audio codec parameters (see inputFormatOf)
+// leaves the running outputs with stale headers, so they are restarted. At most one such restart per
 // pipeline per window, so an encoder that alternates formats cannot start a storm.
 const INPUT_FORMAT_RESTART_COOLDOWN_MS = 60 * 1000;
 // An input that disconnects this many times within the window is flapping (a bad
@@ -39,13 +39,32 @@ const INPUT_FPS_TOLERANCE = 0.1;
 // How long "SRT publisher reconnected" stays an alert after the publisher changed.
 const PUBLISHER_RECONNECTED_ALERT_MS = 30_000;
 
-// The part of a probe that running outputs depend on, as one comparable string.
+// The part of a probe that running outputs depend on, as one comparable string: what a
+// copy output writes into its codec headers once, at start (video codec, profile, level
+// and size; each audio track's codec, profile, sample rate and channels). A change in any
+// of it leaves a running output with a stale header, which a receiver that trusts the
+// header can fail on (an encoder switching Main to High, or to a higher level). Frame rate
+// and bitrate are no part of a header (see the frame-rate alert); track tags and PIDs
+// neither. Identical tracks are shown once, so ten like tracks stay one short phrase.
 function inputFormatOf(result: ProbeResult): string {
-    const video = result.video
-        ? `${result.video.codec} ${result.video.width}x${result.video.height}`
+    const v = result.video;
+    const video = v
+        ? [v.codec, v.profile, v.level, `${v.width}x${v.height}`].filter(Boolean).join(' ')
         : 'no video';
-    const n = result.audioTracks.length;
-    return `${video}, ${n} audio track${n === 1 ? '' : 's'}`;
+    const tracks = result.audioTracks.map((a) =>
+        [
+            a.codec,
+            a.profile,
+            a.sampleRate ? `${a.sampleRate} Hz` : '',
+            a.channels ? `${a.channels}ch` : '',
+        ]
+            .filter(Boolean)
+            .join(' '),
+    );
+    const n = tracks.length;
+    const distinct = [...new Set(tracks)];
+    const detail = n === 0 ? '' : ` (${distinct.length === 1 ? distinct[0] : tracks.join('; ')})`;
+    return `${video}, ${n} audio track${n === 1 ? '' : 's'}${detail}`;
 }
 
 export interface InputLifecycleDeps {

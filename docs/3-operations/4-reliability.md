@@ -470,10 +470,12 @@ see a discontinuity and may log timestamp warnings until the condition clears (s
 [Input timestamp fault detection](#input-timestamp-fault-detection)); restarting the
 outputs by hand clears it, at the cost of dropping the destination connections.
 
-**Exception: a changed format.** When the encoder reconnects with a different video
-codec, resolution or number of audio tracks, the running outputs cannot carry it (an
-output copying the stream cannot change its codec parameters mid-stream), so they are
-restarted. This needs no guess about why the encoder reconnected: the ffprobe result of
+**Exception: a changed format.** When the encoder reconnects with different video or
+audio codec parameters, the running outputs cannot carry it: an output copying the stream
+writes its codec headers once, at start, and keeps them (a test with FFmpeg 7.1 copying a
+High stream that turns to Main to FLV wrote one header, still High). A receiver that trusts
+the header can fail on a stream that no longer matches it, above all after a switch to a
+higher profile or level. So they are restarted. This needs no guess about why the encoder reconnected: the ffprobe result of
 the new publisher is compared with the last successful one for that pipeline.
 
 - Only outputs that were already running before the new publisher connected are
@@ -481,7 +483,12 @@ the new publisher is compared with the last successful one for that pipeline.
   Readers of a shared encode restart with it.
 - A failed probe restarts nothing, and the comparison keeps the last good format. The
   first probe after a server start only records one.
-- Frame rate and bitrate changes do not count.
+- What counts: the video codec, profile, level and size, and for each audio track its
+  codec, profile, sample rate and channels, plus the number of tracks. Frame rate and
+  bitrate do not count (no header carries them; the [input frame rate](#input-frame-rate)
+  alert covers the first), nor do track tags and PIDs, nor the scan type, which only the
+  [interlaced warning](#interlaced-input) reports (ffprobe reads it from SEI data that
+  can be absent from one probe and present in the next, which would restart for nothing).
 - At most one such restart per pipeline per minute, so an encoder that alternates
   formats cannot start a restart storm; a change inside that window is only reported.
 - Each restart is an `input-format-changed` diagnostics event (outputs restarted,

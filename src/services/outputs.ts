@@ -265,7 +265,7 @@ export interface OutputService {
     // also restarts the outputs pulling from it. False when it is not running.
     restart(outputId: string, why?: string): boolean;
     // The input's format changed under running outputs (an encoder reconnected with
-    // another codec, resolution or audio track count): restarts, one RESTART_STAGGER_MS
+    // other video or audio codec parameters, see inputFormatOf): restarts, one RESTART_STAGGER_MS
     // apart, the pipeline's outputs that were already running before `startedBeforeMs`
     // (the new publisher's start; later ones already read the new format). Readers of
     // a shared encode restart with it. Returns how many restarts were scheduled.

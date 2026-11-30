@@ -37,9 +37,18 @@ function stream(over: Partial<SrsStream> = {}): SrsStream {
     };
 }
 
-function probeResult(width = 1920, tracks = 1): ProbeResult {
+function probeResult(
+    width = 1920,
+    tracks = 1,
+    over: {
+        video?: Partial<NonNullable<ProbeResult['video']>>;
+        track?: Partial<ProbeResult['audioTracks'][number]>;
+        // Overrides only this track (an index), the others keep the defaults.
+        trackAt?: [number, Partial<ProbeResult['audioTracks'][number]>];
+    } = {},
+): ProbeResult {
     return {
-        video: { codec: 'h264', profile: 'High', level: '4.0', width, height: 1080 },
+        video: { codec: 'h264', profile: 'High', level: '4.0', width, height: 1080, ...over.video },
         audio: null,
         audioTracks: Array.from({ length: tracks }, (_, index) => ({
             index,
@@ -50,6 +59,8 @@ function probeResult(width = 1920, tracks = 1): ProbeResult {
             language: null,
             title: null,
             pid: null,
+            ...over.track,
+            ...(over.trackAt?.[0] === index ? over.trackAt[1] : {}),
         })),
     };
 }
@@ -413,7 +424,7 @@ describe('input lifecycle: format changes', () => {
         assert.equal(restart.since, START);
         assert.match(
             restart.why,
-            /^input format changed from h264 1920x1080, 1 audio track to h264 1280x1080, 1 audio track$/,
+            /^input format changed from h264 High 4\.0 1920x1080, 1 audio track \(aac LC 48000 Hz 2ch\) to h264 High 4\.0 1280x1080, 1 audio track \(aac LC 48000 Hz 2ch\)$/,
         );
         assert.equal(logs.at(-1)?.event, 'format_changed');
         assert.match(logs.at(-1)?.message ?? '', /restarting 3 running outputs$/);
@@ -421,6 +432,38 @@ describe('input lifecycle: format changes', () => {
         assert.ok(changed);
         assert.equal(changed.outputsRestarted, 3);
         assert.equal(changed.suppressed, false);
+    });
+
+    // What a copy output writes once at start (the video and audio codec headers), so a
+    // change in any of it leaves a running output with a stale header.
+    const headerChanges: Array<[string, ProbeResult]> = [
+        ['video profile', probeResult(1920, 1, { video: { profile: 'Main' } })],
+        ['video level', probeResult(1920, 1, { video: { level: '4.2' } })],
+        ['video codec', probeResult(1920, 1, { video: { codec: 'hevc' } })],
+        ['video height', probeResult(1920, 1, { video: { height: 720 } })],
+        ['audio sample rate', probeResult(1920, 1, { track: { sampleRate: 44100 } })],
+        ['audio channels', probeResult(1920, 1, { track: { channels: 1 } })],
+        ['audio profile', probeResult(1920, 1, { track: { profile: 'HE-AAC' } })],
+        ['audio codec', probeResult(1920, 1, { track: { codec: 'mp2' } })],
+        ['one of ten audio tracks', probeResult(1920, 10, { trackAt: [7, { sampleRate: 44100 }] })],
+    ];
+    for (const [name, changed] of headerChanges) {
+        test(`a changed ${name} restarts the running outputs`, (t) => {
+            const { lifecycle, observe, formatRestarts } = setup(t);
+            observe(stream());
+            lifecycle.noteProbe(1, probeResult(1920, name === 'one of ten audio tracks' ? 10 : 1));
+            lifecycle.noteProbe(1, changed);
+            assert.equal(formatRestarts.length, 1);
+        });
+    }
+
+    test('a new probe with the same video and audio parameters restarts nothing', (t) => {
+        const { lifecycle, observe, formatRestarts } = setup(t);
+        observe(stream());
+        lifecycle.noteProbe(1, probeResult(1920, 10));
+        // Language and title tags and the PID are no part of the codec header.
+        lifecycle.noteProbe(1, probeResult(1920, 10, { track: { language: 'eng', pid: 256 } }));
+        assert.deepEqual(formatRestarts, []);
     });
 
     test('a second change within a minute is logged but restarts nothing', (t) => {

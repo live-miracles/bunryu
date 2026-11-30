@@ -1558,7 +1558,10 @@ describe('createHealthService diagnostics and bonded-leg alerts', () => {
             assert.equal(ctx.outputs.formatRestarts.length, 1);
             const [call] = ctx.outputs.formatRestarts;
             assert.equal(call.pipelineId, 1);
-            assert.match(call.why, /h264 1920x1080, 1 audio track to h264 1280x720, 1 audio track/);
+            assert.match(
+                call.why,
+                /h264 1920x1080, 1 audio track \(aac 48000 Hz 2ch\) to h264 1280x720, 1 audio track \(aac 48000 Hz 2ch\)/,
+            );
             assert.ok(call.startedBeforeMs > 0);
             const event = ctx.diagnostics.events.find((e) => e.event === 'input-format-changed');
             assert.ok(event);
@@ -1579,7 +1582,7 @@ describe('createHealthService diagnostics and bonded-leg alerts', () => {
             );
             assert.match(
                 String(ctx.outputs.formatRestarts.at(-1)?.why),
-                /1 audio track to hevc 1920x1080, 2 audio tracks/,
+                /1 audio track \(aac 48000 Hz 2ch\) to hevc 1920x1080, 2 audio tracks \(aac 48000 Hz 2ch\)/,
             );
             ctx.shutdown();
         });
