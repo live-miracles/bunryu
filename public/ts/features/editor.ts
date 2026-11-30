@@ -270,15 +270,28 @@ function populateGroupSelect(currentGroupId: number | null): void {
     select.innerHTML = options.join('');
 }
 
-export async function createPipeline(btn?: HTMLButtonElement): Promise<void> {
-    await withBusy(btn, async () => {
-        const result = await api.createPipeline();
-        if (result) {
-            const created = result as { id: string };
-            setUrlParam('p', String(created.id));
-            await refreshAfterMutation();
-        }
-    });
+// The "+" opens the same dialog as Edit, empty. The stream key starts on the one the server
+// would have picked (the lowest free slot); when every key is taken it starts on the first,
+// which the dashboard then flags as shared.
+function nextFreeStreamKeyId(): number {
+    const keys = [...(state.streamKeys as StreamKey[])].sort((a, b) => a.slot - b.slot);
+    const used = new Set(state.pipelines.map((p) => p.streamKeyId));
+    return (keys.find((k) => !used.has(k.id)) ?? keys[0])?.id ?? 0;
+}
+
+export function openAddPipeline(): void {
+    const nameEl = document.getElementById('pipe-name-input') as HTMLInputElement;
+    nameEl.value = '';
+    nameEl.classList.remove('input-error');
+    (document.getElementById('pipe-id-input') as HTMLInputElement).value = '';
+    (document.getElementById('pipe-modal-title') as HTMLElement).textContent = 'Add Pipeline';
+    populateKeySelect(nextFreeStreamKeyId());
+    const keySelect = document.getElementById('pipe-key-select') as HTMLSelectElement;
+    keySelect.disabled = false;
+    keySelect.title = '';
+    populateGroupSelect(null);
+    pipeModal().showModal();
+    nameEl.focus();
 }
 
 export function openEditPipeline(id: string): void {
@@ -311,8 +324,13 @@ export async function submitPipelineForm(btn?: HTMLButtonElement): Promise<void>
     const groupRaw = (document.getElementById('pipe-group-select') as HTMLSelectElement).value;
     const groupId = groupRaw === '' ? null : parseInt(groupRaw);
     await withBusy(btn, async () => {
-        const result = await api.updatePipeline(id, name, streamKeyId, groupId);
-        if (!result) return;
+        if (id === '') {
+            const created = await api.createPipeline({ name, streamKeyId, groupId });
+            if (!created) return;
+            setUrlParam('p', String(created.id));
+        } else if (!(await api.updatePipeline(id, name, streamKeyId, groupId))) {
+            return;
+        }
         pipeModal().close();
         await refreshAfterMutation();
     });

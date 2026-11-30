@@ -1,7 +1,8 @@
 # Publishing to a pipeline
 
-A **pipeline** is one live input. Creating a pipeline assigns it a stream key;
-the pipeline panel's **Publish to this input** card shows one input mode at a
+A **pipeline** is one live input. The **+** at the top of the sidebar opens a form for its
+name, stream key (the next free one is selected) and group, and saving it creates the pipeline.
+The pipeline panel's **Publish to this input** card shows one input mode at a
 time (**RTMP** or **SRT**), chosen with the buttons at its top. It
 follows the encoder: when a publisher connects the card switches to the mode it is
 using (marked with a green dot; an encoder sending SRT straight to SRS opens the SRT mode

@@ -84,7 +84,7 @@ async function scenario(d) {
         `(() => { document.getElementById('password-input').value = ${q(PASSWORD)}; setTimeout(() => document.getElementById('login-btn').click(), 0); })()`,
     );
     await d.sleep(3000);
-    await d.waitFor('button[onclick^="addPipeBtn"]');
+    await d.waitFor('button[data-click="add-pipeline"]');
     await d
         .js(
             `(async () => {
@@ -105,7 +105,7 @@ async function scenario(d) {
                 );
         });
     await d.sleep(3000);
-    await d.waitFor('button[onclick^="addPipeBtn"]');
+    await d.waitFor('button[data-click="add-pipeline"]');
 
     // The fake cursor and the caption sit in the top layer when a modal is open, or they
     // would hide behind it
@@ -163,12 +163,11 @@ async function scenario(d) {
     d.record.start();
     await d.sleep(1500); // the empty dashboard
 
-    // 1. Create a pipeline, name it ("Add pipeline" creates one at once; the pencil renames it)
+    // 1. Create a pipeline ("Add pipeline" opens the form: name it and save)
     await say('1   Create a pipeline: one input with its own stream key');
-    await d.click('button[onclick^="addPipeBtn"]', { wait: 1800 });
-    await d.click('#pipe-edit-btn', { wait: 900 });
+    await d.click('button[data-click="add-pipeline"]', { wait: 900 });
     await fill('#pipe-name-input', 'Main Stage');
-    await d.click('#edit-pipe-modal button[onclick^="pipeFormBtn"]', { wait: 1500 });
+    await d.click('#pipe-save-btn', { wait: 1500 });
     await shot('pipeline-created');
 
     // 2. Publish to it (the encoder is a looped film)

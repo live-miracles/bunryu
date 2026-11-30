@@ -229,7 +229,14 @@
           <div class="flex flex-wrap items-end gap-3">
             <fieldset class="fieldset">
               <legend class="fieldset-legend">Pipeline Name</legend>
-              <input type="text" id="pipe-name-input" autocomplete="off" class="input w-48" placeholder="My Stream" data-clear-error="input-error" />
+              <input
+                type="text"
+                id="pipe-name-input"
+                autocomplete="off"
+                class="input w-48"
+                placeholder="My Stream"
+                data-clear-error="input-error"
+                data-enter="pipe-save-btn" />
             </fieldset>
             <fieldset class="fieldset">
               <legend class="fieldset-legend">Stream Key</legend>
@@ -244,7 +251,7 @@
         <div class="modal-action">
           <form method="dialog">
             <button class="btn mx-2">Cancel</button>
-            <button type="button" class="btn btn-accent" data-click="pipeline-form">Save</button>
+            <button id="pipe-save-btn" type="button" class="btn btn-accent" data-click="pipeline-form">Save</button>
           </form>
         </div>
       </div>
