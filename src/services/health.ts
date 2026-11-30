@@ -50,6 +50,13 @@ import { createPipelineMaps } from '../utils/pipelineMaps.js';
 import { createLogThrottle } from '../utils/logThrottle.js';
 import { buildHealthVerdicts, type HealthVerdicts } from '../utils/healthVerdicts.js';
 import { createHostMonitor, type HostAlert } from './hostMonitor.js';
+import {
+    STREAM_NOT_SERVED_CODE,
+    createStreamServingTracker,
+    notServedAlertMessage,
+    notServedLogLine,
+    type ServingFinding,
+} from '../utils/streamServing.js';
 import type { ProcessUsages } from './resourceUsage.js';
 import {
     srtIntervalAlerts,
@@ -349,6 +356,77 @@ export function createHealthService(
         diagnostics,
     });
 
+    // Streams SRS receives but serves to no reader (see utils/streamServing.ts): a pipeline's
+    // input and each shared encode's internal stream. Keyed `input:<pipelineId>` and
+    // `rendition:<outputId>`.
+    const streamServing = createStreamServingTracker();
+
+    // Records what was done about a stream that is not served. Never throws: it also runs
+    // when a reconnect settles, outside the poll.
+    function noteNotServed(
+        target: { pipelineId: number; renditionId: string | null },
+        finding: ServingFinding,
+        kickError: string | null,
+    ): void {
+        try {
+            const { notServed } = finding;
+            diagnostics?.event('stream-not-served', {
+                pipelineId: target.pipelineId,
+                renditionId: target.renditionId,
+                action: finding.action,
+                kickError,
+                kicksInARow: finding.kicksInARow,
+                publisherId: notServed.publisherId,
+                publisherType: notServed.publisherType,
+                recvKbps: notServed.recvKbps,
+                starved: notServed.starved,
+            });
+            const line = notServedLogLine(
+                finding,
+                target.renditionId ? `Shared encode ${target.renditionId}` : 'Input',
+                kickError,
+            );
+            console.warn(`[srs] pipeline ${target.pipelineId}: ${line}`);
+            db.appendPipelineLog(target.pipelineId, 'stream_not_served', line);
+        } catch (err) {
+            console.error(
+                `[srs] recording a stream that is not served failed: ${err instanceof Error ? err.message : String(err)}`,
+            );
+        }
+    }
+
+    // One poll of one watched stream. Call only when SRS's streams and clients were both read.
+    // Reconnects the publisher when the tracker says so, without waiting for SRS's answer.
+    function checkServing(
+        target: { pipelineId: number; renditionId: string | null },
+        stream: SrsStream | undefined,
+        clients: SrsClient[],
+        now: number,
+    ): ServingFinding | null {
+        const key = target.renditionId
+            ? `rendition:${target.renditionId}`
+            : `input:${target.pipelineId}`;
+        const finding = streamServing.observe(key, stream, clients, now);
+        if (!finding) return null;
+        if (finding.action === 'kick') {
+            const publisherId = finding.notServed.publisherId;
+            Promise.resolve()
+                .then(() => srs.kick(publisherId))
+                .then(
+                    () => noteNotServed(target, finding, null),
+                    (err: unknown) =>
+                        noteNotServed(
+                            target,
+                            finding,
+                            err instanceof Error ? err.message : String(err),
+                        ),
+                );
+        } else if (finding.raised) {
+            noteNotServed(target, finding, null);
+        }
+        return finding;
+    }
+
     let pollInProgress = false;
 
     // CPU use of the processes the server manages, largest first, from the samples
@@ -415,6 +493,12 @@ export function createHealthService(
         probes.keepOnly(activePipelineIds);
 
         const outputRows = db.listOutputs();
+        const watchedStreams = new Set<string>();
+        for (const pipeline of pipelines) watchedStreams.add(`input:${pipeline.id}`);
+        for (const o of outputRows) {
+            if (isRenditionOutput(o)) watchedStreams.add(`rendition:${o.id}`);
+        }
+        streamServing.keepOnly(watchedStreams);
         const outputsByPipeline = new Map<number, string[]>();
         const outputById = new Map<string, Output>();
         const lastErrorById = new Map<string, string | null>();
@@ -529,6 +613,14 @@ export function createHealthService(
                 const renditionStream = isRendition
                     ? liveByPath.get(`${RENDITION_APP}/${outputRow.url.split('/').pop()}`)
                     : undefined;
+                if (isRendition && srsReachable && clientsKnown) {
+                    checkServing(
+                        { pipelineId: pipeline.id, renditionId: outId },
+                        renditionStream,
+                        clients,
+                        Date.now(),
+                    );
+                }
                 outputsHealth[outId] = {
                     ...stats,
                     readers: isRendition ? Math.max(0, (renditionStream?.clients ?? 1) - 1) : null,
@@ -593,6 +685,22 @@ export function createHealthService(
                 alerts: legAlerts,
             } = legTracker.observe(pipeline.id, relayInput, rawBondingStatus.inputActive, now);
             alerts.push(...legAlerts);
+            if (srsReachable && clientsKnown) {
+                const finding = checkServing(
+                    { pipelineId: pipeline.id, renditionId: null },
+                    s,
+                    clients,
+                    now,
+                );
+                if (finding) {
+                    alerts.push({
+                        severity: 'error',
+                        code: STREAM_NOT_SERVED_CODE,
+                        message: notServedAlertMessage(finding),
+                        sinceMs: now,
+                    });
+                }
+            }
             const publisher = s?.publish?.cid ? publisherByCid.get(s.publish.cid) : undefined;
             {
                 const logged = nextPublisherLog(

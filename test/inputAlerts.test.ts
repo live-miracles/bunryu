@@ -79,6 +79,7 @@ describe('input-level alerts', () => {
             'input-interlaced',
             'input-keyframe-interval',
             'input-low-framerate',
+            'stream-not-served',
         ]);
     });
 });

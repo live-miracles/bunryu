@@ -91,16 +91,28 @@ function jsonResponse(body: unknown, ok = true, status = 200) {
 
 // SRS as the health poll sees it: the streams and clients it has, or an Error to make that
 // call fail. A function is asked again at every poll, so SRS can change between polls.
+// `kicks` records the clients the poll disconnected; `kick` can return an Error to refuse.
 function fakeSrs({
     streams = [],
     clients = [],
-}: { streams?: unknown; clients?: unknown } = {}): SrsApi {
+    kick,
+}: { streams?: unknown; clients?: unknown; kick?: (id: string) => unknown } = {}) {
     const answer = (value: unknown) => async () => {
         const current = typeof value === 'function' ? value() : value;
         if (current instanceof Error) throw current;
         return current;
     };
-    return { streams: answer(streams), clients: answer(clients) } as unknown as SrsApi;
+    const kicks: string[] = [];
+    return {
+        streams: answer(streams),
+        clients: answer(clients),
+        kicks,
+        async kick(id: string) {
+            kicks.push(id);
+            const result = kick?.(id);
+            if (result instanceof Error) throw result;
+        },
+    } as unknown as SrsApi & { kicks: string[] };
 }
 
 // A diagnostics event has whatever fields the code under test logged, and the tests read
@@ -718,6 +730,183 @@ describe('createHealthService poll orchestration', () => {
         );
 
         service.shutdown();
+    });
+
+    // The fault of fail-reports/2026-11-30-srs-accepts-publisher-but-serves-no-media.md, with
+    // its numbers: SRS receives the stream but sends its readers only the handshake. It
+    // cannot be reproduced on scripts/test-stack.sh (it needs SRS 6.0's cleanup race).
+    describe('a stream SRS receives but does not serve', () => {
+        const pipelines = [
+            { id: 1, name: 'Track 5', streamKey: 'key11', streamKeyId: 11 },
+            { id: 2, name: 'Track 6', streamKey: 'key12', streamKeyId: 12 },
+        ];
+        const live = (id: string, name: string, cid: string, app = 'live') => ({
+            id,
+            name,
+            vhost: '__defaultVhost__',
+            app,
+            tcUrl: `rtmp://x/${app}`,
+            live_ms: 0,
+            publish: { active: true, cid },
+            kbps: { recv_30s: 8100, send_30s: 0 },
+            clients: 3,
+            frames: 0,
+            recv_bytes: 0,
+            send_bytes: 0,
+        });
+        const client = (id: string, stream: string, over: Record<string, unknown> = {}) => ({
+            id,
+            stream,
+            ip: '127.0.0.1',
+            publish: false,
+            type: 'rtmp-play',
+            alive: 12,
+            send_bytes: 4438,
+            ...over,
+        });
+        const publisher = (id: string, stream: string) =>
+            client(id, stream, { publish: true, type: 'fmle-publish', alive: 600, send_bytes: 0 });
+
+        async function start(
+            t: TestContext,
+            srs: ReturnType<typeof fakeSrs>,
+            outputs: Array<Partial<Output>> = [],
+        ) {
+            t.mock.method(console, 'warn', () => {});
+            const createHealthService = loadHealthService(t);
+            const db = makeFakeDb(pipelines, outputs);
+            const diagnostics = makeDiagnosticsSpy();
+            const service = createHealthService(
+                db,
+                makeFakeOutputService(),
+                makeFakeSrtRelay(),
+                makeFakeInputState(),
+                diagnostics,
+                undefined,
+                srs,
+            );
+            const app = express();
+            service.registerRoutes(app);
+            t.mock.timers.enable({ apis: ['setInterval'] });
+            service.start();
+            await sleep(20);
+            return { service, app, db, diagnostics };
+        }
+
+        test('raises the input alert and reconnects only the stuck publisher, once', async (t) => {
+            let fed = false;
+            const srs = fakeSrs({
+                streams: [live('s11', 'key11', 'pub-11'), live('s12', 'key12', 'pub-12')],
+                clients: () => [
+                    publisher('pub-11', 's11'),
+                    client('r1', 's11', fed ? { send_bytes: 11_600_000 } : {}),
+                    client('r2', 's11'),
+                    publisher('pub-12', 's12'),
+                    client('r3', 's12', { send_bytes: 31_000_000 }),
+                ],
+            });
+            const { service, app, db, diagnostics } = await start(t, srs);
+
+            const snap = await getSnapshot(app);
+            const [alert] = snap.pipelines['1'].alerts.filter(
+                (a) => a.code === 'stream-not-served',
+            );
+            assert.equal(alert?.severity, 'error');
+            assert.match(alert.message, /8\.1 Mbps.*2 readers.*being reconnected/);
+            assert.ok(!snap.pipelines['2'].alerts.some((a) => a.code === 'stream-not-served'));
+            assert.deepEqual(srs.kicks, ['pub-11']);
+            const [event] = diagnostics.events.filter((e) => e.event === 'stream-not-served');
+            assert.equal(event.pipelineId, 1);
+            assert.equal(event.action, 'kick');
+            assert.equal(event.kickError, null);
+            assert.deepEqual(
+                event.starved.map((r: { id: string }) => r.id),
+                ['r1', 'r2'],
+            );
+            assert.match(
+                db.logs.find((l) => l.event === 'stream_not_served')?.message ?? '',
+                /^Input: .*reconnected its publisher \(1 of 3/,
+            );
+
+            await tickPoll(t);
+            assert.deepEqual(srs.kicks, ['pub-11'], 'no second reconnect inside the interval');
+
+            fed = true;
+            await tickPoll(t);
+            assert.ok(
+                !(await getSnapshot(app)).pipelines['1'].alerts.some(
+                    (a) => a.code === 'stream-not-served',
+                ),
+            );
+            service.shutdown();
+        });
+
+        test('does nothing while the clients list is unavailable, and a refused reconnect is logged', async (t) => {
+            let clientsDown = true;
+            const srs = fakeSrs({
+                streams: [live('s11', 'key11', 'pub-11')],
+                clients: () =>
+                    clientsDown
+                        ? new Error('clients endpoint down')
+                        : [publisher('pub-11', 's11'), client('r1', 's11'), client('r2', 's11')],
+                kick: () => new Error('SRS clients API 404'),
+            });
+            const { service, app, diagnostics } = await start(t, srs);
+            assert.ok(
+                !(await getSnapshot(app)).pipelines['1'].alerts.some(
+                    (a) => a.code === 'stream-not-served',
+                ),
+            );
+            assert.deepEqual(srs.kicks, []);
+
+            clientsDown = false;
+            await tickPoll(t);
+            assert.deepEqual(srs.kicks, ['pub-11']);
+            const event = diagnostics.events.find((e) => e.event === 'stream-not-served');
+            assert.equal(event?.kickError, 'SRS clients API 404');
+            service.shutdown();
+        });
+
+        test("reconnects a shared encode's stuck internal stream, with no input alert", async (t) => {
+            const rendition: Partial<Output> = {
+                id: '1-1',
+                pipelineId: 1,
+                seq: 1,
+                name: 'Shared encode 720p · track 0',
+                desiredState: 'running',
+                videoEncoding: '720p',
+                audioEncoding: '0',
+                url: 'rtmp://127.0.0.1:1935/internal/r1_720p_a0',
+                lastError: null,
+                hasErrorHistory: false,
+            };
+            const srs = fakeSrs({
+                streams: [
+                    live('s11', 'key11', 'pub-11'),
+                    live('s90', 'r1_720p_a0', 'enc-1', 'internal'),
+                ],
+                clients: [
+                    publisher('pub-11', 's11'),
+                    client('enc-reader', 's11', { send_bytes: 31_000_000 }),
+                    publisher('enc-1', 's90'),
+                    client('o1', 's90'),
+                    client('o2', 's90'),
+                ],
+            });
+            const { service, app, db } = await start(t, srs, [rendition]);
+            assert.deepEqual(srs.kicks, ['enc-1']);
+            assert.ok(
+                !(await getSnapshot(app)).pipelines['1'].alerts.some(
+                    (a) => a.code === 'stream-not-served',
+                ),
+            );
+            await sleep(20);
+            assert.match(
+                db.logs.find((l) => l.event === 'stream_not_served')?.message ?? '',
+                /^Shared encode 1-1: /,
+            );
+            service.shutdown();
+        });
     });
 
     test('does not crash the poll loop when appendPipelineLog throws', async (t) => {

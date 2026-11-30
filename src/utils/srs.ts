@@ -4,6 +4,7 @@ import { INPUT_TIMEOUT_US } from './ffmpeg.js';
 const SRS_CLIENT_FETCH_TIMEOUT_MS = 3000;
 const SRS_CLIENT_HEALTH_FETCH_TIMEOUT_MS = 1000;
 const SRS_CLIENT_HEALTH_FETCH_COUNT = 1000;
+const SRS_CLIENT_KICK_TIMEOUT_MS = 1000;
 const SRS_STREAMS_FETCH_TIMEOUT_MS = 5000;
 const SRS_SUMMARIES_FETCH_TIMEOUT_MS = 2000;
 const SRS_VERSION_FETCH_TIMEOUT_MS = 2000;
@@ -148,6 +149,20 @@ export async function fetchSrsStreams(): Promise<SrsStream[]> {
     return data.streams || [];
 }
 
+// Disconnects one SRS client. Throws when SRS does not confirm it (a 404 means the client
+// had already gone).
+export async function kickSrsClient(clientId: string): Promise<void> {
+    const res = await fetch(
+        `${readSrsConfigValues().apiUrl}/api/v1/clients/${encodeURIComponent(clientId)}`,
+        {
+            method: 'DELETE',
+            signal: AbortSignal.timeout(SRS_CLIENT_KICK_TIMEOUT_MS),
+            headers: { Connection: 'close' },
+        },
+    );
+    if (!res.ok) throw new Error(`SRS clients API ${res.status}`);
+}
+
 // SRS's own CPU and memory use, as GET /api/v1/summaries answers it. Throws when SRS
 // does not answer well.
 export async function fetchSrsSummaries(): Promise<unknown> {
@@ -173,15 +188,17 @@ export async function fetchSrsVersion(): Promise<string | null> {
 }
 
 // What the health poll reads from SRS. The default asks its HTTP API; a test passes a
-// fake that says which streams and clients SRS has.
+// fake that says which streams and clients SRS has, and records the kicks.
 export interface SrsApi {
     streams(): Promise<SrsStream[]>;
     clients(): Promise<SrsClient[]>;
+    kick(clientId: string): Promise<void>;
 }
 
 export const httpSrsApi: SrsApi = {
     streams: fetchSrsStreams,
     clients: fetchSrsClientsForHealth,
+    kick: kickSrsClient,
 };
 
 export function rtmpPullUrl(streamKey: string): string {

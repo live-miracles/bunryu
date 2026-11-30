@@ -61,18 +61,23 @@ nothing. The publisher itself is healthy. Seen twice:
   It repeated on every full restart, on a different input each time, and not when the
   publishers alone were restarted.
 
-What you see: the input is red with ffprobe timing out on every attempt, or an
-output waits with "No input data" and its History shows SRS holding the stream and
-having sent nothing to that reader. Workaround: end the publisher's connection so it
-publishes again: for a shared encode, stop every output of the pipeline, wait about
-20 s until the encode stops, then start them again; for an input fed by an output,
-restart that output; for an encoder, restart it. Disconnecting only the stuck
-publisher in SRS cleared it within 5 s in a test. The cause is a bug in SRS 6.0:
+Bunryu now [finds it and reconnects the publisher](4-reliability.md#streams-srs-receives-but-does-not-serve):
+the input shows a `stream-not-served` alert, and an RTMP publisher (an encoder, an
+output feeding the input, a shared encode) is disconnected so that it publishes again.
+Disconnecting the stuck publisher cleared it within 5 s in a test, and readers waiting
+on the stream were then served without a restart. Workaround when that does not happen
+(an SRT publisher, an encoder that does not reconnect by itself, or 3 reconnects that did
+not help): restart the encoder, or the output that feeds the input; for a shared
+encode, stop every output of the pipeline, wait about 20 s until the encode stops, then
+start them again. The cause is a bug in SRS 6.0:
 a new stream's source can be removed from SRS's pool by its cleanup timer before
 its publisher has finished publishing, so the publisher and every later player end
 up on different sources. It is fixed upstream in 7.0.127 and 8.x (ossrs/srs#4449)
-and not in 6.0, including the 6.0.195 this server runs; it is more likely when the
-`on_publish` hook is slow, as while the server starts. Details in
+and not in 6.0, including the 6.0.195 this server runs, so an SRS upgrade fixes it for
+good. Only a publish that finds no source in SRS is at risk (SRS keeps one about 2
+minutes after its publisher and players leave): every stream after an SRS restart, an
+encoder going live or coming back after a longer break, a shared encode starting. It is
+more likely when the `on_publish` hook is slow, as while the server starts. Details in
 [the 2026-11-30 report](../../fail-reports/2026-11-30-srs-accepts-publisher-but-serves-no-media.md)
 and
 [the 2026-10-25 one](../../fail-reports/2026-10-25-shared-encode-unreadable-youtube-outputs-failing.md),

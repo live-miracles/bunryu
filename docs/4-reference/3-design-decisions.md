@@ -704,31 +704,61 @@ a brief gap in the input would restart outputs and eat their 5-attempt budget. T
 10 minutes exist for publisher-less pulls (see the entry on blocked destinations
 above); the watchdogs end a stuck open after about 45-50 s anyway.
 
-**Not done (a possible feature):** restarting the shared encode automatically after
-repeated failed reads, which is what fixed this by hand and would have cut 25 minutes
-to about 2. It is held back because the cause is unknown and the fix has been seen
-to work once. If it is built, the design to start from:
+**Later (2026-11-30):** the fault was reproduced and its cause found in SRS 6.0; it is
+not specific to shared encodes, and a plain disconnect of the publisher cures it, with no
+gap and no reader restarted. The automatic recovery is the next entry.
 
-- **Act only when all of these hold:** the reader wrote nothing and failed twice in
-  a row; its shared encode is running and has written data; no other reader of that
-  encode is producing data (restarting would cut a healthy output); SRS lists the
-  stream as publishing and has sent nothing to that reader (this separates a broken
-  path from a destination problem such as a DNS hang, which looks the same from
-  outside).
-- **Bound it:** at most one automatic restart per shared encode per 10 minutes, with
-  a diagnostics event and a History record on every affected output.
-- **Copy the manual recovery, not a quick restart:** stop the failing readers and the
-  shared encode, wait about 20 s, start the encode and let the readers follow. The
-  manual fix included a gap with no readers; if SRS keeps its stream object alive
-  while a reader keeps reconnecting, a plain restart of the encode could leave the
-  fault in place.
-- **Test the mechanics only:** the fault cannot be reproduced on the test stack, so
-  fault tests can cover the conditions, the bound, the sequence and that a healthy
-  sibling blocks it, not whether it cures the fault.
+### A stream SRS receives but does not serve is found from SRS's byte counts, and its publisher reconnected
 
-**Revisit when:** the fault happens again and the new History records (SRS stream
-state, shared encode state) show where the bad state is. Build the restart then if it
-is in SRS or the encode, and fix it at the source if it is something else.
+**Decision (November 2026):** every 5 s poll checks each live input and each running
+shared encode's internal stream against SRS's clients list (`utils/streamServing.ts`). A
+reader that joined during the current publisher session, is at least 10 s old and has been
+sent under 64 KB is starved. Two different starved readers, none fed, and a publisher
+sending at least 100 kbps make the stream not served: an input gets a `stream-not-served`
+error alert, and an RTMP publisher is disconnected through SRS's API so that it publishes
+again. At most one reconnect per stream per 10 minutes, at most 3 in a row for sessions
+stuck again. SRS 6.0 is not patched.
+
+**The fault:** SRS 6.0 creates a source with `stream_die_at_ = 0`, so its 3 s cleanup tick
+can remove a new source before the publisher reaches `on_publish`; the publisher keeps it,
+and every player gets an empty one. Fixed upstream in 7.0.127 (ossrs/srs#4449), never in
+6.0. On the production VM about one of ten loopback inputs was stuck after each of 4 full
+restarts; on a private SRS the stuck share followed the hook delay (1 of 20 streams at
+0 ms, 20 of 20 at 4 s) and was 0 of 80 with the fix. Only a publish that finds no source
+is at risk (SRS keeps one about 132 s after its publisher and players leave), so it also
+happens at the start of an event, after an encoder's longer break and when a shared encode
+starts, not only after a restart
+([fail report](../../fail-reports/2026-11-30-srs-accepts-publisher-but-serves-no-media.md)).
+
+**Why SRS's byte counts and not ffprobe:** a probe timeout says only that ffprobe gave up,
+which a stream with data it cannot use also causes. SRS's `send_bytes` for each reader says
+whether anything was sent: 4,438 bytes (the handshake) for a stuck reader, megabytes for a
+healthy one. SRS refreshes it every 3 s for RTMP and SRT players alike, hence the 10 s age.
+It is cumulative per connection and a player outlives a publisher session, so a reader older
+than the publisher is ignored: its bytes may be the last session's. Two readers, not one, so
+one odd client cannot trigger a reconnect. Every reader counts (outputs, the input probe, a
+shared encode, a preview), so no probe was added: an input with no outputs is judged from
+its own probe in about a minute, a shared encode from its outputs in seconds.
+
+**Why reconnect the publisher:** it is what cured every occurrence, it needs no output
+restart (readers waiting on the stream were served by the next session: 4,438 bytes to
+11.6 MB in 20 s), and a shared encode's FFmpeg then exits and the existing path restarts it
+with its outputs. The output start path and readiness gate are unchanged: a gate on the
+shared encode was considered and left out, as it adds a state to the start path.
+
+**Why RTMP only:** the fault was never seen on an SRT publish, and disconnecting the relay's
+publish of a bonded input was not tested. An SRT stream gets the alert and a logged "not
+reconnected".
+
+**Why not patch SRS:** a fork release to carry a three-line fix, against an upgrade that
+brings it. The check is generic (any SRS fault where a publisher and its players end up
+apart looks the same), reads data the poll already fetches, and stays silent once SRS is
+fixed.
+
+**Revisit when:** SRS is upgraded to 7.0.127 or later (keep it if it never fires and costs
+nothing, remove it if it gets in the way); or it fires on an SRT stream (test the relay's
+reconnect, then allow it); or it reconnects a stream that was being served (raise the age or
+the byte threshold).
 
 ### A repeated crash is one History record, and recovery is a field on it
 

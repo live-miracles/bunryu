@@ -21,6 +21,8 @@ export const INPUT_ALERT_CODES: ReadonlySet<string> = new Set([
     'input-high-framerate',
     'input-interlaced',
     'input-keyframe-interval',
+    // SRS receives the input but serves its readers nothing (utils/streamServing.ts).
+    'stream-not-served',
 ]);
 
 export type InputStatus = 'good' | 'warn' | 'error' | 'off';

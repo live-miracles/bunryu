@@ -97,6 +97,7 @@ succeeds:
 |-------------|-------|---------|-------|
 | Media validation | Connected RTMP/SRT inputs without a successful probe yet for this publisher | Immediate probe (staggered across pipelines), then retried every `FFPROBE_FAILED_REFRESH_MS` (30s) while it keeps failing | Stops re-probing once a probe succeeds for the current publisher, except for the re-check below; a new probe cycle starts on the next publisher change. Every failed probe is written to diagnostics as `media-probe-failed` (reason `timeout`/`exit`/`parse`/`unusable`, elapsed time, exit status, ffprobe stderr tail) and the first failure and the later recovery per publisher are added to the pipeline log (`probe_failed` / `probe_recovered`). Input liveness and output recovery do not wait for a valid ffprobe result — ffprobe fills in media/track details when available. |
 | Re-check after an output watchdog | An input whose last probe passed, when one of its outputs is killed for getting no input data or for a progress stall | One ffprobe at once, at most one per pipeline per 5 minutes (`media-probe-requested` with `reason: output-watchdog`) | An encoder that lost its source (an SDI feed switched off) keeps sending at the same bitrate with nothing decodable, so the connect-time probe stays green. A failing re-check turns the input red and the 30 s retry above watches for its recovery; outputs keep retrying meanwhile. Needs a running output. Why: [Re-probe an input when an output's watchdog finds it stuck](../4-reference/3-design-decisions.md#re-probe-an-input-when-an-outputs-watchdog-finds-it-stuck-not-on-a-timer). |
+| Streams not served | Every live input and running shared encode | Every 5 s poll, from SRS's clients list (no extra process) | Reconnects the publisher, at most once per 10 minutes and 3 times in a row. See [Streams SRS receives but does not serve](#streams-srs-receives-but-does-not-serve). |
 | Keyframe interval | Each publisher, once, 60 s after its first successful probe | One more ffprobe that reads the video packets for 12 s, at most 4 at a time (the rest queue) | Never retried: a failed check is a `keyframe-probe-failed` diagnostics event and leaves the media state alone. See [Input keyframe interval](#input-keyframe-interval). |
 
 **Control-plane errors.** The health poll and the output watchdog
@@ -402,6 +403,35 @@ with `srt_to_rtmp off` SRS does not count their frames (`frames` stays 0). An SR
 input through Goryu has loss, drop and retransmission alerts from the relay; one
 sent straight to SRS port 10080 has no link-quality alerts today.
 
+## Streams SRS receives but does not serve
+
+SRS 6.0 can list a stream as publishing at its normal rate while sending nothing to
+anything that plays it (a [known issue](5-known-issues.md#a-stream-can-be-accepted-by-srs-and-still-deliver-nothing-to-readers)
+with a race in SRS as its cause). A new publisher session cures it, and readers already
+waiting on the stream are then served without a restart.
+
+The health poll checks every live input and every running shared encode's internal
+stream against SRS's clients list, which it already reads. It counts the **readers** that
+joined during the current publisher session and are at least 10 s old: outputs, the input
+probe, a shared encode, a preview. A reader SRS has sent less than 64 KB is starved (a stuck
+one stays at about 4.4 KB; a healthy one has megabytes). When two different readers have
+been starved and none was fed, while the publisher sends at least 100 kbps, the stream is
+not served:
+
+- on an input, a `stream-not-served` error alert, which turns the input red;
+- the publisher's SRS connection is ended (`DELETE /api/v1/clients/<id>`), so it publishes
+  again: an encoder or an output reconnects by itself, and a shared encode's FFmpeg exits
+  and is restarted with its outputs;
+- a `stream-not-served` diagnostics event with the starved readers and the result, and a
+  `stream_not_served` pipeline-log line.
+
+Bounds: at most one reconnect per stream every 10 minutes, and at most 3 in a row for
+publisher sessions that were stuck again; the count starts over once a reader is fed or a
+session ends without being stuck. Only RTMP publishers are reconnected: an SRT one gets the
+alert and a logged "not reconnected". Nothing is done while SRS's clients list cannot be
+read. Detection takes about 15-20 s with outputs, about a minute with only the input probe.
+Why: [the design decision](../4-reference/3-design-decisions.md#a-stream-srs-receives-but-does-not-serve-is-found-from-srss-byte-counts-and-its-publisher-reconnected).
+
 ## Input keyframe interval
 
 Once per publisher, 60 s after its first successful probe, a second ffprobe reads the
@@ -442,10 +472,10 @@ than 3 disconnects remain inside the window. Each disconnect is still its own li
 the pipeline log; the alert is what makes a pattern visible without reading it.
 
 Input alerts (`input-flapping`, `input-low-framerate`, `input-high-framerate`,
-`input-keyframe-interval`, `input-interlaced`) belong
+`input-keyframe-interval`, `input-interlaced`, `stream-not-served`) belong
 to the input itself, so they show on every input, RTMP included: the pipeline's
-status icon and the Inputs table's status and Issues column turn to warning, with the
-time the alert began. The SRT link-quality alerts (loss, drops, retransmissions,
+status icon and the Inputs table's status and Issues column turn to warning (error for
+`stream-not-served`), with the time the alert began. The SRT link-quality alerts (loss, drops, retransmissions,
 belated packets, latency, a bitrate collapse, forwarding) stay with the SRT relay views, and
 they set its status too: the relay's input half (its forward to SRS for the forwarding alert)
 turns to a warning, or an error for 5% or 1000 dropped packets in one 5 s interval, 10% loss, or

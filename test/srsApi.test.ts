@@ -149,4 +149,13 @@ describe('the default SrsApi', () => {
         assert.deepEqual(await httpSrsApi.clients(), [{ id: 'c' }]);
         assert.equal(requests.length, 2);
     });
+
+    test('kicks one client with a DELETE, and throws when SRS does not confirm it', async (t) => {
+        const requests = fakeFetch(t, () => reply({ code: 0 }));
+        await httpSrsApi.kick('pub 1');
+        assert.match(requests[0].url, /\/api\/v1\/clients\/pub%201$/);
+        assert.equal((requests[0].init as { method?: string }).method, 'DELETE');
+        fakeFetch(t, () => reply({ code: 2049 }, false, 404));
+        await assert.rejects(httpSrsApi.kick('gone'), /404/);
+    });
 });
