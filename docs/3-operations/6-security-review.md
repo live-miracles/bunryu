@@ -239,7 +239,15 @@ be spread across spoofed headers, and ingest and the running outputs are not aff
 The remote-access guide sets `trust_proxy` for the tunnel. Even then the forwarded
 address is used only on a connection from loopback, where the tunnel runs, so a client
 that reaches the port directly cannot choose its own address with an `X-Forwarded-For`
-header.
+header, and a forwarded value that is not an IP address is ignored.
+
+A process that is already running on the server can connect from loopback and send a new
+forwarded address with each attempt, so with `trust_proxy` set the limit does not apply to
+it. This is accepted: it needs code running on the host (a compromised SRS or Goryu, say),
+and at the rate scrypt allows, a long random password cannot be guessed anyway; a password
+of that kind is the control here. A second, shared limit for every forwarded login was
+considered and rejected, because such a process could use it to lock everyone using the
+tunnel out of the login page.
 
 ### Sessions last seven days and have no idle timeout
 

@@ -95,20 +95,23 @@ describe('auth login integration', () => {
 
     // trust_proxy is meant for the tunnel on this host. A client reaching the port
     // directly must not choose its own address (and its rate-limit bucket) with a header.
-    test('X-Forwarded-For is trusted only from a proxy on loopback', async () => {
-        const { proxyTrust } = require('../../src/api/auth') as typeof import('../../src/api/auth');
+    test('X-Forwarded-For is trusted only from a proxy on loopback, and only as an IP', async () => {
+        const { proxyTrust, clientIp } =
+            require('../../src/api/auth') as typeof import('../../src/api/auth');
         const app = express();
         app.set('trust proxy', proxyTrust(1));
-        app.get('/ip', (req, res) => res.json({ ip: req.ip }));
-        const ipFrom = async (peer: string) =>
+        app.get('/ip', (req, res) => res.json({ ip: clientIp(req) }));
+        const ipFrom = async (peer: string, forwarded = '198.51.100.7') =>
             (
                 await dispatch(app, 'GET', '/ip', undefined, peer, undefined, {
-                    'x-forwarded-for': '198.51.100.7',
+                    'x-forwarded-for': forwarded,
                 })
             ).body.ip;
         assert.equal(await ipFrom('127.0.0.1'), '198.51.100.7');
         assert.equal(await ipFrom('::ffff:127.0.0.1'), '198.51.100.7');
         assert.equal(await ipFrom('203.0.113.9'), '203.0.113.9');
+        // A forwarded value that is not an IP is neither a rate-limit key nor logged.
+        assert.equal(await ipFrom('127.0.0.1', 'admin logged in'), '127.0.0.1');
 
         // Further hops are trusted only behind a loopback peer, and only as many as set.
         const trust = proxyTrust(2);

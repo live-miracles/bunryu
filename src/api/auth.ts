@@ -1,5 +1,6 @@
 import type { Express, Request, Response, NextFunction } from 'express';
 import crypto from 'crypto';
+import net from 'net';
 import type { Db } from '../types.js';
 import { classifyAddress } from '../utils/destination.js';
 
@@ -65,8 +66,11 @@ export function proxyTrust(hops: number): (address: string, hop: number) => bool
     return (address, hop) => hop < hops && (hop > 0 || classifyAddress(address) === 'loopback');
 }
 
-function clientIp(req: Request): string {
-    return req.ip ?? req.socket.remoteAddress ?? 'unknown';
+// The forwarded address is whatever the header said, so it is used (as the rate-limit
+// key and in the auth log lines) only when it is an IP; otherwise the peer's own.
+export function clientIp(req: Request): string {
+    const peer = req.socket.remoteAddress ?? 'unknown';
+    return req.ip && net.isIP(req.ip) !== 0 ? req.ip : peer;
 }
 
 // Session tokens are stored (memory and SQLite) only as SHA-256 hashes, so a
