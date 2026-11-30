@@ -107,10 +107,18 @@ production system:
 
 RTMP carries the key and the video in clear text, as the protocol does. Each pipeline has
 its own key, an unknown key or an app other than `live` is refused before anything is
-forwarded, and a key can be replaced by moving the pipeline to another one. For links that
-cross an untrusted network the same input accepts SRT, which is encrypted with a
-per-server passphrase checked at the handshake. The RTMP port is a non-default one to keep
-scanner noise out of the logs.
+forwarded. For links that cross an untrusted network the same input accepts SRT, which is
+encrypted with a per-server passphrase checked at the handshake. The RTMP port is a
+non-default one to keep scanner noise out of the logs.
+
+A leaked key is not revoked by moving its pipeline to another key or deleting the
+pipeline: a publisher already on the old key stays connected, and the old key goes back
+into the pool and is given to the next new pipeline. Disconnecting it on a move would
+have to check that no other pipeline shares the key (sharing is allowed), for a case the
+deployment already limits: the recommended setup accepts publishes only from the
+encoders' IPs ([Denial of service](#denial-of-service)), and a publisher on a key no
+pipeline uses feeds no outputs. To retire a leaked key, stop the encoder that holds it
+and leave its slot unused, or regenerate all keys in Settings when no pipelines exist.
 
 ### A publisher chooses the protocol it is labelled with
 
