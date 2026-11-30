@@ -46,17 +46,33 @@ output) are not interrupted. See
 [Reliability](4-reliability.md#shared-encodes). Workaround: none needed; the
 history records are expected after an input outage.
 
-## A shared encode can stay up while its outputs cannot read it
+## A stream can be accepted by SRS and still deliver nothing to readers
 
-On 2026-10-25 a [shared encode](../2-usage/2-outputs.md#shared-encodes) kept running
-and writing at its normal bitrate for 25 minutes while every output reading it
-(several YouTube keys) failed to get any data from it, restarted about every 50 s and
-was stopped after 5 failed attempts. Pipelines started at the same moment with the
-same settings were fine. Restarting the shared encode cleared it. The cause inside
-SRS or the encode is not established. The output's History now reads "No input data" and
-shows the shared encode's and SRS's state, which should show it the next time.
-Workaround: stop every output of the pipeline, wait about 20 s until its shared
-encode stops, then start them again. Details in
+SRS can list a stream as publishing at its normal rate while sending **no media to
+anything that plays it**: a player gets the handshake and the play status, then
+nothing. The publisher itself is healthy. Seen twice:
+
+- 2026-10-25: a [shared encode](../2-usage/2-outputs.md#shared-encodes) ran and wrote
+  normally for 25 minutes while every output reading it (several YouTube keys) got no
+  data, restarted about every 50 s and was stopped after 5 failed attempts. Pipelines
+  started at the same moment with the same settings were fine.
+- 2026-11-30: after a full restart of the services, one of ten inputs fed by another
+  pipeline's outputs stayed red ("ffprobe did not detect a readable media stream").
+  It repeated on every full restart, on a different input each time, and not when the
+  publishers alone were restarted.
+
+What you see: the input is red with ffprobe timing out on every attempt, or an
+output waits with "No input data" and its History shows SRS holding the stream and
+having sent nothing to that reader. Workaround: end the publisher's connection so it
+publishes again: for a shared encode, stop every output of the pipeline, wait about
+20 s until the encode stops, then start them again; for an input fed by an output,
+restart that output; for an encoder, restart it. Disconnecting only the stuck
+publisher in SRS cleared it within 5 s in a test. The cause inside SRS is not
+established. Details in
+[the 2026-11-30 report](../../fail-reports/2026-11-30-srs-accepts-publisher-but-serves-no-media.md)
+and
+[the 2026-10-25 one](../../fail-reports/2026-10-25-shared-encode-unreadable-youtube-outputs-failing.md),
+and in
 [the design decision](../4-reference/3-design-decisions.md#an-output-that-never-connected-is-reported-as-waiting-for-input-and-restarts-record-the-input-source).
 
 ## SRS `srt_to_rtmp` damages audio and video (avoided, not used)

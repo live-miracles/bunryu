@@ -60,9 +60,11 @@ All from `/var/lib/bunryu/diagnostics/diagnostics-2026-10-25.jsonl` (query by `o
 3. **A manual Start was not recorded** (done). The History now has a "started" record and the diagnostics an `output-user-start` event, so the sequence of what the operator did is visible next to the failures.
 4. **Cause unknown, no automatic recovery** (open). Restarting the shared encode after repeated failed reads is what fixed this by hand and would have cut it from 25 minutes to about 2. It is deliberately not implemented yet: it changes watchdog behaviour, needs fault tests, and the cause is unknown. The conditions, bound and sequence it would need are recorded as a possible feature, with the reasons, in [the design decisions](../docs/4-reference/3-design-decisions.md#an-output-that-never-connected-is-reported-as-waiting-for-input-and-restarts-record-the-input-source). If it happens again the new records should show whether SRS or the encode was at fault.
 5. **A shorter input `-rw_timeout` was rejected**: it bounds every read, so a short input gap would restart outputs and use up their 5-attempt limit. Same entry in the design decisions.
-6. **Operator workaround** (documented in [known issues](../docs/3-operations/5-known-issues.md#a-shared-encode-can-stay-up-while-its-outputs-cannot-read-it)): stop every output of the pipeline, wait about 20 s until the shared encode stops, start them again.
+6. **Operator workaround** (documented in [known issues](../docs/3-operations/5-known-issues.md#a-stream-can-be-accepted-by-srs-and-still-deliver-nothing-to-readers)): stop every output of the pipeline, wait about 20 s until the shared encode stops, start them again.
 7. **Outside this repository:** check YouTube's stream health for 09:42 to 10:08 if the outage mattered.
 
 ## Status
 
 Follow-ups 1 to 3 are implemented and tested (unit and integration tests, and the `freeze` fault scenario) in commit `5c1788b`, and the per-reader SRS lines (`srs_readers`) in a later commit; none of it is deployed to the VM. Follow-up 4 stays open and the cause is not established.
+
+**Update 2026-11-30:** the same fault was reproduced on demand (a full restart of the services leaves about one stream in ten with a healthy publisher that SRS serves nothing from) and shown to be in SRS, not in the shared encode: see [the 2026-11-30 report](2026-11-30-srs-accepts-publisher-but-serves-no-media.md). Disconnecting only the publisher cleared it, so follow-up 4's gap of about 20 s with no readers was not needed.

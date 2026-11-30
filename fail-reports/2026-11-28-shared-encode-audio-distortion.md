@@ -71,3 +71,5 @@ From `/var/lib/bunryu/diagnostics/diagnostics-2026-11-28.jsonl` (events `ffmpeg-
 ## Status
 
 The diagnostics change is implemented and its tests pass (`test/utils.test.ts`, `test/outputs.test.ts`, `test/outputTimeout.test.ts`); it has not been deployed to the VM. The cause is open. The report will be updated if the event shows a wrong input reading on a later occurrence.
+
+**Note 2026-11-30:** a different fault was found on the same VM after a full restart: SRS serving no media from a healthy publisher ([report](2026-11-30-srs-accepts-publisher-but-serves-no-media.md)). It is not this one: that stream carried no media at all to any reader, whereas here the encode ran and its output was distorted. Both appear after a restart that starts many streams at once.
