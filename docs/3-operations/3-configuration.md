@@ -102,7 +102,8 @@ Other things the diagnostics record so an incident can be pieced together:
   between `ok`, `warn` and `error`, with the reason; the pipeline log gets a
   `leg_degraded`, `leg_failed` or `leg_recovered` line, at most 4 a minute per pipeline.
 - **Publish hooks:** `publish-allowed`, and `publish-rejected` for each rejection
-  that is logged. Repeats are throttled to one journal line per minute per key.
+  that is logged. Repeats are throttled: an allowed publish to one journal line per
+  10 seconds per pipeline, a rejection to one per minute per key.
   The number not logged goes on the next line, or, if the attempts stopped, on a
   summary line once the minute is over (written on the next hook call or
   dashboard refresh).

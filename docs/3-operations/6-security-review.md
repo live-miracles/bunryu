@@ -268,7 +268,8 @@ or high-risk event, put a provider DDoS layer or an ingest edge in front of the 
 
 The other unauthenticated surfaces are bounded. A flood of refused publishes is counted
 in a fixed-size structure and logged once a minute per key, with the stream name cut to
-128 characters. Login attempts are rate limited and their hashing does not block the
+128 characters; allowed publishes are logged once every 10 seconds per pipeline, so a
+publisher that reconnects in a loop cannot flood the logs either. Login attempts are rate limited and their hashing does not block the
 event loop. Request bodies are capped at 1 MB. The dashboard is sized for about ten
 clients; authenticated API calls are not rate limited because the users are the operators.
 

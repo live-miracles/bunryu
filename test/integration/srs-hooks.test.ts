@@ -399,6 +399,24 @@ describe('SRS publish hook integration', () => {
         assert.match(rejected[0].why ?? '', /already live via rtmp/);
     });
 
+    test('repeated allowed publishes on one pipeline are logged once per window, with a count', async (t) => {
+        t.mock.timers.enable({ apis: ['Date'], now: 1_000_000 });
+        const harness = createHarness(['key01_good']);
+        const lines: string[] = [];
+        t.mock.method(console, 'log', (line: unknown) => lines.push(String(line)));
+        const publish = () =>
+            harness.publish({ app: 'live', stream: 'key01_good', ip: '203.0.113.5' });
+
+        for (let i = 0; i < 4; i += 1) await publish();
+        t.mock.timers.tick(10_000);
+        await publish();
+
+        const allowed = lines.filter((l) => l.includes('allowed publish'));
+        assert.equal(allowed.length, 2);
+        assert.match(allowed[1], /3 more allowed publishes for pipeline 1 were not logged/);
+        assert.equal(harness.events.filter((e) => e.event === 'publish-allowed').length, 2);
+    });
+
     test('an allowed publish is recorded in diagnostics', async () => {
         const harness = createHarness(['key01_good']);
 

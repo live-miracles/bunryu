@@ -81,6 +81,10 @@ const MAX_WAITING_KICKS = 1000;
 // A refused cross-protocol publish is retried every second by the relay; log it
 // once per pipeline per window and count the rest.
 const CROSS_PROTOCOL_LOG_INTERVAL_MS = 60_000;
+// An encoder stuck reconnecting (or a key holder doing it on purpose) would write a
+// line and a diagnostics event per publish. Log the first per pipeline per window
+// and count the rest; short enough that a real reconnect's time stays visible.
+const ALLOWED_PUBLISH_LOG_INTERVAL_MS = 10_000;
 
 // Hook bodies come from SRS, but the hook listener is the one place that parses
 // network-supplied text into our logs and dashboard state. A client IP is only
@@ -156,12 +160,18 @@ export function registerSrsHooks(
         if (!sweeping) void sweepKicks();
     };
     const crossProtocolLog = createLogThrottle({ intervalMs: CROSS_PROTOCOL_LOG_INTERVAL_MS });
+    const allowedPublishLog = createLogThrottle({ intervalMs: ALLOWED_PUBLISH_LOG_INTERVAL_MS });
     setInterval(() => {
         recentlyKicked = new Map();
         for (const { key, suppressed } of crossProtocolLog.flush(Date.now())) {
             const [pipelineId, why] = key.split('|');
             console.log(
                 `[srs-hook] ${suppressed} more rejected publish attempts for pipeline ${pipelineId} (${why}) were not logged`,
+            );
+        }
+        for (const { key, suppressed } of allowedPublishLog.flush(Date.now())) {
+            console.log(
+                `[srs-hook] ${suppressed} more allowed publishes for pipeline ${key} were not logged`,
             );
         }
     }, KICK_COOLDOWN_MS).unref();
@@ -279,8 +289,21 @@ export function registerSrsHooks(
             return res.status(403).json({ code: 403 });
         }
 
-        console.log(`[srs-hook] allowed publish from ${ip}: ${stream}`);
-        diagnostics?.event('publish-allowed', { pipelineId: pipeline.id, stream, protocol, ip });
+        const logged = allowedPublishLog.note(String(pipeline.id), Date.now());
+        if (logged.shouldLog) {
+            const held =
+                logged.suppressed > 0
+                    ? ` (${logged.suppressed} more allowed publishes for pipeline ${pipeline.id} were not logged)`
+                    : '';
+            console.log(`[srs-hook] allowed publish from ${ip}: ${stream}${held}`);
+            diagnostics?.event('publish-allowed', {
+                pipelineId: pipeline.id,
+                stream,
+                protocol,
+                ip,
+                suppressed: logged.suppressed,
+            });
+        }
         return res.json({ code: 0 });
     });
 
