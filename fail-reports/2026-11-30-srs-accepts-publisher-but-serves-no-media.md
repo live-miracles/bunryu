@@ -11,7 +11,9 @@ For one stream per full restart, SRS lists the stream as publishing at the norma
 
 Four full restarts in one afternoon each left one stream stuck (pipelines 11, 15, 10 and 11 again). Sixty simultaneous output restarts with SRS left running produced none. The same symptom, seen once and not understood, is in [the 2026-10-25 report](2026-10-25-shared-encode-unreadable-youtube-outputs-failing.md) (a shared encode that readers could not read). It is not the fault of [2026-11-28](2026-11-28-shared-encode-audio-distortion.md), where the audio went wrong inside an FFmpeg process.
 
-The packet captures and syscall traces show that the hook, the player and the publisher all behave correctly, and that SRS simply does not forward the stream's data to the player's connection. The cause inside SRS is not established.
+The packet captures and syscall traces show that the hook, the player and the publisher all behave correctly, and that SRS simply does not forward the stream's data to the player's connection.
+
+**Cause (found afterwards in the SRS source, reproduced and fixed in a test):** SRS 6.0 creates a new live source with `stream_die_at_ = 0`, so with no publisher and no player yet it counts as dead at once, and a cleanup tick that runs every 3 s removes it from the pool. If the tick falls between the publisher getting its source and `on_publish()` (the RTMP publish negotiation plus the `on_publish` hook), the publisher keeps working on a source nobody else can find, and every player creates a new empty one. Upstream fixed this in 7.0.127 (ossrs/srs#4449) and 8.x has it. 6.0 never got the backport, including the `v6.0-r3` (6.0.195) the VM runs. See the section "Root cause" below.
 
 Versions on the VM: Bunryu `3db18d3` (the stack was restarted, not reinstalled, after that), SRS 6.0.195 (it identifies itself so in the handshake), FFmpeg 7.1.4.
 
@@ -67,7 +69,31 @@ What differs is that a full restart gives SRS new stream objects, all created wi
 
 **Recovery.** Stopping the publisher (SIGTERM, retried 1 s later) cleared pipeline 11. Disconnecting pipeline 10's publisher from SRS's API cleared it within 5 s. No gap with no readers was needed. In the fourth restart a reader that was already waiting on the stuck stream (same SRS client, 31 s old, 4,438 bytes sent) was sent 11.6 MB within 20 s of the publisher's disconnect, without being restarted: a reader waits and is served by the next publisher session, so outputs reading the stream need no restart of their own.
 
-## Why SRS is the source
+## Root cause
+
+**In the SRS 6.0 source** (`srs_app_source.cpp`, read at `v6.0-r3`; `v6.0-r2`, `origin/6.0release` and the `bunryu/6.0` fork have the same lines):
+
+- `SrsLiveSource::SrsLiveSource()` sets `can_publish_ = true` and `stream_die_at_ = 0`.
+- `SrsLiveSource::stream_is_dead()` is true when `can_publish_` is true, there are no consumers, `now >= stream_die_at_ + 3 s`, and `now >= stream_die_at_ + hub->cleanup_delay()`, where the hub's delay is the HLS dispose time times 1.1, about 132 s by default and applied even with HLS off. With `stream_die_at_ = 0` all of that holds from the first moment.
+- `SrsLiveSourceManager::notify` runs every 3 s and erases every dead source from the pool.
+- A publisher gets its source from `fetch_or_create` in `stream_service_cycle`, and only `on_publish()` sets `can_publish_ = false`, after the publish negotiation and the `on_publish` HTTP hook. A tick inside that window removes the source from the pool while the publisher still holds it.
+- A player's `fetch_or_create` then finds nothing and creates a new, empty source. SRS sends it `Play.Start`, runs the `on_play` hook, and `consumer_dumps` has no metadata, headers or frames to send. The player waits for ever. The publisher's own source still feeds the statistics, which is why `/api/v1/streams` looked healthy.
+- A new publisher session finds the empty source in the pool, publishes into it, and the waiting players are served: exactly what the disconnect test showed.
+
+**Reproduced on a private SRS** (two builds of the same `bunryu/6.0` tree, 6.0.193, differing only in the three constructors that set `stream_die_at_ = 0`; hook server answering `on_publish` after a delay; 20 streams each, SRS listing all 20 as publishing every time):
+
+| `on_publish` hook delay | unpatched stuck | patched stuck |
+|---|---|---|
+| 0 ms | 1/20 | 0/20 |
+| 1500 ms | 10/20 | 0/20 |
+| 2500 ms | 17/20 | 0/20 |
+| 4000 ms | 20/20 | 0/20 |
+
+The stuck fraction follows hook delay divided by the 3 s tick, as the mechanism predicts, and a stream is stuck even with an instant hook about one time in twenty. The harness, the patch and the build notes are kept in a local, untracked note (`docs/superpowers/upstream-repro/srs-source-cleanup-race/`).
+
+**Why a full restart makes it common (inferred, not measured):** after the restart Bunryu is busy starting, so its answer to the `on_publish` hook is likely slower than the 2 ms seen at rest, and eleven publishes arrive within a second. A longer window means the tick hits more often. The hook latency at start-up was not recorded.
+
+**What the earlier observations showed, in this light:** the publisher side was healthy because it was; the player was correct because SRS did what it does for an empty source; a restart of the publisher, or a kick, fixed it because the new session reuses the pooled source the players wait on.
 
 - Everything on the publisher side is healthy and the same as for streams that work: its output ffmpeg, its start-up lines, its codec records, its rate in SRS's statistics.
 - The player side is correct as far as the protocol goes: the hook is answered and `Play.Start` is sent.
@@ -75,21 +101,21 @@ What differs is that a full restart gives SRS new stream objects, all created wi
 
 ## Unknowns
 
-- **What state inside SRS this is.** A guess, not tested: the publisher and the players end up attached to different internal source objects for the same stream, so the players wait on a source that never receives data. The SRS source is in `../srs`; it has not been read for this yet, and whether SRS 8.x has fixed it is not checked.
-- **Whether it only affects RTMP publishes.** All three stuck streams here, and the shared encode of 2026-10-25, were RTMP publishes by a local ffmpeg. Pipeline 4's own input, an SRT publish from the relay restarted the same way, was read normally by its ten outputs after every restart (not probed separately in the two test restarts).
-- **Whether it needs a full restart.** 2026-10-25 happened without one, but with several inputs going live within seconds.
-- **Why one stream in ten.** The delay between publish and first probe was 0.4 s once and 5 s once, so that does not decide it, and no other difference between the stuck and the healthy streams was found.
-- Whether the SRS log at `trace` would show it: reloading the log level with SIGHUP did not take effect, and restarting SRS would have ended the state.
+- **How much of the full-restart rate is the slow hook.** The rate in the table follows the hook delay, but Bunryu's actual hook latency during a restart was not measured.
+- **Whether SRT inputs are affected.** The SRT source constructor has the same `stream_die_at_ = 0` and the same cleanup, so the same removal is possible there. All stuck streams seen (the three here and the shared encode of 2026-10-25) were RTMP publishes by a local ffmpeg, and pipeline 4's own SRT input was read normally after every restart.
+- **Whether a full restart is needed.** It is not: the window exists for any new stream. 2026-10-25 happened without one, with several inputs going live within seconds.
+- Whether the SRS log at `trace` would show it: the line `new live source, stream_url=...` and `Live: cleanup die source` would, but reloading the log level with SIGHUP did not take effect and a restart ends the state.
 
 ## Findings and follow-ups
 
 1. **A reproduction and a capture recipe** (done). Restart the three services in the installer's order and probe every loopback stream about 15 s after they publish. To capture before recovering: SRS's `/api/v1/streams` and `/api/v1/clients` for the key, ffmpeg's trace of a play, `tcpdump` on loopback port 21935 filtered to the player's own port (found by the player's PID, not by process name) and on port 8082.
 2. **Disconnecting the stuck publisher from SRS recovers it** (done, twice, by hand; the second time a reader already waiting on the stream recovered by itself). This works the same for a loopback publisher (its retry loop reconnects) and for an external encoder, provided the encoder reconnects by itself; that was not tested here.
-3. **No detection or recovery in Bunryu** (open). The input shows as red, but the red says only that ffprobe failed, and nothing recovers it. The 2026-10-25 note asked to "revisit when the fault happens again and the records show where the bad state is": it is in SRS, and a plain publisher disconnect cures it, so the design held back there (a 20 s gap with no readers) is not needed.
-4. **Read SRS for the cause** (open): the stream-source handling in `../srs` and in 8.x, to confirm or refute the two-source guess.
-5. **Documented** (done): the [known issue](../docs/3-operations/5-known-issues.md#a-stream-can-be-accepted-by-srs-and-still-deliver-nothing-to-readers) now covers both occurrences and the workaround.
-6. **Outside this repository:** an SRS issue, once the cause or a minimal reproduction is clear.
+3. **The cause is in SRS 6.0 and has an upstream fix** (done: found, reproduced, fix tested). The fix is one line per source constructor: `stream_die_at_` starts at the current time (ossrs/srs#4449, commit `a3a2fa5ce`, 7.0.127). Applied to three constructors (live, RTC, SRT) it took the stuck count from 48 of 80 to 0 of 80 in the test above.
+4. **Ship the fix** (open). Options, none done: carry the patch on the `bunryu/6.0` fork branch and release it (the fork's release workflow exists; the pin in `scripts/server-install.sh` and the `Dockerfile` move together); ask upstream to backport #4449 to `6.0release` (a request that cites the table above); or move to a 7.x or 8.x SRS, a larger change that is not assessed here. With the fix a new source is kept for about 132 s (the hub's cleanup delay above, not the 3 s constant), which is why the patched build held at a 4 s hook; a publish that took longer than about two minutes to reach `on_publish` could still lose its source, which is not a realistic case.
+5. **Detection and recovery in Bunryu stay worth building as a second line** (open): the input shows as red, but the red says only that ffprobe failed, and nothing recovers it. The design is in a local planning note and keeps its rule (probe timed out twice with zero bytes while SRS shows the stream receiving, no healthy reader) and its action (disconnect the stuck publisher), now with a known cause. The 2026-10-25 note's concern that a 20 s gap with no readers might be needed is answered: it is not.
+6. **Documented** (done): the [known issue](../docs/3-operations/5-known-issues.md#a-stream-can-be-accepted-by-srs-and-still-deliver-nothing-to-readers) covers both occurrences, the cause and the workaround.
+7. **Outside this repository:** an upstream backport request for 6.0 (see 4).
 
 ## Status
 
-The cause is open. Evidence, reproduction, a recovery by hand and the known-issue entry are done. Nothing in Bunryu detects or recovers this yet. The VM has `3db18d3` and the two commits since (the restart rule for codec-header changes, `0aa07d8`) are not deployed there. The test scripts used were temporary and removed from the VM.
+The cause is established and a fix is tested on a private SRS; it is not shipped. The VM still runs the official `v6.0-r3`, so the fault can recur there after any restart that starts many streams at once, and the workaround in the known-issues page applies. Nothing in Bunryu detects or recovers it yet. The VM has `3db18d3` and not the later commits (the restart rule for codec-header changes, `0aa07d8`). The test scripts used on the VM were temporary and removed.
