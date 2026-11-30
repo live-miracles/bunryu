@@ -116,6 +116,9 @@ and each change is saved at once:
   dialog.
 - **Collapse:** the arrow folds a group; the choice is kept per browser.
 
+A dropdown that lists pipelines (an output's destination pipeline, the Logs events filter) follows
+the sidebar's order, under a heading per group once groups are in use.
+
 ## Copy a configuration to another server
 
 **Settings → Configuration** has two buttons that copy every group, pipeline and output of

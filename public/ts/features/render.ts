@@ -85,6 +85,7 @@ import {
     outputSummaryHtml,
 } from '../core/outputs-filter.js';
 import { srtPassphraseResetBlock } from '../core/pipeline.js';
+import { pipelineSections } from '../core/pipeline-sections.js';
 import { countLabel, searchBoxHtml } from '../core/overview-filter.js';
 import { whilePending, type PendingOutputs } from '../core/pending-outputs.js';
 import { groupProblems, pipelineProblems, tallyStatuses, worstOfTally } from '../core/problems.js';
@@ -517,23 +518,13 @@ function renderPipelineList(): void {
         </li>`;
     };
 
-    // Bucket pipelines by group — groups always render first, in the order
-    // configured in the sidebar, followed by ungrouped pipelines. A pipeline
-    // whose group no longer exists (deleted in another session) falls back to
-    // ungrouped, self-healing the same way a stale layoutOrder id does.
-    const groups = [...(state.config.groups ?? [])].sort((a, b) => a.position - b.position);
-    const groupIds = new Set(groups.map((g) => g.id));
-    const byGroup = new Map<number, PipelineView[]>();
-    const ungrouped: PipelineView[] = [];
-    for (const p of state.pipelines) {
-        if (p.groupId !== null && groupIds.has(p.groupId)) {
-            const list = byGroup.get(p.groupId) ?? [];
-            list.push(p);
-            byGroup.set(p.groupId, list);
-        } else {
-            ungrouped.push(p);
-        }
-    }
+    // Groups always render first, in the order configured in the sidebar, followed by
+    // ungrouped pipelines (a pipeline whose group no longer exists is ungrouped, as a stale
+    // layoutOrder id is dropped).
+    const { groups: sections, ungrouped } = pipelineSections(
+        state.pipelines,
+        state.config.groups ?? [],
+    );
 
     // Marks where groups end and the ungrouped pipelines begin — without it,
     // the first ungrouped row reads as if it might still belong to the group
@@ -543,9 +534,8 @@ function renderPipelineList(): void {
     const groupToUngroupedDivider = '<li class="border-base-content/10 my-1 border-t"></li>';
 
     listEl.innerHTML =
-        groups
-            .map((g) => {
-                const members = byGroup.get(g.id) ?? [];
+        sections
+            .map(({ group: g, pipelines: members }) => {
                 const collapsed = state.collapsedGroupIds.has(g.id);
                 const header = renderGroupHeader(
                     g,

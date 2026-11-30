@@ -345,6 +345,9 @@ only for a new module.
   `core/pipeline.ts` splits shared-encode rows out of `PipelineView.outs` into
   `renditions` and decides which pipeline alerts belong to the input (`INPUT_ALERT_CODES`);
   `features/shared-encodes.ts` renders the Shared encodes card.
+  `core/pipeline-sections.ts` is the sidebar's order (groups by position, pipelines in the dragged order,
+  the ungrouped last), which the sidebar and the pipeline dropdowns (an output's destination pipeline, the
+  Logs events filter) all take from `pipelineSections`.
   `features/pipeline-groups.ts` has the sidebar's add, rename and delete for pipeline groups
   (each saved at once through the bulk groups endpoint; reordering is drag-and-drop in `render.ts`).
   `core/config-payload.ts` and `features/config-copy.ts` are Settings' Copy / Paste configuration

@@ -14,6 +14,7 @@ import {
     formatLocalDateTime,
     formatBytes,
 } from '../core/utils.js';
+import { pipelineSections } from '../core/pipeline-sections.js';
 import { refreshAfterMutation } from './dashboard.js';
 import { refreshKeyVaultStatus } from './key-vault-status.js';
 import { renderSrtPassphraseReset } from './render.js';
@@ -376,9 +377,29 @@ export function syncSrtHostVisibility(): void {
     hostFieldset.classList.toggle('hidden', modeEl.value === 'listener');
 }
 
+// The options of a dropdown that lists pipelines, in the sidebar's order. Once any group has
+// a pipeline in it they sit under a heading per group, the ones in no group last under "No
+// Group"; with no groups in use the list stays flat.
+export function pipelineOptionsHtml<T extends { groupId: number | null }>(
+    pipelines: readonly T[],
+    optionHtml: (pipeline: T) => string,
+): string {
+    const { groups, ungrouped } = pipelineSections(pipelines, state.config.groups ?? []);
+    const filled = groups.filter((section) => section.pipelines.length > 0);
+    if (filled.length === 0) return ungrouped.map(optionHtml).join('');
+    const section = (label: string, list: readonly T[]) =>
+        list.length === 0
+            ? ''
+            : `<optgroup label="${escapeHtml(label)}">${list.map(optionHtml).join('')}</optgroup>`;
+    return (
+        filled.map((s) => section(s.group.name, s.pipelines)).join('') +
+        section('No Group', ungrouped)
+    );
+}
+
 function restreamPipelineOpts(selectedId: string): string {
     const ownPipelineId = (document.getElementById('out-pipe-id-input') as HTMLInputElement).value;
-    const pipelines = restreamChoices(state.config.pipelines ?? [], ownPipelineId);
+    const pipelines = restreamChoices(state.pipelines, ownPipelineId);
     if (!pipelines.length) return '<option value="" disabled>No other pipelines</option>';
     // The placeholder stays selected when the saved destination is a pipeline that is not
     // offered (a loop saved earlier), so the form does not show another pipeline instead.
@@ -386,12 +407,11 @@ function restreamPipelineOpts(selectedId: string): string {
     const header = `<option value="" disabled${known ? '' : ' selected'}>Pipeline</option>`;
     return (
         header +
-        pipelines
-            .map(
-                (p) =>
-                    `<option value="${escapeHtml(String(p.id))}"${String(p.id) === selectedId ? ' selected' : ''}>${escapeHtml(p.name)}</option>`,
-            )
-            .join('')
+        pipelineOptionsHtml(
+            pipelines,
+            (p) =>
+                `<option value="${escapeHtml(String(p.id))}"${String(p.id) === selectedId ? ' selected' : ''}>${escapeHtml(p.name)}</option>`,
+        )
     );
 }
 
@@ -1060,12 +1080,11 @@ function eventsSectionHtml(): string {
     if (recentEvents === null) {
         return `${head}<p class="text-sm text-muted mb-4">Could not load the events.</p>`;
     }
-    const pipelineOptions = state.pipelines
-        .map(
-            (p) =>
-                `<option value="p:${escapeHtml(p.id)}"${eventsFilter === `p:${p.id}` ? ' selected' : ''}>${escapeHtml(p.name)}</option>`,
-        )
-        .join('');
+    const pipelineOptions = pipelineOptionsHtml(
+        state.pipelines,
+        (p) =>
+            `<option value="p:${escapeHtml(p.id)}"${eventsFilter === `p:${p.id}` ? ' selected' : ''}>${escapeHtml(p.name)}</option>`,
+    );
     if (
         eventsFilter.startsWith('p:') &&
         !state.pipelines.some((p) => `p:${p.id}` === eventsFilter)

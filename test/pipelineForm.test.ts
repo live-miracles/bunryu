@@ -214,4 +214,63 @@ describe('the Add Pipeline form', () => {
         assert.equal(requests[0].url, '/api/pipelines/7');
         assert.equal(modalClosed, 1);
     });
+
+    describe('pipeline dropdowns follow the sidebar', () => {
+        const views = () =>
+            [
+                { id: '1', name: 'Spare', groupId: null },
+                { id: '2', name: 'Hall', groupId: 6 },
+                { id: '3', name: 'Stage', groupId: 5 },
+                { id: '4', name: 'Aisle', groupId: 6 },
+            ] as unknown as import('../public/ts/types').PipelineView[];
+        const labels = (html: string) =>
+            [...html.matchAll(/<optgroup label="([^"]*)"|>([^<]+)<\/option>/g)].map(
+                (m) => m[1] ?? m[2],
+            );
+        const render = () =>
+            editor().pipelineOptionsHtml(
+                views(),
+                (p) => `<option value="${p.id}">${p.name}</option>`,
+            );
+
+        test('under a heading per group in group order, pipelines in their order, the ungrouped last', () => {
+            const { state } =
+                require('../public/ts/core/state') as typeof import('../public/ts/core/state');
+            state.config.groups = [
+                { id: 6, name: 'Backup', position: 0 },
+                { id: 5, name: 'Main', position: 1 },
+            ];
+
+            assert.deepEqual(labels(render()), [
+                'Backup',
+                'Hall',
+                'Aisle',
+                'Main',
+                'Stage',
+                'No Group',
+                'Spare',
+            ]);
+        });
+
+        test('a group with no pipelines gets no heading', () => {
+            const { state } =
+                require('../public/ts/core/state') as typeof import('../public/ts/core/state');
+            state.config.groups = [
+                { id: 7, name: 'Empty', position: 0 },
+                { id: 5, name: 'Main', position: 1 },
+            ];
+
+            assert.ok(!labels(render()).includes('Empty'));
+        });
+
+        test('with no groups in use the list stays flat, in the order given', () => {
+            const { state } =
+                require('../public/ts/core/state') as typeof import('../public/ts/core/state');
+            state.config.groups = [];
+
+            const html = render();
+            assert.doesNotMatch(html, /optgroup/);
+            assert.deepEqual(labels(html), ['Spare', 'Hall', 'Stage', 'Aisle']);
+        });
+    });
 });
