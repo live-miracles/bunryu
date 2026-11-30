@@ -261,7 +261,7 @@ only for a new module.
     - `utils/streamServing.ts` finds a stream SRS receives but serves to no reader (each
       reader's `send_bytes` in SRS's clients list, readers of this publisher session only),
       for every input and shared encode, and decides when the poll reconnects its publisher
-      (`SrsApi.kick`; RTMP only, once per 10 min, 3 in a row), with the alert's wording.
+      (`SrsApi.kick`; once per 10 min, 3 in a row), with the alert's wording.
     - `utils/alertHold.ts` keeps each SRT interval alert in the payload for 30 s, so the status
       it sets stays on screen.
     - `healthDiagnostics.ts` trims each pipeline's health for the per-minute snapshot event.

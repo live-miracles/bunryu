@@ -420,15 +420,14 @@ not served:
 
 - on an input, a `stream-not-served` error alert, which turns the input red;
 - the publisher's SRS connection is ended (`DELETE /api/v1/clients/<id>`), so it publishes
-  again: an encoder or an output reconnects by itself, and a shared encode's FFmpeg exits
-  and is restarted with its outputs;
+  again: an RTMP encoder or an output reconnects by itself, the relay publishes an SRT input
+  again, and a shared encode's FFmpeg exits and is restarted with its outputs;
 - a `stream-not-served` diagnostics event with the starved readers and the result, and a
   `stream_not_served` pipeline-log line.
 
 Bounds: at most one reconnect per stream every 10 minutes, and at most 3 in a row for
 publisher sessions that were stuck again; the count starts over once a reader is fed or a
-session ends without being stuck. Only RTMP publishers are reconnected: an SRT one gets the
-alert and a logged "not reconnected". Nothing is done while SRS's clients list cannot be
+session ends without being stuck. Nothing is done while SRS's clients list cannot be
 read. Detection takes about 15-20 s with outputs, about a minute with only the input probe.
 Why: [the design decision](../4-reference/3-design-decisions.md#a-stream-srs-receives-but-does-not-serve-is-found-from-srss-byte-counts-and-its-publisher-reconnected).
 

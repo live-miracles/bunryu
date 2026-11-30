@@ -86,7 +86,7 @@ describe('servingSample', () => {
 describe('stream serving tracker', () => {
     const MIN = 60_000;
 
-    test('two distinct starved readers flag it and reconnect an RTMP publisher once', () => {
+    test('two distinct starved readers flag it and reconnect the publisher once', () => {
         const tracker = createStreamServingTracker();
         assert.equal(tracker.observe('p11', stream(), [publisher(), reader('r1')], 0), null);
         assert.equal(
@@ -137,12 +137,12 @@ describe('stream serving tracker', () => {
         assert.equal(tracker.observe('p', undefined, [], 5000), null);
     });
 
-    test('an SRT publisher is flagged but never reconnected', () => {
+    test('an SRT publisher is reconnected like an RTMP one', () => {
         const tracker = createStreamServingTracker();
         const clients = [publisher({ type: 'srt-publish' }), reader('r1'), reader('r2')];
         const found = tracker.observe('p', stream(), clients, 0);
-        assert.equal(found?.action, 'srt');
-        assert.equal(found?.kicksInARow, 0);
+        assert.equal(found?.action, 'kick');
+        assert.equal(found?.kicksInARow, 1);
     });
 
     test('reconnects at most once per interval and stops after a streak that did not help', () => {

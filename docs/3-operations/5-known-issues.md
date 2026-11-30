@@ -62,12 +62,12 @@ nothing. The publisher itself is healthy. Seen twice:
   publishers alone were restarted.
 
 Bunryu now [finds it and reconnects the publisher](4-reliability.md#streams-srs-receives-but-does-not-serve):
-the input shows a `stream-not-served` alert, and an RTMP publisher (an encoder, an
-output feeding the input, a shared encode) is disconnected so that it publishes again.
+the input shows a `stream-not-served` alert, and its publisher (an RTMP encoder, the relay's
+publish of an SRT input, an output feeding the input, a shared encode) is disconnected so
+that it publishes again.
 Disconnecting the stuck publisher cleared it within 5 s in a test, and readers waiting
 on the stream were then served without a restart. Workaround when that does not happen
-(an SRT publisher, an encoder that does not reconnect by itself, or 3 reconnects that did
-not help): restart the encoder, or the output that feeds the input; for a shared
+(an encoder that does not reconnect by itself, or 3 reconnects that did not help): restart the encoder, or the output that feeds the input; for a shared
 encode, stop every output of the pipeline, wait about 20 s until the encode stops, then
 start them again. The cause is a bug in SRS 6.0:
 a new stream's source can be removed from SRS's pool by its cleanup timer before

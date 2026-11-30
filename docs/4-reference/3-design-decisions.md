@@ -715,8 +715,8 @@ shared encode's internal stream against SRS's clients list (`utils/streamServing
 reader that joined during the current publisher session, is at least 10 s old and has been
 sent under 64 KB is starved. Two different starved readers, none fed, and a publisher
 sending at least 100 kbps make the stream not served: an input gets a `stream-not-served`
-error alert, and an RTMP publisher is disconnected through SRS's API so that it publishes
-again. At most one reconnect per stream per 10 minutes, at most 3 in a row for sessions
+error alert, and the publisher (RTMP or SRT) is disconnected through SRS's API so that it
+publishes again. At most one reconnect per stream per 10 minutes, at most 3 in a row for sessions
 stuck again. SRS 6.0 is not patched.
 
 **The fault:** SRS 6.0 creates a source with `stream_die_at_ = 0`, so its 3 s cleanup tick
@@ -746,9 +746,17 @@ restart (readers waiting on the stream were served by the next session: 4,438 by
 with its outputs. The output start path and readiness gate are unchanged: a gate on the
 shared encode was considered and left out, as it adds a state to the start path.
 
-**Why RTMP only:** the fault was never seen on an SRT publish, and disconnecting the relay's
-publish of a bonded input was not tested. An SRT stream gets the alert and a logged "not
-reconnected".
+**Why RTMP and SRT alike:** the first version reconnected RTMP publishers only, because the
+fault had been seen only there. On the production VM, with the `on_publish` hook slowed to
+2.5 s (`tc netem` on loopback port 8082), the SRT input of a pipeline (the relay's publish
+into SRS, with a bonded encoder behind it) was stuck after 3 of 3 full restarts: SRS listed
+it as publishing at 12 Mbps and sent its ten readers nothing. Detection fired about 25 s
+after the publisher went live. The outputs' stall watchdog then restarted every output twice
+and the stream stayed stuck for the whole 200 s, with every Track input fed by it down.
+Disconnecting that publisher through SRS's API cured it in about 5 s: the relay published
+again, the waiting readers were served, and all 12 streams were up after 40 s. Without the
+delay, 8 further full restarts (hook round trip 1-2 ms, 15 ms at most) stuck nothing, so
+the SRT case is the same race and only the window differs. No separate rule for SRT.
 
 **Why not patch SRS:** a fork release to carry a three-line fix, against an upgrade that
 brings it. The check is generic (any SRS fault where a publisher and its players end up
@@ -756,9 +764,8 @@ apart looks the same), reads data the poll already fetches, and stays silent onc
 fixed.
 
 **Revisit when:** SRS is upgraded to 7.0.127 or later (keep it if it never fires and costs
-nothing, remove it if it gets in the way); or it fires on an SRT stream (test the relay's
-reconnect, then allow it); or it reconnects a stream that was being served (raise the age or
-the byte threshold).
+nothing, remove it if it gets in the way); or it reconnects a stream that was being served
+(raise the age or the byte threshold).
 
 ### A repeated crash is one History record, and recovery is a field on it
 

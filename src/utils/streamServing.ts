@@ -29,10 +29,6 @@ export const STARVED_READERS_TO_FLAG = 2;
 export const KICK_INTERVAL_MS = 10 * 60_000;
 export const MAX_KICKS_IN_A_ROW = 3;
 
-// SRS's names for an RTMP publisher (srs_client_type_string). Only these are reconnected:
-// the fault was never seen on SRT, and reconnecting the relay's publish is untested.
-const RTMP_PUBLISHER_TYPES = new Set(['fmle-publish', 'flash-publish', 'haivision-publish']);
-
 export interface StarvedReader {
     id: string;
     type: string | null;
@@ -80,9 +76,10 @@ export interface NotServed {
 }
 
 // What to do about a stream that is not served this poll.
-// kick: reconnect the publisher now. srt: not an RTMP publisher, alert only. wait: the last
-// reconnect was less than KICK_INTERVAL_MS ago. limit: MAX_KICKS_IN_A_ROW did not help.
-export type ServingAction = 'kick' | 'srt' | 'wait' | 'limit';
+// kick: reconnect the publisher now (RTMP or SRT: the fault hits both, and a disconnect cures
+// both). wait: the last reconnect was less than KICK_INTERVAL_MS ago. limit:
+// MAX_KICKS_IN_A_ROW did not help.
+export type ServingAction = 'kick' | 'wait' | 'limit';
 
 export interface ServingFinding {
     notServed: NotServed;
@@ -177,9 +174,7 @@ export function createStreamServingTracker(): StreamServingTracker {
             // A reconnect that did not take (the publisher is still the same one) is tried again
             // after the interval, and counts towards the limit.
             let action: ServingAction;
-            if (!RTMP_PUBLISHER_TYPES.has(session.notServed.publisherType ?? '')) {
-                action = 'srt';
-            } else if (state.kicksInARow >= MAX_KICKS_IN_A_ROW) {
+            if (state.kicksInARow >= MAX_KICKS_IN_A_ROW) {
                 action = 'limit';
             } else if (state.lastKickAt !== null && now - state.lastKickAt < KICK_INTERVAL_MS) {
                 action = 'wait';
@@ -223,8 +218,6 @@ export function notServedAlertMessage(finding: ServingFinding): string {
             return `${what} Its publisher is being reconnected.`;
         case 'limit':
             return `${what} Reconnecting its publisher ${MAX_KICKS_IN_A_ROW} times did not help: restart the encoder or the output that feeds it.`;
-        case 'srt':
-            return `${what} Restart the encoder: an SRT publisher is not reconnected automatically.`;
     }
 }
 
@@ -245,7 +238,5 @@ export function notServedLogLine(
             return `${what}; its publisher was reconnected less than ${KICK_INTERVAL_MS / 60_000} minutes ago, waiting before the next try`;
         case 'limit':
             return `${what}; reconnecting its publisher ${MAX_KICKS_IN_A_ROW} times in a row did not help, not trying again`;
-        case 'srt':
-            return `${what}; an SRT publisher is not reconnected automatically`;
     }
 }
