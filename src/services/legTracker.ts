@@ -1,6 +1,7 @@
 import type { SrtRelayInputStatus, SrtRelayLegState } from './srtRelay.js';
 import type { DiagnosticsLogger } from '../utils/diagnostics.js';
 import { writePipelineLog } from '../utils/pipelineLog.js';
+import { createPipelineMaps } from '../utils/pipelineMaps.js';
 import {
     allowLegLogLine,
     createLegLogState,
@@ -91,25 +92,29 @@ const GROUP_GROWTH_HOLD_MS = 15_000;
 
 export function createLegTracker(options: LegTrackerOptions) {
     const { historyMaxSamples, pollIntervalMs, healthWindowMs, diagnostics } = options;
-    const samples = new Map<number, Map<string, LegSample>>();
-    const history = new Map<number, Map<string, LegHistorySeries>>();
+    // Every per-pipeline map comes from here, so keepOnly forgets a deleted pipeline in all.
+    const pipelineMaps = createPipelineMaps();
+    const samples = pipelineMaps.map<Map<string, LegSample>>();
+    const history = pipelineMaps.map<Map<string, LegHistorySeries>>();
     // The relay drops a failed leg from its legs[] instead of reporting it broken,
     // so a lost leg shows only as a smaller count than the group has had. Keyed by
     // pipeline; reset when the input goes away or the group has no legs left. `count` is the
     // leg count of the last poll and `countSinceMs` when it last changed.
-    const groups = new Map<
-        number,
-        { expected: number; shortSinceMs: number | null; count: number; countSinceMs: number }
-    >();
+    const groups = pipelineMaps.map<{
+        expected: number;
+        shortSinceMs: number | null;
+        count: number;
+        countSinceMs: number;
+    }>();
     // Which legs (ip:port) a bonded input had at the last poll, for the pipeline log and
     // the diagnostics. Keyed by pipeline; reset when the input goes away. See utils/legLog.ts.
-    const logs = new Map<number, LegLogState>();
+    const logs = pipelineMaps.map<LegLogState>();
     // The health of each link as last logged (a link turning degraded or failing, and
     // recovering), with its own line budget. Keyed by pipeline, then `ip:port`.
-    const healthLogs = new Map<
-        number,
-        { limiter: LegLogState; legs: Map<string, LegHealthLogged> }
-    >();
+    const healthLogs = pipelineMaps.map<{
+        limiter: LegLogState;
+        legs: Map<string, LegHealthLogged>;
+    }>();
 
     const appendLine = (pipelineId: number, event: string, message: string): void => {
         writePipelineLog(pipelineId, event, message, () =>
@@ -407,16 +412,7 @@ export function createLegTracker(options: LegTrackerOptions) {
         },
 
         // Forget the pipelines that no longer exist.
-        keepOnly(activePipelineIds: Set<number>): void {
-            for (const map of [samples, history, groups, logs, healthLogs] as Map<
-                number,
-                unknown
-            >[]) {
-                for (const pipelineId of map.keys()) {
-                    if (!activePipelineIds.has(pipelineId)) map.delete(pipelineId);
-                }
-            }
-        },
+        keepOnly: pipelineMaps.keepOnly,
     };
 }
 

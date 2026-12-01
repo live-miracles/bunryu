@@ -1,4 +1,5 @@
 import { rtmpPullUrl, srtPullUrl } from '../utils/srs.js';
+import { createPipelineMaps } from '../utils/pipelineMaps.js';
 
 export type InputProtocol = 'srt' | 'rtmp';
 
@@ -26,9 +27,11 @@ export function inputPullUrl(streamKey: string, protocol: InputProtocol | null):
 
 export function createInputState(): InputState {
     let srsReachable = false;
-    const liveInputs = new Map<number, boolean>();
-    const inputProtocols = new Map<number, InputProtocol>();
-    const inputResolutions = new Map<number, { width: number; height: number }>();
+    // Every per-pipeline map comes from here, so keepOnly forgets a deleted pipeline in all.
+    const pipelineMaps = createPipelineMaps();
+    const liveInputs = pipelineMaps.map<boolean>();
+    const inputProtocols = pipelineMaps.map<InputProtocol>();
+    const inputResolutions = pipelineMaps.map<{ width: number; height: number }>();
 
     return {
         setSrsReachable(reachable: boolean): void {
@@ -58,16 +61,7 @@ export function createInputState(): InputState {
             inputResolutions.delete(pipelineId);
         },
 
-        keepOnly(activePipelineIds: Set<number>): void {
-            for (const map of [liveInputs, inputProtocols, inputResolutions] as Map<
-                number,
-                unknown
-            >[]) {
-                for (const pipelineId of map.keys()) {
-                    if (!activePipelineIds.has(pipelineId)) map.delete(pipelineId);
-                }
-            }
-        },
+        keepOnly: pipelineMaps.keepOnly,
 
         isLive(pipelineId: number): boolean {
             return liveInputs.get(pipelineId) ?? false;
