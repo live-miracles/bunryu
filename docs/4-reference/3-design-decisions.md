@@ -1458,9 +1458,7 @@ costing CPU, SRT to RTMP with copy audio). It does not tint the card, colour the
 (which stays the server's verdict) or count in the pipeline list, the Overview, the Status view
 or Problems. An operator may mean them (the same destination on two pipelines is a primary and
 its backup), and amber on every other view for something intended would teach people to ignore
-amber, the reason Key Vault leaves advice out. (Earlier the lines were split into mistakes and
-tips, and the mistakes counted as warnings in every list, the pipeline list's badge and the
-Status view's "to fix"; November 2026 that was cut to one kind, on the card only.) The dashboard repeats three values for display: the input alert codes, the
+amber, the reason Key Vault leaves advice out. The dashboard repeats three values for display: the input alert codes, the
 200 kb/s floor and the 30 s warm-up for SRS's zero bitrate; `test/statusConstants.test.ts` pins
 them to the server's.
 
@@ -1524,34 +1522,24 @@ carries each output's shared encode.
 
 **Decision (October 2026):** `public/input.css` defines the dashboard's tokens and the few
 components it uses (buttons, badges, fields, dialogs, tabs, tables, the pipeline list,
-banners) on top of Tailwind's utilities. daisyUI is removed. The look follows Linear: a
-near-black canvas with charcoal panels (white on white by day), hairline borders instead
-of shadows, 8px controls and 12px panels, one lavender accent, dense 14px type. Colour is
-for status: green, amber and red mean status and nothing else, and warnings and
-destructive buttons are tinted, not solid. The Japanese motif stays, quietly and only where
-no data is read: layered swells along the bottom of the login page, an SVG mask filled with the
-accent, static (no animation cost on a dashboard open for hours), so one file serves both themes.
-They are plain curves on purpose. Realistic Hokusai waves were tried and dropped: waves drawn in
-SVG or canvas code looked like clip art however much they were tuned, a scan of Hokusai's own prints
-was too recognisable (The Great Wave) or too photographic (the Feminine Wave), and a generated
-image with its background keyed out was too detailed for a page that should stay quiet. The navbar carries the Bunryu logo instead of a wave pattern. The panels and tables are flat. Each token is a
-`light-dark()` pair, so there is no second copy of the palette. The dashboard opens dark the
-first time, whatever the system prefers; the
-navbar's sun/moon toggle pins the other theme per browser (`features/theme.ts`).
-Status dots, split dots and card tints use brighter `--dot-*` tokens than the status text
-colours (an amber that reads as text on white is brown as a dot), and the charts resolve
-`--chart-*` through the browser because a canvas cannot read `var()` or `light-dark()`.
+banners) on top of Tailwind's utilities. daisyUI is removed. Colour is for status: green,
+amber and red mean status and nothing else, so a problem stands out on a console read for
+hours. Each token is a `light-dark()` pair, so there is no second copy of the palette. The
+dashboard opens dark the first time, whatever the system prefers; the navbar's sun/moon
+toggle pins the other theme per browser (`features/theme.ts`). Status dots, split dots and
+card tints use brighter `--dot-*` tokens than the status text colours (an amber that reads as
+text on white is brown as a dot), and the charts resolve `--chart-*` through the browser
+because a canvas cannot read `var()` or `light-dark()`. The Japanese motif is kept only where
+no data is read, the login page's layered swells: a static SVG mask in the accent, so no
+animation cost on a dashboard open for hours. Glows and patterns behind the data were tried
+and competed with it.
 
 **Why:** daisyUI's `dim` theme was one dark look with its own radii and colours, and the
 dashboard overrode it in about 190 lines (menu wrapping, table header and tab contrast, the
 wave background). The markup uses only a dozen of its components, so owning them is less
-CSS than overriding the rest. Linear's restraint suits a console read for hours: nothing
-but a status dot or badge has colour, so a problem stands out. Earlier versions (Apple's
-type and radii, then Hokusai glows and patterns behind every panel) were tried and dropped:
-the glows and waves behind the data competed with it. The class names the markup
-already uses (`btn`, `badge`, `modal`, `select`, `fieldset`, and the `base-*`, `success`,
-`warning`, `error` colours) are kept and mapped onto the tokens, so the redesign did not
-have to touch the rendering code.
+CSS than overriding the rest. The class names the markup already uses (`btn`, `badge`,
+`modal`, `select`, `fieldset`, and the `base-*`, `success`, `warning`, `error` colours) are
+kept and mapped onto the tokens, so the redesign did not have to touch the rendering code.
 
 **Revisit when:** a component the dashboard needs is not in `input.css` (a dropdown or a
 date picker); write it there rather than bringing the library back.
