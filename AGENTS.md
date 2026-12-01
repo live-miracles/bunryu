@@ -292,7 +292,7 @@ only for a new module.
   publishes, cross-protocol refusals, shared-encode reconcile errors); `utils/pipelineLog.ts`
   writes a pipeline log line without letting a failure break the caller, and reports the
   failures to the journal through it.
-- `src/api/*` - REST routes; `errors.ts` is the JSON error handler (also on the hook app). `securityHeaders.ts` has the
+- `src/api/*` - REST routes (`utils/parseId.ts` reads the numeric ids in their paths); `errors.ts` is the JSON error handler (also on the hook app). `securityHeaders.ts` has the
   response headers on every dashboard answer and the refusal of cross-site writes. `events.ts`
   serves the Logs page's Events table, which `utils/activityFeed.ts` merges on request from the
   pipeline log lines, each output's History and the Server events. `srs.ts` has the SRS `on_publish`/`on_play` hooks

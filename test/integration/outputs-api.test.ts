@@ -136,6 +136,14 @@ describe('Outputs API integration', () => {
                 url: 'rtmp://x',
             });
             assert.equal(res.status, 400);
+            // A real id with junk after it is not that pipeline.
+            const p = harness.db.createPipeline();
+            const junk = await harness.request('POST', `/api/pipelines/${p.id}x/outputs`, {
+                name: 'X',
+                url: 'rtmp://x',
+            });
+            assert.equal(junk.status, 400);
+            assert.equal(harness.db.listOutputsForPipeline(p.id).length, 0);
         });
 
         test('rejects a missing name', async () => {

@@ -4,6 +4,7 @@ import { requireAuth } from './auth.js';
 import { MAX_AUDIO_TRACKS } from '../utils/inputLimits.js';
 import type { PreviewService } from '../services/preview.js';
 import { PipelineNotFoundError } from '../utils/pipelineNotFoundError.js';
+import { parseId } from '../utils/parseId.js';
 
 function isValidTrackCount(value: unknown): boolean {
     return (
@@ -16,8 +17,8 @@ function isValidTrackCount(value: unknown): boolean {
 
 export function registerPreviewApi(app: Express, previewService: PreviewService): void {
     app.post('/api/pipelines/:id/preview/start', async (req, res) => {
-        const id = parseInt(req.params.id);
-        if (isNaN(id)) return res.status(400).json({ error: 'invalid id' });
+        const id = parseId(req.params.id);
+        if (id === null) return res.status(400).json({ error: 'invalid id' });
 
         const rawCount = req.body?.audioTrackCount;
         if (rawCount !== undefined && !isValidTrackCount(rawCount)) {
@@ -43,14 +44,14 @@ export function registerPreviewApi(app: Express, previewService: PreviewService)
     // active=false when the preview no longer exists (reaped or crashed) so the
     // client can tear its player down.
     app.post('/api/pipelines/:id/preview/keepalive', (req, res) => {
-        const id = parseInt(req.params.id);
-        if (isNaN(id)) return res.status(400).json({ error: 'invalid id' });
+        const id = parseId(req.params.id);
+        if (id === null) return res.status(400).json({ error: 'invalid id' });
         return res.json({ active: previewService.keepalive(id) });
     });
 
     app.post('/api/pipelines/:id/preview/stop', (req, res) => {
-        const id = parseInt(req.params.id);
-        if (isNaN(id)) return res.status(400).json({ error: 'invalid id' });
+        const id = parseId(req.params.id);
+        if (id === null) return res.status(400).json({ error: 'invalid id' });
         previewService.stop(id);
         return res.json({ ok: true });
     });
@@ -64,8 +65,8 @@ export function registerHlsRoute(app: Express, previewService: PreviewService): 
         '/hls',
         requireAuth,
         (req, res, next) => {
-            const pipelineId = parseInt(req.path.split('/')[1] ?? '', 10);
-            if (Number.isInteger(pipelineId)) previewService.keepalive(pipelineId);
+            const pipelineId = parseId(req.path.split('/')[1]);
+            if (pipelineId !== null) previewService.keepalive(pipelineId);
             // Live HLS must never be cached by browsers or intermediaries; a stale
             // manifest is enough to make playback freeze on every refresh and then
             // fall out of the live window entirely.

@@ -6,6 +6,7 @@ import type { PreviewService } from '../services/preview.js';
 import type { SrtRelayService } from '../services/srtRelay.js';
 import { splitOutputs } from '../utils/renditions.js';
 import { createRestreamLoopChecker } from '../utils/restreamLoop.js';
+import { parseId } from '../utils/parseId.js';
 
 export function registerPipelineApi(
     app: Express,
@@ -47,8 +48,8 @@ export function registerPipelineApi(
     });
 
     app.get('/api/pipelines/:id', (req, res) => {
-        const id = parseInt(req.params.id);
-        if (isNaN(id)) return res.status(400).json({ error: 'invalid id' });
+        const id = parseId(req.params.id);
+        if (id === null) return res.status(400).json({ error: 'invalid id' });
         const pipeline = db.getPipeline(id);
         if (!pipeline) return res.status(404).json({ error: 'Pipeline not found' });
         const streamId = `#!::r=live/${pipeline.streamKey},m=publish`;
@@ -60,8 +61,8 @@ export function registerPipelineApi(
     });
 
     app.post('/api/pipelines/:id', async (req, res) => {
-        const id = parseInt(req.params.id);
-        if (isNaN(id)) return res.status(400).json({ error: 'invalid id' });
+        const id = parseId(req.params.id);
+        if (id === null) return res.status(400).json({ error: 'invalid id' });
         const existing = db.getPipeline(id);
         if (!existing) return res.status(404).json({ error: 'Pipeline not found' });
 
@@ -175,8 +176,8 @@ export function registerPipelineApi(
     }
 
     app.delete('/api/pipelines/:id', async (req, res) => {
-        const id = parseInt(req.params.id);
-        if (isNaN(id)) return res.status(400).json({ error: 'invalid id' });
+        const id = parseId(req.params.id);
+        if (id === null) return res.status(400).json({ error: 'invalid id' });
         if (!db.getPipeline(id)) return res.status(404).json({ error: 'Pipeline not found' });
 
         const failure = await removePipeline(id);
@@ -188,8 +189,8 @@ export function registerPipelineApi(
     // if any has an output that is not stopped, nothing is deleted and the answer names them
     // (stop the outputs or move the pipelines to another group first).
     app.delete('/api/settings/pipeline-groups/:id', async (req, res) => {
-        const id = parseInt(req.params.id);
-        if (isNaN(id)) return res.status(400).json({ error: 'invalid id' });
+        const id = parseId(req.params.id);
+        if (id === null) return res.status(400).json({ error: 'invalid id' });
         const group = db.listPipelineGroups().find((g) => g.id === id);
         if (!group) return res.status(404).json({ error: 'Group not found' });
 
@@ -223,8 +224,8 @@ export function registerPipelineApi(
     });
 
     app.get('/api/pipelines/:id/logs', (req, res) => {
-        const id = parseInt(req.params.id);
-        if (isNaN(id)) return res.status(400).json({ error: 'invalid id' });
+        const id = parseId(req.params.id);
+        if (id === null) return res.status(400).json({ error: 'invalid id' });
         if (!db.getPipeline(id)) return res.status(404).json({ error: 'Pipeline not found' });
         return res.json(db.getPipelineLogs(id));
     });

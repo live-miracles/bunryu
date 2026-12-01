@@ -7,6 +7,7 @@ import { cyan } from '../utils/ansiColor.js';
 import { checkOutputDestination, isInternalAppDestination } from '../utils/destination.js';
 import { isRenditionOutput, splitOutputs } from '../utils/renditions.js';
 import { parseName, parseWatchUrl } from '../utils/inputLimits.js';
+import { parseId } from '../utils/parseId.js';
 
 // Validate an output's destination from the request body. It needs a valid URL
 // and audio track selection; multiple tracks are only valid for an SRT
@@ -81,8 +82,8 @@ export function registerOutputApi(app: Express, db: Db, outputService: OutputSer
         output.desiredState !== 'stopped' || outputService.getStats(output.id).status === 'running';
 
     app.post('/api/pipelines/:pipelineId/outputs', async (req, res) => {
-        const pipelineId = parseInt(req.params.pipelineId);
-        if (isNaN(pipelineId)) return res.status(400).json({ error: 'invalid pipelineId' });
+        const pipelineId = parseId(req.params.pipelineId);
+        if (pipelineId === null) return res.status(400).json({ error: 'invalid pipelineId' });
         if (!db.getPipeline(pipelineId))
             return res.status(404).json({ error: 'Pipeline not found' });
 
@@ -103,8 +104,8 @@ export function registerOutputApi(app: Express, db: Db, outputService: OutputSer
     });
 
     app.post('/api/pipelines/:pipelineId/outputs/bulk', async (req, res) => {
-        const pipelineId = parseInt(req.params.pipelineId);
-        if (isNaN(pipelineId)) return res.status(400).json({ error: 'invalid pipelineId' });
+        const pipelineId = parseId(req.params.pipelineId);
+        if (pipelineId === null) return res.status(400).json({ error: 'invalid pipelineId' });
         if (!db.getPipeline(pipelineId))
             return res.status(404).json({ error: 'Pipeline not found' });
 
@@ -145,8 +146,8 @@ export function registerOutputApi(app: Express, db: Db, outputService: OutputSer
     });
 
     app.post('/api/pipelines/:pipelineId/outputs/start-all', (req, res) => {
-        const pipelineId = parseInt(req.params.pipelineId);
-        if (isNaN(pipelineId)) return res.status(400).json({ error: 'invalid pipelineId' });
+        const pipelineId = parseId(req.params.pipelineId);
+        if (pipelineId === null) return res.status(400).json({ error: 'invalid pipelineId' });
         if (!db.getPipeline(pipelineId))
             return res.status(404).json({ error: 'Pipeline not found' });
 
@@ -161,8 +162,8 @@ export function registerOutputApi(app: Express, db: Db, outputService: OutputSer
     });
 
     app.post('/api/pipelines/:pipelineId/outputs/stop-all', (req, res) => {
-        const pipelineId = parseInt(req.params.pipelineId);
-        if (isNaN(pipelineId)) return res.status(400).json({ error: 'invalid pipelineId' });
+        const pipelineId = parseId(req.params.pipelineId);
+        if (pipelineId === null) return res.status(400).json({ error: 'invalid pipelineId' });
         if (!db.getPipeline(pipelineId))
             return res.status(404).json({ error: 'Pipeline not found' });
 
@@ -179,7 +180,7 @@ export function registerOutputApi(app: Express, db: Db, outputService: OutputSer
     app.post('/api/pipelines/:pipelineId/outputs/:outId', async (req, res) => {
         const { pipelineId, outId } = req.params;
         const output = db.getOutput(outId);
-        if (!output || output.pipelineId !== parseInt(pipelineId)) {
+        if (!output || output.pipelineId !== parseId(pipelineId)) {
             return res.status(404).json({ error: 'Output not found' });
         }
         if (isRenditionOutput(output)) return res.status(409).json(MANAGED_ERROR);
@@ -238,8 +239,8 @@ export function registerOutputApi(app: Express, db: Db, outputService: OutputSer
     });
 
     app.delete('/api/pipelines/:pipelineId/outputs', async (req, res) => {
-        const pipelineId = parseInt(req.params.pipelineId);
-        if (isNaN(pipelineId)) return res.status(400).json({ error: 'invalid pipelineId' });
+        const pipelineId = parseId(req.params.pipelineId);
+        if (pipelineId === null) return res.status(400).json({ error: 'invalid pipelineId' });
         if (!db.getPipeline(pipelineId))
             return res.status(404).json({ error: 'Pipeline not found' });
 
@@ -263,7 +264,7 @@ export function registerOutputApi(app: Express, db: Db, outputService: OutputSer
     app.delete('/api/pipelines/:pipelineId/outputs/:outId', async (req, res) => {
         const { pipelineId, outId } = req.params;
         const output = db.getOutput(outId);
-        if (!output || output.pipelineId !== parseInt(pipelineId)) {
+        if (!output || output.pipelineId !== parseId(pipelineId)) {
             return res.status(404).json({ error: 'Output not found' });
         }
         if (isRenditionOutput(output)) return res.status(409).json(MANAGED_ERROR);
@@ -277,7 +278,7 @@ export function registerOutputApi(app: Express, db: Db, outputService: OutputSer
     app.get('/api/pipelines/:pipelineId/outputs/:outId/errors', (req, res) => {
         const { pipelineId, outId } = req.params;
         const output = db.getOutput(outId);
-        if (!output || output.pipelineId !== parseInt(pipelineId)) {
+        if (!output || output.pipelineId !== parseId(pipelineId)) {
             return res.status(404).json({ error: 'Output not found' });
         }
 
@@ -287,7 +288,7 @@ export function registerOutputApi(app: Express, db: Db, outputService: OutputSer
     app.post('/api/pipelines/:pipelineId/outputs/:outId/start', async (req, res) => {
         const { pipelineId, outId } = req.params;
         const output = db.getOutput(outId);
-        if (!output || output.pipelineId !== parseInt(pipelineId)) {
+        if (!output || output.pipelineId !== parseId(pipelineId)) {
             return res.status(404).json({ error: 'Output not found' });
         }
         if (isRenditionOutput(output)) return res.status(409).json(MANAGED_ERROR);
@@ -309,7 +310,7 @@ export function registerOutputApi(app: Express, db: Db, outputService: OutputSer
     app.post('/api/pipelines/:pipelineId/outputs/:outId/restart', (req, res) => {
         const { pipelineId, outId } = req.params;
         const output = db.getOutput(outId);
-        if (!output || output.pipelineId !== parseInt(pipelineId)) {
+        if (!output || output.pipelineId !== parseId(pipelineId)) {
             return res.status(404).json({ error: 'Output not found' });
         }
         if (outputService.getStats(outId).status !== 'running') {
@@ -335,7 +336,7 @@ export function registerOutputApi(app: Express, db: Db, outputService: OutputSer
     app.post('/api/pipelines/:pipelineId/outputs/:outId/stop', async (req, res) => {
         const { pipelineId, outId } = req.params;
         const output = db.getOutput(outId);
-        if (!output || output.pipelineId !== parseInt(pipelineId)) {
+        if (!output || output.pipelineId !== parseId(pipelineId)) {
             return res.status(404).json({ error: 'Output not found' });
         }
         if (isRenditionOutput(output)) return res.status(409).json(MANAGED_ERROR);

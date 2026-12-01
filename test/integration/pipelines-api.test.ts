@@ -151,6 +151,9 @@ describe('Pipelines API integration', () => {
             const harness = createHarness();
             const res = await harness.request('GET', '/api/pipelines/abc');
             assert.equal(res.status, 400);
+            // A real id with junk after it is not that pipeline.
+            const p = harness.db.createPipeline();
+            assert.equal((await harness.request('GET', `/api/pipelines/${p.id}abc`)).status, 400);
         });
 
         test('404s for an unknown id', async () => {
