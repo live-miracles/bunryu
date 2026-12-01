@@ -74,12 +74,13 @@ function dotHtml(
     tooltip: string,
     sizeClass: string,
     notice = false,
+    shape = 'rounded-full',
 ): string {
     const style =
         notice && status === 'off'
             ? STOPPED_WITH_NOTICE + NOTICE_OUTLINE
             : DOT_STYLE[status] + (notice ? NOTICE_OUTLINE : '');
-    return `<span class="js-tooltip inline-flex shrink-0" tabindex="0"><span class="${sizeClass} inline-block rounded-full" style="${style}"></span><div class="js-tooltip-content hidden">${tooltip}</div></span>`;
+    return `<span class="js-tooltip inline-flex shrink-0" tabindex="0"><span class="${sizeClass} inline-block ${shape}" style="${style}"></span><div class="js-tooltip-content hidden">${tooltip}</div></span>`;
 }
 
 // The input dot: the input and the link in under "Input", and the relay's forward to SRS under
@@ -113,6 +114,21 @@ function cardHtml(c: StatusCard): string {
             ),
         )
         .join('');
+    // Shared encodes follow the outputs after a divider, as squares instead of circles.
+    const encodes = c.encodes
+        .map((d) =>
+            dotHtml(
+                d.status,
+                tooltipHtml(`${d.name}: ${STATUS_WORD[d.status]}`, d.issues),
+                'h-2.5 w-2.5',
+                false,
+                'rounded-[3px]',
+            ),
+        )
+        .join('');
+    const encodeGroup = encodes
+        ? `<span class="bg-base-content/20 mx-0.5 h-3 w-px shrink-0"></span>${encodes}`
+        : '';
     // A few outputs sit on the name's line; many wrap into a block under it.
     const inline = c.dots.length <= 6;
     const summary = inline
@@ -122,7 +138,7 @@ function cardHtml(c: StatusCard): string {
         ? `<span class="badge badge-xs badge-outline shrink-0">${escapeHtml(c.type)}</span>`
         : '';
     const body = inline
-        ? `<span class="ml-auto flex shrink-0 flex-wrap items-center gap-1.5">${dots || '<span class="text-muted text-xs">no outputs</span>'}</span>`
+        ? `<span class="ml-auto flex shrink-0 flex-wrap items-center gap-1.5">${dots || '<span class="text-muted text-xs">no outputs</span>'}${encodeGroup}</span>`
         : '';
     return `<a href="/?p=${encodeURIComponent(c.id)}" data-pipeline-id="${escapeHtml(c.id)}" class="border-base-content/10 bg-base-100/50 hover:border-primary mb-2 block break-inside-avoid rounded-xl border px-3 py-2"${style}>
         <span class="flex flex-wrap items-center gap-x-2 gap-y-1">
@@ -130,7 +146,7 @@ function cardHtml(c: StatusCard): string {
             <span class="min-w-0 truncate font-semibold">${escapeHtml(c.name)}</span>
             ${summary}${inline ? typeBadge : ''}${body}
         </span>
-        ${inline ? '' : `<span class="mt-1.5 flex flex-wrap gap-1.5">${dots}</span>`}
+        ${inline ? '' : `<span class="mt-1.5 flex flex-wrap items-center gap-1.5">${dots}${encodeGroup}</span>`}
     </a>`;
 }
 

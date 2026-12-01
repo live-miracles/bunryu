@@ -2,6 +2,7 @@ import type { ActivityEvent, PipelineGroup, PipelineView, RejectedPublish } from
 import type { InputStatus, OutStatus, StatusIssue } from './status.js';
 import { adviceByOutput } from './output-advice.js';
 import { isProblem, pipelineProblems, type StatusTally } from './problems.js';
+import { sharedEncodeLabel } from './renditions.js';
 
 // The Status view: one card per pipeline with a dot for every output. Pure functions that
 // turn the dashboard's state into what the view draws, so the DOM code stays thin.
@@ -33,6 +34,9 @@ export interface StatusCard {
     forwardIssues: StatusIssue[];
     forwardStatus: OutStatus;
     dots: StatusDot[];
+    // The pipeline's shared encodes, drawn apart from the outputs: not counted in `tally` or
+    // the totals, and not a Problem of their own (the outputs reading one show its failure).
+    encodes: StatusDot[];
     tally: StatusTally;
     // The card belongs in the Issues view (see PipelineProblems.hasProblem in core/problems.ts).
     hasIssue: boolean;
@@ -73,6 +77,16 @@ export function buildStatusCards(pipelines: PipelineView[], relay: RelayContext)
                     message,
                     issues,
                     notices,
+                }),
+            ),
+            encodes: rolled.renditions.map(
+                ({ output, status, message, issues }): StatusDot => ({
+                    id: output.id,
+                    name: `Shared encode ${sharedEncodeLabel(output)}`,
+                    status,
+                    message,
+                    issues,
+                    notices: [],
                 }),
             ),
             tally: rolled.tally,

@@ -126,6 +126,22 @@ const relayPipeline = (
 const okLeg = (ip: string) => ({ ip, state: 'running', health: 'ok', healthReason: null });
 
 describe('buildStatusCards', () => {
+    test('a shared encode gets its own dot and is not counted among the outputs', () => {
+        const encode = output('r', {
+            videoEncoding: 'copy',
+            audioEncoding: '1',
+            status: 'running',
+        });
+        const [card] = cardsOf([pipeline(1, liveInput(), [output('a')], { renditions: [encode] })]);
+        assert.equal(card.dots.length, 1);
+        assert.deepEqual(
+            card.encodes.map((d) => d.name),
+            ['Shared encode T2'],
+        );
+        assert.deepEqual(card.tally, { good: 1, warn: 0, error: 0, off: 0 });
+        assert.equal(card.hasIssue, false);
+    });
+
     test('a bonded relay leg with a warning shows on the card, as it does in the sidebar', () => {
         const [card] = cardsOf([
             relayPipeline([

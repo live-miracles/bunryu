@@ -335,7 +335,7 @@ only for a new module.
   `outputProblem`): the input half is the verdict raised to the relay's warning or error, a
   Problem is a warning or error status (not advice, not the error a stopped output keeps),
   and the sidebar, Status view, Overview and Outputs list only draw its answer;
-  `core/status-grid.ts` builds the Status view's cards, dots, groups, counts and problem list
+  `core/status-grid.ts` builds the Status view's cards, dots (and a pipeline's shared-encode dots, apart from the outputs), groups, counts and problem list
   (and the count behind its red Rejected publishers card)
   (`features/status-view.ts` draws it, in parts replaced only when their HTML changed);
   `core/overview-model.ts` is the same for the Overview (`buildOverviewModel`: each table's
