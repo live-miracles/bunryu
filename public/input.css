@@ -874,23 +874,17 @@
     border: 1px solid var(--line);
 }
 
-/* Login page only: a stylized wave crest rising from the bottom-left corner, drawn in the
-   accent (the SVG is a mask, so both themes use the same file). */
+/* Login page only: layered swells along the bottom edge, drawn in the accent. The SVG is a
+   luminance mask (white shows, black hides), so both themes use the same file. It is as wide as
+   the screen, at least 1000px, so a phone sees the left part. */
 .login-crest {
     position: fixed;
-    left: 0;
-    right: 0;
-    bottom: 0;
-    height: min(clamp(200px, 47vh, 420px), 60vw);
+    inset: 0;
     pointer-events: none;
-    background: color-mix(in srgb, var(--accent) 38%, transparent);
-    mask-image: url('wave-crest.svg'), linear-gradient(to top, #000 70%, transparent 100%);
-    mask-position:
-        left bottom,
-        0 0;
-    mask-size:
-        auto 100%,
-        100% 100%;
+    background: color-mix(in srgb, var(--accent) 50%, transparent);
+    mask-image: url('login-waves.svg');
+    mask-mode: luminance;
     mask-repeat: no-repeat;
-    mask-composite: intersect;
+    mask-position: left bottom;
+    mask-size: max(100vw, 1000px) auto;
 }

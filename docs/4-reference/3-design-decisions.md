@@ -1529,9 +1529,12 @@ near-black canvas with charcoal panels (white on white by day), hairline borders
 of shadows, 8px controls and 12px panels, one lavender accent, dense 14px type. Colour is
 for status: green, amber and red mean status and nothing else, and warnings and
 destructive buttons are tinted, not solid. The Japanese motif stays, quietly and only where
-no data is read: the wave crest on the login page, an SVG mask filled with the accent,
-static (no animation cost on a dashboard open for hours), so one file serves both themes.
-The navbar carries the Bunryu logo instead of a wave pattern. The panels and tables are flat. Each token is a
+no data is read: layered swells along the bottom of the login page, an SVG mask filled with the
+accent, static (no animation cost on a dashboard open for hours), so one file serves both themes.
+They are plain curves on purpose. Realistic Hokusai waves were tried and dropped: waves drawn in
+SVG or canvas code looked like clip art however much they were tuned, a scan of Hokusai's own prints
+was too recognisable (The Great Wave) or too photographic (the Feminine Wave), and a generated
+image with its background keyed out was too detailed for a page that should stay quiet. The navbar carries the Bunryu logo instead of a wave pattern. The panels and tables are flat. Each token is a
 `light-dark()` pair, so there is no second copy of the palette. The dashboard opens dark the
 first time, whatever the system prefers; the
 navbar's sun/moon toggle pins the other theme per browser (`features/theme.ts`).
