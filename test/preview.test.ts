@@ -24,6 +24,8 @@ class FakeFfmpeg extends EventEmitter {
     pid: number | undefined;
     stderr: PassThrough;
     killSignals: (NodeJS.Signals | number | undefined)[];
+    // A hung ffmpeg: SIGTERM is recorded but the process does not exit.
+    ignoreSigterm = false;
 
     constructor(pid: number | undefined = 4321) {
         super();
@@ -34,6 +36,7 @@ class FakeFfmpeg extends EventEmitter {
 
     kill(signal?: NodeJS.Signals | number) {
         this.killSignals.push(signal);
+        if (signal === 'SIGTERM' && this.ignoreSigterm) return true;
         queueMicrotask(() => {
             this.emit('exit', null, signal);
             this.emit('close', null, signal);
@@ -218,6 +221,22 @@ describe('preview lifecycle', () => {
 
         assert.deepEqual(proc.killSignals, ['SIGTERM']);
         assert.equal(service.keepalive(1), false);
+
+        service.shutdown();
+    });
+
+    test('a stopped preview whose ffmpeg ignores SIGTERM is SIGKILLed after the delay', async (t) => {
+        const proc = new FakeFfmpeg();
+        proc.ignoreSigterm = true;
+        const createPreviewService = loadPreviewService(t, () => proc);
+        const service = createPreviewService(makeDb(), makeInputState(), { killDelayMs: 100 });
+
+        await startWithPlaylist(service, 1, 1);
+        service.stop(1);
+        assert.deepEqual(proc.killSignals, ['SIGTERM']);
+
+        await sleep(200);
+        assert.deepEqual(proc.killSignals, ['SIGTERM', 'SIGKILL']);
 
         service.shutdown();
     });

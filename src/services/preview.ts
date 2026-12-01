@@ -25,6 +25,10 @@ const STOP_WAIT_MS = 200;
 // the player down on active=false.
 const KEEPALIVE_TTL_MS = 20_000;
 const REAP_INTERVAL_MS = 5_000;
+// A stopped preview's ffmpeg that has not exited this long after SIGTERM is
+// SIGKILLed, as outputs are: the stop already forgot it, so a hung one would
+// otherwise keep running unseen, beside the next preview of the same pipeline.
+const KILL_DELAY_MS = 5_000;
 
 function resolveBaseDir(): string {
     return path.join(path.dirname(readAppConfig().databasePath), 'hls');
@@ -63,6 +67,7 @@ export interface PreviewService {
 export interface PreviewServiceOptions {
     ttlMs?: number;
     reapIntervalMs?: number;
+    killDelayMs?: number;
 }
 
 interface PreviewEntry {
@@ -83,6 +88,7 @@ export function createPreviewService(
     const previews = new Map<number, PreviewEntry>();
     const ttlMs = options.ttlMs ?? KEEPALIVE_TTL_MS;
     const reapIntervalMs = options.reapIntervalMs ?? REAP_INTERVAL_MS;
+    const killDelayMs = options.killDelayMs ?? KILL_DELAY_MS;
 
     // Reap previews whose dashboard client went away without stopping them
     // (closed tab, crashed browser) — otherwise the ffmpeg runs forever.
@@ -108,8 +114,22 @@ export function createPreviewService(
         const entry = previews.get(pipelineId);
         if (!entry) return;
         previews.delete(pipelineId);
-        entry.proc.kill('SIGTERM');
+        const { proc } = entry;
+        proc.kill('SIGTERM');
         console.log(`[preview] ${pipelineId} stopping`);
+        const killTimer = setTimeout(() => {
+            if (proc.exitCode != null || proc.signalCode != null) return;
+            console.warn(
+                `[preview] ${pipelineId} ffmpeg pid=${proc.pid} still running ${killDelayMs}ms after SIGTERM; sending SIGKILL`,
+            );
+            try {
+                proc.kill('SIGKILL');
+            } catch {
+                /* already gone */
+            }
+        }, killDelayMs);
+        killTimer.unref?.();
+        proc.once('exit', () => clearTimeout(killTimer));
     }
 
     async function start(pipelineId: number, audioTrackCount = 1): Promise<{ hlsUrl: string }> {
