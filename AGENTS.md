@@ -289,7 +289,9 @@ only for a new module.
   (HLS previews with a keepalive TTL),
   `rejectedPublishes.ts`.
   `src/utils/logThrottle.ts` is the shared "log the first, count the rest" rule (rejected
-  publishes, cross-protocol refusals, shared-encode reconcile errors).
+  publishes, cross-protocol refusals, shared-encode reconcile errors); `utils/pipelineLog.ts`
+  writes a pipeline log line without letting a failure break the caller, and reports the
+  failures to the journal through it.
 - `src/api/*` - REST routes; `errors.ts` is the JSON error handler (also on the hook app). `securityHeaders.ts` has the
   response headers on every dashboard answer and the refusal of cross-site writes. `events.ts`
   serves the Logs page's Events table, which `utils/activityFeed.ts` merges on request from the

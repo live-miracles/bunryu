@@ -48,6 +48,7 @@ import { pipelineDiagnosticsOf } from './healthDiagnostics.js';
 import { createAlertHold, type AlertHold } from '../utils/alertHold.js';
 import { createPipelineMaps } from '../utils/pipelineMaps.js';
 import { createLogThrottle } from '../utils/logThrottle.js';
+import { appendPipelineLogSafe, writePipelineLog } from '../utils/pipelineLog.js';
 import { buildHealthVerdicts, type HealthVerdicts } from '../utils/healthVerdicts.js';
 import { createHostMonitor, type HostAlert } from './hostMonitor.js';
 import {
@@ -323,21 +324,20 @@ export function createHealthService(
             });
         }
         const message = `Relay error: ${record.message}`;
-        try {
-            if (
-                record.kind === 'repeat' &&
-                record.logId !== null &&
-                db.updatePipelineLog(pipelineId, record.logId, message)
-            ) {
-                return;
-            }
-            relayErrorLog.setLogId(
-                pipelineId,
-                db.appendPipelineLog(pipelineId, 'relay_error', message),
-            );
-        } catch {
-            /* non-critical */
+        const logId = record.logId;
+        if (
+            record.kind === 'repeat' &&
+            logId !== null &&
+            writePipelineLog(pipelineId, 'relay_error', message, () =>
+                db.updatePipelineLog(pipelineId, logId, message),
+            )
+        ) {
+            return;
         }
+        relayErrorLog.setLogId(
+            pipelineId,
+            appendPipelineLogSafe(db, pipelineId, 'relay_error', message),
+        );
     };
     // Whether the current publisher's source address has been logged. See utils/publisherLog.ts.
     const publisherLogs = pipelineMaps.map<PublisherLogState>();
@@ -723,11 +723,12 @@ export function createHealthService(
                 if (logged.state) publisherLogs.set(pipeline.id, logged.state);
                 else publisherLogs.delete(pipeline.id);
                 if (logged.line) {
-                    try {
-                        db.appendPipelineLog(pipeline.id, 'publisher', `Publisher: ${logged.line}`);
-                    } catch {
-                        /* non-critical */
-                    }
+                    appendPipelineLogSafe(
+                        db,
+                        pipeline.id,
+                        'publisher',
+                        `Publisher: ${logged.line}`,
+                    );
                     diagnostics?.event('publisher-source', {
                         pipelineId: pipeline.id,
                         source: logged.line,

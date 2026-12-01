@@ -3,6 +3,7 @@ import type { SrsStream, SrsStreamVideo } from '../utils/srs.js';
 import type { DiagnosticsLogger } from '../utils/diagnostics.js';
 import { formatDuration } from '../utils/duration.js';
 import { createPipelineMaps } from '../utils/pipelineMaps.js';
+import { appendPipelineLogSafe } from '../utils/pipelineLog.js';
 import type { PipelineAlert } from '../utils/srtLinkAlerts.js';
 import type { OutputService } from './outputs.js';
 import type { InputProtocol, InputState } from './inputState.js';
@@ -227,15 +228,12 @@ export function createInputLifecycle({
             if (!prevLive && nowLive) {
                 liveStartMs.set(id, Date.now());
                 staggers.restart += outputService.restartPipelineOutputs(id, staggers.restart);
-                try {
-                    db.appendPipelineLog(
-                        id,
-                        'online',
-                        `Input media detected (${inputState.getProtocol(id) ?? 'unknown'})`,
-                    );
-                } catch {
-                    /* non-critical */
-                }
+                appendPipelineLogSafe(
+                    db,
+                    id,
+                    'online',
+                    `Input media detected (${inputState.getProtocol(id) ?? 'unknown'})`,
+                );
                 diagnostics?.event('input-transition', {
                     pipelineId: id,
                     from: prevLive ? 'live' : 'offline',
@@ -254,17 +252,14 @@ export function createInputLifecycle({
                 inputState.clearPipeline(id);
                 liveStartMs.delete(id);
                 probes.clear(id);
-                try {
-                    db.appendPipelineLog(
-                        id,
-                        'offline',
-                        uptimeSec == null
-                            ? 'Input disconnected'
-                            : `Input disconnected (was live for ${formatDuration(uptimeSec * 1000)})`,
-                    );
-                } catch {
-                    /* non-critical */
-                }
+                appendPipelineLogSafe(
+                    db,
+                    id,
+                    'offline',
+                    uptimeSec == null
+                        ? 'Input disconnected'
+                        : `Input disconnected (was live for ${formatDuration(uptimeSec * 1000)})`,
+                );
                 diagnostics?.event('input-transition', {
                     pipelineId: id,
                     from: 'connected',
@@ -373,17 +368,14 @@ export function createInputLifecycle({
                 suppressed,
                 cooldownMs: INPUT_FORMAT_RESTART_COOLDOWN_MS,
             });
-            try {
-                db.appendPipelineLog(
-                    pipelineId,
-                    'format_changed',
-                    suppressed
-                        ? `Input format changed from ${previous} to ${format}; outputs not restarted (another format restart less than ${INPUT_FORMAT_RESTART_COOLDOWN_MS / 1000} s ago)`
-                        : `Input format changed from ${previous} to ${format}; restarting ${restarted} running ${restarted === 1 ? 'output' : 'outputs'}`,
-                );
-            } catch {
-                /* non-critical */
-            }
+            appendPipelineLogSafe(
+                db,
+                pipelineId,
+                'format_changed',
+                suppressed
+                    ? `Input format changed from ${previous} to ${format}; outputs not restarted (another format restart less than ${INPUT_FORMAT_RESTART_COOLDOWN_MS / 1000} s ago)`
+                    : `Input format changed from ${previous} to ${format}; restarting ${restarted} running ${restarted === 1 ? 'output' : 'outputs'}`,
+            );
         },
 
         // How long the pipeline's input has been live; 0 when it is not known to be.

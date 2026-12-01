@@ -1,5 +1,6 @@
 import type { SrtRelayInputStatus, SrtRelayLegState } from './srtRelay.js';
 import type { DiagnosticsLogger } from '../utils/diagnostics.js';
+import { writePipelineLog } from '../utils/pipelineLog.js';
 import {
     allowLegLogLine,
     createLegLogState,
@@ -111,11 +112,9 @@ export function createLegTracker(options: LegTrackerOptions) {
     >();
 
     const appendLine = (pipelineId: number, event: string, message: string): void => {
-        try {
-            options.appendPipelineLog(pipelineId, event, message);
-        } catch {
-            /* non-critical */
-        }
+        writePipelineLog(pipelineId, event, message, () =>
+            options.appendPipelineLog(pipelineId, event, message),
+        );
     };
 
     const noteLegChanges = (

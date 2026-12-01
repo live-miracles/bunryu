@@ -1,6 +1,7 @@
 import type { ChildProcess } from 'child_process';
 import type { Db } from '../types.js';
 import type { DiagnosticsLogger } from '../utils/diagnostics.js';
+import { appendPipelineLogSafe } from '../utils/pipelineLog.js';
 import { inputPullUrl, type InputProtocol } from './inputState.js';
 import {
     isProbeUsable,
@@ -223,11 +224,7 @@ export function createProbeScheduler({
             );
         }
         if (pipelineLogEvent) {
-            try {
-                db.appendPipelineLog(pipelineId, pipelineLogEvent, pipelineLogMessage);
-            } catch {
-                /* non-critical */
-            }
+            appendPipelineLogSafe(db, pipelineId, pipelineLogEvent, pipelineLogMessage);
         }
     }
 
@@ -300,15 +297,12 @@ export function createProbeScheduler({
                 elapsedMs,
             });
             if (tooLong) {
-                try {
-                    db.appendPipelineLog(
-                        pipelineId,
-                        'keyframe_interval',
-                        `Keyframes are too far apart: ${keyframeSummary(stats)}`,
-                    );
-                } catch {
-                    /* non-critical */
-                }
+                appendPipelineLogSafe(
+                    db,
+                    pipelineId,
+                    'keyframe_interval',
+                    `Keyframes are too far apart: ${keyframeSummary(stats)}`,
+                );
             }
         } catch (err) {
             // This runs detached, so a rejection would have no handler.

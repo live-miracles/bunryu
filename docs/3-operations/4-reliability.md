@@ -217,7 +217,10 @@ are the record that survives a restart).
 - **Disk** checks the filesystem holding the database (which also holds the
   diagnostics and HLS previews) and the root filesystem (journald, SRS logs), once
   each when they are the same one. The event carries the path, so it says which filled.
-  The navbar's Disk figure is the fuller of the same two filesystems.
+  The navbar's Disk figure is the fuller of the same two filesystems. A full database
+  disk stops the pipeline log (and so the Events table) from recording without stopping
+  anything else: the first failed write in each minute goes to the journal as a
+  `[pipeline-log]` line with the error and the lost line, and the rest are counted.
 
 The open alerts are listed in `/api/health` as `hostAlerts`. The dashboard shows each as a
 banner and colours the top bar's CPU, RAM and Disk from them (yellow for a warning, red for
