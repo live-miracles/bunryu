@@ -42,16 +42,27 @@ prepare_data() {
 
     # Dashboard password: BUNRYU_DASHBOARD_PASSWORD, which the app hashes into an
     # empty database (see the Authentication section of docs/3-operations/1-security.md),
-    # so it is required exactly when there is no database yet. It is never generated,
-    # logged or written to a file.
-    if [[ -z "${BUNRYU_DASHBOARD_PASSWORD:-}" && ! -s db.sqlite ]]; then
-        log "ERROR: no initial dashboard password; set BUNRYU_DASHBOARD_PASSWORD (e.g. in compose.yaml or docker run -e) and start again"
-        exit 1
-    fi
-    # The same minimum as the installer and the dashboard's password change.
-    if [[ ! -s db.sqlite && ${#BUNRYU_DASHBOARD_PASSWORD} -lt 12 ]]; then
-        log "ERROR: BUNRYU_DASHBOARD_PASSWORD must be at least 12 characters"
-        exit 1
+    # so it matters exactly when there is no database yet. The image is for trying
+    # Bunryu, so without one a random password is generated and printed once to the
+    # container log (the native installer never does; see the design decision
+    # "The initial dashboard password is supplied..." and its Docker exception).
+    # A supplied password is never logged or written to a file.
+    if [[ ! -s db.sqlite ]]; then
+        if [[ -z "${BUNRYU_DASHBOARD_PASSWORD:-}" ]]; then
+            BUNRYU_DASHBOARD_PASSWORD="$(random_secret)"
+            export BUNRYU_DASHBOARD_PASSWORD
+            log "================================================================"
+            log "No BUNRYU_DASHBOARD_PASSWORD was set; generated the dashboard password:"
+            log ""
+            log "    $BUNRYU_DASHBOARD_PASSWORD"
+            log ""
+            log "Shown once, on this first start. Change it in Settings > Change Password."
+            log "================================================================"
+        # The same minimum as the installer and the dashboard's password change.
+        elif [[ ${#BUNRYU_DASHBOARD_PASSWORD} -lt 12 ]]; then
+            log "ERROR: BUNRYU_DASHBOARD_PASSWORD must be at least 12 characters"
+            exit 1
+        fi
     fi
 
     # SRT passphrase: generated on first start, kept afterwards. The configs are

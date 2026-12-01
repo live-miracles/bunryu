@@ -1,6 +1,7 @@
-# Quick start: `BUNRYU_DASHBOARD_PASSWORD='choose-a-long-password' docker compose up -d`,
-# then open http://localhost:8080 and log in with that password. It is only
-# needed on the first start (an empty /data volume); after that the volume has it.
+# Quick start: `docker compose up -d`, then open http://localhost:8080 and log in with
+# the password the first start prints (`docker compose logs bunryu`). To choose it
+# instead: `BUNRYU_DASHBOARD_PASSWORD='choose-a-long-password' docker compose up -d`.
+# It only matters on the first start (an empty /data volume); after that the volume has it.
 services:
     bunryu:
         build: .
@@ -15,7 +16,8 @@ services:
             - '10080:10080/udp' # SRT input
             - '10081:10081/udp' # SRT relay input
         environment:
-            # Initial dashboard password (only seeds an empty database).
+            # Initial dashboard password (only seeds an empty database); empty means the
+            # entrypoint generates one and prints it once.
             BUNRYU_DASHBOARD_PASSWORD: ${BUNRYU_DASHBOARD_PASSWORD:-}
         volumes:
             - bunryu-data:/data

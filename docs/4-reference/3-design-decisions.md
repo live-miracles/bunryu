@@ -2234,13 +2234,16 @@ real load.
 
 ## Install and secrets
 
-### The initial dashboard password is supplied, never generated, printed or kept in a file; the app config lives in `/etc/bunryu`
+### The initial dashboard password is supplied, never kept in a file (the Docker image generates one); the app config lives in `/etc/bunryu`
 
 **Decision (October 2026, password storage November 2026):** a fresh install must be
 given the initial dashboard password: the installer asks for it, or takes
 `BUNRYU_DASHBOARD_PASSWORD` when unattended. Without one it stops before changing
-anything. The Docker entrypoint applies the same rule on an empty `/data` volume. A
-run that keeps the database needs none. Only the scrypt hash is stored, in the
+anything. A run that keeps the database needs none. The Docker image is the one exception
+(December 2026): on an empty `/data` volume without `BUNRYU_DASHBOARD_PASSWORD` the
+entrypoint generates a random password, hands it to the app through the environment
+and prints it once in the container log. A password the operator supplies is still
+never logged. Only the scrypt hash is stored, in the
 database, by the set-password command (`dist/setPassword.js`), which
 `server-set-password.sh` also runs to recover a forgotten password. `bunryu.json` moved
 from `/opt/bunryu` to `/etc/bunryu`, and the app finds it through `BUNRYU_CONFIG`
@@ -2280,16 +2283,31 @@ key.
 - **The same merge for `srs.conf` and `goryu.json`:** they are refreshed from the
   repo on purpose, because the app, the units and the docs assume their hook URLs,
   ports and SRT settings. Only the SRT passphrase is kept.
-- **Generate and print once**, the previous behavior: the leak above.
+- **Generate and print once, for the native install**, the previous behavior: the leak
+  above. It is kept only for Docker (see the exception in the decision).
+- **A first-run "choose a password" page in the dashboard, for Docker**: nothing would be
+  logged, but until someone claims it anyone who reaches port 8080 could set the
+  password, which matters on a demo VM. A printed password has no such window and needs
+  no new unauthenticated route.
+- **A prompt when the container has a terminal** (`docker run -it`): it does not work
+  with `docker compose up -d` or a detached `docker run`, the usual ways to start it.
 - **Generate and write only to the file**: the operator would then have to read a
   root-only file to log in, and the password would stay there in plain text.
 - **The app removing the password from the file after seeding**: the app would
   rewrite the operator's config, and it cannot remove an environment variable.
 
-**Tradeoffs:** `compose.yaml` passes the variable through, so `docker compose up`
-without it restarts the container with the error in `docker compose logs` until it
-is set (the supervisor is for evaluation only). The variable stays in the container
-environment after the first start.
+**Why Docker differs (December 2026):** the image is for trying Bunryu, and a first run
+that stops with an error until the user finds the right `-e` flag is a poor first
+experience. The leak the rule guards against is smaller there: a throwaway evaluation
+container, not a server whose install log goes into tickets. The password is printed
+once, on the start that creates the database, and only an empty volume triggers it, so
+a restart never prints it again. A short supplied password still stops the start.
+
+**Tradeoffs:** the generated password stays in the container log (`docker logs`, the
+json-file driver's rotation) until the container is removed, so a demo that is kept
+should change it in Settings. `BUNRYU_DASHBOARD_PASSWORD` stays in the container
+environment after the first start, supplied or generated, so that every restart seeds
+nothing new (the app only seeds an empty database).
 
 **Revisit when:** a second secret needs the same handling, or the Docker image is
 used for real deployments and `docker secret` support matters.

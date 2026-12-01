@@ -133,7 +133,7 @@ talks to those over loopback.
 
 ## Authentication
 
-The dashboard is protected by a password, stored only as a salted scrypt hash in the database, never in a file. A fresh install asks for it (or takes `BUNRYU_DASHBOARD_PASSWORD` for an unattended install) and fails before changing anything if there is none; it never generates or prints a password, so none ends up in install logs. A reinstall that keeps the database needs none. The Docker image takes `BUNRYU_DASHBOARD_PASSWORD` on its first start, and the app itself exits with status 78 (not restarted by systemd) if it finds an empty database and no password; there is no default password. Change it in **Settings → Change Password** after logging in.
+The dashboard is protected by a password, stored only as a salted scrypt hash in the database, never in a file. A fresh install asks for it (or takes `BUNRYU_DASHBOARD_PASSWORD` for an unattended install) and fails before changing anything if there is none; it never generates or prints a password, so none ends up in install logs. A reinstall that keeps the database needs none. The Docker image, meant for trying Bunryu, takes `BUNRYU_DASHBOARD_PASSWORD` on its first start or, when it is unset, generates a random password and prints it once in the container log; the app itself exits with status 78 (not restarted by systemd) if it finds an empty database and no password; there is no default password. Change it in **Settings → Change Password** after logging in.
 
 To set a new password when it has been forgotten:
 ```bash

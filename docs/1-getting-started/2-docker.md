@@ -12,11 +12,14 @@ does not cover it.
 ```bash
 git clone https://github.com/live-miracles/bunryu
 cd bunryu
-BUNRYU_DASHBOARD_PASSWORD='choose-a-long-password' docker compose up -d
+docker compose up -d
+docker compose logs bunryu | grep -A3 "generated the dashboard password"
 ```
 
-Open `http://localhost:8080`, log in with that password, create a
-pipeline and [publish](../2-usage/1-publishing.md) to it.
+Open `http://localhost:8080`, log in with the password the log shows, create a
+pipeline and [publish](../2-usage/1-publishing.md) to it. To choose the password
+yourself, start with `BUNRYU_DASHBOARD_PASSWORD='choose-a-long-password' docker compose up -d`
+(see [Secrets](#details)).
 
 No camera or local FFmpeg? Run the image's own FFmpeg as a test source
 (`<stream-key>` is from the pipeline panel; stop it with Ctrl+C):
@@ -63,9 +66,11 @@ Or without compose:
 docker build -t bunryu .
 docker run -d --name bunryu --restart unless-stopped \
   -p 8080:8080 -p 21935:21935 -p 10080:10080/udp -p 10081:10081/udp \
-  -e BUNRYU_DASHBOARD_PASSWORD='choose-a-long-password' \
   -v bunryu-data:/data bunryu
+docker logs bunryu 2>&1 | grep -A3 "generated the dashboard password"
 ```
+
+Add `-e BUNRYU_DASHBOARD_PASSWORD='choose-a-long-password'` to choose the password.
 
 - **Data**: everything persistent is in the `/data` volume: `db.sqlite`,
   `bunryu.json`, the generated `srs.conf` / `goryu.json`, HLS
@@ -73,11 +78,14 @@ docker run -d --name bunryu --restart unless-stopped \
   refreshed from the image and keep their SRT passphrase, like a reinstall;
   `bunryu.json` keeps any setting you added and gets only the port and paths
   set.
-- **Secrets**: the first start needs `BUNRYU_DASHBOARD_PASSWORD` of at least 12
-  characters (only its hash is stored, in the database, so later starts don't)
-  and otherwise stops with an
-  error in the logs; it never generates or logs a password. To set a new one, see
-  [Authentication](../3-operations/1-security.md#authentication). The container does generate a random SRT passphrase.
+- **Secrets**: on the first start (an empty `/data` volume) the dashboard password is
+  `BUNRYU_DASHBOARD_PASSWORD` if you set it (at least 12 characters, otherwise the
+  container stops with an error). If you don't, the container generates a random one and
+  prints it once in its log; it is not written to a file, so a later start does not show
+  it again. Only its hash is stored, in the database. Change it in **Settings → Change
+  Password**, or if it is lost, see
+  [Authentication](../3-operations/1-security.md#authentication). A password you
+  set yourself is never logged. The container also generates a random SRT passphrase.
 - **Public host**: set **Settings → Public Host** to the address encoders use,
   so the dashboard's publish URLs are correct.
 - **Limitations**: the dashboard's SRS/relay/app log viewers read journald, so

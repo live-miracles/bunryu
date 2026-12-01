@@ -99,7 +99,9 @@ setup, and the password can be changed straight away in Settings. Neither reache
 production system:
 
 - The installer refuses to run without a dashboard password you supply, and never
-  generates, prints or defaults one.
+  generates, prints or defaults one. The Docker image, which the review does not cover and
+  which is for trying Bunryu, generates a random password and prints it once in the container
+  log when none is supplied.
 - The installer replaces the SRT passphrase with a per-server random value.
 - A production start that still has the public or an empty passphrase logs a warning.
 
