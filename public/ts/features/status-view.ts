@@ -114,7 +114,8 @@ function cardHtml(c: StatusCard): string {
             ),
         )
         .join('');
-    // Shared encodes follow the outputs after a divider, as squares instead of circles.
+    // Shared encodes come before the outputs, as squares instead of circles, then a divider: the
+    // order the media takes, and the output dots keep their place at the card's right edge.
     const encodes = c.encodes
         .map((d) =>
             dotHtml(
@@ -127,7 +128,7 @@ function cardHtml(c: StatusCard): string {
         )
         .join('');
     const encodeGroup = encodes
-        ? `<span class="bg-base-content/20 mx-0.5 h-3 w-px shrink-0"></span>${encodes}`
+        ? `${encodes}<span class="bg-base-content/20 mx-0.5 h-3 w-px shrink-0"></span>`
         : '';
     // A few outputs sit on the name's line; many wrap into a block under it.
     const inline = c.dots.length <= 6;
@@ -138,7 +139,7 @@ function cardHtml(c: StatusCard): string {
         ? `<span class="badge badge-xs badge-outline shrink-0">${escapeHtml(c.type)}</span>`
         : '';
     const body = inline
-        ? `<span class="ml-auto flex shrink-0 flex-wrap items-center gap-1.5">${dots || '<span class="text-muted text-xs">no outputs</span>'}${encodeGroup}</span>`
+        ? `<span class="ml-auto flex shrink-0 flex-wrap items-center gap-1.5">${encodeGroup}${dots || '<span class="text-muted text-xs">no outputs</span>'}</span>`
         : '';
     return `<a href="/?p=${encodeURIComponent(c.id)}" data-pipeline-id="${escapeHtml(c.id)}" class="border-base-content/10 bg-base-100/50 hover:border-primary mb-2 block break-inside-avoid rounded-xl border px-3 py-2"${style}>
         <span class="flex flex-wrap items-center gap-x-2 gap-y-1">
@@ -146,7 +147,7 @@ function cardHtml(c: StatusCard): string {
             <span class="min-w-0 truncate font-semibold">${escapeHtml(c.name)}</span>
             ${summary}${inline ? typeBadge : ''}${body}
         </span>
-        ${inline ? '' : `<span class="mt-1.5 flex flex-wrap items-center gap-1.5">${dots}${encodeGroup}</span>`}
+        ${inline ? '' : `<span class="mt-1.5 flex flex-wrap items-center gap-1.5">${encodeGroup}${dots}</span>`}
     </a>`;
 }
 
