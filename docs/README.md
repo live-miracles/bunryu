@@ -38,6 +38,7 @@ Short records of decisions that are hard to reverse and surprising without conte
 - [0004 The FFmpeg warning and progress monitor stays inside `outputs.ts`](adr/0004-warning-monitor-stays-in-outputs.md)
 - [0005 `inputState` stays separate from the health poll](adr/0005-input-state-stays-separate-from-the-health-poll.md)
 - [0006 The server decides the status of an input or output; the dashboard shows it](adr/0006-the-server-decides-status.md)
+- [0007 The code is ES modules, run by Node's own type stripping; there is no tsx](adr/0007-esm-and-native-typescript.md)
 
 ## For coding agents
 

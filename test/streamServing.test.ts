@@ -5,8 +5,8 @@ import {
     servingSample,
     KICK_INTERVAL_MS,
     MAX_KICKS_IN_A_ROW,
-} from '../src/utils/streamServing';
-import type { SrsClient, SrsStream } from '../src/utils/srs';
+} from '../src/utils/streamServing.ts';
+import type { SrsClient, SrsStream } from '../src/utils/srs.ts';
 
 // The numbers are the fail report's (2026-11-30): a stuck reader is sent 4,438 bytes, a
 // healthy one about 31 MB in 30 s, and the stream receives about 8 Mbps.

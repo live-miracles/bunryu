@@ -7,16 +7,16 @@ import {
     problemEvents,
     rejectedPublishersCount,
     statusTotals,
-} from '../public/ts/core/status-grid';
-import { withVerdicts } from './helpers/verdicts';
+} from '../public/ts/core/status-grid.ts';
+import { withVerdicts } from './helpers/verdicts.ts';
 import type {
     AudioTrackInfo,
     InputHealth,
     OutputView,
     PipelineView,
     RejectedPublish,
-} from '../public/ts/types';
-import type { ActivityEvent } from '../src/utils/activityFeed';
+} from '../public/ts/types.ts';
+import type { ActivityEvent } from '../src/utils/activityFeed.ts';
 
 const liveInput = (overrides: Partial<InputHealth> = {}): InputHealth => ({
     connected: true,

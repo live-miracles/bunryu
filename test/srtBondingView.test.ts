@@ -7,13 +7,13 @@ import {
     recentSpanLabel,
     renderBondedLegs,
     renderBondingStats,
-} from '../public/ts/features/srt-bonding-view';
+} from '../public/ts/features/srt-bonding-view.ts';
 import type {
     SrtBondingInputStatus,
     SrtBondingLeg,
     SrtBondingStatus,
     SrtRecent,
-} from '../public/ts/types';
+} from '../public/ts/types.ts';
 
 const MIN = 60_000;
 const recent = (over: Partial<SrtRecent> = {}): SrtRecent => ({

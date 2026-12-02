@@ -6,9 +6,9 @@ import {
     METER_FRAME_MS,
     peakDb,
     releaseLevel,
-} from '../core/audio-meter.js';
-import { escapeHtml } from '../core/utils.js';
-import type { PipelineView } from '../types.js';
+} from '../core/audio-meter.ts';
+import { escapeHtml } from '../core/utils.ts';
+import type { PipelineView } from '../types.ts';
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 declare const Hls: any;
@@ -252,7 +252,7 @@ let keepaliveTimer: ReturnType<typeof setInterval> | null = null;
 function startKeepalive(pipelineId: string): void {
     stopKeepalive();
     keepaliveTimer = setInterval(() => {
-        void import('../core/api.js').then(async ({ previewKeepalive }) => {
+        void import('../core/api.ts').then(async ({ previewKeepalive }) => {
             const result = await previewKeepalive(pipelineId);
             // active=false means the server no longer has this preview
             // (reaped, crashed, or restarted) — tear the player down instead of
@@ -289,7 +289,7 @@ let recoveries = 0;
 function failPreview(reason: string): void {
     if (!previewPipelineId) return;
     stopCurrentPreview();
-    void import('../core/api.js').then(({ showError }) => showError(`Preview stopped: ${reason}`));
+    void import('../core/api.ts').then(({ showError }) => showError(`Preview stopped: ${reason}`));
 }
 
 function startStallWatch(video: HTMLVideoElement): void {
@@ -400,7 +400,7 @@ export function stopCurrentPreview(): void {
     if (!pid) return;
     previewPipelineId = null;
     teardownHls();
-    void import('../core/api.js').then(({ stopPreview }) => stopPreview(pid));
+    void import('../core/api.ts').then(({ stopPreview }) => stopPreview(pid));
 }
 
 export function attachHls(pipelineId: string, hlsUrl: string): void {

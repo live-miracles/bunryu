@@ -1,7 +1,7 @@
 import { describe, test } from 'node:test';
 import assert from 'node:assert/strict';
 
-import { whilePending } from '../public/ts/core/pending-outputs';
+import { whilePending } from '../public/ts/core/pending-outputs.ts';
 
 describe("whilePending (an output's Start and Stop buttons)", () => {
     test('the output is pending while the operation runs and not after', async () => {

@@ -11,18 +11,18 @@ import {
     localSrtTargets,
     relayAdmission,
     type PipelineReadings,
-} from '../src/utils/pipelineHealth';
-import type { KeyframeResult, ProbeStatus } from '../src/services/probeScheduler';
-import type { ProbeResult } from '../src/services/mediaProbe';
+} from '../src/utils/pipelineHealth.ts';
+import type { KeyframeResult, ProbeStatus } from '../src/services/probeScheduler.ts';
+import type { ProbeResult } from '../src/services/mediaProbe.ts';
 import type {
     SrtRelayInputStatus,
     SrtRelayLegStatus,
     SrtRelayOutputStatus,
     SrtRelayStreamStatus,
-} from '../src/services/srtRelay';
-import type { SrtRecentStats } from '../src/utils/srtRecent';
-import type { SrsClient, SrsStream, SrsStreamAudio, SrsStreamVideo } from '../src/utils/srs';
-import type { Output } from '../src/types';
+} from '../src/services/srtRelay.ts';
+import type { SrtRecentStats } from '../src/utils/srtRecent.ts';
+import type { SrsClient, SrsStream, SrsStreamAudio, SrsStreamVideo } from '../src/utils/srs.ts';
+import type { Output } from '../src/types.ts';
 
 const SRT_PORT = 10080;
 

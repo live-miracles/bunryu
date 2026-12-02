@@ -1,18 +1,18 @@
 import type { Express } from 'express';
-import { isValidPublicHost, parseName } from '../utils/inputLimits.js';
-import type { Db } from '../types.js';
-import type { InputState } from '../services/inputState.js';
-import type { OutputService } from '../services/outputs.js';
-import type { DiagnosticsLogger } from '../utils/diagnostics.js';
-import { generateSrtPassphrase, writeSrtPassphrase } from '../utils/srtPassphrase.js';
+import { isValidPublicHost, parseName } from '../utils/inputLimits.ts';
+import type { Db } from '../types.ts';
+import type { InputState } from '../services/inputState.ts';
+import type { OutputService } from '../services/outputs.ts';
+import type { DiagnosticsLogger } from '../utils/diagnostics.ts';
+import { generateSrtPassphrase, writeSrtPassphrase } from '../utils/srtPassphrase.ts';
 import {
     KEY_VAULT_SETTING,
     checkKeyVaultHost,
     parseKeyVaultInput,
     publicKeyVaultConfig,
     readStoredKeyVault,
-} from '../utils/keyVaultConfig.js';
-import type { KeyVaultReporter } from '../services/keyVaultReporter.js';
+} from '../utils/keyVaultConfig.ts';
+import type { KeyVaultReporter } from '../services/keyVaultReporter.ts';
 
 const MAX_PIPELINE_GROUPS = 50;
 const MAX_PIPELINE_GROUP_NAME_LENGTH = 80;

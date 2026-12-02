@@ -49,7 +49,7 @@ export default tseslint.config(
     },
     {
         // A test that needs a module loaded fresh (module-level caches, patched exports)
-        // keeps a typed require().
+        // keeps a typed createRequire().
         files: ['**/*.js', 'test/**/*.ts'],
         rules: { '@typescript-eslint/no-require-imports': 'off' },
     },

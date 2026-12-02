@@ -5,11 +5,16 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import childProcess from 'node:child_process';
-import { dispatch } from '../helpers/http';
+import { dispatch } from '../helpers/http.ts';
+import { freshImport } from '../helpers/freshImport.ts';
 
 const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), 'bunryu-version-'));
 const originalCwd = process.cwd();
-const pkgVersion = (require('../../package.json') as { version: string }).version;
+const pkgVersion = (
+    JSON.parse(fs.readFileSync(new URL('../../package.json', import.meta.url), 'utf8')) as {
+        version: string;
+    }
+).version;
 
 before(() => {
     fs.writeFileSync(
@@ -54,15 +59,8 @@ interface Fakes {
     existsSyncImpl?: (candidate: unknown) => boolean;
 }
 
-function loadHarness(t: TestContext, { execImpl, fetchImpl, existsSyncImpl }: Fakes = {}) {
+async function loadHarness(t: TestContext, { execImpl, fetchImpl, existsSyncImpl }: Fakes = {}) {
     process.chdir(tempDir);
-    for (const mod of [
-        '../../src/api/version',
-        '../../src/utils/appConfig',
-        '../../src/utils/srsConfig',
-    ]) {
-        delete require.cache[require.resolve(mod)];
-    }
     t.mock.method(
         childProcess,
         'execFile',
@@ -73,8 +71,10 @@ function loadHarness(t: TestContext, { execImpl, fetchImpl, existsSyncImpl }: Fa
     );
     t.mock.method(globalThis, 'fetch', fetchImpl ?? (async () => jsonResponse({ data: {} })));
     t.mock.method(fs, 'existsSync', existsSyncImpl ?? (() => false));
-    const { registerVersionApi } =
-        require('../../src/api/version') as typeof import('../../src/api/version');
+    const { registerVersionApi } = await freshImport<typeof import('../../src/api/version.ts')>(
+        '../../src/api/version.ts',
+        import.meta.url,
+    );
     const app = express();
     registerVersionApi(app);
     return { get: () => dispatch(app, 'GET', '/api/version') };
@@ -86,7 +86,7 @@ describe('Version API integration', () => {
     });
 
     test('falls back to "unknown" for every external tool that fails or is unavailable', async (t) => {
-        const { get } = loadHarness(t, {
+        const { get } = await loadHarness(t, {
             execImpl: (_cmd, _args, _opts, cb) => {
                 queueMicrotask(() => cb(new Error('not found'), '', ''));
             },
@@ -110,7 +110,7 @@ describe('Version API integration', () => {
 
     test('an SRS that did not answer is asked again, not remembered as unknown', async (t) => {
         let srsUp = false;
-        const { get } = loadHarness(t, {
+        const { get } = await loadHarness(t, {
             fetchImpl: async () => {
                 if (!srsUp) throw new Error('ECONNREFUSED');
                 return jsonResponse({ data: { version: '6.0.155' } });
@@ -125,7 +125,7 @@ describe('Version API integration', () => {
     });
 
     test('a failing command reports "unknown", not its error text', async (t) => {
-        const { get } = loadHarness(t, {
+        const { get } = await loadHarness(t, {
             execImpl: (cmd, _args, _opts, cb) => {
                 if (cmd === 'git') {
                     const err = Object.assign(new Error('exit 128'), { code: 128 });
@@ -147,7 +147,7 @@ describe('Version API integration', () => {
     });
 
     test('parses a successful git/ffmpeg/SRS/relay response into the expected shape', async (t) => {
-        const { get } = loadHarness(t, {
+        const { get } = await loadHarness(t, {
             execImpl: (cmd, args, _opts, cb) => {
                 if (cmd === 'git' && args.some((a) => a.includes('%h %s'))) {
                     return queueMicrotask(() => cb(null, 'abc1234 Fix things\n', ''));
@@ -177,7 +177,7 @@ describe('Version API integration', () => {
     });
 
     test('a malformed (non-JSON-shaped) SRS versions response falls back to "unknown", not a crash', async (t) => {
-        const { get } = loadHarness(t, {
+        const { get } = await loadHarness(t, {
             fetchImpl: async () => jsonResponse('just a string, not {data:{version}}'),
         });
 
@@ -187,7 +187,7 @@ describe('Version API integration', () => {
     });
 
     test('an SRS response with ok:false falls back to "unknown" instead of surfacing an HTTP error', async (t) => {
-        const { get } = loadHarness(t, {
+        const { get } = await loadHarness(t, {
             fetchImpl: async () => ({
                 ok: false,
                 status: 500,
@@ -204,7 +204,7 @@ describe('Version API integration', () => {
     });
 
     test('detects a present goryu binary and runs --version on it', async (t) => {
-        const { get } = loadHarness(t, {
+        const { get } = await loadHarness(t, {
             execImpl: (cmd, args, _opts, cb) => {
                 if (String(cmd).includes('goryu')) {
                     return queueMicrotask(() => cb(null, 'goryu v1.2.3\n', ''));
@@ -222,7 +222,7 @@ describe('Version API integration', () => {
     test('the response is cached: a second request does not re-invoke external tools', async (t) => {
         let execCalls = 0;
         let fetchCalls = 0;
-        const { get } = loadHarness(t, {
+        const { get } = await loadHarness(t, {
             execImpl: (_cmd, _args, _opts, cb) => {
                 execCalls++;
                 queueMicrotask(() => cb(null, 'v1\n', ''));
@@ -258,7 +258,7 @@ describe('Version API integration', () => {
             { model: '  Intel(R) Xeon(R)   CPU @ 2.20GHz ' },
             { model: 'Intel(R) Xeon(R) CPU @ 2.20GHz' },
         ]);
-        const { get } = loadHarness(t);
+        const { get } = await loadHarness(t);
 
         const res = await get();
         assert.equal(res.status, 200);
@@ -279,7 +279,7 @@ describe('Version API integration', () => {
             if (caps[name] == null) throw new Error('ENOENT');
             return caps[name];
         });
-        const { get } = loadHarness(t);
+        const { get } = await loadHarness(t);
 
         const first = await get();
         assert.equal(first.body.rmemMaxBytes, 16777216);
@@ -294,7 +294,7 @@ describe('Version API integration', () => {
 
     test('a platform that reports no CPUs gets "unknown" instead of an error', async (t) => {
         t.mock.method(os, 'cpus', () => []);
-        const { get } = loadHarness(t);
+        const { get } = await loadHarness(t);
 
         const res = await get();
         assert.equal(res.status, 200);
@@ -302,7 +302,7 @@ describe('Version API integration', () => {
     });
 
     test('multi-line ffmpeg/git output only uses the first line', async (t) => {
-        const { get } = loadHarness(t, {
+        const { get } = await loadHarness(t, {
             execImpl: (cmd, _args, _opts, cb) => {
                 if (cmd === 'ffmpeg') {
                     return queueMicrotask(() =>

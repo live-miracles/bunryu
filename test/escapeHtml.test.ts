@@ -7,7 +7,7 @@ import {
     formatBitrate,
     formatBytes,
     formatCpuPercent,
-} from '../public/ts/core/utils';
+} from '../public/ts/core/utils.ts';
 
 describe('escapeHtml', () => {
     test('escapes markup, both quote styles and ampersands', () => {

@@ -1,4 +1,4 @@
-import type { MetricSample } from '../types.js';
+import type { MetricSample } from '../types.ts';
 
 export const CHART_WINDOW_MS = 15 * 60 * 1000;
 export const CHART_SCROLL_STEP_MS = 10 * 60 * 1000;

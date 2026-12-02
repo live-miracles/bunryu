@@ -6,9 +6,9 @@ import type {
     OutputView,
     SrtBondingStatus,
     StatusVerdict,
-} from '../types.js';
-import { isRenditionUrl, renditionKey, sharedRecipeKey } from './renditions.js';
-import { toOutputStatusVerdict, toStatusVerdict } from './status.js';
+} from '../types.ts';
+import { isRenditionUrl, renditionKey, sharedRecipeKey } from './renditions.ts';
+import { toOutputStatusVerdict, toStatusVerdict } from './status.ts';
 
 const EMPTY_INPUT: InputHealth = {
     connected: false,

@@ -1,4 +1,4 @@
-import type { LegHistoryData } from '../types.js';
+import type { LegHistoryData } from '../types.ts';
 
 // The SRT details modal's leg history: which 30-minute window of a pipeline's legs to
 // show, fetched and kept as little as it takes for paging to feel instant. The modal

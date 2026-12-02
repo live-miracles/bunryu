@@ -1,8 +1,9 @@
 import { describe, test, beforeEach } from 'node:test';
 import assert from 'node:assert/strict';
 import express from 'express';
-import { dispatch, type MockResult } from '../helpers/http';
-import type { Db } from '../../src/types';
+import { dispatch, type MockResult } from '../helpers/http.ts';
+import type { Db } from '../../src/types.ts';
+import { freshImport } from '../helpers/freshImport.ts';
 
 // The auth module only uses the settings and session methods, so that is all the fake has.
 function makeDb(): Db {
@@ -26,8 +27,10 @@ function makeDb(): Db {
 // The auth module keeps sessions and the login rate limiter in module state,
 // so each test loads a fresh copy.
 async function createHarness(initialPassword = 'admin', existingDb?: Db) {
-    delete require.cache[require.resolve('../../src/api/auth')];
-    const auth = require('../../src/api/auth') as typeof import('../../src/api/auth');
+    const auth = await freshImport<typeof import('../../src/api/auth.ts')>(
+        '../../src/api/auth.ts',
+        import.meta.url,
+    );
     const { registerAuthApi, initializePassword } = auth;
     const app = express();
     const db = existingDb ?? makeDb();
@@ -65,9 +68,7 @@ function sessionCookieFrom(res: MockResult): string {
 }
 
 describe('auth login integration', () => {
-    beforeEach(() => {
-        delete require.cache[require.resolve('../../src/api/auth')];
-    });
+    beforeEach(() => {});
 
     test('accepts the correct password and sets a session cookie', async () => {
         const harness = await createHarness();
@@ -79,9 +80,11 @@ describe('auth login integration', () => {
         assert.match(setCookieOf(res), /^session=[0-9a-f]{64}; HttpOnly/);
     });
 
-    test('loginLimiterKey groups IPv6 by /64 and unwraps IPv4-mapped addresses', () => {
-        const { loginLimiterKey } =
-            require('../../src/api/auth') as typeof import('../../src/api/auth');
+    test('loginLimiterKey groups IPv6 by /64 and unwraps IPv4-mapped addresses', async () => {
+        const { loginLimiterKey } = await freshImport<typeof import('../../src/api/auth.ts')>(
+            '../../src/api/auth.ts',
+            import.meta.url,
+        );
         assert.equal(loginLimiterKey('203.0.113.9'), '203.0.113.9');
         assert.equal(loginLimiterKey('::ffff:203.0.113.9'), '203.0.113.9');
         assert.equal(loginLimiterKey('2001:db8:1:2::5'), '2001:db8:1:2::/64');
@@ -96,8 +99,10 @@ describe('auth login integration', () => {
     // trust_proxy is meant for the tunnel on this host. A client reaching the port
     // directly must not choose its own address (and its rate-limit bucket) with a header.
     test('X-Forwarded-For is trusted only from a proxy on loopback, and only as an IP', async () => {
-        const { proxyTrust, clientIp } =
-            require('../../src/api/auth') as typeof import('../../src/api/auth');
+        const { proxyTrust, clientIp } = await freshImport<typeof import('../../src/api/auth.ts')>(
+            '../../src/api/auth.ts',
+            import.meta.url,
+        );
         const app = express();
         app.set('trust proxy', proxyTrust(1));
         app.get('/ip', (req, res) => res.json({ ip: clientIp(req) }));
@@ -190,9 +195,7 @@ describe('auth login integration', () => {
 });
 
 describe('auth session integration', () => {
-    beforeEach(() => {
-        delete require.cache[require.resolve('../../src/api/auth')];
-    });
+    beforeEach(() => {});
 
     test('protected routes reject requests with no session cookie', async () => {
         const harness = await createHarness();
@@ -424,9 +427,9 @@ describe('auth session integration', () => {
 
 describe('initial dashboard password', () => {
     test('an empty database with no initial password refuses to start', async () => {
-        delete require.cache[require.resolve('../../src/api/auth')];
-        const { initializePassword, MissingInitialPasswordError } =
-            require('../../src/api/auth') as typeof import('../../src/api/auth');
+        const { initializePassword, MissingInitialPasswordError } = await freshImport<
+            typeof import('../../src/api/auth.ts')
+        >('../../src/api/auth.ts', import.meta.url);
         for (const none of ['', undefined] as string[]) {
             await assert.rejects(initializePassword(makeDb(), none), MissingInitialPasswordError);
         }

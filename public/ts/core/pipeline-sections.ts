@@ -1,4 +1,4 @@
-import type { PipelineGroup } from '../types.js';
+import type { PipelineGroup } from '../types.ts';
 
 // The sidebar's order: the groups by position, each with its pipelines in the order given
 // (the dragged order), then the pipelines in no group. A pipeline whose group no longer

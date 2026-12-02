@@ -4,12 +4,15 @@ import express from 'express';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import type { Db } from '../../src/types';
-import type { InputState } from '../../src/services/inputState';
-import type { OutputService } from '../../src/services/outputs';
-import type { DiagnosticsLogger } from '../../src/utils/diagnostics';
-import type { KeyVaultStatus } from '../../src/utils/keyVaultStatus';
-import { dispatch } from '../helpers/http';
+import type { Db } from '../../src/types.ts';
+import type { InputState } from '../../src/services/inputState.ts';
+import type { OutputService } from '../../src/services/outputs.ts';
+import type { DiagnosticsLogger } from '../../src/utils/diagnostics.ts';
+import type { KeyVaultStatus } from '../../src/utils/keyVaultStatus.ts';
+import { dispatch } from '../helpers/http.ts';
+import { createRequire } from 'node:module';
+
+const require = createRequire(import.meta.url);
 
 // The reset route rewrites srs.conf and goryu.json, so point the app config at a
 // temporary copy before any module reads it (never the repository's own files).
@@ -30,11 +33,11 @@ fs.writeFileSync(
 );
 process.env.BUNRYU_CONFIG = path.join(confDir, 'bunryu.json');
 
-const { createDb } = require('../../src/db/index') as typeof import('../../src/db/index');
+const { createDb } = require('../../src/db/index.ts') as typeof import('../../src/db/index.ts');
 const { registerSettingsApi } =
-    require('../../src/api/settings') as typeof import('../../src/api/settings');
+    require('../../src/api/settings.ts') as typeof import('../../src/api/settings.ts');
 const { deriveKeyVaultSecrets } =
-    require('../../src/utils/keyVaultConfig') as typeof import('../../src/utils/keyVaultConfig');
+    require('../../src/utils/keyVaultConfig.ts') as typeof import('../../src/utils/keyVaultConfig.ts');
 
 after(() => fs.rmSync(confDir, { recursive: true, force: true }));
 

@@ -1,6 +1,6 @@
 import { describe, test } from 'node:test';
 import assert from 'node:assert/strict';
-import { parsePipelines } from '../public/ts/core/pipeline';
+import { parsePipelines } from '../public/ts/core/pipeline.ts';
 import {
     renderSharedEncodeRows,
     sharedEncodeIndicator,
@@ -9,8 +9,8 @@ import {
     type SharedEncodeCardDeps,
     type SharedEncodeSide,
     type SharedEncodeStatus,
-} from '../public/ts/features/shared-encodes';
-import type { StatusIssue } from '../public/ts/core/status';
+} from '../public/ts/features/shared-encodes.ts';
+import type { StatusIssue } from '../public/ts/core/status.ts';
 import type {
     LayoutOrderEntry,
     Output,
@@ -19,11 +19,11 @@ import type {
     Pipeline,
     PipelineHealth,
     PipelineView,
-} from '../public/ts/types';
-import type { Pipeline as ServerPipeline } from '../src/types';
-import { sharedEncodeIssue } from '../src/utils/outputStatus';
-import { sharedEncodeLabel } from '../public/ts/core/renditions';
-import { buildHealthVerdicts } from '../src/utils/healthVerdicts';
+} from '../public/ts/types.ts';
+import type { Pipeline as ServerPipeline } from '../src/types.ts';
+import { sharedEncodeIssue } from '../src/utils/outputStatus.ts';
+import { sharedEncodeLabel } from '../public/ts/core/renditions.ts';
+import { buildHealthVerdicts } from '../src/utils/healthVerdicts.ts';
 
 const ENCODINGS = ['copy', '720p', '1080p', 'vertical_rotate'];
 const R720 = 'rtmp://127.0.0.1:21935/internal/r1_720p_a1';

@@ -6,12 +6,12 @@ import {
     createKeyVaultReporter,
     type KeyVaultReporterDeps,
     type KeyVaultReporterOptions,
-} from '../src/services/keyVaultReporter';
-import type { HealthSnapshot } from '../src/services/health';
-import { hashDestination, type KeyVaultPayload } from '../src/utils/keyVaultPayload';
-import type { KeyVaultConfig } from '../src/utils/keyVaultConfig';
-import type { KeyVaultStatus } from '../src/utils/keyVaultStatus';
-import type { DiagnosticsLogger } from '../src/utils/diagnostics';
+} from '../src/services/keyVaultReporter.ts';
+import type { HealthSnapshot } from '../src/services/health.ts';
+import { hashDestination, type KeyVaultPayload } from '../src/utils/keyVaultPayload.ts';
+import type { KeyVaultConfig } from '../src/utils/keyVaultConfig.ts';
+import type { KeyVaultStatus } from '../src/utils/keyVaultStatus.ts';
+import type { DiagnosticsLogger } from '../src/utils/diagnostics.ts';
 
 const CONFIG = {
     url: 'https://kv.example.invalid/functions/v1/ingest?project=fake',

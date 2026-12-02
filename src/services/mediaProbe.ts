@@ -1,8 +1,8 @@
-import { execFile } from 'child_process';
+import childProcess from 'child_process';
 import type { ChildProcess, ExecFileException } from 'child_process';
-import { type SrsStreamVideo, type SrsStreamAudio, type AudioTrackInfo } from '../utils/srs.js';
-import { readAppConfig } from '../utils/appConfig.js';
-import { ffmpegEnv } from '../utils/ffmpeg.js';
+import { type SrsStreamVideo, type SrsStreamAudio, type AudioTrackInfo } from '../utils/srs.ts';
+import { readAppConfig } from '../utils/appConfig.ts';
+import { ffmpegEnv } from '../utils/ffmpeg.ts';
 
 const FFPROBE_CMD = readAppConfig().ffprobePath;
 const FFPROBE_TIMEOUT_MS = 15000;
@@ -102,7 +102,7 @@ export function runFfprobe(
             });
             resolve(null);
         };
-        const child = execFile(
+        const child = childProcess.execFile(
             FFPROBE_CMD,
             ['-v', 'error', '-print_format', 'json', '-show_streams', url],
             { timeout: FFPROBE_TIMEOUT_MS, killSignal: 'SIGKILL', env: ffmpegEnv() },
@@ -243,7 +243,7 @@ export function runKeyframeProbe(
             });
             resolve(null);
         };
-        const child = execFile(
+        const child = childProcess.execFile(
             FFPROBE_CMD,
             [
                 '-v',

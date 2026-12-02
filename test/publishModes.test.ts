@@ -9,7 +9,7 @@ import {
     maskSecrets,
     publishRows,
     type PublishRow,
-} from '../public/ts/core/publish-modes';
+} from '../public/ts/core/publish-modes.ts';
 
 const ctx = {
     rtmpUrl: 'rtmp://live.example.org:1935/live/key01_abcdef',

@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { extractStreamResource } from '../src/utils/srs';
+import { extractStreamResource } from '../src/utils/srs.ts';
 
 test('extractStreamResource reads the r= resource of an SRT stream id', () => {
     assert.equal(extractStreamResource('#!::r=live/key01,m=publish'), 'live/key01');

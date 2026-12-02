@@ -1,14 +1,14 @@
-import { setInnerText, formatBitrate, formatBytes } from '../core/utils.js';
-import { state } from '../core/state.js';
-import type { HostAlert, PipelineView } from '../types.js';
-import { hostAlertSeverity } from '../core/host-alerts.js';
+import { setInnerText, formatBitrate, formatBytes } from '../core/utils.ts';
+import { state } from '../core/state.ts';
+import type { HostAlert, PipelineView } from '../types.ts';
+import { hostAlertSeverity } from '../core/host-alerts.ts';
 import {
     getPreviewPipelineId,
     isPreviewStarting,
     populatePreviewTrackSelect,
     stopCurrentPreview,
     syncPreviewControls,
-} from './preview.js';
+} from './preview.ts';
 
 type MetricsViewDeps = {
     setMetricSeverity: (id: string, severity: HostAlert['severity'] | null) => void;

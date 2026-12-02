@@ -1,12 +1,12 @@
 import type { Express } from 'express';
-import { parseName } from '../utils/inputLimits.js';
-import type { CreatePipelineOptions, Db } from '../types.js';
-import type { OutputService } from '../services/outputs.js';
-import type { PreviewService } from '../services/preview.js';
-import type { SrtRelayService } from '../services/srtRelay.js';
-import { splitOutputs } from '../utils/renditions.js';
-import { createRestreamLoopChecker } from '../utils/restreamLoop.js';
-import { parseId } from '../utils/parseId.js';
+import { parseName } from '../utils/inputLimits.ts';
+import type { CreatePipelineOptions, Db } from '../types.ts';
+import type { OutputService } from '../services/outputs.ts';
+import type { PreviewService } from '../services/preview.ts';
+import type { SrtRelayService } from '../services/srtRelay.ts';
+import { splitOutputs } from '../utils/renditions.ts';
+import { createRestreamLoopChecker } from '../utils/restreamLoop.ts';
+import { parseId } from '../utils/parseId.ts';
 
 export function registerPipelineApi(
     app: Express,

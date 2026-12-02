@@ -7,7 +7,7 @@ import {
     METER_RELEASE_DB_PER_SECOND,
     peakDb,
     releaseLevel,
-} from '../public/ts/core/audio-meter';
+} from '../public/ts/core/audio-meter.ts';
 
 describe('peakDb', () => {
     test('reads the highest absolute sample in dBFS, whatever its sign', () => {

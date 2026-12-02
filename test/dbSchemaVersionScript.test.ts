@@ -6,13 +6,13 @@ import os from 'node:os';
 import path from 'node:path';
 import Database from 'better-sqlite3';
 
-import { createDb } from '../src/db/index';
-import { SCHEMA_VERSION } from '../src/db/schema';
+import { createDb } from '../src/db/index.ts';
+import { SCHEMA_VERSION } from '../src/db/schema.ts';
 
 // scripts/db-schema-version.sh lets the installer compare a database with the
 // build before it restarts anything (see "Database schema version" in
 // docs/3-operations/3-configuration.md).
-const SCRIPT = path.join(__dirname, '..', 'scripts', 'db-schema-version.sh');
+const SCRIPT = path.join(import.meta.dirname, '..', 'scripts', 'db-schema-version.sh');
 const run = (...args: string[]) =>
     execFileSync('bash', [SCRIPT, ...args], { encoding: 'utf8' }).trim();
 

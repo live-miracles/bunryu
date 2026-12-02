@@ -42,7 +42,7 @@ as data.
 A few states are captured on the **real** stack with no proxy (`real-*` entries, text in
 `build_report.py`): a timestamp flood (`scripts/test-stack.sh flood on`) and a shared encode
 waiting and failing (kill the encode by pid, see `run-bunryu`). Retake them by hand with
-`APP_PORT=18080 npx tsx capture.mts real-flood` and so on; they are not part of `capture-all.sh`.
+`APP_PORT=18080 node capture.mts real-flood` and so on; they are not part of `capture-all.sh`.
 
 ## Steps
 
@@ -55,12 +55,12 @@ H=scripts/test-stack.sh
    the Chrome that `capture.mts` attaches to (port 9333).
 2. Start the proxy in the background (the Bash tool's `run_in_background`, not `nohup … &`: a
    detached process is killed when the call ends):
-   `npx tsx skills/review-dashboard-messages/proxy.mts`
+   `node skills/review-dashboard-messages/proxy.mts`
 3. Check it answers: `curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:18090/login.html`.
 4. Capture everything: `skills/review-dashboard-messages/capture-all.sh` (background again). It
    resumes after each silent exit and finishes with "all entries captured". Retake one entry by
    deleting its key from `$REVIEW_DIR/manifest.json`, or run
-   `npx tsx skills/review-dashboard-messages/capture.mts <id> …` in the foreground.
+   `node skills/review-dashboard-messages/capture.mts <id> …` in the foreground.
 5. **Look at the PNGs** (a few per section at least): a clipped or empty shot, a toast over a
    banner, or a page that did not load is easy to miss in the log.
 6. Build and publish:

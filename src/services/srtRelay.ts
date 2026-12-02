@@ -1,6 +1,6 @@
-import { readRelayConfig } from '../utils/relayConfig.js';
-import type { DiagnosticsLogger } from '../utils/diagnostics.js';
-import { extractStreamResource } from '../utils/srs.js';
+import { readRelayConfig } from '../utils/relayConfig.ts';
+import type { DiagnosticsLogger } from '../utils/diagnostics.ts';
+import { extractStreamResource } from '../utils/srs.ts';
 
 const SRT_RELAY_POLL_MS = 5000;
 const SRT_RELAY_FETCH_TIMEOUT_MS = 2000;

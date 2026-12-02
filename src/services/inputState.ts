@@ -1,5 +1,5 @@
-import { rtmpPullUrl, srtPullUrl } from '../utils/srs.js';
-import { createPipelineMaps } from '../utils/pipelineMaps.js';
+import { rtmpPullUrl, srtPullUrl } from '../utils/srs.ts';
+import { createPipelineMaps } from '../utils/pipelineMaps.ts';
 
 export type InputProtocol = 'srt' | 'rtmp';
 

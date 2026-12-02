@@ -5,8 +5,8 @@ import {
     srtDetailRow,
     srtDetailSection,
     chartValueRange,
-} from '../public/ts/features/srt-bonding-details';
-import { fmtMs, fmtMbpsValue } from '../public/ts/core/utils';
+} from '../public/ts/features/srt-bonding-details.ts';
+import { fmtMs, fmtMbpsValue } from '../public/ts/core/utils.ts';
 
 describe('SRT detailed statistics', () => {
     test('a statistic the relay did not report has no row', () => {

@@ -1,6 +1,9 @@
 import { describe, test, beforeEach, afterEach } from 'node:test';
 import assert from 'node:assert/strict';
-import type { Output, Pipeline } from '../public/ts/types';
+import type { Output, Pipeline } from '../public/ts/types.ts';
+import { createRequire } from 'node:module';
+
+const require = createRequire(import.meta.url);
 
 // The parts of a DOM element the dashboard code touches; a test adds the others it needs.
 interface FakeElement {
@@ -117,7 +120,7 @@ describe('pipeline groups save as soon as they change', () => {
             return Promise.resolve({ ok: true, status: 200, json: async () => ({ groups }) });
         };
         const { state } =
-            require('../public/ts/core/state') as typeof import('../public/ts/core/state');
+            require('../public/ts/core/state.ts') as typeof import('../public/ts/core/state.ts');
         state.config.groups = [
             { id: 1, name: 'Main', position: 0 },
             { id: 2, name: 'Backup', position: 1 },
@@ -134,7 +137,7 @@ describe('pipeline groups save as soon as they change', () => {
 
     test('an empty group name is marked, explained and not sent', async () => {
         const { submitPipelineGroupForm } =
-            require('../public/ts/features/pipeline-groups') as typeof import('../public/ts/features/pipeline-groups');
+            require('../public/ts/features/pipeline-groups.ts') as typeof import('../public/ts/features/pipeline-groups.ts');
         elements['pipe-group-name-input'].value = '   ';
 
         await submitPipelineGroupForm();
@@ -146,7 +149,7 @@ describe('pipeline groups save as soon as they change', () => {
 
     test('a group name that is too long is marked and explained', async () => {
         const { submitPipelineGroupForm } =
-            require('../public/ts/features/pipeline-groups') as typeof import('../public/ts/features/pipeline-groups');
+            require('../public/ts/features/pipeline-groups.ts') as typeof import('../public/ts/features/pipeline-groups.ts');
         elements['pipe-group-name-input'].value = 'x'.repeat(81);
 
         await submitPipelineGroupForm();
@@ -158,7 +161,7 @@ describe('pipeline groups save as soon as they change', () => {
 
     test('renaming sends the whole list at once with only that name changed', async () => {
         const { submitPipelineGroupForm } =
-            require('../public/ts/features/pipeline-groups') as typeof import('../public/ts/features/pipeline-groups');
+            require('../public/ts/features/pipeline-groups.ts') as typeof import('../public/ts/features/pipeline-groups.ts');
         elements['pipe-group-id-input'].value = '2';
         elements['pipe-group-name-input'].value = '  Spare ';
 
@@ -174,7 +177,7 @@ describe('pipeline groups save as soon as they change', () => {
             },
         ]);
         const { state } =
-            require('../public/ts/core/state') as typeof import('../public/ts/core/state');
+            require('../public/ts/core/state.ts') as typeof import('../public/ts/core/state.ts');
         assert.deepEqual(
             state.config.groups?.map((g) => g.name),
             ['Main', 'Spare'],
@@ -183,7 +186,7 @@ describe('pipeline groups save as soon as they change', () => {
 
     test('adding appends a new group after the existing ones', async () => {
         const { submitPipelineGroupForm } =
-            require('../public/ts/features/pipeline-groups') as typeof import('../public/ts/features/pipeline-groups');
+            require('../public/ts/features/pipeline-groups.ts') as typeof import('../public/ts/features/pipeline-groups.ts');
         elements['pipe-group-name-input'].value = 'Extra';
 
         void submitPipelineGroupForm();
@@ -196,7 +199,7 @@ describe('pipeline groups save as soon as they change', () => {
 
     test('the rename dialog opens filled with the group name', () => {
         const { editPipelineGroup } =
-            require('../public/ts/features/pipeline-groups') as typeof import('../public/ts/features/pipeline-groups');
+            require('../public/ts/features/pipeline-groups.ts') as typeof import('../public/ts/features/pipeline-groups.ts');
         let opened = false;
         elements['pipe-group-modal'].showModal = () => (opened = true);
         elements['pipe-group-name-input'].focus = () => {};
@@ -212,9 +215,9 @@ describe('pipeline groups save as soon as they change', () => {
 
     test('adding past the 50-group maximum is refused without a request', () => {
         const { addPipelineGroup } =
-            require('../public/ts/features/pipeline-groups') as typeof import('../public/ts/features/pipeline-groups');
+            require('../public/ts/features/pipeline-groups.ts') as typeof import('../public/ts/features/pipeline-groups.ts');
         const { state } =
-            require('../public/ts/core/state') as typeof import('../public/ts/core/state');
+            require('../public/ts/core/state.ts') as typeof import('../public/ts/core/state.ts');
         state.config.groups = Array.from({ length: 50 }, (_, i) => ({
             id: i + 1,
             name: `G${i}`,
@@ -231,7 +234,7 @@ describe('pipeline groups save as soon as they change', () => {
     // "Backup" that the delete must not touch.
     function fillGroupMembers(desiredState: 'running' | 'stopped') {
         const { state } =
-            require('../public/ts/core/state') as typeof import('../public/ts/core/state');
+            require('../public/ts/core/state.ts') as typeof import('../public/ts/core/state.ts');
         const pipe = (id: string, name: string, groupId: number) =>
             ({ id, name, groupId }) as Pipeline;
         state.config.pipelines = [
@@ -251,7 +254,7 @@ describe('pipeline groups save as soon as they change', () => {
 
     test('deleting a group asks first, naming its pipelines and outputs, then deletes it', async () => {
         const { removePipelineGroup } =
-            require('../public/ts/features/pipeline-groups') as typeof import('../public/ts/features/pipeline-groups');
+            require('../public/ts/features/pipeline-groups.ts') as typeof import('../public/ts/features/pipeline-groups.ts');
         fillGroupMembers('stopped');
 
         void removePipelineGroup(1);
@@ -269,7 +272,7 @@ describe('pipeline groups save as soon as they change', () => {
 
     test('cancelling the confirmation deletes nothing', async () => {
         const { removePipelineGroup } =
-            require('../public/ts/features/pipeline-groups') as typeof import('../public/ts/features/pipeline-groups');
+            require('../public/ts/features/pipeline-groups.ts') as typeof import('../public/ts/features/pipeline-groups.ts');
         fillGroupMembers('stopped');
         confirmAnswer = 'cancel';
 
@@ -282,7 +285,7 @@ describe('pipeline groups save as soon as they change', () => {
 
     test('a pipeline with a running output blocks the group delete, named, without asking', async () => {
         const { removePipelineGroup } =
-            require('../public/ts/features/pipeline-groups') as typeof import('../public/ts/features/pipeline-groups');
+            require('../public/ts/features/pipeline-groups.ts') as typeof import('../public/ts/features/pipeline-groups.ts');
         fillGroupMembers('running');
 
         await removePipelineGroup(1);

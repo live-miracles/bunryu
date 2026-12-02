@@ -1,5 +1,5 @@
-import type { Output } from '../types.js';
-import { encodeRecipe, isRenditionUrl, recipeOfRendition } from './renditions.js';
+import type { Output } from '../types.ts';
+import { encodeRecipe, isRenditionUrl, recipeOfRendition } from './renditions.ts';
 
 // What state an output is in and why: the one place these rules live. The verdict they give
 // (dot colour, Issues text) goes to the dashboard in /api/health (healthVerdicts.ts), and

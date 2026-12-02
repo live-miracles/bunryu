@@ -7,8 +7,8 @@ import {
     parseSingleOutputPayload,
     pasteResultMessage,
     splitNewOutputs,
-} from '../public/ts/core/output-payload';
-import { ansiLineToHtml } from '../public/ts/core/ansi';
+} from '../public/ts/core/output-payload.ts';
+import { ansiLineToHtml } from '../public/ts/core/ansi.ts';
 
 // The pasted output, or undefined when the paste was refused.
 const outputOf = (parsed: ReturnType<typeof parseSingleOutputPayload>) =>

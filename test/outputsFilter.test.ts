@@ -5,7 +5,7 @@ import {
     matchesOutputFilter,
     outputSummaryHtml,
     noMatchingOutputsText,
-} from '../public/ts/core/outputs-filter';
+} from '../public/ts/core/outputs-filter.ts';
 
 describe('countOutputs', () => {
     test('running and stopped are every output, whatever is wrong with it; errors and warnings overlap', () => {

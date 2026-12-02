@@ -7,11 +7,12 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 
-import type { Db, Output } from '../src/types';
-import type { OutputService } from '../src/services/outputs';
-import type { InputState } from '../src/services/inputState';
-import type { DiagnosticsLogger } from '../src/utils/diagnostics';
-import type { SrsClient, SrsStream } from '../src/utils/srs';
+import type { Db, Output } from '../src/types.ts';
+import type { OutputService } from '../src/services/outputs.ts';
+import type { InputState } from '../src/services/inputState.ts';
+import type { DiagnosticsLogger } from '../src/utils/diagnostics.ts';
+import type { SrsClient, SrsStream } from '../src/utils/srs.ts';
+import { freshImport } from './helpers/freshImport.ts';
 
 const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), 'bunryu-outputs-'));
 const originalCwd = process.cwd();
@@ -176,7 +177,7 @@ interface LoadOptions {
     fetchClients?: () => Promise<SrsClient[]>;
 }
 
-function loadOutputService(
+async function loadOutputService(
     t: TestContext,
     fakeProc: FakeProcess | ((args: string[]) => FakeProcess),
     options: LoadOptions = {},
@@ -239,9 +240,10 @@ function loadOutputService(
             },
         );
     }
-    delete require.cache[require.resolve('../src/services/outputs')];
-    const { createOutputService } =
-        require('../src/services/outputs') as typeof import('../src/services/outputs');
+    const { createOutputService } = await freshImport<typeof import('../src/services/outputs.ts')>(
+        '../src/services/outputs.ts',
+        import.meta.url,
+    );
     // The watchdog describes the input's SRS stream before it restarts an output;
     // a test supplies the streams, or SRS is unreachable.
     const unreachable = () => Promise.reject(new Error('SRS API unreachable'));
@@ -283,14 +285,12 @@ describe('output watchdog', () => {
 
     afterEach(() => {
         process.chdir(originalCwd);
-        delete require.cache[require.resolve('../src/services/outputs')];
-        delete require.cache[require.resolve('../src/utils/appConfig')];
     });
 
     test('does not spawn an ffmpeg once the service is shutting down', async (t) => {
         let spawned = 0;
         const db = makeDb();
-        const createOutputService = loadOutputService(t, () => {
+        const createOutputService = await loadOutputService(t, () => {
             spawned++;
             return new FakeFfmpeg();
         });
@@ -309,7 +309,7 @@ describe('output watchdog', () => {
     test('kills and retries a running output when ffmpeg output progress stalls', async (t) => {
         const proc = new FakeFfmpeg();
         const db = makeDb();
-        const createOutputService = loadOutputService(t, proc);
+        const createOutputService = await loadOutputService(t, proc);
         const service = createOutputService(db, makeReadyInputState());
 
         await service.start('out1');
@@ -334,7 +334,7 @@ describe('output watchdog', () => {
     test('does not kill while ffmpeg output progress continues advancing', async (t) => {
         const proc = new FakeFfmpeg();
         const db = makeDb();
-        const createOutputService = loadOutputService(t, proc);
+        const createOutputService = await loadOutputService(t, proc);
         const service = createOutputService(db, makeReadyInputState());
 
         await service.start('out1');
@@ -359,7 +359,7 @@ describe('output watchdog', () => {
         db.setOutputLastError = () => {
             throw new Error('database busy');
         };
-        const createOutputService = loadOutputService(t, proc);
+        const createOutputService = await loadOutputService(t, proc);
         const service = createOutputService(db, makeReadyInputState());
 
         await service.start('out1');
@@ -377,7 +377,7 @@ describe('output watchdog', () => {
     test('marks warningReason when RSS crosses 70% of the memory limit', async (t) => {
         const proc = new FakeFfmpeg();
         const db = makeDb();
-        const createOutputService = loadOutputService(t, proc, {
+        const createOutputService = await loadOutputService(t, proc, {
             progressStallMs: 500,
             memoryLimitMb: 200,
         });
@@ -405,7 +405,7 @@ describe('output watchdog', () => {
     test('clears memory warningReason once RSS drops back below the threshold', async (t) => {
         const proc = new FakeFfmpeg();
         const db = makeDb();
-        const createOutputService = loadOutputService(t, proc, {
+        const createOutputService = await loadOutputService(t, proc, {
             progressStallMs: 500,
             memoryLimitMb: 200,
         });
@@ -435,7 +435,7 @@ describe('output watchdog', () => {
     test('doubles the memory limit for a high-res (4K) input', async (t) => {
         const proc = new FakeFfmpeg();
         const db = makeDb();
-        const createOutputService = loadOutputService(t, proc, {
+        const createOutputService = await loadOutputService(t, proc, {
             progressStallMs: 500,
             memoryLimitMb: 200,
         });
@@ -464,7 +464,7 @@ describe('output watchdog', () => {
         const db = makeDb();
         const ssOutput =
             'CLOSE-WAIT 57 0 10.160.0.30:47178 192.178.174.134:1935 users:(("ffmpeg",pid=1234,fd=6))\n';
-        const createOutputService = loadOutputService(t, proc, {
+        const createOutputService = await loadOutputService(t, proc, {
             progressStallMs: 500,
             socketWarmupMs: 10,
             socketGraceMs: 500,
@@ -486,7 +486,7 @@ describe('output watchdog', () => {
     test('does not turn ss failures into missing socket kills', async (t) => {
         const proc = new FakeFfmpeg();
         const db = makeDb();
-        const createOutputService = loadOutputService(t, proc, {
+        const createOutputService = await loadOutputService(t, proc, {
             progressStallMs: 500,
             socketWarmupMs: 10,
             socketGraceMs: 20,
@@ -510,7 +510,7 @@ describe('output watchdog', () => {
         const db = makeDb();
         const ssOutput =
             'CLOSE-WAIT 57 0 10.160.0.30:47178 192.178.174.134:1935 users:(("ffmpeg",pid=1234,fd=6))\n';
-        const createOutputService = loadOutputService(t, proc, {
+        const createOutputService = await loadOutputService(t, proc, {
             progressStallMs: 20,
             socketWarmupMs: 10,
             socketGraceMs: 500,
@@ -533,7 +533,7 @@ describe('output watchdog', () => {
         const db = makeDb();
         const ssOutput =
             'CLOSE-WAIT 57 0 10.160.0.30:47178 192.178.174.134:1935 users:(("ffmpeg",pid=1234,fd=6))\n';
-        const createOutputService = loadOutputService(t, proc, {
+        const createOutputService = await loadOutputService(t, proc, {
             progressStallMs: 500,
             socketWarmupMs: 10,
             socketGraceMs: 20,
@@ -589,7 +589,7 @@ describe('output watchdog', () => {
         const proc = new FakeFfmpeg();
         const db = makeDb();
         const diagnostics = makeDiagnosticsSpy();
-        const createOutputService = loadOutputService(t, proc, {
+        const createOutputService = await loadOutputService(t, proc, {
             progressStallMs: 1e9,
             socketWarmupMs: 10,
             socketGraceMs: 20,
@@ -648,7 +648,7 @@ describe('output watchdog', () => {
         const proc = new FakeFfmpeg();
         const db = makeDb();
         const diagnostics = makeDiagnosticsSpy();
-        const createOutputService = loadOutputService(t, proc, {
+        const createOutputService = await loadOutputService(t, proc, {
             progressStallMs: 1e9,
             socketWarmupMs: 10,
             socketGraceMs: 20,
@@ -694,7 +694,7 @@ describe('output watchdog', () => {
     test('readers are capped in the record and counted', async (t) => {
         const proc = new FakeFfmpeg();
         const db = makeDb();
-        const createOutputService = loadOutputService(t, proc, {
+        const createOutputService = await loadOutputService(t, proc, {
             progressStallMs: 1e9,
             socketWarmupMs: 10,
             socketGraceMs: 20,
@@ -723,7 +723,7 @@ describe('output watchdog', () => {
     test('streams and readers can fail independently', async (t) => {
         const proc = new FakeFfmpeg();
         const db = makeDb();
-        const createOutputService = loadOutputService(t, proc, {
+        const createOutputService = await loadOutputService(t, proc, {
             progressStallMs: 1e9,
             socketWarmupMs: 10,
             socketGraceMs: 20,
@@ -753,7 +753,7 @@ describe('output watchdog', () => {
         db.listOutputs = () => [first, second];
         let streamCalls = 0;
         let clientCalls = 0;
-        const createOutputService = loadOutputService(t, () => procs[spawned++ % 2], {
+        const createOutputService = await loadOutputService(t, () => procs[spawned++ % 2], {
             progressStallMs: 1e9,
             socketWarmupMs: 10,
             socketGraceMs: 20,
@@ -785,7 +785,7 @@ describe('output watchdog', () => {
     test('a destination socket lost after data was written keeps the destination wording', async (t) => {
         const proc = new FakeFfmpeg();
         const db = makeDb();
-        const createOutputService = loadOutputService(t, proc, {
+        const createOutputService = await loadOutputService(t, proc, {
             progressStallMs: 1e9,
             socketWarmupMs: 10,
             socketGraceMs: 20,
@@ -812,7 +812,7 @@ describe('output watchdog', () => {
         const proc = new FakeFfmpeg();
         const db = makeDb();
         const diagnostics = makeDiagnosticsSpy();
-        const createOutputService = loadOutputService(t, proc, {
+        const createOutputService = await loadOutputService(t, proc, {
             progressStallMs: 1e9,
             socketWarmupMs: 10,
             socketGraceMs: 20,
@@ -839,7 +839,7 @@ describe('output watchdog', () => {
     test('an output stopped while the watchdog waits for SRS is not killed again', async (t) => {
         const proc = new FakeFfmpeg();
         const db = makeDb();
-        const createOutputService = loadOutputService(t, proc, {
+        const createOutputService = await loadOutputService(t, proc, {
             progressStallMs: 1e9,
             socketWarmupMs: 10,
             socketGraceMs: 20,
@@ -864,7 +864,7 @@ describe('output watchdog', () => {
     test('the progress watchdog restart records the input source too', async (t) => {
         const proc = new FakeFfmpeg();
         const db = makeDb();
-        const createOutputService = loadOutputService(t, proc, {
+        const createOutputService = await loadOutputService(t, proc, {
             fetchStreams: async () => [SRS_STREAM],
         });
         const service = createOutputService(db, makeReadyInputState());
@@ -885,7 +885,7 @@ describe('output watchdog', () => {
     // re-check the input's media (an encoder that keeps sending after its source is gone).
     test('a no-input-data restart is recorded as an input fault, once', async (t) => {
         const proc = new FakeFfmpeg();
-        const createOutputService = loadOutputService(t, proc, {
+        const createOutputService = await loadOutputService(t, proc, {
             progressStallMs: 1e9,
             socketWarmupMs: 10,
             socketGraceMs: 20,
@@ -908,7 +908,7 @@ describe('output watchdog', () => {
 
     test('a progress stall restart is recorded as an input fault', async (t) => {
         const proc = new FakeFfmpeg();
-        const createOutputService = loadOutputService(t, proc);
+        const createOutputService = await loadOutputService(t, proc);
         const service = createOutputService(makeDb(), makeReadyInputState());
 
         await service.start('out1');
@@ -923,7 +923,7 @@ describe('output watchdog', () => {
 
     test('a destination socket restart is not an input fault', async (t) => {
         const proc = new FakeFfmpeg();
-        const createOutputService = loadOutputService(t, proc, {
+        const createOutputService = await loadOutputService(t, proc, {
             progressStallMs: 500,
             socketWarmupMs: 10,
             socketGraceMs: 20,
@@ -944,7 +944,7 @@ describe('output watchdog', () => {
 
     test('an input fault older than 30 s is dropped, not acted on at the next connect', async (t) => {
         const proc = new FakeFfmpeg();
-        const createOutputService = loadOutputService(t, proc);
+        const createOutputService = await loadOutputService(t, proc);
         const service = createOutputService(makeDb(), makeReadyInputState());
 
         await service.start('out1');
@@ -963,7 +963,7 @@ describe('output watchdog', () => {
         rowOf(db, 'out1').url = 'rtmp://localhost/live/downstream';
         const ssOutput =
             'CLOSE-WAIT 0 0 127.0.0.1:50100 127.0.0.1:1935 users:(("ffmpeg",pid=1234,fd=5))\n';
-        const createOutputService = loadOutputService(t, proc, {
+        const createOutputService = await loadOutputService(t, proc, {
             progressStallMs: 500,
             socketWarmupMs: 10,
             socketGraceMs: 20,
@@ -987,7 +987,7 @@ describe('output watchdog', () => {
         const db = makeDb();
         rowOf(db, 'out1').url = 'rtmp://[::1]:1935/live/downstream';
         const ssOutput = 'CLOSE-WAIT 0 0 [::1]:50100 [::1]:1935 users:(("ffmpeg",pid=1234,fd=5))\n';
-        const createOutputService = loadOutputService(t, proc, {
+        const createOutputService = await loadOutputService(t, proc, {
             progressStallMs: 500,
             socketWarmupMs: 10,
             socketGraceMs: 20,
@@ -1011,7 +1011,7 @@ describe('output watchdog', () => {
         const db = makeDb();
         const ssOutput =
             'ESTAB 0 0 10.160.0.30:50532 192.178.174.134:1935 users:(("ffmpeg",pid=1234,fd=6))\n';
-        const createOutputService = loadOutputService(t, proc, {
+        const createOutputService = await loadOutputService(t, proc, {
             progressStallMs: 500,
             socketWarmupMs: 10,
             socketGraceMs: 20,
@@ -1037,8 +1037,6 @@ describe('output ffmpeg environment', () => {
 
     afterEach(() => {
         process.chdir(originalCwd);
-        delete require.cache[require.resolve('../src/services/outputs')];
-        delete require.cache[require.resolve('../src/utils/appConfig')];
     });
 
     test('spawns ffmpeg without the app secrets in its environment', async (t) => {
@@ -1049,7 +1047,7 @@ describe('output ffmpeg environment', () => {
             else process.env.BUNRYU_DASHBOARD_PASSWORD = saved;
         });
         const proc = new FakeFfmpeg();
-        const createOutputService = loadOutputService(t, proc, { progressStallMs: 60_000 });
+        const createOutputService = await loadOutputService(t, proc, { progressStallMs: 60_000 });
         const service = createOutputService(makeDb(), makeReadyInputState());
 
         await service.start('out1');
@@ -1070,8 +1068,6 @@ describe('output stop/start race', () => {
 
     afterEach(() => {
         process.chdir(originalCwd);
-        delete require.cache[require.resolve('../src/services/outputs')];
-        delete require.cache[require.resolve('../src/utils/appConfig')];
     });
 
     test('restarts an output when start arrives while a stop kill is in flight', async (t) => {
@@ -1084,7 +1080,9 @@ describe('output stop/start race', () => {
         const db = makeDb();
         const output = db.getOutput('out1');
         assert.ok(output);
-        const createOutputService = loadOutputService(t, spawnNext, { progressStallMs: 60_000 });
+        const createOutputService = await loadOutputService(t, spawnNext, {
+            progressStallMs: 60_000,
+        });
         const service = createOutputService(db, makeReadyInputState());
 
         await service.start('out1');
@@ -1126,7 +1124,9 @@ describe('output stop/start race', () => {
         const db = makeDb();
         const output = db.getOutput('out1');
         assert.ok(output);
-        const createOutputService = loadOutputService(t, spawnNext, { progressStallMs: 60_000 });
+        const createOutputService = await loadOutputService(t, spawnNext, {
+            progressStallMs: 60_000,
+        });
         const service = createOutputService(db, makeReadyInputState());
 
         await service.start('out1');
@@ -1146,7 +1146,7 @@ describe('output stop/start race', () => {
         const db = makeDb();
         const output = db.getOutput('out1');
         assert.ok(output);
-        const createOutputService = loadOutputService(t, proc, { progressStallMs: 60_000 });
+        const createOutputService = await loadOutputService(t, proc, { progressStallMs: 60_000 });
         const service = createOutputService(db, makeReadyInputState());
 
         await service.start('out1');
@@ -1189,7 +1189,9 @@ describe('output stop/start race', () => {
             assert.ok(output);
             output.audioEncoding = audioEncoding;
             const diagnostics = makeDiagnosticsSpy();
-            const createOutputService = loadOutputService(t, proc, { progressStallMs: 60_000 });
+            const createOutputService = await loadOutputService(t, proc, {
+                progressStallMs: 60_000,
+            });
             const service = createOutputService(db, makeReadyInputState(), diagnostics);
             await service.start('out1');
             proc.stderr.write(block.join(''));
@@ -1214,7 +1216,7 @@ describe('output stop/start race', () => {
         const db = makeDb();
         const output = db.getOutput('out1');
         assert.ok(output);
-        const createOutputService = loadOutputService(t, proc, { progressStallMs: 60_000 });
+        const createOutputService = await loadOutputService(t, proc, { progressStallMs: 60_000 });
         const service = createOutputService(db, makeReadyInputState());
 
         await service.start('out1');
@@ -1247,7 +1249,7 @@ describe('output stop/start race', () => {
         const db = makeDb();
         const output = db.getOutput('out1');
         assert.ok(output);
-        const createOutputService = loadOutputService(t, proc, { progressStallMs: 60_000 });
+        const createOutputService = await loadOutputService(t, proc, { progressStallMs: 60_000 });
         const service = createOutputService(db, makeReadyInputState());
 
         await service.start('out1');
@@ -1272,7 +1274,7 @@ describe('output stop/start race', () => {
         const db = makeDb();
         const output = db.getOutput('out1');
         assert.ok(output);
-        const createOutputService = loadOutputService(
+        const createOutputService = await loadOutputService(
             t,
             () => {
                 const proc = new FakeFfmpeg(1000 + procs.length);
@@ -1312,7 +1314,7 @@ describe('output stop/start race', () => {
 
     test('getStats reports when the next retry is due, and nothing once it ran or was stopped', async (t) => {
         const procs: FakeFfmpeg[] = [];
-        const createOutputService = loadOutputService(
+        const createOutputService = await loadOutputService(
             t,
             () => {
                 const proc = new FakeFfmpeg(1000 + procs.length);
@@ -1349,7 +1351,7 @@ describe('output stop/start race', () => {
     test('the retry delay starts over after a run that stayed up', async (t) => {
         const procs: FakeFfmpeg[] = [];
         const diagnostics = makeDiagnosticsSpy();
-        const createOutputService = loadOutputService(
+        const createOutputService = await loadOutputService(
             t,
             () => {
                 const proc = new FakeFfmpeg(1000 + procs.length);
@@ -1389,7 +1391,7 @@ describe('output stop/start race', () => {
     test('retry delays are shortened by up to a quarter at random', async (t) => {
         const proc = new FakeFfmpeg();
         const diagnostics = makeDiagnosticsSpy();
-        const createOutputService = loadOutputService(t, proc, {
+        const createOutputService = await loadOutputService(t, proc, {
             progressStallMs: 1e9,
             random: 0.999,
         });
@@ -1409,7 +1411,7 @@ describe('output stop/start race', () => {
         const procs: FakeFfmpeg[] = [];
         const db = makeDb();
         const diagnostics = makeDiagnosticsSpy();
-        const createOutputService = loadOutputService(
+        const createOutputService = await loadOutputService(
             t,
             () => {
                 const proc = new FakeFfmpeg(1000 + procs.length);
@@ -1441,7 +1443,7 @@ describe('output stop/start race', () => {
     test('a start that fails before spawning leaves one History record per episode', async (t) => {
         const procs: FakeFfmpeg[] = [];
         const db = makeDb();
-        const createOutputService = loadOutputService(
+        const createOutputService = await loadOutputService(
             t,
             () => {
                 const proc = new FakeFfmpeg(1000 + procs.length);
@@ -1490,7 +1492,7 @@ describe('output stop/start race', () => {
         const db = makeDb();
         const output = db.getOutput('out1');
         assert.ok(output);
-        const createOutputService = loadOutputService(
+        const createOutputService = await loadOutputService(
             t,
             () => {
                 const proc = new FakeFfmpeg(1000 + procs.length);
@@ -1546,7 +1548,7 @@ describe('output stop/start race', () => {
         const db = makeDb();
         const output = db.getOutput('out1');
         assert.ok(output);
-        const createOutputService = loadOutputService(
+        const createOutputService = await loadOutputService(
             t,
             () => {
                 const proc = new FakeFfmpeg(1000 + procs.length);
@@ -1586,7 +1588,7 @@ describe('output stop/start race', () => {
         const db = makeDb();
         const output = db.getOutput('out1');
         assert.ok(output);
-        const createOutputService = loadOutputService(t, proc, { progressStallMs: 60_000 });
+        const createOutputService = await loadOutputService(t, proc, { progressStallMs: 60_000 });
         const service = createOutputService(db, makeReadyInputState());
 
         await service.start('out1');
@@ -1609,7 +1611,7 @@ describe('output stop/start race', () => {
         const db = makeDb();
         const output = db.getOutput('out1');
         assert.ok(output);
-        const createOutputService = loadOutputService(t, proc, { progressStallMs: 60_000 });
+        const createOutputService = await loadOutputService(t, proc, { progressStallMs: 60_000 });
         const service = createOutputService(db, makeReadyInputState());
 
         await service.start('out1');
@@ -1632,7 +1634,7 @@ describe('output stop/start race', () => {
     test('shutdown does not record diagnostic entries even with pending stderr', async (t) => {
         const proc = new FakeFfmpeg();
         const db = makeDb();
-        const createOutputService = loadOutputService(t, proc, { progressStallMs: 60_000 });
+        const createOutputService = await loadOutputService(t, proc, { progressStallMs: 60_000 });
         const service = createOutputService(db, makeReadyInputState());
 
         await service.start('out1');
@@ -1653,8 +1655,6 @@ describe('output service control surface', () => {
 
     afterEach(() => {
         process.chdir(originalCwd);
-        delete require.cache[require.resolve('../src/services/outputs')];
-        delete require.cache[require.resolve('../src/utils/appConfig')];
     });
 
     test('a high-memory episode is recorded once, in the output History, when it clears', async (t) => {
@@ -1663,7 +1663,7 @@ describe('output service control surface', () => {
         const output = db.getOutput('out1');
         assert.ok(output);
         const diagnostics = makeDiagnosticsSpy();
-        const createOutputService = loadOutputService(t, proc, {
+        const createOutputService = await loadOutputService(t, proc, {
             progressStallMs: 60_000,
             memoryLimitMb: 200,
         });
@@ -1717,7 +1717,7 @@ describe('output service control surface', () => {
         const proc = new FakeFfmpeg();
         const db = makeDb();
         const diagnostics = makeDiagnosticsSpy();
-        const createOutputService = loadOutputService(t, proc, {
+        const createOutputService = await loadOutputService(t, proc, {
             progressStallMs: 1e9,
             socketWarmupMs: 10,
             socketGraceMs: 1e9,
@@ -1747,7 +1747,7 @@ describe('output service control surface', () => {
         const proc = new FakeFfmpeg();
         const db = makeDb();
         const diagnostics = makeDiagnosticsSpy();
-        const createOutputService = loadOutputService(t, proc, { progressStallMs: 1e9 });
+        const createOutputService = await loadOutputService(t, proc, { progressStallMs: 1e9 });
         const service = createOutputService(db, makeReadyInputState({ srt: true }), diagnostics);
 
         await service.start('out1');
@@ -1776,7 +1776,7 @@ describe('output service control surface', () => {
 
     test('the card shows the last measured bitrate, and none while FFmpeg reports N/A or 0', async (t) => {
         const proc = new FakeFfmpeg();
-        const createOutputService = loadOutputService(t, proc, { progressStallMs: 1e9 });
+        const createOutputService = await loadOutputService(t, proc, { progressStallMs: 1e9 });
         const service = createOutputService(makeDb(), makeReadyInputState({ srt: true }));
 
         await service.start('out1');
@@ -1797,7 +1797,7 @@ describe('output service control surface', () => {
     test('a total_size that goes back or is N/A is not progress, so the stall error keeps the largest', async (t) => {
         const proc = new FakeFfmpeg();
         const db = makeDb();
-        const createOutputService = loadOutputService(t, proc);
+        const createOutputService = await loadOutputService(t, proc);
         const service = createOutputService(db, makeReadyInputState());
 
         await service.start('out1');
@@ -1821,7 +1821,7 @@ describe('output service control surface', () => {
         // watchdog's next 10 ms tick would run the socket check and, on a host where `ss`
         // answers before the last assertion, show "RTMP socket missing" instead of the
         // timing warning under test. Keep the socket check out of this test.
-        const createOutputService = loadOutputService(t, proc, {
+        const createOutputService = await loadOutputService(t, proc, {
             progressStallMs: 1e9,
             socketWarmupMs: 1e9,
             ssOutput: '',
@@ -1866,7 +1866,7 @@ describe('output service control surface', () => {
                 ? `VmRSS:  ${rssKb} kB\n`
                 : passthrough(originalReadFileSync)(filePath, ...rest),
         );
-        const createOutputService = loadOutputService(t, proc, options);
+        const createOutputService = await loadOutputService(t, proc, options);
         const service = createOutputService(makeDb(), makeReadyInputState({ srt: true }));
         const reason = () => service.getStats('out1').warningReason;
 
@@ -1920,7 +1920,7 @@ describe('output service control surface', () => {
             const proc = new FakeFfmpeg();
             const db = makeDb();
             const diagnostics = makeDiagnosticsSpy();
-            const createOutputService = loadOutputService(t, proc, {
+            const createOutputService = await loadOutputService(t, proc, {
                 progressStallMs: 1e9,
                 socketWarmupMs: 1e9,
             });
@@ -2043,7 +2043,7 @@ describe('output service control surface', () => {
     test('start() throws for an unknown output id and never spawns', async (t) => {
         const proc = new FakeFfmpeg();
         const db = makeDb();
-        const createOutputService = loadOutputService(t, proc, { progressStallMs: 60_000 });
+        const createOutputService = await loadOutputService(t, proc, { progressStallMs: 60_000 });
         const service = createOutputService(db, makeReadyInputState());
 
         await assert.rejects(() => service.start('does-not-exist'), /Output not found/);
@@ -2056,7 +2056,7 @@ describe('output service control surface', () => {
         const proc = new FakeFfmpeg();
         const db = makeDb();
         rowOf(db, 'out1').url = 'not-a-url';
-        const createOutputService = loadOutputService(t, proc, { progressStallMs: 60_000 });
+        const createOutputService = await loadOutputService(t, proc, { progressStallMs: 60_000 });
         const service = createOutputService(db, makeReadyInputState());
 
         await assert.rejects(() => service.start('out1'), /Invalid output URL/);
@@ -2068,7 +2068,7 @@ describe('output service control surface', () => {
     test('start() does not spawn while the input is not ready, and getStats stays stopped', async (t) => {
         const proc = new FakeFfmpeg();
         const db = makeDb();
-        const createOutputService = loadOutputService(t, proc, { progressStallMs: 60_000 });
+        const createOutputService = await loadOutputService(t, proc, { progressStallMs: 60_000 });
         const notReady = {
             isReady: () => false,
             isHighRes: () => false,
@@ -2088,7 +2088,7 @@ describe('output service control surface', () => {
         let spawnCount = 0;
         const proc = new FakeFfmpeg();
         const db = makeDb();
-        const createOutputService = loadOutputService(t, () => {
+        const createOutputService = await loadOutputService(t, () => {
             spawnCount++;
             return proc;
         });
@@ -2105,7 +2105,7 @@ describe('output service control surface', () => {
     test('getStats for an output that was never started returns stopped defaults', async (t) => {
         const proc = new FakeFfmpeg();
         const db = makeDb();
-        const createOutputService = loadOutputService(t, proc, { progressStallMs: 60_000 });
+        const createOutputService = await loadOutputService(t, proc, { progressStallMs: 60_000 });
         const service = createOutputService(db, makeReadyInputState());
 
         const stats = service.getStats('out1');
@@ -2137,7 +2137,7 @@ describe('output service control surface', () => {
     test('stopAndWait resolves only after the process actually exits', async (t) => {
         const proc = new ManualExitFfmpeg();
         const db = makeDb();
-        const createOutputService = loadOutputService(t, proc, { progressStallMs: 60_000 });
+        const createOutputService = await loadOutputService(t, proc, { progressStallMs: 60_000 });
         const service = createOutputService(db, makeReadyInputState());
 
         await service.start('out1');
@@ -2161,7 +2161,7 @@ describe('output service control surface', () => {
     test('stopAndWait on an already-stopped output resolves immediately', async (t) => {
         const proc = new FakeFfmpeg();
         const db = makeDb();
-        const createOutputService = loadOutputService(t, proc, { progressStallMs: 60_000 });
+        const createOutputService = await loadOutputService(t, proc, { progressStallMs: 60_000 });
         const service = createOutputService(db, makeReadyInputState());
 
         await service.stopAndWait('out1');
@@ -2176,7 +2176,7 @@ describe('output service control surface', () => {
         const output = db.getOutput('out1');
         assert.ok(output);
         let spawns = 0;
-        const createOutputService = loadOutputService(
+        const createOutputService = await loadOutputService(
             t,
             () => {
                 spawns++;
@@ -2213,7 +2213,7 @@ describe('output service control surface', () => {
     test('retire drops a pending retry so it never fires', async (t) => {
         const proc = new FakeFfmpeg();
         const db = makeDb();
-        const createOutputService = loadOutputService(t, proc, { progressStallMs: 60_000 });
+        const createOutputService = await loadOutputService(t, proc, { progressStallMs: 60_000 });
         const service = createOutputService(db, makeReadyInputState());
 
         await service.start('out1');
@@ -2234,7 +2234,7 @@ describe('output service control surface', () => {
     test('retire on an output that never ran just marks it desired-stopped', async (t) => {
         const proc = new FakeFfmpeg();
         const db = makeDb();
-        const createOutputService = loadOutputService(t, proc, { progressStallMs: 60_000 });
+        const createOutputService = await loadOutputService(t, proc, { progressStallMs: 60_000 });
         const service = createOutputService(db, makeReadyInputState());
 
         await service.retire('out1');
@@ -2253,8 +2253,6 @@ describe('restartPipelineOutputs', () => {
 
     afterEach(() => {
         process.chdir(originalCwd);
-        delete require.cache[require.resolve('../src/services/outputs')];
-        delete require.cache[require.resolve('../src/utils/appConfig')];
     });
 
     function makeMultiDb(outputs: Output[]) {
@@ -2298,7 +2296,7 @@ describe('restartPipelineOutputs', () => {
 
     test('only schedules outputs whose desiredState is running, and returns that count', async (t) => {
         const spawned: FakeFfmpeg[] = [];
-        const createOutputService = loadOutputService(
+        const createOutputService = await loadOutputService(
             t,
             () => {
                 const p = new FakeFfmpeg(1000 + spawned.length);
@@ -2327,7 +2325,7 @@ describe('restartPipelineOutputs', () => {
 
     test('skips outputs already actively running instead of double-spawning', async (t) => {
         const spawned: FakeFfmpeg[] = [];
-        const createOutputService = loadOutputService(
+        const createOutputService = await loadOutputService(
             t,
             () => {
                 const p = new FakeFfmpeg(1000 + spawned.length);
@@ -2357,7 +2355,7 @@ describe('restartPipelineOutputs', () => {
 
     test('staggers restarts and resets each failure counter to 0', async (t) => {
         const spawned: FakeFfmpeg[] = [];
-        const createOutputService = loadOutputService(
+        const createOutputService = await loadOutputService(
             t,
             () => {
                 const p = new FakeFfmpeg(1000 + spawned.length);
@@ -2398,7 +2396,7 @@ describe('restartPipelineOutputs', () => {
 
     test('a nonexistent pipeline schedules nothing and does not throw', async (t) => {
         const proc = new FakeFfmpeg();
-        const createOutputService = loadOutputService(t, proc);
+        const createOutputService = await loadOutputService(t, proc);
         const db = makeMultiDb([]);
         const service = createOutputService(db, makeReadyInputState());
 
@@ -2432,15 +2430,13 @@ describe('output diagnostics events', () => {
 
     afterEach(() => {
         process.chdir(originalCwd);
-        delete require.cache[require.resolve('../src/services/outputs')];
-        delete require.cache[require.resolve('../src/utils/appConfig')];
     });
 
     test('emits started, timestamp-warning, restart, exited, and retry-scheduled events across a stall/kill/retry cycle', async (t) => {
         const proc = new FakeFfmpeg();
         const db = makeDb();
         const diagnostics = makeDiagnosticsSpy();
-        const createOutputService = loadOutputService(t, proc);
+        const createOutputService = await loadOutputService(t, proc);
         const service = createOutputService(db, makeReadyInputState(), diagnostics);
 
         await service.start('out1');
@@ -2495,7 +2491,7 @@ describe('output diagnostics events', () => {
     test('tags every event of one run with the pipeline, a run id and the pid', async (t) => {
         const proc = new FakeFfmpeg();
         const diagnostics = makeDiagnosticsSpy();
-        const createOutputService = loadOutputService(t, proc);
+        const createOutputService = await loadOutputService(t, proc);
         const service = createOutputService(makeDb(), makeReadyInputState(), diagnostics);
 
         await service.start('out1');
@@ -2522,7 +2518,7 @@ describe('output diagnostics events', () => {
     test('a timestamp warning split across two stderr reads is still recognized', async (t) => {
         const proc = new FakeFfmpeg();
         const diagnostics = makeDiagnosticsSpy();
-        const createOutputService = loadOutputService(t, proc, { progressStallMs: 60_000 });
+        const createOutputService = await loadOutputService(t, proc, { progressStallMs: 60_000 });
         const service = createOutputService(makeDb(), makeReadyInputState(), diagnostics);
 
         await service.start('out1');
@@ -2541,7 +2537,7 @@ describe('output diagnostics events', () => {
     test('an exit with the same stderr tail as the previous exit does not repeat it', async (t) => {
         const procs: FakeFfmpeg[] = [];
         const diagnostics = makeDiagnosticsSpy();
-        const createOutputService = loadOutputService(
+        const createOutputService = await loadOutputService(
             t,
             () => {
                 const proc = new FakeFfmpeg(1000 + procs.length);
@@ -2555,11 +2551,11 @@ describe('output diagnostics events', () => {
         const service = createOutputService(makeDb(), makeReadyInputState(), diagnostics);
 
         await service.start('out1');
-        for (const [delayMs, line] of <Array<[number, string]>>[
+        for (const [delayMs, line] of [
             [1000, 'Connection refused'],
             [2000, 'Connection refused'],
             [4000, 'Broken pipe'],
-        ]) {
+        ] as Array<[number, string]>) {
             lastOf(procs).stderr.write(`${line}\n`);
             await settle();
             lastOf(procs).emit('close', 1, null);
@@ -2585,7 +2581,7 @@ describe('output diagnostics events', () => {
         const proc = new FakeFfmpeg();
         const db = makeDb();
         const diagnostics = makeDiagnosticsSpy();
-        const createOutputService = loadOutputService(t, proc, { progressStallMs: 60_000 });
+        const createOutputService = await loadOutputService(t, proc, { progressStallMs: 60_000 });
         const service = createOutputService(db, makeReadyInputState(), diagnostics);
 
         await service.start('out1');
@@ -2606,7 +2602,7 @@ describe('output diagnostics events', () => {
         const proc = new FakeFfmpeg();
         const db = makeDb();
         const diagnostics = makeDiagnosticsSpy();
-        const createOutputService = loadOutputService(t, proc, { progressStallMs: 60_000 });
+        const createOutputService = await loadOutputService(t, proc, { progressStallMs: 60_000 });
         const service = createOutputService(db, makeReadyInputState(), diagnostics);
 
         await service.start('out1');
@@ -2643,7 +2639,7 @@ describe('output diagnostics events', () => {
             const t0 = clock.now;
             const proc = new FakeFfmpeg();
             const diagnostics = makeDiagnosticsSpy();
-            const createOutputService = loadOutputService(t, proc, {
+            const createOutputService = await loadOutputService(t, proc, {
                 progressStallMs: 1e9,
                 socketWarmupMs: 1e9,
             });
@@ -2708,7 +2704,7 @@ describe('output diagnostics events', () => {
             const clock = startWithClock(t);
             const proc = new FakeFfmpeg();
             const diagnostics = makeDiagnosticsSpy();
-            const createOutputService = loadOutputService(t, proc, {
+            const createOutputService = await loadOutputService(t, proc, {
                 progressStallMs: 1e9,
                 socketWarmupMs: 1e9,
             });
@@ -2753,7 +2749,7 @@ describe('output diagnostics events', () => {
             const clock = startWithClock(t);
             const proc = new FakeFfmpeg();
             const diagnostics = makeDiagnosticsSpy();
-            const createOutputService = loadOutputService(t, proc, {
+            const createOutputService = await loadOutputService(t, proc, {
                 progressStallMs: 1e9,
                 socketWarmupMs: 1e9,
             });
@@ -2784,7 +2780,7 @@ describe('output diagnostics events', () => {
         test('a timestamp burst is recorded once, at its end, in the output History', async (t) => {
             const clock = startWithClock(t);
             const proc = new FakeFfmpeg();
-            const createOutputService = loadOutputService(t, proc, {
+            const createOutputService = await loadOutputService(t, proc, {
                 progressStallMs: 1e9,
                 socketWarmupMs: 1e9,
             });
@@ -2810,7 +2806,7 @@ describe('output diagnostics events', () => {
         test('timestamp bursts reach the output History at most once per interval', async (t) => {
             const clock = startWithClock(t);
             const proc = new FakeFfmpeg();
-            const createOutputService = loadOutputService(t, proc, {
+            const createOutputService = await loadOutputService(t, proc, {
                 progressStallMs: 1e9,
                 socketWarmupMs: 1e9,
             });
@@ -2845,7 +2841,7 @@ describe('output diagnostics events', () => {
         test('a timestamp burst cut short by an output stop is recorded before the stop marker', async (t) => {
             startWithClock(t);
             const proc = new FakeFfmpeg();
-            const createOutputService = loadOutputService(t, proc, {
+            const createOutputService = await loadOutputService(t, proc, {
                 progressStallMs: 1e9,
                 socketWarmupMs: 1e9,
             });
@@ -2870,7 +2866,7 @@ describe('output diagnostics events', () => {
             startWithClock(t);
             const proc = new FakeFfmpeg();
             const diagnostics = makeDiagnosticsSpy();
-            const createOutputService = loadOutputService(t, proc, {
+            const createOutputService = await loadOutputService(t, proc, {
                 progressStallMs: 1e9,
                 socketWarmupMs: 1e9,
             });
@@ -2890,9 +2886,11 @@ describe('output diagnostics events', () => {
 });
 
 // ── Shared renditions ──────────────────────────────────────────────────────
-describe('shared renditions', () => {
-    const { buildFfmpegArgs } =
-        require('../src/utils/ffmpeg') as typeof import('../src/utils/ffmpeg');
+describe('shared renditions', async () => {
+    const { buildFfmpegArgs } = await freshImport<typeof import('../src/utils/ffmpeg.ts')>(
+        '../src/utils/ffmpeg.ts',
+        import.meta.url,
+    );
     const RENDITION_URL = 'rtmp://127.0.0.1:1935/internal/r1_720p_a1';
     const YOUTUBE = 'rtmp://youtube.example/live/key';
     const TWITCH = 'rtmp://twitch.example/live/key';
@@ -2903,8 +2901,6 @@ describe('shared renditions', () => {
 
     afterEach(() => {
         process.chdir(originalCwd);
-        delete require.cache[require.resolve('../src/services/outputs')];
-        delete require.cache[require.resolve('../src/utils/appConfig')];
     });
 
     interface FleetErrorRecord {
@@ -2967,7 +2963,7 @@ describe('shared renditions', () => {
     }
 
     // Every spawn is recorded; each process exits when killed, like a real one.
-    function makeFleet(t: TestContext, options: LoadOptions = {}) {
+    async function makeFleet(t: TestContext, options: LoadOptions = {}) {
         const spawned: FleetSpawn[] = [];
         let pid = 100;
         const factory = (args: string[]) => {
@@ -2975,7 +2971,7 @@ describe('shared renditions', () => {
             spawned.push({ args, proc, dest: args[args.length - 1] });
             return proc;
         };
-        const createOutputService = loadOutputService(t, factory, {
+        const createOutputService = await loadOutputService(t, factory, {
             progressStallMs: 1e9,
             socketWarmupMs: 1e9,
             ...options,
@@ -3000,7 +2996,7 @@ describe('shared renditions', () => {
 
     describe('arguments', () => {
         test('outputs that are not shared spawn with byte-identical arguments', async (t) => {
-            const fleet = makeFleet(t);
+            const fleet = await makeFleet(t);
             const db = makeFleetDb([
                 { id: '1-1', name: 'plain', url: YOUTUBE },
                 {
@@ -3092,7 +3088,7 @@ describe('shared renditions', () => {
         });
 
         test('a shared output copies the rendition stream and nothing else', async (t) => {
-            const fleet = makeFleet(t);
+            const fleet = await makeFleet(t);
             const db = makeFleetDb();
             const service = fleet.createOutputService(db, makeReadyInputState());
             await service.start('1-1');
@@ -3113,7 +3109,7 @@ describe('shared renditions', () => {
         });
 
         test('a shared output to an SRT destination copies the rendition into mpegts', async (t) => {
-            const fleet = makeFleet(t);
+            const fleet = await makeFleet(t);
             const srtDest = 'srt://dest.example:9000?mode=caller';
             const db = makeFleetDb([
                 {
@@ -3147,7 +3143,7 @@ describe('shared renditions', () => {
         });
 
         test('the rendition itself takes the existing path: pull the input, encode, publish', async (t) => {
-            const fleet = makeFleet(t);
+            const fleet = await makeFleet(t);
             const db = makeFleetDb();
             const service = fleet.createOutputService(db, makeReadyInputState({ srt: true }));
 
@@ -3171,7 +3167,7 @@ describe('shared renditions', () => {
 
     describe('readiness', () => {
         test('a shared output waits for its rendition and re-checks every second', async (t) => {
-            const fleet = makeFleet(t);
+            const fleet = await makeFleet(t);
             const db = makeFleetDb();
             const service = fleet.createOutputService(db, makeReadyInputState());
             t.mock.timers.enable({ apis: ['setTimeout'] });
@@ -3203,7 +3199,7 @@ describe('shared renditions', () => {
         });
 
         test('total_size=0 is not ready', async (t) => {
-            const fleet = makeFleet(t);
+            const fleet = await makeFleet(t);
             const service = fleet.createOutputService(makeFleetDb(), makeReadyInputState());
             await service.start('1-1');
 
@@ -3215,7 +3211,7 @@ describe('shared renditions', () => {
         });
 
         test('a shared output does not start while the input is down, even with the rendition running', async (t) => {
-            const fleet = makeFleet(t);
+            const fleet = await makeFleet(t);
             let ready = true;
             const inputState = { ...makeReadyInputState(), isReady: () => ready };
             const service = fleet.createOutputService(makeFleetDb(), inputState);
@@ -3231,7 +3227,7 @@ describe('shared renditions', () => {
         });
 
         test('direct outputs still gate on the input, with the 5 s re-check', async (t) => {
-            const fleet = makeFleet(t);
+            const fleet = await makeFleet(t);
             const db = makeFleetDb([{ id: '1-1', name: 'plain', url: YOUTUBE }]);
             let ready = false;
             const service = fleet.createOutputService(db, {
@@ -3254,7 +3250,7 @@ describe('shared renditions', () => {
 
     describe('rendition failure', () => {
         async function runningFleet(t: TestContext, options?: LoadOptions) {
-            const fleet = makeFleet(t, options);
+            const fleet = await makeFleet(t, options);
             const db = makeFleetDb([
                 {
                     id: '1-1',
@@ -3410,7 +3406,7 @@ describe('shared renditions', () => {
         });
 
         test('a watchdog-killed rendition explains the watchdog reason to its dependents', async (t) => {
-            const fleet = makeFleet(t, { progressStallMs: 20 });
+            const fleet = await makeFleet(t, { progressStallMs: 20 });
             const db = makeFleetDb();
             const service = fleet.createOutputService(db, makeReadyInputState());
             await service.start('1-1');
@@ -3440,7 +3436,7 @@ describe('shared renditions', () => {
 
     describe('watchdog and limits', () => {
         test('the watchdog skips a shared output while its rendition is not ready', async (t) => {
-            const fleet = makeFleet(t, { progressStallMs: 20 });
+            const fleet = await makeFleet(t, { progressStallMs: 20 });
             const db = makeFleetDb();
             const service = fleet.createOutputService(db, makeReadyInputState());
             await service.start('1-1');
@@ -3461,7 +3457,7 @@ describe('shared renditions', () => {
         });
 
         test('control: the same stall with a ready rendition does kill the shared output', async (t) => {
-            const fleet = makeFleet(t, { progressStallMs: 20 });
+            const fleet = await makeFleet(t, { progressStallMs: 20 });
             const db = makeFleetDb();
             const service = fleet.createOutputService(db, makeReadyInputState());
             await service.start('1-1');
@@ -3482,7 +3478,7 @@ describe('shared renditions', () => {
         });
 
         test('the watchdog still skips a shared output while the input is down', async (t) => {
-            const fleet = makeFleet(t, { progressStallMs: 20 });
+            const fleet = await makeFleet(t, { progressStallMs: 20 });
             let ready = true;
             const service = fleet.createOutputService(makeFleetDb(), {
                 ...makeReadyInputState(),
@@ -3507,7 +3503,7 @@ describe('shared renditions', () => {
         });
 
         test('the memory limit of a shared output is the copy limit; the rendition keeps its preset limit', async (t) => {
-            const fleet = makeFleet(t, { memoryLimitMb: 200 });
+            const fleet = await makeFleet(t, { memoryLimitMb: 200 });
             const db = makeFleetDb();
             const originalReadFileSync = fs.readFileSync;
             t.mock.method(fs, 'readFileSync', (filePath: unknown, ...rest: unknown[]) => {
@@ -3533,7 +3529,7 @@ describe('shared renditions', () => {
 
     describe('restart', () => {
         test('returns false for an output that is not running', async (t) => {
-            const fleet = makeFleet(t);
+            const fleet = await makeFleet(t);
             const service = fleet.createOutputService(makeFleetDb(), makeReadyInputState());
 
             assert.equal(service.restart('1-2'), false);
@@ -3542,7 +3538,7 @@ describe('shared renditions', () => {
         });
 
         test('restarting an ordinary output stops it with a "Restarted by user" record and starts it again', async (t) => {
-            const fleet = makeFleet(t);
+            const fleet = await makeFleet(t);
             const db = makeFleetDb([{ id: '1-1', name: 'plain', url: YOUTUBE }]);
             const service = fleet.createOutputService(db, makeReadyInputState());
             await service.start('1-1');
@@ -3566,7 +3562,7 @@ describe('shared renditions', () => {
         });
 
         test('restarting a rendition restarts its dependents first, none of it counted as a failure', async (t) => {
-            const fleet = makeFleet(t);
+            const fleet = await makeFleet(t);
             const db = makeFleetDb();
             const service = fleet.createOutputService(db, makeReadyInputState());
             await service.start('1-1');
@@ -3630,7 +3626,7 @@ describe('shared renditions', () => {
         const OTHER = 'rtmp://other.example/live/key';
 
         test('restarts the running outputs one stagger apart, recorded as a deliberate stop with the reason', async (t) => {
-            const fleet = makeFleet(t);
+            const fleet = await makeFleet(t);
             const db = makeFleetDb([
                 { id: '1-1', name: 'a', url: YOUTUBE },
                 { id: '1-2', name: 'b', url: TWITCH },
@@ -3661,7 +3657,7 @@ describe('shared renditions', () => {
         });
 
         test('leaves outputs that started after the new publisher connected', async (t) => {
-            const fleet = makeFleet(t);
+            const fleet = await makeFleet(t);
             const db = makeFleetDb([{ id: '1-1', name: 'a', url: YOUTUBE }]);
             const service = fleet.createOutputService(db, makeReadyInputState());
             await service.start('1-1');
@@ -3675,7 +3671,7 @@ describe('shared renditions', () => {
         });
 
         test('restarts a shared encode once, with its readers, and not the readers separately', async (t) => {
-            const fleet = makeFleet(t);
+            const fleet = await makeFleet(t);
             const db = makeFleetDb();
             const service = fleet.createOutputService(db, makeReadyInputState());
             await service.start('1-1');
@@ -3701,7 +3697,7 @@ describe('shared renditions', () => {
 
     describe('stats and diagnostics', () => {
         test('getStats tells renditions from outputs and links shared outputs to their rendition', async (t) => {
-            const fleet = makeFleet(t);
+            const fleet = await makeFleet(t);
             const db = makeFleetDb();
             const service = fleet.createOutputService(db, makeReadyInputState());
 
@@ -3723,7 +3719,7 @@ describe('shared renditions', () => {
         });
 
         test('started, exited and restart events carry role and renditionId', async (t) => {
-            const fleet = makeFleet(t, { progressStallMs: 20 });
+            const fleet = await makeFleet(t, { progressStallMs: 20 });
             const db = makeFleetDb();
             const diagnostics = makeDiagnosticsSpy();
             const service = fleet.createOutputService(db, makeReadyInputState(), diagnostics);
@@ -3768,7 +3764,7 @@ describe('shared renditions', () => {
         ];
 
         test('a single output with a recipe pulls the input directly, with byte-identical arguments', async (t) => {
-            const fleet = makeFleet(t);
+            const fleet = await makeFleet(t);
             const service = fleet.createOutputService(makeFleetDb(SOLO), makeReadyInputState());
 
             await service.start('1-2');
@@ -3782,7 +3778,7 @@ describe('shared renditions', () => {
         });
 
         test('a single output does not wait for a rendition and uses the 5 s input re-check', async (t) => {
-            const fleet = makeFleet(t);
+            const fleet = await makeFleet(t);
             let ready = false;
             const service = fleet.createOutputService(makeFleetDb(SOLO), {
                 ...makeReadyInputState(),
@@ -3802,7 +3798,7 @@ describe('shared renditions', () => {
         });
 
         test('an output that started direct keeps running direct when a second one is configured; the new one shares', async (t) => {
-            const fleet = makeFleet(t);
+            const fleet = await makeFleet(t);
             const db = makeFleetDb(SOLO);
             const service = fleet.createOutputService(db, makeReadyInputState());
             await service.start('1-2');
@@ -3841,7 +3837,7 @@ describe('shared renditions', () => {
         });
 
         test('an output waiting for the encode goes direct if it stops being shared', async (t) => {
-            const fleet = makeFleet(t);
+            const fleet = await makeFleet(t);
             const db = makeFleetDb();
             const service = fleet.createOutputService(db, makeReadyInputState());
             t.mock.timers.enable({ apis: ['setTimeout'] });
@@ -3861,7 +3857,7 @@ describe('shared renditions', () => {
         });
 
         test('readersOf counts the running outputs reading a rendition and drops when they stop', async (t) => {
-            const fleet = makeFleet(t);
+            const fleet = await makeFleet(t);
             const db = makeFleetDb();
             const service = fleet.createOutputService(db, makeReadyInputState());
             assert.equal(service.readersOf('1-1'), 0);
@@ -3881,7 +3877,7 @@ describe('shared renditions', () => {
         });
 
         test('a rendition failure restarts the output reading it, never one that runs direct', async (t) => {
-            const fleet = makeFleet(t);
+            const fleet = await makeFleet(t);
             const db = makeFleetDb(); // 1-1 encode, 1-2 and 1-3 share it
             const twitch = rowOf(db, '1-3');
             const service = fleet.createOutputService(db, makeReadyInputState());
@@ -3915,7 +3911,7 @@ describe('shared renditions', () => {
         });
 
         test('a reader that stopped being shared mid-run is still restarted with its rendition', async (t) => {
-            const fleet = makeFleet(t);
+            const fleet = await makeFleet(t);
             const db = makeFleetDb();
             const service = fleet.createOutputService(db, makeReadyInputState());
             t.mock.timers.enable({ apis: ['setTimeout'] });
@@ -3944,15 +3940,13 @@ describe('manual start', () => {
 
     afterEach(() => {
         process.chdir(originalCwd);
-        delete require.cache[require.resolve('../src/services/outputs')];
-        delete require.cache[require.resolve('../src/utils/appConfig')];
     });
 
     test('a start by a person is recorded in the History and the diagnostics', async (t) => {
         const proc = new FakeFfmpeg();
         const db = makeDb();
         const diagnostics = makeDiagnosticsSpy();
-        const createOutputService = loadOutputService(t, proc, { progressStallMs: 1e9 });
+        const createOutputService = await loadOutputService(t, proc, { progressStallMs: 1e9 });
         const service = createOutputService(db, makeReadyInputState(), diagnostics);
 
         await service.start('out1', { byUser: true });
@@ -3974,7 +3968,7 @@ describe('manual start', () => {
         const proc = new FakeFfmpeg();
         const db = makeDb();
         const diagnostics = makeDiagnosticsSpy();
-        const createOutputService = loadOutputService(t, proc, { progressStallMs: 1e9 });
+        const createOutputService = await loadOutputService(t, proc, { progressStallMs: 1e9 });
         const service = createOutputService(db, makeReadyInputState(), diagnostics);
 
         await service.start('out1');
@@ -3991,7 +3985,7 @@ describe('manual start', () => {
     test('pressing Start on a running output records nothing', async (t) => {
         const proc = new FakeFfmpeg();
         const db = makeDb();
-        const createOutputService = loadOutputService(t, proc, { progressStallMs: 1e9 });
+        const createOutputService = await loadOutputService(t, proc, { progressStallMs: 1e9 });
         const service = createOutputService(db, makeReadyInputState());
 
         await service.start('out1');
@@ -4005,7 +3999,7 @@ describe('manual start', () => {
     test('a start while the input is not live says the output is waiting', async (t) => {
         const proc = new FakeFfmpeg();
         const db = makeDb();
-        const createOutputService = loadOutputService(t, proc, { progressStallMs: 1e9 });
+        const createOutputService = await loadOutputService(t, proc, { progressStallMs: 1e9 });
         const input = { ...makeReadyInputState(), isReady: () => false };
         const service = createOutputService(db, input);
 
@@ -4028,8 +4022,6 @@ describe('recovery from a crash', () => {
 
     afterEach(() => {
         process.chdir(originalCwd);
-        delete require.cache[require.resolve('../src/services/outputs')];
-        delete require.cache[require.resolve('../src/utils/appConfig')];
     });
 
     // The current error is what the output row says (as the real db derives it).
@@ -4054,7 +4046,7 @@ describe('recovery from a crash', () => {
         const proc = new FakeFfmpeg();
         const db = crashedDb(Date.now() - 120_000);
         const diagnostics = makeDiagnosticsSpy();
-        const createOutputService = loadOutputService(t, proc, {
+        const createOutputService = await loadOutputService(t, proc, {
             progressStallMs: 1e9,
             ssError: new Error('no ss'),
         });
@@ -4095,7 +4087,7 @@ describe('recovery from a crash', () => {
     test('a crash recorded during this run is not one it recovered from', async (t) => {
         const proc = new FakeFfmpeg();
         const db = crashedDb(Date.now() + 10_000);
-        const createOutputService = loadOutputService(t, proc, {
+        const createOutputService = await loadOutputService(t, proc, {
             progressStallMs: 1e9,
             ssError: new Error('no ss'),
         });
@@ -4117,7 +4109,7 @@ describe('recovery from a crash', () => {
     test('an output that is not writing data has not recovered', async (t) => {
         const proc = new FakeFfmpeg();
         const db = crashedDb(Date.now() - 120_000);
-        const createOutputService = loadOutputService(t, proc, {
+        const createOutputService = await loadOutputService(t, proc, {
             progressStallMs: 1e9,
             ssError: new Error('no ss'),
         });

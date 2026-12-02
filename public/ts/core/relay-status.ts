@@ -1,8 +1,8 @@
-import { alertHint } from './hints.js';
-import { INPUT_ALERT_CODES } from './pipeline.js';
-import { summarizeOutputError, type OutStatus, type StatusIssue } from './status.js';
-import { STATUS_COLOR_ERROR, STATUS_COLOR_GOOD, STATUS_COLOR_WARN } from './utils.js';
-import type { PipelineView, SrtBondingLeg } from '../types.js';
+import { alertHint } from './hints.ts';
+import { INPUT_ALERT_CODES } from './pipeline.ts';
+import { summarizeOutputError, type OutStatus, type StatusIssue } from './status.ts';
+import { STATUS_COLOR_ERROR, STATUS_COLOR_GOOD, STATUS_COLOR_WARN } from './utils.ts';
+import type { PipelineView, SrtBondingLeg } from '../types.ts';
 
 // The verdict on a pipeline's relay (Goryu) path: its two halves, and the
 // problems behind each. `input` is the SRT link from the encoder, `output` is

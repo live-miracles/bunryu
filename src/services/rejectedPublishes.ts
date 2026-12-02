@@ -16,7 +16,7 @@
 // other name, is never stored, returned or logged — only the label.
 
 import { createHash } from 'node:crypto';
-import { createLogThrottle } from '../utils/logThrottle.js';
+import { createLogThrottle } from '../utils/logThrottle.ts';
 
 export type RejectedPublishReason = 'assigned' | 'unassigned' | 'unknown' | 'unrecognized';
 // What the stream name matched: a key some pipeline uses, a valid key no

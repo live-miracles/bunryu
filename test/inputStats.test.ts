@@ -1,9 +1,9 @@
 import { describe, test } from 'node:test';
 import assert from 'node:assert/strict';
-import { videoSpec, audioSpecLines, keyframeSpec } from '../public/ts/core/media-spec';
-import { renderInputStats } from '../public/ts/features/input-stats-view';
-import { withInputVerdict } from './helpers/verdicts';
-import type { AudioTrackInfo, KeyframeStats, PipelineView } from '../public/ts/types';
+import { videoSpec, audioSpecLines, keyframeSpec } from '../public/ts/core/media-spec.ts';
+import { renderInputStats } from '../public/ts/features/input-stats-view.ts';
+import { withInputVerdict } from './helpers/verdicts.ts';
+import type { AudioTrackInfo, KeyframeStats, PipelineView } from '../public/ts/types.ts';
 
 const video = {
     codec: 'h264',

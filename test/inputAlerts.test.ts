@@ -1,7 +1,7 @@
 import { describe, test } from 'node:test';
 import assert from 'node:assert/strict';
-import { parsePipelines, INPUT_ALERT_CODES } from '../public/ts/core/pipeline';
-import type { ConfigData, HealthData, PipelineAlert } from '../public/ts/types';
+import { parsePipelines, INPUT_ALERT_CODES } from '../public/ts/core/pipeline.ts';
+import type { ConfigData, HealthData, PipelineAlert } from '../public/ts/types.ts';
 
 const alert = (code: string): PipelineAlert => ({
     severity: 'warning',

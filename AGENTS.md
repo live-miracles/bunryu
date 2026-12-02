@@ -394,7 +394,9 @@ only for a new module.
   one-line "Hint:" advice under them.
 - `test/*.test.ts` unit tests and `test/integration/` API tests (`npm test`). They are
   TypeScript, type-checked with `strict` by `tsconfig.test.json` (`npm run typecheck`), so a fake
-  that stops matching its real interface fails there. `test/helpers/http.ts` is the shared
+  that stops matching its real interface fails there. `test/helpers/freshImport.ts` loads a module again with its relative imports (ESM has no
+  `require.cache` to clear), for a test that sets the environment a module reads at load;
+  `test/helpers/http.ts` is the shared
   request/response double for the API tests; `helpers/verdicts.ts` adds verdicts to fixtures.
 - `Dockerfile`, `compose.yaml`, `docker/entrypoint.sh` - single-container image
   for evaluation; the entrypoint supervises the app, SRS and the relay with the
@@ -492,7 +494,7 @@ FFmpeg or SRS version, the schema). Test effort should be proportional to the ch
   check, the docs link checker for docs, lint for code).
 - Any other change: the format check, `npm run lint`, `npm run typecheck`, and just the
   test files for the code you changed
-  (`node --require tsx/cjs --test test/<name>.test.ts`; add the neighbours that use it).
+  (`node --test test/<name>.test.ts`; add the neighbours that use it).
   Check their results to ensure existing behavior has not been broken.
 
 If CI then fails, fix it in a follow-up commit.

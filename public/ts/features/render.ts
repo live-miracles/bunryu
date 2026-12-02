@@ -17,16 +17,16 @@ import {
     STATUS_COLOR_GOOD,
     STATUS_COLOR_OFF,
     formatUptime,
-} from '../core/utils.js';
-import { healthNowMs, saveCollapsedGroups, state } from '../core/state.js';
+} from '../core/utils.ts';
+import { healthNowMs, saveCollapsedGroups, state } from '../core/state.ts';
 import {
     PUBLISH_MODES,
     liveDotMode,
     livePublishMode,
     publishRows,
     type PublishMode,
-} from '../core/publish-modes.js';
-import { rejectedVia, rejectedWhy } from '../core/rejected.js';
+} from '../core/publish-modes.ts';
+import { rejectedVia, rejectedWhy } from '../core/rejected.ts';
 import type {
     AudioInfo,
     AudioTrackInfo,
@@ -37,38 +37,38 @@ import type {
     PipelineView,
     SrtBondingLeg,
     VideoInfo,
-} from '../types.js';
+} from '../types.ts';
 import {
     reprobeInput,
     updateLayoutOrder,
     updatePipeline,
     updatePipelineGroups,
-} from '../core/api.js';
-import { formatOutputName, renderOutputCard } from './output-card.js';
+} from '../core/api.ts';
+import { formatOutputName, renderOutputCard } from './output-card.ts';
 import {
     duplicateDestinations,
     otherPipelinesOnKey,
     outputAdvice,
     restreamLoops,
-} from '../core/output-advice.js';
-import { ICON_HISTORY, ICON_PENCIL, ICON_TRASH } from './output-badges.js';
-import { renderSharedEncodes, sharedEncodeUsage } from './shared-encodes.js';
-import { sharedEncodeLabel } from '../core/renditions.js';
-import { buildOverviewModel, type OverviewTable, type UsageRow } from '../core/overview-model.js';
+} from '../core/output-advice.ts';
+import { ICON_HISTORY, ICON_PENCIL, ICON_TRASH } from './output-badges.ts';
+import { renderSharedEncodes, sharedEncodeUsage } from './shared-encodes.ts';
+import { sharedEncodeLabel } from '../core/renditions.ts';
+import { buildOverviewModel, type OverviewTable, type UsageRow } from '../core/overview-model.ts';
 import {
     hasCurrentRelayError,
     inputAggregateStatsAreDropOnly,
     recentFigure,
     renderBondedLegs,
     renderBondingStats,
-} from './srt-bonding-view.js';
+} from './srt-bonding-view.ts';
 import {
     legHealthColor,
     legHealthLabel,
     relayHealth,
     relayIssueList,
-} from '../core/relay-status.js';
-import { audioSpecLines, videoSpec } from '../core/media-spec.js';
+} from '../core/relay-status.ts';
+import { audioSpecLines, videoSpec } from '../core/media-spec.ts';
 import {
     displayInputBitrateKbps,
     errorTone,
@@ -76,23 +76,23 @@ import {
     type InputStatus,
     type OutStatus,
     type StatusIssue,
-} from '../core/status.js';
-import { issueLinesHtml, renderStatusTooltip, splitDotGradient } from './status-tooltip.js';
+} from '../core/status.ts';
+import { issueLinesHtml, renderStatusTooltip, splitDotGradient } from './status-tooltip.ts';
 import {
     countOutputs,
     matchesOutputFilter,
     noMatchingOutputsText,
     outputSummaryHtml,
-} from '../core/outputs-filter.js';
-import { srtPassphraseResetBlock } from '../core/pipeline.js';
-import { pipelineSections } from '../core/pipeline-sections.js';
-import { countLabel, searchBoxHtml } from '../core/overview-filter.js';
-import { whilePending, type PendingOutputs } from '../core/pending-outputs.js';
-import { groupProblems, pipelineProblems, tallyStatuses, worstOfTally } from '../core/problems.js';
-import { CHART_SCROLL_STEP_MS, CHART_WINDOW_MS, chartCard, drawChart } from './dashboard-charts.js';
-import { renderInputStats } from './input-stats-view.js';
-import { renderStatusView } from './status-view.js';
-import { renderMetrics as renderMetricsView, renderPreview } from './metrics-view.js';
+} from '../core/outputs-filter.ts';
+import { srtPassphraseResetBlock } from '../core/pipeline.ts';
+import { pipelineSections } from '../core/pipeline-sections.ts';
+import { countLabel, searchBoxHtml } from '../core/overview-filter.ts';
+import { whilePending, type PendingOutputs } from '../core/pending-outputs.ts';
+import { groupProblems, pipelineProblems, tallyStatuses, worstOfTally } from '../core/problems.ts';
+import { CHART_SCROLL_STEP_MS, CHART_WINDOW_MS, chartCard, drawChart } from './dashboard-charts.ts';
+import { renderInputStats } from './input-stats-view.ts';
+import { renderStatusView } from './status-view.ts';
+import { renderMetrics as renderMetricsView, renderPreview } from './metrics-view.ts';
 
 declare global {
     interface Window {
@@ -198,7 +198,7 @@ async function persistPipelineDrop(
             await updatePipeline(movedId, pipeline.name, undefined, newGroupId);
         }
     }
-    const { refreshAfterMutation } = await import('./dashboard.js');
+    const { refreshAfterMutation } = await import('./dashboard.ts');
     await refreshAfterMutation();
 }
 
@@ -212,7 +212,7 @@ async function persistGroupOrder(groupIds: number[]): Promise<void> {
         .filter((g): g is PipelineGroup => !!g)
         .map((g) => ({ id: g.id, name: g.name }));
     await updatePipelineGroups(groups);
-    const { refreshAfterMutation } = await import('./dashboard.js');
+    const { refreshAfterMutation } = await import('./dashboard.ts');
     await refreshAfterMutation();
 }
 
@@ -221,7 +221,7 @@ async function persistOutputOrder(pipelineId: string, newOutputOrder: string[]):
         String(e.id) === pipelineId ? { ...e, outs: newOutputOrder } : e,
     );
     await updateLayoutOrder(order);
-    const { refreshAfterMutation } = await import('./dashboard.js');
+    const { refreshAfterMutation } = await import('./dashboard.ts');
     await refreshAfterMutation();
 }
 
@@ -569,7 +569,7 @@ function renderPipelineList(): void {
             pipelineAction?.closest<HTMLElement>('li[data-pipeline-id]')?.dataset.pipelineId;
         if (pipelineAction && pipelineId) {
             if (pipelineAction.classList.contains('btn-disabled')) return;
-            void import('../features/editor.js').then((ed) => {
+            void import('../features/editor.ts').then((ed) => {
                 if (pipelineAction.classList.contains('js-pipeline-history'))
                     void ed.showPipelineLogs(pipelineId);
                 else if (pipelineAction.classList.contains('js-edit-pipeline'))
@@ -1366,7 +1366,7 @@ function renderPipelineInfo(selectedId: string | null): void {
     bondingDetailsToggle?.classList.toggle('hidden', !hasActiveBondingConnection);
     if (bondingDetailsToggle) {
         bondingDetailsToggle.onclick = () =>
-            void import('../features/srt-bonding-details.js').then((ed) =>
+            void import('../features/srt-bonding-details.ts').then((ed) =>
                 ed.showSrtBondingDetails(pipeline.id),
             );
     }
@@ -1416,12 +1416,12 @@ function renderPipelineInfo(selectedId: string | null): void {
             bondingHistoryBtn.classList.toggle('hidden', !msg);
             bondingHistoryBtn.classList.toggle('text-error', currentError);
             bondingHistoryBtn.onclick = () => {
-                void import('../features/editor.js').then((ed) => ed.showRelayError(pipeline.id));
+                void import('../features/editor.ts').then((ed) => ed.showRelayError(pipeline.id));
             };
         }
     }
 
-    void import('../features/srt-bonding-details.js').then((ed) =>
+    void import('../features/srt-bonding-details.ts').then((ed) =>
         ed.refreshSrtBondingDetailsModal(pipeline.id),
     );
 
@@ -1661,7 +1661,7 @@ function renderOutputsList(pipeline: PipelineView): void {
                 pendingOutputs,
                 outId,
                 async () => {
-                    const ed = await import('../features/editor.js');
+                    const ed = await import('../features/editor.ts');
                     if (action === 'start') await ed.startOutput(pipeline.id, outId);
                     else await ed.stopOutput(pipeline.id, outId);
                 },
@@ -1669,7 +1669,7 @@ function renderOutputsList(pipeline: PipelineView): void {
             );
             return;
         }
-        void import('../features/editor.js').then((ed) => {
+        void import('../features/editor.ts').then((ed) => {
             if (action === 'edit') ed.openEditOutput(pipeline.id, outId);
             else if (action === 'delete') void ed.confirmDeleteOutput(pipeline.id, outId);
             else if (action === 'error-info') void ed.showOutputError(pipeline.id, outId);

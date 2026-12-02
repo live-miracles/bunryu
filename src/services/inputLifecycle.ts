@@ -1,20 +1,20 @@
-import type { Db } from '../types.js';
-import type { SrsStream, SrsStreamVideo } from '../utils/srs.js';
-import type { DiagnosticsLogger } from '../utils/diagnostics.js';
-import { formatDuration } from '../utils/duration.js';
-import { createPipelineMaps } from '../utils/pipelineMaps.js';
-import { appendPipelineLogSafe } from '../utils/pipelineLog.js';
-import type { PipelineAlert } from '../utils/srtLinkAlerts.js';
-import type { OutputService } from './outputs.js';
-import type { InputProtocol, InputState } from './inputState.js';
+import type { Db } from '../types.ts';
+import type { SrsStream, SrsStreamVideo } from '../utils/srs.ts';
+import type { DiagnosticsLogger } from '../utils/diagnostics.ts';
+import { formatDuration } from '../utils/duration.ts';
+import { createPipelineMaps } from '../utils/pipelineMaps.ts';
+import { appendPipelineLogSafe } from '../utils/pipelineLog.ts';
+import type { PipelineAlert } from '../utils/srtLinkAlerts.ts';
+import type { OutputService } from './outputs.ts';
+import type { InputProtocol, InputState } from './inputState.ts';
 import {
     interlacedScan,
     keyframeIntervalTooLong,
     keyframeSummary,
     type KeyframeStats,
     type ProbeResult,
-} from './mediaProbe.js';
-import type { ProbeScheduler } from './probeScheduler.js';
+} from './mediaProbe.ts';
+import type { ProbeScheduler } from './probeScheduler.ts';
 
 // What the health poll keeps about each pipeline's input between polls: whether it is
 // connected and since when, which publisher is on it, how often it dropped, the

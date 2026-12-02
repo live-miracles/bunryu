@@ -1,5 +1,5 @@
-import { audioSpecLines, keyframeSpec, videoSpec } from '../core/media-spec.js';
-import { healthNowMs } from '../core/state.js';
+import { audioSpecLines, keyframeSpec, videoSpec } from '../core/media-spec.ts';
+import { healthNowMs } from '../core/state.ts';
 import {
     LOW_BITRATE_KBPS,
     escapeHtml,
@@ -7,11 +7,11 @@ import {
     formatBitrate,
     formatLocalDateTime,
     formatLocalTime,
-} from '../core/utils.js';
-import { displayInputBitrateKbps } from '../core/status.js';
-import { issueLinesHtml } from './status-tooltip.js';
-import { ICON_RESTART } from './output-badges.js';
-import type { InputHealth, PipelineView } from '../types.js';
+} from '../core/utils.ts';
+import { displayInputBitrateKbps } from '../core/status.ts';
+import { issueLinesHtml } from './status-tooltip.ts';
+import { ICON_RESTART } from './output-badges.ts';
+import type { InputHealth, PipelineView } from '../types.ts';
 
 type InputStatsOptions = {
     // Overrides the publisher IP when SRS only sees the relay (loopback).

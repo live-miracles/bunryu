@@ -1,8 +1,8 @@
 import type { Express, Request, Response, NextFunction } from 'express';
 import crypto from 'crypto';
 import net from 'net';
-import type { Db } from '../types.js';
-import { classifyAddress } from '../utils/destination.js';
+import type { Db } from '../types.ts';
+import { classifyAddress } from '../utils/destination.ts';
 
 const SESSION_MAX_AGE_MS = 7 * 24 * 60 * 60 * 1000; // 7 days
 const MIN_PASSWORD_LENGTH = 12;

@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 
-const publicDir = path.join(__dirname, '..', 'public');
+const publicDir = path.join(import.meta.dirname, '..', 'public');
 const manifest = JSON.parse(fs.readFileSync(path.join(publicDir, 'manifest.webmanifest'), 'utf8'));
 
 interface ManifestIcon {

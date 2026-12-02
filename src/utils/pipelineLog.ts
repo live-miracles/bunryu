@@ -1,5 +1,5 @@
-import type { Db } from '../types.js';
-import { createLogThrottle } from './logThrottle.js';
+import type { Db } from '../types.ts';
+import { createLogThrottle } from './logThrottle.ts';
 
 // The pipeline log (each pipeline's log lines and the Events table) is evidence, not
 // control: a failed write (disk full, SQLite busy) must not break the poll or the input

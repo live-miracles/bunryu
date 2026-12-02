@@ -1,6 +1,6 @@
-import type { Output } from '../types.js';
-import { isKnownEncoding } from './ffmpeg.js';
-import { readSrsConfigValues } from './srsConfig.js';
+import type { Output } from '../types.ts';
+import { isKnownEncoding } from './ffmpeg.ts';
+import { readSrsConfigValues } from './srsConfig.ts';
 
 // Shared renditions: outputs of one pipeline that need the same encode (the same
 // video preset plus the same single audio track) share one upstream FFmpeg, the

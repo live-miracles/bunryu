@@ -1,8 +1,8 @@
-import type { ActivityEvent, PipelineGroup, PipelineView, RejectedPublish } from '../types.js';
-import type { InputStatus, OutStatus, StatusIssue } from './status.js';
-import { adviceByOutput } from './output-advice.js';
-import { isProblem, pipelineProblems, type StatusTally } from './problems.js';
-import { sharedEncodeLabel } from './renditions.js';
+import type { ActivityEvent, PipelineGroup, PipelineView, RejectedPublish } from '../types.ts';
+import type { InputStatus, OutStatus, StatusIssue } from './status.ts';
+import { adviceByOutput } from './output-advice.ts';
+import { isProblem, pipelineProblems, type StatusTally } from './problems.ts';
+import { sharedEncodeLabel } from './renditions.ts';
 
 // The Status view: one card per pipeline with a dot for every output. Pure functions that
 // turn the dashboard's state into what the view draws, so the DOM code stays thin.

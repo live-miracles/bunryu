@@ -1,6 +1,6 @@
-import { readAppConfig } from './appConfig.js';
-import { readRelayConfig } from './relayConfig.js';
-import { readSrsConfigValues } from './srsConfig.js';
+import { readAppConfig } from './appConfig.ts';
+import { readRelayConfig } from './relayConfig.ts';
+import { readSrsConfigValues } from './srsConfig.ts';
 
 // EX_CONFIG: bunryu.service has RestartPreventExitStatus=78 (and the Docker
 // entrypoint stops restarting), so a failure that needs an operator leaves the

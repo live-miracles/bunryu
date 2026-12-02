@@ -8,9 +8,9 @@ import {
     type SrsStreamVideo,
     type SrsStreamAudio,
     type AudioTrackInfo,
-} from '../utils/srs.js';
-import { readAppConfig } from '../utils/appConfig.js';
-import { readSrsConfigValues } from '../utils/srsConfig.js';
+} from '../utils/srs.ts';
+import { readAppConfig } from '../utils/appConfig.ts';
+import { readSrsConfigValues } from '../utils/srsConfig.ts';
 import {
     buildPipelineHealth,
     displayedMedia,
@@ -19,54 +19,54 @@ import {
     isSrtStream,
     localSrtTargets,
     type SrsPublisherInfo,
-} from '../utils/pipelineHealth.js';
-import { RENDITION_APP, isRenditionOutput } from '../utils/renditions.js';
-import type { Db, Output } from '../types.js';
-import type { OutputService } from './outputs.js';
-import type { SrtRelayService, SrtRelayStats, SrtRelayStreamStatus } from './srtRelay.js';
-import type { InputState } from './inputState.js';
-import { createLoopFailureReporter, type DiagnosticsLogger } from '../utils/diagnostics.js';
+} from '../utils/pipelineHealth.ts';
+import { RENDITION_APP, isRenditionOutput } from '../utils/renditions.ts';
+import type { Db, Output } from '../types.ts';
+import type { OutputService } from './outputs.ts';
+import type { SrtRelayService, SrtRelayStats, SrtRelayStreamStatus } from './srtRelay.ts';
+import type { InputState } from './inputState.ts';
+import { createLoopFailureReporter, type DiagnosticsLogger } from '../utils/diagnostics.ts';
 import {
     readCpuPressure,
     readDiskUsage,
     readHostMemory,
     readUdpStats,
-} from '../utils/procStats.js';
-import { readRelayConfig } from '../utils/relayConfig.js';
-import { createRelayErrorLog } from '../utils/relayErrorLog.js';
-import { createSrtRecentTracker, type SrtRecent } from '../utils/srtRecent.js';
+} from '../utils/procStats.ts';
+import { readRelayConfig } from '../utils/relayConfig.ts';
+import { createRelayErrorLog } from '../utils/relayErrorLog.ts';
+import { createSrtRecentTracker, type SrtRecent } from '../utils/srtRecent.ts';
 import {
     describePublisherSource,
     nextPublisherLog,
     type PublisherLogState,
-} from '../utils/publisherLog.js';
-import { isProbeUsable, type KeyframeStats } from './mediaProbe.js';
-import { createProbeScheduler } from './probeScheduler.js';
-import { createLegTracker } from './legTracker.js';
-import { createInputLifecycle, type PollStaggers } from './inputLifecycle.js';
-import { pipelineDiagnosticsOf } from './healthDiagnostics.js';
-import { createAlertHold, type AlertHold } from '../utils/alertHold.js';
-import { createPipelineMaps } from '../utils/pipelineMaps.js';
-import { createLogThrottle } from '../utils/logThrottle.js';
-import { appendPipelineLogSafe, writePipelineLog } from '../utils/pipelineLog.js';
-import { buildHealthVerdicts, type HealthVerdicts } from '../utils/healthVerdicts.js';
-import { createHostMonitor, type HostAlert } from './hostMonitor.js';
+} from '../utils/publisherLog.ts';
+import { isProbeUsable, type KeyframeStats } from './mediaProbe.ts';
+import { createProbeScheduler } from './probeScheduler.ts';
+import { createLegTracker } from './legTracker.ts';
+import { createInputLifecycle, type PollStaggers } from './inputLifecycle.ts';
+import { pipelineDiagnosticsOf } from './healthDiagnostics.ts';
+import { createAlertHold, type AlertHold } from '../utils/alertHold.ts';
+import { createPipelineMaps } from '../utils/pipelineMaps.ts';
+import { createLogThrottle } from '../utils/logThrottle.ts';
+import { appendPipelineLogSafe, writePipelineLog } from '../utils/pipelineLog.ts';
+import { buildHealthVerdicts, type HealthVerdicts } from '../utils/healthVerdicts.ts';
+import { createHostMonitor, type HostAlert } from './hostMonitor.ts';
 import {
     STREAM_NOT_SERVED_CODE,
     createStreamServingTracker,
     notServedAlertMessage,
     notServedLogLine,
     type ServingFinding,
-} from '../utils/streamServing.js';
-import type { ProcessUsages } from './resourceUsage.js';
+} from '../utils/streamServing.ts';
+import type { ProcessUsages } from './resourceUsage.ts';
 import {
     srtIntervalAlerts,
     type PipelineAlert,
     type RelayInputSample,
-} from '../utils/srtLinkAlerts.js';
+} from '../utils/srtLinkAlerts.ts';
 
 export type { PipelineAlert, HealthVerdicts };
-export type { LegHistorySample, LegHistorySeries } from './legTracker.js';
+export type { LegHistorySample, LegHistorySeries } from './legTracker.ts';
 
 export { isProbeUsable };
 

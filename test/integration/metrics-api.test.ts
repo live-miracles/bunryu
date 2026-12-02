@@ -1,8 +1,11 @@
 import { describe, test } from 'node:test';
 import assert from 'node:assert/strict';
 import express from 'express';
-import type { MetricSample, ResourceUsage } from '../../src/services/resourceUsage';
-import { dispatch } from '../helpers/http';
+import type { MetricSample, ResourceUsage } from '../../src/services/resourceUsage.ts';
+import { dispatch } from '../helpers/http.ts';
+import { createRequire } from 'node:module';
+
+const require = createRequire(import.meta.url);
 
 // A resource usage module that answers from fixed values and records what it was asked.
 function fakeResourceUsage() {
@@ -27,7 +30,7 @@ function fakeResourceUsage() {
 
 function loadApp() {
     const { registerMetricsApi } =
-        require('../../src/api/metrics') as typeof import('../../src/api/metrics');
+        require('../../src/api/metrics.ts') as typeof import('../../src/api/metrics.ts');
     const resourceUsage = fakeResourceUsage();
     const app = express();
     // The fake answers only the two calls this route makes, so it is not a full ResourceUsage.

@@ -1,8 +1,8 @@
 import type { ChildProcess } from 'child_process';
-import type { Db } from '../types.js';
-import type { DiagnosticsLogger } from '../utils/diagnostics.js';
-import { appendPipelineLogSafe } from '../utils/pipelineLog.js';
-import { inputPullUrl, type InputProtocol } from './inputState.js';
+import type { Db } from '../types.ts';
+import type { DiagnosticsLogger } from '../utils/diagnostics.ts';
+import { appendPipelineLogSafe } from '../utils/pipelineLog.ts';
+import { inputPullUrl, type InputProtocol } from './inputState.ts';
 import {
     isProbeUsable,
     keyframeIntervalTooLong,
@@ -13,7 +13,7 @@ import {
     type KeyframeStats,
     type ProbeFailure,
     type ProbeResult,
-} from './mediaProbe.js';
+} from './mediaProbe.ts';
 
 const FFPROBE_FAILED_REFRESH_MS = 30000;
 // Stagger concurrent ffprobe launches instead of capping concurrency with a

@@ -3,8 +3,8 @@ import assert from 'node:assert/strict';
 import type { AddressInfo } from 'node:net';
 import type { Server } from 'node:http';
 import express from 'express';
-import { registerPreviewApi } from '../../src/api/preview';
-import { PipelineNotFoundError } from '../../src/utils/pipelineNotFoundError';
+import { registerPreviewApi } from '../../src/api/preview.ts';
+import { PipelineNotFoundError } from '../../src/utils/pipelineNotFoundError.ts';
 
 describe('preview start API', () => {
     let server: Server;

@@ -13,7 +13,7 @@ import type {
     LayoutOrderEntry,
     LegHistoryData,
     PipelineGroup,
-} from '../types.js';
+} from '../types.ts';
 
 let loadingCount = 0;
 let serverUnreachable = false;

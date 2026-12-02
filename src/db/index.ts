@@ -1,7 +1,7 @@
 import BetterSqlite3 from 'better-sqlite3';
 import crypto from 'crypto';
-import { setupDatabaseSchema } from './schema.js';
-import { DEFAULT_STREAM_KEY_COUNT, readAppConfig } from '../utils/appConfig.js';
+import { setupDatabaseSchema } from './schema.ts';
+import { DEFAULT_STREAM_KEY_COUNT, readAppConfig } from '../utils/appConfig.ts';
 import type {
     Pipeline,
     PipelineGroup,
@@ -12,7 +12,7 @@ import type {
     OutputErrorRecord,
     OutputErrorKind,
     Db,
-} from '../types.js';
+} from '../types.ts';
 
 const PIPELINE_SELECT = `
     SELECT p.id, p.name, p.stream_key_id, p.group_id, COALESCE(sk.key, '') as stream_key

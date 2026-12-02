@@ -1,9 +1,9 @@
-import { getUrlParam, setUrlParam } from '../core/utils.js';
-import { state } from '../core/state.js';
-import { refreshDashboard } from './dashboard.js';
-import { initSoundAlerts } from './sound-alerts.js';
-import { initTheme } from './theme.js';
-import { setOutputsListFilter } from './render.js';
+import { getUrlParam, setUrlParam } from '../core/utils.ts';
+import { state } from '../core/state.ts';
+import { refreshDashboard } from './dashboard.ts';
+import { initSoundAlerts } from './sound-alerts.ts';
+import { initTheme } from './theme.ts';
+import { setOutputsListFilter } from './render.ts';
 import {
     openSettings,
     submitGeneralSettingsForm,
@@ -26,14 +26,14 @@ import {
     startAllOutputs,
     stopAllOutputs,
     syncSrtHostVisibility,
-} from './editor.js';
+} from './editor.ts';
 import {
     addPipelineGroup,
     editPipelineGroup,
     removePipelineGroup,
     submitPipelineGroupForm,
-} from './pipeline-groups.js';
-import { copyConfig, pasteConfig } from './config-copy.js';
+} from './pipeline-groups.ts';
+import { copyConfig, pasteConfig } from './config-copy.ts';
 
 declare global {
     interface Window {
@@ -57,7 +57,7 @@ function showContentPanel(): void {
 }
 
 window.openSrsLogsBtn = async () => {
-    void import('./preview.js').then(({ stopCurrentPreview }) => stopCurrentPreview());
+    void import('./preview.ts').then(({ stopCurrentPreview }) => stopCurrentPreview());
     setUrlParam('p', null);
     setUrlParam('view', 'logs');
     await refreshDashboard();
@@ -67,14 +67,14 @@ window.openSrsLogsBtn = async () => {
 window.editPipelineGroupBtn = (id) => editPipelineGroup(id);
 window.removePipelineGroupBtn = (id) => removePipelineGroup(id);
 window.selectPipeline = (id) => {
-    void import('./preview.js').then(({ stopCurrentPreview }) => stopCurrentPreview());
+    void import('./preview.ts').then(({ stopCurrentPreview }) => stopCurrentPreview());
     setUrlParam('p', id);
     setUrlParam('view', null);
     void refreshDashboard().then(showContentPanel);
 };
 
 async function openStatus(): Promise<void> {
-    void import('./preview.js').then(({ stopCurrentPreview }) => stopCurrentPreview());
+    void import('./preview.ts').then(({ stopCurrentPreview }) => stopCurrentPreview());
     setUrlParam('p', null);
     setUrlParam('view', 'status');
     await refreshDashboard();
@@ -82,7 +82,7 @@ async function openStatus(): Promise<void> {
 }
 
 async function openSettingsView(): Promise<void> {
-    void import('./preview.js').then(({ stopCurrentPreview }) => stopCurrentPreview());
+    void import('./preview.ts').then(({ stopCurrentPreview }) => stopCurrentPreview());
     setUrlParam('p', null);
     setUrlParam('view', 'settings');
     await refreshDashboard();
@@ -103,7 +103,7 @@ async function togglePreview(): Promise<void> {
         endPreviewStarting,
         isPreviewStarting,
         syncPreviewControls,
-    } = await import('./preview.js');
+    } = await import('./preview.ts');
     if (isPreviewStarting()) return;
     if (getPreviewPipelineId()) {
         stopCurrentPreview();
@@ -112,7 +112,7 @@ async function togglePreview(): Promise<void> {
     const id = getUrlParam('p');
     if (!id) return;
     setPreviewStarting();
-    const { startPreview, stopPreview } = await import('../core/api.js');
+    const { startPreview, stopPreview } = await import('../core/api.ts');
     const pipeline = state.pipelines.find((p) => p.id === id);
     // The server accepts at most 50; a publisher can advertise more.
     const audioTrackCount = Math.min(50, Math.max(1, pipeline?.input.audioTracks.length ?? 1));
@@ -198,10 +198,10 @@ const CLICK: Record<string, Handler> = {
         setOutputsListFilter({ problemsOnly: !state.outputsListProblemsOnly }),
     'preview-toggle': () => togglePreview(),
     'preview-mute': () =>
-        import('./preview.js').then(({ togglePreviewMute }) => togglePreviewMute()),
-    'preview-reload': () => import('./preview.js').then(({ reloadPreview }) => reloadPreview()),
+        import('./preview.ts').then(({ togglePreviewMute }) => togglePreviewMute()),
+    'preview-reload': () => import('./preview.ts').then(({ reloadPreview }) => reloadPreview()),
     'preview-maximize': () =>
-        import('./preview.js').then(({ togglePreviewMaximize }) => togglePreviewMaximize()),
+        import('./preview.ts').then(({ togglePreviewMaximize }) => togglePreviewMaximize()),
     'settings-general-form': (el) => submitGeneralSettingsForm(button(el)),
     'settings-key-vault-form': (el) => submitKeyVaultForm(button(el)),
     'settings-password-form': (el) => submitPasswordForm(button(el)),
@@ -220,7 +220,7 @@ const INPUT: Record<string, Handler> = {
 };
 const CHANGE: Record<string, Handler> = {
     'preview-track': () =>
-        import('./preview.js').then(({ previewTrackChange }) => previewTrackChange()),
+        import('./preview.ts').then(({ previewTrackChange }) => previewTrackChange()),
     'srt-mode': () => syncSrtHostVisibility(),
     'out-server': (el) => onOutServerChange(el as HTMLSelectElement),
 };

@@ -1,5 +1,5 @@
-import type { Db } from '../types.js';
-import type { OutputService } from './outputs.js';
+import type { Db } from '../types.ts';
+import type { OutputService } from './outputs.ts';
 
 // A person, the destination policy or the shared-encode reconciler changes what an output
 // should be doing: the Desired state is written first, then the process is told. The order

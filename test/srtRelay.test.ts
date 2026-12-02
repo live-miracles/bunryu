@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { freshImport } from './helpers/freshImport.ts';
 
 const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), 'bunryu-relay-'));
 const originalCwd = process.cwd();
@@ -47,8 +48,10 @@ function writeRelayConfig(overrides = {}) {
 
 writeRelayConfig();
 
-const { createSrtRelayService } =
-    require('../src/services/srtRelay') as typeof import('../src/services/srtRelay');
+const { createSrtRelayService } = await freshImport<typeof import('../src/services/srtRelay.ts')>(
+    '../src/services/srtRelay.ts',
+    import.meta.url,
+);
 
 function sleep(ms: number): Promise<void> {
     return new Promise((resolve) => setTimeout(resolve, ms));
@@ -490,11 +493,11 @@ describe('SRT relay service', () => {
         };
 
         // The relay config is cached on first read, so load a fresh copy.
-        for (const mod of ['../src/utils/relayConfig', '../src/services/srtRelay']) {
-            delete require.cache[require.resolve(mod)];
-        }
         const service = (
-            require('../src/services/srtRelay') as typeof import('../src/services/srtRelay')
+            await freshImport<typeof import('../src/services/srtRelay.ts')>(
+                '../src/services/srtRelay.ts',
+                import.meta.url,
+            )
         ).createSrtRelayService();
         cleanup.push(async () => service.shutdown());
         service.start();

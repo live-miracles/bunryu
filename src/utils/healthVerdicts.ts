@@ -1,19 +1,19 @@
-import type { Output, Pipeline } from '../types.js';
+import type { Output, Pipeline } from '../types.ts';
 import {
     buildOutputViews,
     outputHealth,
     outputsByPipeline,
     type OutStatus,
     type OutputHealthEntry,
-} from './outputStatus.js';
+} from './outputStatus.ts';
 import {
     inputHealth,
     toInputStatusEntry,
     type InputStatus,
     type InputStatusEntry,
-} from './inputStatus.js';
-import { isRenditionUrl } from './renditions.js';
-import type { PipelineAlert } from './srtLinkAlerts.js';
+} from './inputStatus.ts';
+import { isRenditionUrl } from './renditions.ts';
+import type { PipelineAlert } from './srtLinkAlerts.ts';
 
 // The verdict on every input and output: its status and the problems behind it, worked
 // out here, once, for everything that shows or reports it (the dashboard through

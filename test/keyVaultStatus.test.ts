@@ -1,6 +1,6 @@
 import { describe, test } from 'node:test';
 import assert from 'node:assert/strict';
-import { describeReportFailure } from '../src/utils/keyVaultStatus';
+import { describeReportFailure } from '../src/utils/keyVaultStatus.ts';
 
 describe('Key Vault failure wording', () => {
     test('a refused secret says to check the secret', () => {

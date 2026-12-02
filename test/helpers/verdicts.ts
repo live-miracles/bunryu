@@ -3,14 +3,14 @@
 // It comes from the real rules (src/utils/outputStatus.ts, inputStatus.ts), so a test
 // that checks what the dashboard shows for, say, a failed output still checks the rule.
 
-import { outputHealth } from '../../src/utils/outputStatus';
-import type { OutputStatusView } from '../../src/utils/outputStatus';
-import { inputHealth } from '../../src/utils/inputStatus';
-import type { InputStatusEntry } from '../../src/utils/inputStatus';
-import type { OutputVerdict } from '../../src/utils/healthVerdicts';
-import { isRenditionUrl } from '../../src/utils/renditions';
-import { toStatusVerdict, toOutputStatusVerdict } from '../../public/ts/core/status';
-import type { OutputStatusVerdict, PipelineAlert, StatusVerdict } from '../../public/ts/types';
+import { outputHealth } from '../../src/utils/outputStatus.ts';
+import type { OutputStatusView } from '../../src/utils/outputStatus.ts';
+import { inputHealth } from '../../src/utils/inputStatus.ts';
+import type { InputStatusEntry } from '../../src/utils/inputStatus.ts';
+import type { OutputVerdict } from '../../src/utils/healthVerdicts.ts';
+import { isRenditionUrl } from '../../src/utils/renditions.ts';
+import { toStatusVerdict, toOutputStatusVerdict } from '../../public/ts/core/status.ts';
+import type { OutputStatusVerdict, PipelineAlert, StatusVerdict } from '../../public/ts/types.ts';
 
 // The fixtures are partial on purpose (a test sets only what it checks), so the
 // parameters take any object whose fields the rules read, with the right types.

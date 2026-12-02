@@ -1,19 +1,19 @@
-import type { KeyVaultConfig } from '../utils/keyVaultConfig.js';
+import type { KeyVaultConfig } from '../utils/keyVaultConfig.ts';
 import {
     BUILD_FAILURE_PROBLEM,
     describeReportFailure,
     type KeyVaultStatus,
-} from '../utils/keyVaultStatus.js';
-import type { DiagnosticsLogger } from '../utils/diagnostics.js';
-import type { HealthSnapshot } from './health.js';
-import type { Db } from '../types.js';
+} from '../utils/keyVaultStatus.ts';
+import type { DiagnosticsLogger } from '../utils/diagnostics.ts';
+import type { HealthSnapshot } from './health.ts';
+import type { Db } from '../types.ts';
 import {
     buildPayload,
     createSinceTracker,
     hashDestination,
     payloadSignature,
     type KeyVaultPayload,
-} from '../utils/keyVaultPayload.js';
+} from '../utils/keyVaultPayload.ts';
 
 // Pushes the status of every configured output to Key Vault: one report a minute,
 // and one at once when a status changes (at most one per 10 s). The reporter is a
@@ -60,11 +60,10 @@ export interface KeyVaultReporterDeps {
 type SendReason = 'heartbeat' | 'change';
 
 class ReportError extends Error {
-    constructor(
-        message: string,
-        readonly status: number | null,
-    ) {
+    readonly status: number | null;
+    constructor(message: string, status: number | null) {
         super(message);
+        this.status = status;
     }
 }
 

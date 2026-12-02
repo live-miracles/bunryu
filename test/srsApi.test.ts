@@ -3,6 +3,9 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { createRequire } from 'node:module';
+
+const require = createRequire(import.meta.url);
 
 const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), 'bunryu-srs-api-'));
 const originalCwd = process.cwd();
@@ -30,7 +33,7 @@ const {
     fetchSrsSummaries,
     fetchSrsVersion,
     httpSrsApi,
-} = require('../src/utils/srs') as typeof import('../src/utils/srs');
+} = require('../src/utils/srs.ts') as typeof import('../src/utils/srs.ts');
 
 after(() => {
     process.chdir(originalCwd);

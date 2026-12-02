@@ -1,6 +1,6 @@
 import { describe, test } from 'node:test';
 import assert from 'node:assert/strict';
-import { formatAgo } from '../public/ts/core/utils';
+import { formatAgo } from '../public/ts/core/utils.ts';
 
 describe('formatAgo', () => {
     const now = Date.UTC(2026, 9, 26, 12, 0, 0);

@@ -5,8 +5,8 @@ import {
     createResourceUsage,
     type ResourceUsageOptions,
     type ResourceUsageReaders,
-} from '../src/services/resourceUsage';
-import type { DiskUsage, HostMemory, NetCounters } from '../src/utils/procStats';
+} from '../src/services/resourceUsage.ts';
+import type { DiskUsage, HostMemory, NetCounters } from '../src/utils/procStats.ts';
 
 const flush = () => new Promise<void>((resolve) => setImmediate(resolve));
 

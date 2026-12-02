@@ -1,5 +1,5 @@
-import { execFile } from 'child_process';
-import { ffmpegEnv } from './ffmpeg.js';
+import childProcess from 'child_process';
+import { ffmpegEnv } from './ffmpeg.ts';
 
 const CHECK_TIMEOUT_MS = 10_000;
 
@@ -59,7 +59,7 @@ export function missingFeatures(listings: { protocols: string; encoders: string 
 
 function run(cmd: string, args: string[]): Promise<string> {
     return new Promise((resolve, reject) => {
-        execFile(
+        childProcess.execFile(
             cmd,
             args,
             { timeout: CHECK_TIMEOUT_MS, killSignal: 'SIGKILL', env: ffmpegEnv() },

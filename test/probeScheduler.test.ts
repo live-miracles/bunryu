@@ -5,8 +5,11 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import type { KeyframeStats, ProbeResult } from '../src/services/mediaProbe';
-import type { ProbeSchedulerDeps } from '../src/services/probeScheduler';
+import type { KeyframeStats, ProbeResult } from '../src/services/mediaProbe.ts';
+import type { ProbeSchedulerDeps } from '../src/services/probeScheduler.ts';
+import { createRequire } from 'node:module';
+
+const require = createRequire(import.meta.url);
 
 // mediaProbe reads the ffprobe path from bunryu.json when it is loaded.
 const originalCwd = process.cwd();
@@ -24,7 +27,7 @@ fs.writeFileSync(
 fs.writeFileSync(path.join(tempDir, 'srs.conf'), 'listen 1935;\nhttp_api {\n    listen 1985;\n}\n');
 process.chdir(tempDir);
 const { createProbeScheduler } =
-    require('../src/services/probeScheduler') as typeof import('../src/services/probeScheduler');
+    require('../src/services/probeScheduler.ts') as typeof import('../src/services/probeScheduler.ts');
 process.chdir(originalCwd);
 
 // A probe result with only the fields these tests read, and what a runner finishes with.

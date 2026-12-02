@@ -10,9 +10,9 @@ import {
     type FormOutput,
     type OutputFormInvalid,
     type OutputFormValues,
-} from '../public/ts/core/output-form';
-import type { RestreamTarget } from '../public/ts/core/destination';
-import type { SrtFormValues } from '../public/ts/core/srt';
+} from '../public/ts/core/output-form.ts';
+import type { RestreamTarget } from '../public/ts/core/destination.ts';
+import type { SrtFormValues } from '../public/ts/core/srt.ts';
 
 const targets: RestreamTarget[] = [
     {

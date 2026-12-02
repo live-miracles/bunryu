@@ -1,12 +1,12 @@
 import { describe, test } from 'node:test';
 import type { TestContext } from 'node:test';
 import assert from 'node:assert/strict';
-import { createInputLifecycle } from '../src/services/inputLifecycle';
-import type { InputAlertSources } from '../src/services/inputLifecycle';
-import { createInputState } from '../src/services/inputState';
-import type { ProbeResult } from '../src/services/mediaProbe';
-import type { ProbeScheduler } from '../src/services/probeScheduler';
-import type { SrsStream, SrsStreamVideo } from '../src/utils/srs';
+import { createInputLifecycle } from '../src/services/inputLifecycle.ts';
+import type { InputAlertSources } from '../src/services/inputLifecycle.ts';
+import { createInputState } from '../src/services/inputState.ts';
+import type { ProbeResult } from '../src/services/mediaProbe.ts';
+import type { ProbeScheduler } from '../src/services/probeScheduler.ts';
+import type { SrsStream, SrsStreamVideo } from '../src/utils/srs.ts';
 
 const START = 1_700_000_000_000;
 const SEC = 1000;

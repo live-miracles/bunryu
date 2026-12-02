@@ -1,9 +1,9 @@
 import dns from 'dns';
 import net from 'net';
 import os from 'os';
-import { readSrsConfigValues } from './srsConfig.js';
-import { extractStreamResource } from './srs.js';
-import { RENDITION_APP } from './renditions.js';
+import { readSrsConfigValues } from './srsConfig.ts';
+import { extractStreamResource } from './srs.ts';
+import { RENDITION_APP } from './renditions.ts';
 
 // The server connects to whatever host an operator types into an output URL, so a
 // stolen session (or a typo) could aim it at things only the server can reach. Private LAN ranges stay allowed — pushing to a venue

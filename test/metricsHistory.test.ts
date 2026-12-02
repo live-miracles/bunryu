@@ -4,8 +4,8 @@ import assert from 'node:assert/strict';
 import {
     mergeMetricSamples,
     METRICS_HISTORY_WINDOW_MS as WINDOW,
-} from '../public/ts/core/metrics-history';
-import type { MetricSample } from '../public/ts/types';
+} from '../public/ts/core/metrics-history.ts';
+import type { MetricSample } from '../public/ts/types.ts';
 
 const sample = (ts: number, cpu = 1): MetricSample => ({
     ts,

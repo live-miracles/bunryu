@@ -14,7 +14,7 @@ import {
     takeSuppressedLegLines,
     type LegChange,
     type LegHealthLogged,
-} from '../src/utils/legLog';
+} from '../src/utils/legLog.ts';
 
 const A = '203.0.113.10:10081';
 const B = '198.51.100.7:49152';

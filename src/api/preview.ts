@@ -1,10 +1,10 @@
 import express from 'express';
 import type { Express } from 'express';
-import { requireAuth } from './auth.js';
-import { MAX_AUDIO_TRACKS } from '../utils/inputLimits.js';
-import type { PreviewService } from '../services/preview.js';
-import { PipelineNotFoundError } from '../utils/pipelineNotFoundError.js';
-import { parseId } from '../utils/parseId.js';
+import { requireAuth } from './auth.ts';
+import { MAX_AUDIO_TRACKS } from '../utils/inputLimits.ts';
+import type { PreviewService } from '../services/preview.ts';
+import { PipelineNotFoundError } from '../utils/pipelineNotFoundError.ts';
+import { parseId } from '../utils/parseId.ts';
 
 function isValidTrackCount(value: unknown): boolean {
     return (

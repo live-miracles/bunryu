@@ -6,7 +6,7 @@ import express from 'express';
 
 import fs from 'node:fs';
 import path from 'node:path';
-import { securityHeaders, rejectCrossSiteWrites } from '../src/api/securityHeaders';
+import { securityHeaders, rejectCrossSiteWrites } from '../src/api/securityHeaders.ts';
 
 let server: Server;
 let base: string;
@@ -91,7 +91,7 @@ describe('rejectCrossSiteWrites', () => {
 // The policy refuses inline script, so the pages and the markup the dashboard builds must
 // have none: an inline handler or <script> body would just stop working in the browser.
 describe('dashboard markup', () => {
-    const publicDir = path.join(__dirname, '..', 'public');
+    const publicDir = path.join(import.meta.dirname, '..', 'public');
     const files = (dir: string): string[] =>
         fs.readdirSync(dir, { withFileTypes: true }).flatMap((e) => {
             const p = path.join(dir, e.name);

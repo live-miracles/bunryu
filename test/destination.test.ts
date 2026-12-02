@@ -3,14 +3,15 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import type { Db } from '../src/types';
+import type { Db } from '../src/types.ts';
+import { freshImport } from './helpers/freshImport.ts';
 
 const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), 'bunryu-destination-'));
 const originalCwd = process.cwd();
-let destination: typeof import('../src/utils/destination');
-let enforceDestinationPolicy: typeof import('../src/services/destinationPolicy').enforceDestinationPolicy;
+let destination: typeof import('../src/utils/destination.ts');
+let enforceDestinationPolicy: typeof import('../src/services/destinationPolicy.ts').enforceDestinationPolicy;
 
-before(() => {
+before(async () => {
     fs.writeFileSync(
         path.join(tempDir, 'bunryu.json'),
         JSON.stringify({ port: 8080, database_path: './db.sqlite', srs_config_path: './srs.conf' }),
@@ -20,12 +21,13 @@ before(() => {
         'listen 21935;\nhttp_api {\n    listen 127.0.0.1:1985;\n}\nsrt_server {\n    listen 10080;\n}\n',
     );
     process.chdir(tempDir);
-    for (const mod of ['utils/destination', 'utils/srsConfig', 'utils/appConfig']) {
-        delete require.cache[require.resolve(`../src/${mod}`)];
-    }
-    destination = require('../src/utils/destination') as typeof import('../src/utils/destination');
-    ({ enforceDestinationPolicy } =
-        require('../src/services/destinationPolicy') as typeof import('../src/services/destinationPolicy'));
+    destination = await freshImport<typeof import('../src/utils/destination.ts')>(
+        '../src/utils/destination.ts',
+        import.meta.url,
+    );
+    ({ enforceDestinationPolicy } = await freshImport<
+        typeof import('../src/services/destinationPolicy.ts')
+    >('../src/services/destinationPolicy.ts', import.meta.url));
 });
 
 // The fakes below implement only the Db methods enforceDestinationPolicy calls.

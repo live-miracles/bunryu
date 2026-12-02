@@ -1,8 +1,8 @@
 import { describe, test } from 'node:test';
 import assert from 'node:assert/strict';
 
-import { rejectedVia, rejectedWhy } from '../public/ts/core/rejected';
-import type { RejectedPublish } from '../public/ts/types';
+import { rejectedVia, rejectedWhy } from '../public/ts/core/rejected.ts';
+import type { RejectedPublish } from '../public/ts/types.ts';
 
 function entry(overrides: Partial<RejectedPublish>): RejectedPublish {
     return {

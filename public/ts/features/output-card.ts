@@ -1,6 +1,6 @@
-import { escapeHtml, formatAgo, formatLocalDateTime, formatUptime } from '../core/utils.js';
-import { healthNowMs, state } from '../core/state.js';
-import type { InputHealth, OutputView } from '../types.js';
+import { escapeHtml, formatAgo, formatLocalDateTime, formatUptime } from '../core/utils.ts';
+import { healthNowMs, state } from '../core/state.ts';
+import type { InputHealth, OutputView } from '../types.ts';
 import {
     ICON_EXTERNAL_LINK,
     ICON_HISTORY,
@@ -10,12 +10,12 @@ import {
     ICON_STOP,
     ICON_TRASH,
     outputMetricsBadge,
-} from './output-badges.js';
-import { errorHint } from '../core/hints.js';
-import type { PendingOutputs } from '../core/pending-outputs.js';
-import { outputAdvice, stoppedAdvice, type DupRef } from '../core/output-advice.js';
-import { errorTone, lastErrorLine, statusColor, type StatusIssue } from '../core/status.js';
-import { hintIconHtml, issueLinesHtml } from './status-tooltip.js';
+} from './output-badges.ts';
+import { errorHint } from '../core/hints.ts';
+import type { PendingOutputs } from '../core/pending-outputs.ts';
+import { outputAdvice, stoppedAdvice, type DupRef } from '../core/output-advice.ts';
+import { errorTone, lastErrorLine, statusColor, type StatusIssue } from '../core/status.ts';
+import { hintIconHtml, issueLinesHtml } from './status-tooltip.ts';
 
 type OutputCardDeps = {
     pendingOutputs: PendingOutputs;

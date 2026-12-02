@@ -1,4 +1,4 @@
-import type { RejectedPublish } from '../types.js';
+import type { RejectedPublish } from '../types.ts';
 
 const LOOPBACK_IP = /^(127\.|::1$|::ffff:127\.)/;
 

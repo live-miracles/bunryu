@@ -1,5 +1,5 @@
-import type { Db } from '../types.js';
-import { ownIngestKey } from './destination.js';
+import type { Db } from '../types.ts';
+import { ownIngestKey } from './destination.ts';
 
 // An output that publishes into this server's own ingest feeds whichever pipelines read
 // that stream key. A loop is a chain of such outputs that comes back to the key the

@@ -1,6 +1,6 @@
-import { healthNowMs } from '../core/state.js';
-import { escapeHtml, formatAgo, formatLocalDateTime } from '../core/utils.js';
-import type { StatusIssue } from '../core/status.js';
+import { healthNowMs } from '../core/state.ts';
+import { escapeHtml, formatAgo, formatLocalDateTime } from '../core/utils.ts';
+import type { StatusIssue } from '../core/status.ts';
 
 export type { StatusIssue };
 

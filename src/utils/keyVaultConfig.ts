@@ -1,5 +1,5 @@
 import crypto from 'crypto';
-import { classifyAddress, resolveAddresses } from './destination.js';
+import { classifyAddress, resolveAddresses } from './destination.ts';
 
 // The Key Vault link as the operator sets it in Settings (stored as JSON in the
 // `keyVault` setting). The rules live here so that the Settings route refuses a wrong

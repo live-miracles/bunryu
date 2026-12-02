@@ -1,5 +1,5 @@
 import fs from 'fs';
-import { readAppConfig } from './appConfig.js';
+import { readAppConfig } from './appConfig.ts';
 
 export interface SrsConfigValues {
     apiUrl: string;

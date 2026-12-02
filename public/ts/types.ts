@@ -1,4 +1,4 @@
-import type { StatusIssue } from './core/status.js';
+import type { StatusIssue } from './core/status.ts';
 
 export interface StreamKey {
     id: number;

@@ -1,9 +1,9 @@
 import { describe, test } from 'node:test';
 import assert from 'node:assert/strict';
-import { renderOutputCard } from '../public/ts/features/output-card';
-import { state } from '../public/ts/core/state';
-import { withInputVerdict, withVerdict } from './helpers/verdicts';
-import type { InputHealth, OutputView, Pipeline } from '../public/ts/types';
+import { renderOutputCard } from '../public/ts/features/output-card.ts';
+import { state } from '../public/ts/core/state.ts';
+import { withInputVerdict, withVerdict } from './helpers/verdicts.ts';
+import type { InputHealth, OutputView, Pipeline } from '../public/ts/types.ts';
 
 type OutputFixture = Partial<OutputView> & { url: string };
 

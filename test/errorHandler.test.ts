@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 
 import type { NextFunction, Request, Response } from 'express';
 
-import { jsonErrorHandler } from '../src/api/errors';
+import { jsonErrorHandler } from '../src/api/errors.ts';
 
 // The part of an Express response the error handler uses; the one cast to Response
 // is in `asResponse`.

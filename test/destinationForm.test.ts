@@ -8,7 +8,7 @@ import {
     restreamChoices,
     sanitizedDestinationFor,
     type ServerId,
-} from '../public/ts/core/destination';
+} from '../public/ts/core/destination.ts';
 
 const pipelines = [
     {

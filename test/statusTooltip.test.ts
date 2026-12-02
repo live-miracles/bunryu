@@ -5,7 +5,7 @@ import {
     issueLinesHtml,
     renderStatusTooltip,
     splitDotGradient,
-} from '../public/ts/features/status-tooltip';
+} from '../public/ts/features/status-tooltip.ts';
 
 const half = (over = {}) => ({
     label: 'Input',

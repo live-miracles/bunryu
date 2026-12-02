@@ -10,7 +10,7 @@ import {
     reportedState,
     summarizeOutputError,
     type OutputStatusView,
-} from '../src/utils/outputStatus';
+} from '../src/utils/outputStatus.ts';
 
 const T = 1_700_000_000_000;
 

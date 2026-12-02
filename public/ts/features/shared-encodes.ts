@@ -1,15 +1,15 @@
-import { healthNowMs } from '../core/state.js';
-import { escapeHtml, formatAgo, formatLocalDateTime, formatUptime } from '../core/utils.js';
-import { lastErrorLine, statusColor } from '../core/status.js';
-import type { StatusIssue } from '../core/status.js';
-import { issueLinesHtml, splitDotGradient } from './status-tooltip.js';
+import { healthNowMs } from '../core/state.ts';
+import { escapeHtml, formatAgo, formatLocalDateTime, formatUptime } from '../core/utils.ts';
+import { lastErrorLine, statusColor } from '../core/status.ts';
+import type { StatusIssue } from '../core/status.ts';
+import { issueLinesHtml, splitDotGradient } from './status-tooltip.ts';
 import {
     ICON_HISTORY,
     ICON_ITERATION_CW,
     ICON_RESTART,
     outputMetricsBadge,
-} from './output-badges.js';
-import type { OutputView, PipelineView } from '../types.js';
+} from './output-badges.ts';
+import type { OutputView, PipelineView } from '../types.ts';
 
 // Shared encodes (renditions): outputs of one pipeline that need the same encode
 // share one upstream FFmpeg, a server-managed output row. See
@@ -210,7 +210,7 @@ export function renderSharedEncodes(pipeline: PipelineView): void {
         if (!btn || btn.disabled) return;
         const action = btn.dataset.action;
         const outId = btn.dataset.outId!;
-        void import('./editor.js').then((ed) => {
+        void import('./editor.ts').then((ed) => {
             if (action === 'error-info') void ed.showOutputError(pipeline.id, outId);
             else if (action === 'restart-shared')
                 void ed.confirmRestartSharedEncode(pipeline.id, outId);

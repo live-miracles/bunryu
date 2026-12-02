@@ -9,10 +9,10 @@ import {
     summarizeOutputError,
     toOutputStatusVerdict,
     toStatusVerdict,
-} from '../public/ts/core/status';
-import { alertHint } from '../public/ts/core/hints';
-import { parsePipelines } from '../public/ts/core/pipeline';
-import type { ConfigData, OutputView } from '../public/ts/types';
+} from '../public/ts/core/status.ts';
+import { alertHint } from '../public/ts/core/hints.ts';
+import { parsePipelines } from '../public/ts/core/pipeline.ts';
+import type { ConfigData, OutputView } from '../public/ts/types.ts';
 
 // lastErrorLine reads only lastError, so the rest of an OutputView is left out.
 function outputWith(lastError: string | null): OutputView {

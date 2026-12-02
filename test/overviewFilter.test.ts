@@ -1,6 +1,6 @@
 import { describe, test } from 'node:test';
 import assert from 'node:assert/strict';
-import { matchesName, countLabel, searchBoxHtml } from '../public/ts/core/overview-filter';
+import { matchesName, countLabel, searchBoxHtml } from '../public/ts/core/overview-filter.ts';
 
 describe('matchesName (overview search)', () => {
     test('an empty or blank query matches everything', () => {

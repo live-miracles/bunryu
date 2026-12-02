@@ -7,8 +7,8 @@ import {
     planConfigPaste,
     planHasWork,
     configPasteMessage,
-} from '../public/ts/core/config-payload';
-import type { ConfigPastePlan } from '../public/ts/core/config-payload';
+} from '../public/ts/core/config-payload.ts';
+import type { ConfigPastePlan } from '../public/ts/core/config-payload.ts';
 
 const out = (url: string, name = 'Out') => ({
     name,

@@ -1,5 +1,5 @@
 /* eslint-disable @typescript-eslint/no-explicit-any -- the payloads edited here are the dashboard's untyped JSON */
-// node --experimental-strip-types would also work; run with tsx. Drives headless Chrome (CDP 9333)
+// Runs with plain `node`. Drives headless Chrome (CDP 9333)
 // against the scenario proxy and writes one clipped PNG per shot plus a manifest with the text seen.
 import fs from 'node:fs';
 import { catalog, type Entry, type Shot } from './scenarios.mts';

@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { formatDuration } from '../src/utils/duration';
+import { formatDuration } from '../src/utils/duration.ts';
 
 test('formatDuration shows seconds, then minutes, then hours', () => {
     assert.equal(formatDuration(12_000), '12s');

@@ -147,7 +147,7 @@ done
 SHIM
         chmod +x "$WORK/ffmpeg-shim.sh"
         rm -f "$WORK/flood" "$WORK/real-outputs" "$WORK/db.sqlite"*
-        PORT=$APP_PORT DATABASE_PATH="$WORK/db.sqlite" BUNRYU_DASHBOARD_PASSWORD=admin bg "$WORK/app.log" "$REPO/node_modules/.bin/tsx" "$REPO/src/index.ts"
+        PORT=$APP_PORT DATABASE_PATH="$WORK/db.sqlite" BUNRYU_DASHBOARD_PASSWORD=admin bg "$WORK/app.log" node "$REPO/src/index.ts"
         bg "$WORK/srs.out" "$REPO/objs/srs" -c "$WORK/srs.conf"
         for _ in $(seq 40); do
             curl -sf "$B/login.html" > /dev/null && break
@@ -184,7 +184,7 @@ SHIM
                 --user-data-dir="$WORK/chrome-profile" --window-size=1500,1000 about:blank
             sleep 3
         fi
-        node "$HERE/test-stack-cdp.mjs" "$out" "${3:-}" "${4:-3000}"
+        node "$HERE/test-stack-cdp.ts" "$out" "${3:-}" "${4:-3000}"
         ;;
     stop)
         rm -f "$WORK/flood" "$WORK/real-outputs"

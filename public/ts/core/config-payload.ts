@@ -3,7 +3,7 @@ import {
     parseOutputItems,
     splitNewOutputs,
     type OutputPayloadFields,
-} from './output-payload.js';
+} from './output-payload.ts';
 
 // What the sidebar's Copy / Paste configuration buttons put on the clipboard and read back: the
 // groups and every pipeline with its group and outputs, to set up another Bunryu instance.

@@ -1,6 +1,6 @@
 import fs from 'fs';
 import path from 'path';
-import { readAppConfig } from './appConfig.js';
+import { readAppConfig } from './appConfig.ts';
 
 export interface SrtBondingRelayConfig {
     input_host: string;

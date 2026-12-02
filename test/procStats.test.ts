@@ -16,7 +16,7 @@ import {
     watchedFilesystems,
     parseNetDev,
     readNetCounters,
-} from '../src/utils/procStats';
+} from '../src/utils/procStats.ts';
 
 // Builds a minimal /proc/<pid>/stat line. `comm` may contain spaces/parens to
 // exercise the lastIndexOf(')') split. utime/stime land at the 14th/15th

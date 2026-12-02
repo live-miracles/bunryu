@@ -3,8 +3,8 @@
     "configurations": [
         {
             "name": "dashboard",
-            "runtimeExecutable": "npx",
-            "runtimeArgs": ["tsx", "src/index.ts"],
+            "runtimeExecutable": "node",
+            "runtimeArgs": ["src/index.ts"],
             "port": 8080
         },
         {
@@ -12,7 +12,7 @@
             "runtimeExecutable": "bash",
             "runtimeArgs": [
                 "-c",
-                "PORT=8090 DATABASE_PATH=.claude/preview-scratch/preview.sqlite npx tsx src/index.ts"
+                "PORT=8090 DATABASE_PATH=.claude/preview-scratch/preview.sqlite node src/index.ts"
             ],
             "port": 8090
         }

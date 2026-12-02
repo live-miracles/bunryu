@@ -1,6 +1,6 @@
 import { describe, test } from 'node:test';
 import assert from 'node:assert/strict';
-import { createLogThrottle } from '../src/utils/logThrottle';
+import { createLogThrottle } from '../src/utils/logThrottle.ts';
 
 describe('log throttle', () => {
     test('logs the first attempt, holds back the rest of the interval and counts them', () => {

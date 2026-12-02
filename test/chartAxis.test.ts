@@ -1,6 +1,6 @@
 import { describe, test } from 'node:test';
 import assert from 'node:assert/strict';
-import { formatBitrateAxis } from '../public/ts/core/utils';
+import { formatBitrateAxis } from '../public/ts/core/utils.ts';
 
 // The ticks drawChart labels: four equal steps from 0 to the chart's peak.
 const ticks = (peak: number) => [0, 1, 2, 3, 4].map((i) => formatBitrateAxis((peak / 4) * i, peak));

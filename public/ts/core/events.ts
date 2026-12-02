@@ -1,4 +1,4 @@
-import type { ActivityEvent } from '../types.js';
+import type { ActivityEvent } from '../types.ts';
 
 // The collapsed text of a long event message (an FFmpeg stderr tail can run to pages).
 export const EVENT_SUMMARY_MAX = 160;

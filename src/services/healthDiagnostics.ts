@@ -1,4 +1,4 @@
-import type { PipelineHealth } from './health.js';
+import type { PipelineHealth } from './health.ts';
 
 // The per-pipeline part of the once-a-minute health-snapshot diagnostics event: a
 // trimmed copy of each pipeline's health, small enough to keep at 500 outputs.

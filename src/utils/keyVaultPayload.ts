@@ -1,14 +1,14 @@
 import crypto from 'crypto';
-import type { Output, Pipeline } from '../types.js';
+import type { Output, Pipeline } from '../types.ts';
 import {
     buildOutputViews,
     outputsByPipeline,
     reportedState,
     type ReportedStatus,
-} from './outputStatus.js';
-import { reportedInputState, toInputStatusEntry } from './inputStatus.js';
-import type { PipelineStatusHealth } from './healthVerdicts.js';
-import { isRenditionUrl } from './renditions.js';
+} from './outputStatus.ts';
+import { reportedInputState, toInputStatusEntry } from './inputStatus.ts';
+import type { PipelineStatusHealth } from './healthVerdicts.ts';
+import { isRenditionUrl } from './renditions.ts';
 
 // The heartbeat bunryu sends to Key Vault (see docs/3-operations/3-configuration.md).
 // Key Vault shows the state of each stream key from it, so the payload names an

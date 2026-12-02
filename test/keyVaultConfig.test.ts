@@ -6,7 +6,7 @@ import {
     parseKeyVaultInput,
     publicKeyVaultConfig,
     readStoredKeyVault,
-} from '../src/utils/keyVaultConfig';
+} from '../src/utils/keyVaultConfig.ts';
 
 // The refusal of a parse, or '' when it was accepted (so a message check on it fails).
 const errorOf = (parsed: ReturnType<typeof parseKeyVaultInput>): string =>

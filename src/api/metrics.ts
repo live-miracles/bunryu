@@ -1,5 +1,5 @@
 import type { Express } from 'express';
-import type { ResourceUsage } from '../services/resourceUsage.js';
+import type { ResourceUsage } from '../services/resourceUsage.ts';
 
 export function registerMetricsApi(app: Express, resourceUsage: ResourceUsage): void {
     app.get('/api/metrics/system', (_req, res) => {

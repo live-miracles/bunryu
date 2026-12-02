@@ -1,7 +1,7 @@
-import { escapeHtml, fmtLossRexmitDrop, fmtMbpsValue, fmtMs } from '../core/utils.js';
-import { legHealthColor, legHealthLabel } from '../core/relay-status.js';
-import { renderCompactMetaRow } from './input-stats-view.js';
-import type { SrtBondingStatus, SrtRecent } from '../types.js';
+import { escapeHtml, fmtLossRexmitDrop, fmtMbpsValue, fmtMs } from '../core/utils.ts';
+import { legHealthColor, legHealthLabel } from '../core/relay-status.ts';
+import { renderCompactMetaRow } from './input-stats-view.ts';
+import type { SrtBondingStatus, SrtRecent } from '../types.ts';
 
 // A bonded group reports only the packets still missing after the legs back each
 // other up, so its aggregate loss and retransmit counters are absent.

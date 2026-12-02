@@ -1,7 +1,7 @@
 import { describe, test } from 'node:test';
 import assert from 'node:assert/strict';
-import { srtPassphraseResetBlock } from '../public/ts/core/pipeline';
-import type { PipelineHealth } from '../public/ts/types';
+import { srtPassphraseResetBlock } from '../public/ts/core/pipeline.ts';
+import type { PipelineHealth } from '../public/ts/types.ts';
 
 // Only the fields the rule reads; the cast is here once, not at every use.
 const pipeline = (live: boolean, outputStatuses: string[]): PipelineHealth =>

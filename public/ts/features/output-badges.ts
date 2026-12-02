@@ -1,5 +1,5 @@
-import { formatBitrate, formatBytes, formatCpuPercent, LOW_BITRATE_KBPS } from '../core/utils.js';
-import type { InputHealth, OutputView } from '../types.js';
+import { formatBitrate, formatBytes, formatCpuPercent, LOW_BITRATE_KBPS } from '../core/utils.ts';
+import type { InputHealth, OutputView } from '../types.ts';
 
 // Pieces shared by the output card and the Shared encodes card, kept in a leaf
 // module so the two can use each other's building blocks without importing in a
