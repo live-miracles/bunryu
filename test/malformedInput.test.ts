@@ -10,6 +10,9 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { createRequire } from 'node:module';
+
+const require = createRequire(import.meta.url);
 
 const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), 'bunryu-malformed-'));
 const originalCwd = process.cwd();
@@ -22,17 +25,17 @@ fs.writeFileSync(path.join(tempDir, 'srs.conf'), 'listen 1935;\n');
 fs.writeFileSync(path.join(tempDir, 'goryu.json'), '{}');
 
 const { parseTcpSocketSnapshot } =
-    require('../src/services/outputSockets') as typeof import('../src/services/outputSockets');
+    require('../src/services/outputSockets.ts') as typeof import('../src/services/outputSockets.ts');
 const { classifyAddress } =
-    require('../src/utils/destination') as typeof import('../src/utils/destination');
+    require('../src/utils/destination.ts') as typeof import('../src/utils/destination.ts');
 const { parseName, isCleanUrlText } =
-    require('../src/utils/inputLimits') as typeof import('../src/utils/inputLimits');
+    require('../src/utils/inputLimits.ts') as typeof import('../src/utils/inputLimits.ts');
 const { validateOutputUrl } =
-    require('../src/utils/ffmpeg') as typeof import('../src/utils/ffmpeg');
+    require('../src/utils/ffmpeg.ts') as typeof import('../src/utils/ffmpeg.ts');
 const { normalizeRelayConfig } =
-    require('../src/utils/relayConfig') as typeof import('../src/utils/relayConfig');
+    require('../src/utils/relayConfig.ts') as typeof import('../src/utils/relayConfig.ts');
 const { createSrtRelayService } =
-    require('../src/services/srtRelay') as typeof import('../src/services/srtRelay');
+    require('../src/services/srtRelay.ts') as typeof import('../src/services/srtRelay.ts');
 
 const SEED = 0x5eed1234;
 const ITERATIONS = 3000;

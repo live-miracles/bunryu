@@ -1,8 +1,8 @@
 import path from 'path';
-import { readAppConfig } from '../utils/appConfig.js';
-import { formatDuration } from '../utils/duration.js';
-import { createHostAlertTracker, type HostAlertTracker } from '../utils/hostAlerts.js';
-import type { DiagnosticsLogger } from '../utils/diagnostics.js';
+import { readAppConfig } from '../utils/appConfig.ts';
+import { formatDuration } from '../utils/duration.ts';
+import { createHostAlertTracker, type HostAlertTracker } from '../utils/hostAlerts.ts';
+import type { DiagnosticsLogger } from '../utils/diagnostics.ts';
 import {
     formatMb,
     readCpuPressure,
@@ -10,7 +10,7 @@ import {
     readHostMemory,
     topProcessesByRss,
     watchedFilesystems,
-} from '../utils/procStats.js';
+} from '../utils/procStats.ts';
 
 // Host resource alerts (memory, CPU, disk). Each transition is a journal line, a
 // diagnostics event and a row in the dashboard's Server events table; the table is

@@ -1,4 +1,4 @@
-import { stripSrtStreamId } from './srt.js';
+import { stripSrtStreamId } from './srt.ts';
 
 // An output's destination as the edit form shows it: a server preset and the one
 // value the preset needs (a stream key, an SRT URL, a pipeline id). These are the

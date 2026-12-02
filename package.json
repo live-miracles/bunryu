@@ -4,10 +4,10 @@
     "description": "Minimal RTMP/SRT streaming server with dynamic output management",
     "license": "MIT",
     "main": "dist/index.js",
-    "type": "commonjs",
+    "type": "module",
     "scripts": {
         "start": "node dist/index.js",
-        "dev": "tsx scripts/dev-db-check.mjs && BUNRYU_DASHBOARD_PASSWORD=${BUNRYU_DASHBOARD_PASSWORD:-admin} concurrently -n server,frontend,css -c cyan,yellow,magenta \"npx tsx watch src/index.ts\" \"npx tsc -p tsconfig.json --watch\" \"npx tailwindcss -i public/input.css -o public/output.css --watch\"",
+        "dev": "node scripts/dev-db-check.ts && BUNRYU_DASHBOARD_PASSWORD=${BUNRYU_DASHBOARD_PASSWORD:-admin} concurrently -n server,frontend,css -c cyan,yellow,magenta \"node --watch src/index.ts\" \"npx tsc -p tsconfig.json --watch\" \"npx tailwindcss -i public/input.css -o public/output.css --watch\"",
         "srs": "mkdir -p objs && ./objs/srs -c srs.conf",
         "srs:stop": "sh -c 'if [ -f objs/srs.pid ]; then pid=$(cat objs/srs.pid); if kill -0 \"$pid\" 2>/dev/null; then kill \"$pid\" && echo \"Stopped SRS (PID $pid)\"; else echo \"Removing stale SRS pid file (PID $pid)\"; fi; rm -f objs/srs.pid; else echo \"No SRS pid file found\"; fi'",
         "goryu": "bash scripts/goryu-start.sh",
@@ -21,8 +21,8 @@
         "server-down": "bash scripts/server-down.sh",
         "typecheck": "npx tsc -p tsconfig.backend.json --noEmit && npx tsc -p tsconfig.json --noEmit && npx tsc -p tsconfig.test.json",
         "test": "npm run test:unit && npm run test:integration",
-        "test:unit": "node --require tsx/cjs --test --test-concurrency=1 test/*.test.ts",
-        "test:integration": "node --require tsx/cjs --test test/integration/*.test.ts",
+        "test:unit": "node --test --test-concurrency=1 test/*.test.ts",
+        "test:integration": "node --test test/integration/*.test.ts",
         "lint": "npx eslint .",
         "format": "npx prettier --write .",
         "format:check": "npx prettier --check ."
@@ -50,7 +50,6 @@
         "prettier-plugin-sh": "^0.19.0",
         "prettier-plugin-tailwindcss": "0.7.2",
         "tailwindcss": "4.1.18",
-        "tsx": "^4.21.0",
         "typescript": "^5.9.3",
         "typescript-eslint": "^8.71.2"
     }

@@ -6,8 +6,11 @@ import os from 'node:os';
 import path from 'node:path';
 import type { Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
-import type { Db } from '../../src/types';
-import type { PreviewService } from '../../src/services/preview';
+import type { Db } from '../../src/types.ts';
+import type { PreviewService } from '../../src/services/preview.ts';
+import { createRequire } from 'node:module';
+
+const require = createRequire(import.meta.url);
 
 // Only the settings and sessions the auth routes use.
 function makeDb(): Db {
@@ -36,9 +39,9 @@ describe('HLS preview route', () => {
     before(async () => {
         dir = fs.mkdtempSync(path.join(os.tmpdir(), 'bunryu-hls-'));
         const { registerAuthApi, initializePassword } =
-            require('../../src/api/auth') as typeof import('../../src/api/auth');
+            require('../../src/api/auth.ts') as typeof import('../../src/api/auth.ts');
         const { registerHlsRoute } =
-            require('../../src/api/preview') as typeof import('../../src/api/preview');
+            require('../../src/api/preview.ts') as typeof import('../../src/api/preview.ts');
         const db = makeDb();
         await initializePassword(db, 'pw-for-test');
         const app = express();

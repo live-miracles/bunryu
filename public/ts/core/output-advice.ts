@@ -1,5 +1,5 @@
-import type { InputHealth, OutputView, PipelineView } from '../types.js';
-import { lastErrorLine } from './status.js';
+import type { InputHealth, OutputView, PipelineView } from '../types.ts';
+import { lastErrorLine } from './status.ts';
 
 // Advice about how an output or pipeline is configured, as opposed to what is happening to
 // it: a destination another output also uses, a stream key two pipelines share, audio

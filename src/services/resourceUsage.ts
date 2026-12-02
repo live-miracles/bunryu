@@ -1,7 +1,7 @@
 import os from 'os';
 import path from 'path';
-import { readAppConfig } from '../utils/appConfig.js';
-import { fetchSrsSummaries } from '../utils/srs.js';
+import { readAppConfig } from '../utils/appConfig.ts';
+import { fetchSrsSummaries } from '../utils/srs.ts';
 import {
     createProcCpuTracker,
     readDiskUsage,
@@ -13,7 +13,7 @@ import {
     type HostMemory,
     type NetCounters,
     type ProcCpuTracker,
-} from '../utils/procStats.js';
+} from '../utils/procStats.ts';
 
 // What the host and the three managed processes (this server, SRS, the relay) are using,
 // sampled on timers and kept for the dashboard's charts and tables and the diagnostics

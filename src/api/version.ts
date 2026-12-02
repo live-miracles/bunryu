@@ -1,12 +1,12 @@
-import { execFile } from 'child_process';
+import childProcess from 'child_process';
 import fs from 'fs';
 import os from 'os';
 import path from 'path';
 import type { Express } from 'express';
-import { readAppConfig } from '../utils/appConfig.js';
-import { fetchSrsVersion } from '../utils/srs.js';
-import { ffmpegEnv } from '../utils/ffmpeg.js';
-import { readUdpBufferCeilings } from '../utils/procStats.js';
+import { readAppConfig } from '../utils/appConfig.ts';
+import { fetchSrsVersion } from '../utils/srs.ts';
+import { ffmpegEnv } from '../utils/ffmpeg.ts';
+import { readUdpBufferCeilings } from '../utils/procStats.ts';
 
 const VERSION_EXEC_TIMEOUT_MS = 3000;
 const SRT_RELAY_BIN_CANDIDATES = ['/usr/local/bin/goryu', './objs/goryu'];
@@ -14,7 +14,7 @@ const SRT_RELAY_LIB_DIR_CANDIDATES = ['/usr/local/lib/bunryu-srt', './objs/lib']
 
 function exec(cmd: string, args: string[], cwd?: string, env?: NodeJS.ProcessEnv): Promise<string> {
     return new Promise((resolve) => {
-        execFile(
+        childProcess.execFile(
             cmd,
             args,
             { timeout: VERSION_EXEC_TIMEOUT_MS, cwd, env },
@@ -29,7 +29,7 @@ function exec(cmd: string, args: string[], cwd?: string, env?: NodeJS.ProcessEnv
 
 export function readAppVersion(): string {
     try {
-        const pkgPath = path.join(__dirname, '..', '..', 'package.json');
+        const pkgPath = path.join(import.meta.dirname, '..', '..', 'package.json');
         const pkg = JSON.parse(fs.readFileSync(pkgPath, 'utf8')) as { version?: string };
         return pkg.version ?? 'unknown';
     } catch {

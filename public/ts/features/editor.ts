@@ -1,6 +1,6 @@
-import * as api from '../core/api.js';
-import { state } from '../core/state.js';
-import { eventsForDisplay, summarizeEventMessage } from '../core/events.js';
+import * as api from '../core/api.ts';
+import { state } from '../core/state.ts';
+import { eventsForDisplay, summarizeEventMessage } from '../core/events.ts';
 import {
     setUrlParam,
     getUrlParam,
@@ -13,15 +13,15 @@ import {
     flashSaveSuccess,
     formatLocalDateTime,
     formatBytes,
-} from '../core/utils.js';
-import { pipelineSections } from '../core/pipeline-sections.js';
-import { refreshAfterMutation } from './dashboard.js';
-import { refreshKeyVaultStatus } from './key-vault-status.js';
-import { renderSrtPassphraseReset } from './render.js';
-import { noteSharedEncodeRestart } from './shared-encodes.js';
-import { ICON_COPY } from './output-badges.js';
-import type { ActivityEvent, StreamKey, AudioTrackInfo, ServerLogTail } from '../types.js';
-import { parseSrtUrl, type SrtFormValues } from '../core/srt.js';
+} from '../core/utils.ts';
+import { pipelineSections } from '../core/pipeline-sections.ts';
+import { refreshAfterMutation } from './dashboard.ts';
+import { refreshKeyVaultStatus } from './key-vault-status.ts';
+import { renderSrtPassphraseReset } from './render.ts';
+import { noteSharedEncodeRestart } from './shared-encodes.ts';
+import { ICON_COPY } from './output-badges.ts';
+import type { ActivityEvent, StreamKey, AudioTrackInfo, ServerLogTail } from '../types.ts';
+import { parseSrtUrl, type SrtFormValues } from '../core/srt.ts';
 import {
     addOutputForm,
     destinationOf,
@@ -29,15 +29,15 @@ import {
     submitOutputForm as buildOutputSubmission,
     type OutputFormInit,
     type OutputFormValues,
-} from '../core/output-form.js';
-import { ansiLineToHtml } from '../core/ansi.js';
+} from '../core/output-form.ts';
+import { ansiLineToHtml } from '../core/ansi.ts';
 import {
     parseOutputsPayload,
     outputsToCopy,
     parseSingleOutputPayload,
     pasteResultMessage,
     splitNewOutputs,
-} from '../core/output-payload.js';
+} from '../core/output-payload.ts';
 import {
     SERVERS,
     type ServerId,
@@ -46,8 +46,8 @@ import {
     isDestinationUrl,
     isRestreamServer,
     restreamChoices,
-} from '../core/destination.js';
-export { showSrtBondingDetails } from './srt-bonding-details.js';
+} from '../core/destination.ts';
+export { showSrtBondingDetails } from './srt-bonding-details.ts';
 
 // Upper bound on selectable audio tracks. Outputs are often configured before
 // the pipeline's input has ever connected (so nothing has been probed yet), so
@@ -859,7 +859,7 @@ export async function showPipelineLogs(pipelineId: string): Promise<void> {
 
 function renderOutputErrorHistory(
     contentEl: HTMLElement,
-    history: import('../types.js').OutputErrorRecord[],
+    history: import('../types.ts').OutputErrorRecord[],
 ): void {
     if (history.length === 0) {
         contentEl.innerHTML = '<p class="text-muted text-sm">No history recorded yet.</p>';

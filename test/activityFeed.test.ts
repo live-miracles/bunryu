@@ -7,7 +7,7 @@ import {
     DEFAULT_EVENTS_LIMIT,
     MAX_EVENTS_LIMIT,
     type OutputHistory,
-} from '../src/utils/activityFeed';
+} from '../src/utils/activityFeed.ts';
 
 const pipelines = [
     { id: 1, name: 'Main' },

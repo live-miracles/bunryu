@@ -4,8 +4,8 @@ import {
     hostAlertBanners,
     hostAlertKindsToBeep,
     hostAlertSeverity,
-} from '../public/ts/core/host-alerts';
-import type { HostAlert } from '../public/ts/types';
+} from '../public/ts/core/host-alerts.ts';
+import type { HostAlert } from '../public/ts/types.ts';
 
 const alert = (kind: HostAlert['kind'], severity: HostAlert['severity']): HostAlert => ({
     kind,

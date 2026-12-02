@@ -4,7 +4,8 @@ import express from 'express';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { dispatch } from '../helpers/http';
+import { dispatch } from '../helpers/http.ts';
+import { freshImport } from '../helpers/freshImport.ts';
 
 const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), 'bunryu-config-'));
 const originalCwd = process.cwd();
@@ -64,19 +65,16 @@ after(() => {
 
 // appConfig/srsConfig/relayConfig each cache their parsed result at module
 // scope, so every test needs a fully fresh require to see its own fixture.
-function loadHarness() {
+async function loadHarness() {
     process.chdir(tempDir);
-    for (const mod of [
-        '../../src/api/config',
-        '../../src/utils/appConfig',
-        '../../src/utils/srsConfig',
-        '../../src/utils/relayConfig',
-    ]) {
-        delete require.cache[require.resolve(mod)];
-    }
-    const { registerConfigApi } =
-        require('../../src/api/config') as typeof import('../../src/api/config');
-    const { createDb } = require('../../src/db/index') as typeof import('../../src/db/index');
+    const { registerConfigApi } = await freshImport<typeof import('../../src/api/config.ts')>(
+        '../../src/api/config.ts',
+        import.meta.url,
+    );
+    const { createDb } = await freshImport<typeof import('../../src/db/index.ts')>(
+        '../../src/db/index.ts',
+        import.meta.url,
+    );
     const app = express();
     const db = createDb(':memory:');
     registerConfigApi(app, db);
@@ -89,7 +87,7 @@ describe('Config API integration', () => {
     });
 
     test('returns defaults with no pipelines and no custom settings', async () => {
-        const { get } = loadHarness();
+        const { get } = await loadHarness();
         const res = await get();
 
         assert.equal(res.status, 200);
@@ -104,7 +102,7 @@ describe('Config API integration', () => {
     });
 
     test('shows the Key Vault link without its secret, and null while it is off', async () => {
-        const { db, get } = loadHarness();
+        const { db, get } = await loadHarness();
         assert.equal((await get()).body.keyVault, null);
 
         db.setSetting(
@@ -132,7 +130,7 @@ describe('Config API integration', () => {
     });
 
     test('pipeline publish URLs use the public host, local variants always use localhost', async () => {
-        const { db, get } = loadHarness();
+        const { db, get } = await loadHarness();
         db.setSetting('publicHost', 'stream.example.com');
         const p = db.createPipeline();
 
@@ -147,7 +145,7 @@ describe('Config API integration', () => {
     });
 
     test('publish URLs fall back to localhost while the public host is unset', async () => {
-        const { db, get } = loadHarness();
+        const { db, get } = await loadHarness();
         db.createPipeline();
 
         const res = await get();
@@ -157,7 +155,7 @@ describe('Config API integration', () => {
     });
 
     test('srtPublishUrl carries the SRS-side srt_server passphrase from srs.conf', async () => {
-        const { db, get } = loadHarness();
+        const { db, get } = await loadHarness();
         db.createPipeline();
 
         const res = await get();
@@ -165,7 +163,7 @@ describe('Config API integration', () => {
     });
 
     test('srtPassphrase in the response comes from the relay config, not the SRS config', async () => {
-        const { get } = loadHarness();
+        const { get } = await loadHarness();
         const res = await get();
         // The relay listener passphrase (used for the relay URL) is a
         // separate value from SRS's own srt_server passphrase.
@@ -173,7 +171,7 @@ describe('Config API integration', () => {
     });
 
     test('srtPassphrasePending turns true once a file holds another passphrase than the one read at startup', async () => {
-        const { get } = loadHarness();
+        const { get } = await loadHarness();
         const first = await get();
         assert.equal(first.body.srtPassphrasePending, false);
 
@@ -191,7 +189,7 @@ describe('Config API integration', () => {
     });
 
     test('configRev increments as the db is mutated', async () => {
-        const { db, get } = loadHarness();
+        const { db, get } = await loadHarness();
         const before = await get();
         db.createPipeline();
         const after = await get();
@@ -199,7 +197,7 @@ describe('Config API integration', () => {
     });
 
     test('valid layoutOrder JSON round-trips through the config response', async () => {
-        const { db, get } = loadHarness();
+        const { db, get } = await loadHarness();
         const order = [{ id: 1, outs: ['1-1', '1-2'] }];
         db.setSetting('layoutOrder', JSON.stringify(order));
 
@@ -208,7 +206,7 @@ describe('Config API integration', () => {
     });
 
     test('corrupt (non-JSON) layoutOrder falls back to an empty array instead of crashing', async () => {
-        const { db, get } = loadHarness();
+        const { db, get } = await loadHarness();
         db.setSetting('layoutOrder', 'not json{{{');
 
         const res = await get();
@@ -217,7 +215,7 @@ describe('Config API integration', () => {
     });
 
     test('layoutOrder that is valid JSON but not an array falls back to an empty array', async () => {
-        const { db, get } = loadHarness();
+        const { db, get } = await loadHarness();
         db.setSetting('layoutOrder', JSON.stringify({ id: 1, outs: [] }));
 
         const res = await get();
@@ -225,7 +223,7 @@ describe('Config API integration', () => {
     });
 
     test('layoutOrder entries with the wrong shape fall back to an empty array', async () => {
-        const { db, get } = loadHarness();
+        const { db, get } = await loadHarness();
         for (const bad of [
             [{ id: '1', outs: [] }], // id not an integer
             [{ id: 1, outs: 'nope' }], // outs not an array
@@ -240,14 +238,14 @@ describe('Config API integration', () => {
     });
 
     test('an empty-string layoutOrder setting is treated as "none set"', async () => {
-        const { db, get } = loadHarness();
+        const { db, get } = await loadHarness();
         db.setSetting('layoutOrder', '');
         const res = await get();
         assert.deepEqual(res.body.layoutOrder, []);
     });
 
     test('pipeline groups are present in the response, ordered by position', async () => {
-        const { db, get } = loadHarness();
+        const { db, get } = await loadHarness();
         const [backup, main] = db.replacePipelineGroups([{ name: 'Backup' }, { name: 'Main' }]);
         // Reorder so 'Main' comes first — position follows array order.
         db.replacePipelineGroups([
@@ -263,7 +261,7 @@ describe('Config API integration', () => {
     });
 
     test('multiple pipelines and outputs are all present in the response', async () => {
-        const { db, get } = loadHarness();
+        const { db, get } = await loadHarness();
         const p1 = db.createPipeline();
         const p2 = db.createPipeline();
         db.createOutput({ pipelineId: p1.id, name: 'A', url: 'rtmp://a' });

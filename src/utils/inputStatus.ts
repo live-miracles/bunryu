@@ -1,5 +1,5 @@
-import type { PipelineAlert } from './srtLinkAlerts.js';
-import type { ReportedStatus } from './outputStatus.js';
+import type { PipelineAlert } from './srtLinkAlerts.ts';
+import type { ReportedStatus } from './outputStatus.ts';
 
 // The state of a pipeline's input and why: the one place these rules live. The verdict they
 // give (dot colour, Issues text) goes to the dashboard in /api/health (healthVerdicts.ts),

@@ -1,4 +1,4 @@
-import type { HostAlert } from '../types.js';
+import type { HostAlert } from '../types.ts';
 
 // The host's CPU, memory and disk alerts as the server decides them (src/services/hostMonitor.ts:
 // 70 % warning, 90 % error, the figures the top bar shows). The dashboard has no thresholds of

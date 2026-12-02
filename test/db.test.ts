@@ -6,7 +6,10 @@ import os from 'node:os';
 import path from 'node:path';
 import BetterSqlite3 from 'better-sqlite3';
 
-import { createDb } from '../src/db/index';
+import { createDb } from '../src/db/index.ts';
+import { createRequire } from 'node:module';
+
+const require = createRequire(import.meta.url);
 
 // Each helper creates a fresh isolated in-memory DB
 const makeDb = () => createDb(':memory:');
@@ -1064,7 +1067,7 @@ describe('schema version stamp', () => {
     const path = require('node:path') as typeof import('node:path');
     const Database = require('better-sqlite3') as typeof import('better-sqlite3');
     const { SCHEMA_VERSION, DatabaseSchemaError, checkSchemaVersion } =
-        require('../src/db/schema') as typeof import('../src/db/schema');
+        require('../src/db/schema.ts') as typeof import('../src/db/schema.ts');
 
     function withDbFile(fn: (file: string) => void) {
         const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'bunryu-db-version-'));

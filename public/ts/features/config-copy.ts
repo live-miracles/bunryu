@@ -1,6 +1,6 @@
-import * as api from '../core/api.js';
-import { state } from '../core/state.js';
-import { copyText, showNotice, withBusy } from '../core/utils.js';
+import * as api from '../core/api.ts';
+import { state } from '../core/state.ts';
+import { copyText, showNotice, withBusy } from '../core/utils.ts';
 import {
     configPasteMessage,
     configToCopy,
@@ -8,8 +8,8 @@ import {
     planConfigPaste,
     planHasWork,
     type ConfigPasteResult,
-} from '../core/config-payload.js';
-import { refreshAfterMutation } from './dashboard.js';
+} from '../core/config-payload.ts';
+import { refreshAfterMutation } from './dashboard.ts';
 
 // Settings' Copy / Paste configuration: every group, pipeline and output on this instance
 // to the clipboard, and from the clipboard into this one (see core/config-payload.ts).

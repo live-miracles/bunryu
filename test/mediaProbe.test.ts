@@ -4,8 +4,9 @@ import childProcess from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { probeError } from '../src/services/mediaProbe';
-import type { ProbeFailure } from '../src/services/mediaProbe';
+import { probeError } from '../src/services/mediaProbe.ts';
+import type { ProbeFailure } from '../src/services/mediaProbe.ts';
+import { freshImport } from './helpers/freshImport.ts';
 
 const originalCwd = process.cwd();
 let tempDir: string;
@@ -32,7 +33,7 @@ function takeNext<T>(queue: T[]): T {
     return next;
 }
 
-function loadMediaProbe() {
+async function loadMediaProbe() {
     fs.writeFileSync(
         path.join(tempDir, 'bunryu.json'),
         JSON.stringify({
@@ -44,9 +45,10 @@ function loadMediaProbe() {
         }),
         'utf8',
     );
-    delete require.cache[require.resolve('../src/services/mediaProbe')];
-    delete require.cache[require.resolve('../src/utils/appConfig')];
-    return require('../src/services/mediaProbe') as typeof import('../src/services/mediaProbe');
+    return await freshImport<typeof import('../src/services/mediaProbe.ts')>(
+        '../src/services/mediaProbe.ts',
+        import.meta.url,
+    );
 }
 
 describe('mediaProbe failure reporting', () => {
@@ -58,8 +60,6 @@ describe('mediaProbe failure reporting', () => {
     afterEach(() => {
         process.chdir(originalCwd);
         fs.rmSync(tempDir, { recursive: true, force: true });
-        delete require.cache[require.resolve('../src/services/mediaProbe')];
-        delete require.cache[require.resolve('../src/utils/appConfig')];
     });
 
     test('reports a killed probe as a timeout with its stderr tail', async (t) => {
@@ -74,7 +74,7 @@ describe('mediaProbe failure reporting', () => {
             queueMicrotask(() => cb(err, '', `${url}: Connection timed out key04_deadbeef`));
             return {};
         });
-        const { runFfprobe } = loadMediaProbe();
+        const { runFfprobe } = await loadMediaProbe();
         const failures: ProbeFailure[] = [];
         const result = await runFfprobe(url, undefined, (f) => failures.push(f));
 
@@ -95,7 +95,7 @@ describe('mediaProbe failure reporting', () => {
             queueMicrotask(() => cb(err, stdout, 'boom'));
             return {};
         });
-        const { runFfprobe } = loadMediaProbe();
+        const { runFfprobe } = await loadMediaProbe();
         const failures: ProbeFailure[] = [];
         await runFfprobe('rtmp://x/live/k', undefined, (f) => failures.push(f));
         await runFfprobe('rtmp://x/live/k', undefined, (f) => failures.push(f));
@@ -119,8 +119,6 @@ describe('keyframe interval probe', () => {
     afterEach(() => {
         process.chdir(originalCwd);
         fs.rmSync(tempDir, { recursive: true, force: true });
-        delete require.cache[require.resolve('../src/services/mediaProbe')];
-        delete require.cache[require.resolve('../src/utils/appConfig')];
     });
 
     // 25 fps packets over `seconds`, a keyframe every `gop` seconds, as ffprobe
@@ -136,8 +134,8 @@ describe('keyframe interval probe', () => {
         return lines.join('\n');
     }
 
-    test('measures a steady 2 s GOP', () => {
-        const { parseKeyframePackets, keyframeIntervalTooLong } = loadMediaProbe();
+    test('measures a steady 2 s GOP', async () => {
+        const { parseKeyframePackets, keyframeIntervalTooLong } = await loadMediaProbe();
         const stats = parseKeyframePackets(packets(12, 2));
         assert.equal(stats.keyframes, 6);
         assert.equal(stats.meanGapSec, 2);
@@ -146,16 +144,16 @@ describe('keyframe interval probe', () => {
         assert.equal(keyframeIntervalTooLong(stats), false);
     });
 
-    test('flags a 6 s GOP', () => {
-        const { parseKeyframePackets, keyframeIntervalTooLong } = loadMediaProbe();
+    test('flags a 6 s GOP', async () => {
+        const { parseKeyframePackets, keyframeIntervalTooLong } = await loadMediaProbe();
         const stats = parseKeyframePackets(packets(12, 6));
         assert.equal(stats.keyframes, 2);
         assert.equal(stats.maxGapSec, 6);
         assert.equal(keyframeIntervalTooLong(stats), true);
     });
 
-    test('a single keyframe in the window counts the open gap after it', () => {
-        const { parseKeyframePackets, keyframeIntervalTooLong } = loadMediaProbe();
+    test('a single keyframe in the window counts the open gap after it', async () => {
+        const { parseKeyframePackets, keyframeIntervalTooLong } = await loadMediaProbe();
         const stats = parseKeyframePackets(packets(12, 30));
         assert.equal(stats.keyframes, 1);
         assert.equal(stats.meanGapSec, null);
@@ -163,29 +161,29 @@ describe('keyframe interval probe', () => {
         assert.equal(keyframeIntervalTooLong(stats), true);
     });
 
-    test('no keyframe at all reads as one gap as long as the window', () => {
-        const { parseKeyframePackets, keyframeIntervalTooLong } = loadMediaProbe();
+    test('no keyframe at all reads as one gap as long as the window', async () => {
+        const { parseKeyframePackets, keyframeIntervalTooLong } = await loadMediaProbe();
         const stats = parseKeyframePackets(packets(12, 30).replace(/K__/g, '___'));
         assert.equal(stats.keyframes, 0);
         assert.ok(stats.maxGapSec > 11.9);
         assert.equal(keyframeIntervalTooLong(stats), true);
     });
 
-    test('a 4 s GOP is within the platforms limit, frame rounding included', () => {
-        const { parseKeyframePackets, keyframeIntervalTooLong } = loadMediaProbe();
+    test('a 4 s GOP is within the platforms limit, frame rounding included', async () => {
+        const { parseKeyframePackets, keyframeIntervalTooLong } = await loadMediaProbe();
         const stats = parseKeyframePackets(packets(12, 4));
         assert.equal(stats.maxGapSec, 4);
         assert.equal(keyframeIntervalTooLong(stats), false);
     });
 
-    test('a window cut short by the stream ending proves nothing', () => {
-        const { parseKeyframePackets, keyframeIntervalTooLong } = loadMediaProbe();
+    test('a window cut short by the stream ending proves nothing', async () => {
+        const { parseKeyframePackets, keyframeIntervalTooLong } = await loadMediaProbe();
         const stats = parseKeyframePackets(packets(5, 30));
         assert.equal(keyframeIntervalTooLong(stats), false);
     });
 
-    test('uses dts_time, falls back to pts_time, and skips N/A and malformed lines', () => {
-        const { parseKeyframePackets } = loadMediaProbe();
+    test('uses dts_time, falls back to pts_time, and skips N/A and malformed lines', async () => {
+        const { parseKeyframePackets } = await loadMediaProbe();
         const stats = parseKeyframePackets(
             [
                 'N/A,0.000000,K__',
@@ -207,7 +205,7 @@ describe('keyframe interval probe', () => {
             queueMicrotask(() => cb(null, packets(12, 2), ''));
             return {};
         });
-        const { runKeyframeProbe } = loadMediaProbe();
+        const { runKeyframeProbe } = await loadMediaProbe();
         const failures: ProbeFailure[] = [];
         const stats = await runKeyframeProbe('rtmp://x/live/k', undefined, (f) => failures.push(f));
         assert.deepEqual(failures, []);
@@ -235,7 +233,7 @@ describe('keyframe interval probe', () => {
             queueMicrotask(() => cb(err, stdout, 'boom'));
             return {};
         });
-        const { runKeyframeProbe } = loadMediaProbe();
+        const { runKeyframeProbe } = await loadMediaProbe();
         const failures: ProbeFailure[] = [];
         assert.equal(
             await runKeyframeProbe('rtmp://x/live/k', undefined, (f) => failures.push(f)),

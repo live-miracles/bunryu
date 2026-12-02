@@ -1,5 +1,8 @@
 import { describe, test, beforeEach, afterEach } from 'node:test';
 import assert from 'node:assert/strict';
+import { createRequire } from 'node:module';
+
+const require = createRequire(import.meta.url);
 
 // The parts of a DOM element the dashboard code touches; a test adds the others it needs.
 interface FakeElement {
@@ -53,7 +56,7 @@ describe('the Add Pipeline form', () => {
 
     const toast = () => elements['error-msg'].textContent;
     const editor = () =>
-        require('../public/ts/features/editor') as typeof import('../public/ts/features/editor');
+        require('../public/ts/features/editor.ts') as typeof import('../public/ts/features/editor.ts');
 
     beforeEach(() => {
         elements = {
@@ -106,7 +109,7 @@ describe('the Add Pipeline form', () => {
             return Promise.resolve({ ok: true, status: 201, json: async () => ({ id: 12 }) });
         };
         const { state } =
-            require('../public/ts/core/state') as typeof import('../public/ts/core/state');
+            require('../public/ts/core/state.ts') as typeof import('../public/ts/core/state.ts');
         state.streamKeys = [
             { id: 31, slot: 3, key: 'key03_abcdef' },
             { id: 11, slot: 1, key: 'key01_abcdef' },
@@ -139,7 +142,7 @@ describe('the Add Pipeline form', () => {
 
     test('with every key taken the form starts on the first key', () => {
         const { state } =
-            require('../public/ts/core/state') as typeof import('../public/ts/core/state');
+            require('../public/ts/core/state.ts') as typeof import('../public/ts/core/state.ts');
         state.pipelines = [
             { id: '1', streamKeyId: 11 },
             { id: '2', streamKeyId: 21 },
@@ -197,7 +200,7 @@ describe('the Add Pipeline form', () => {
 
     test('Save on an opened pipeline still edits it instead of creating one', async () => {
         const { state } =
-            require('../public/ts/core/state') as typeof import('../public/ts/core/state');
+            require('../public/ts/core/state.ts') as typeof import('../public/ts/core/state.ts');
         state.pipelines = [
             { id: '7', name: 'Hall', streamKeyId: 11, groupId: null, outs: [] },
         ] as unknown as typeof state.pipelines;
@@ -222,7 +225,7 @@ describe('the Add Pipeline form', () => {
                 { id: '2', name: 'Hall', groupId: 6 },
                 { id: '3', name: 'Stage', groupId: 5 },
                 { id: '4', name: 'Aisle', groupId: 6 },
-            ] as unknown as import('../public/ts/types').PipelineView[];
+            ] as unknown as import('../public/ts/types.ts').PipelineView[];
         const labels = (html: string) =>
             [...html.matchAll(/<optgroup label="([^"]*)"|>([^<]+)<\/option>/g)].map(
                 (m) => m[1] ?? m[2],
@@ -235,7 +238,7 @@ describe('the Add Pipeline form', () => {
 
         test('under a heading per group in group order, pipelines in their order, the ungrouped last', () => {
             const { state } =
-                require('../public/ts/core/state') as typeof import('../public/ts/core/state');
+                require('../public/ts/core/state.ts') as typeof import('../public/ts/core/state.ts');
             state.config.groups = [
                 { id: 6, name: 'Backup', position: 0 },
                 { id: 5, name: 'Main', position: 1 },
@@ -254,7 +257,7 @@ describe('the Add Pipeline form', () => {
 
         test('a group with no pipelines gets no heading', () => {
             const { state } =
-                require('../public/ts/core/state') as typeof import('../public/ts/core/state');
+                require('../public/ts/core/state.ts') as typeof import('../public/ts/core/state.ts');
             state.config.groups = [
                 { id: 7, name: 'Empty', position: 0 },
                 { id: 5, name: 'Main', position: 1 },
@@ -265,7 +268,7 @@ describe('the Add Pipeline form', () => {
 
         test('with no groups in use the list stays flat, in the order given', () => {
             const { state } =
-                require('../public/ts/core/state') as typeof import('../public/ts/core/state');
+                require('../public/ts/core/state.ts') as typeof import('../public/ts/core/state.ts');
             state.config.groups = [];
 
             const html = render();

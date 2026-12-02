@@ -1,13 +1,13 @@
 import type { Express } from 'express';
-import { validateOutputUrl, validateAudioEncoding, isKnownEncoding } from '../utils/ffmpeg.js';
-import type { Db, Output } from '../types.js';
-import type { OutputService } from '../services/outputs.js';
-import { wantRunning, wantStopped } from '../services/outputDesiredState.js';
-import { cyan } from '../utils/ansiColor.js';
-import { checkOutputDestination, isInternalAppDestination } from '../utils/destination.js';
-import { isRenditionOutput, splitOutputs } from '../utils/renditions.js';
-import { parseName, parseWatchUrl } from '../utils/inputLimits.js';
-import { parseId } from '../utils/parseId.js';
+import { validateOutputUrl, validateAudioEncoding, isKnownEncoding } from '../utils/ffmpeg.ts';
+import type { Db, Output } from '../types.ts';
+import type { OutputService } from '../services/outputs.ts';
+import { wantRunning, wantStopped } from '../services/outputDesiredState.ts';
+import { cyan } from '../utils/ansiColor.ts';
+import { checkOutputDestination, isInternalAppDestination } from '../utils/destination.ts';
+import { isRenditionOutput, splitOutputs } from '../utils/renditions.ts';
+import { parseName, parseWatchUrl } from '../utils/inputLimits.ts';
+import { parseId } from '../utils/parseId.ts';
 
 // Validate an output's destination from the request body. It needs a valid URL
 // and audio track selection; multiple tracks are only valid for an SRT

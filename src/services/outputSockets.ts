@@ -1,4 +1,4 @@
-import type { Output } from '../types.js';
+import type { Output } from '../types.ts';
 
 const TCP_HEALTHY_STATES = new Set(['ESTAB', 'ESTABLISHED']);
 const TCP_BAD_STATES = new Set([

@@ -1,9 +1,9 @@
 import { describe, test } from 'node:test';
 import assert from 'node:assert/strict';
-import { renderOutputCard } from '../public/ts/features/output-card';
-import type { DupRef } from '../public/ts/core/output-advice';
-import type { InputHealth, OutputView } from '../public/ts/types';
-import { withInputVerdict, withVerdict } from './helpers/verdicts';
+import { renderOutputCard } from '../public/ts/features/output-card.ts';
+import type { DupRef } from '../public/ts/core/output-advice.ts';
+import type { InputHealth, OutputView } from '../public/ts/types.ts';
+import { withInputVerdict, withVerdict } from './helpers/verdicts.ts';
 
 const output = (over: Partial<OutputView> = {}): Partial<OutputView> => ({
     id: '1-1',

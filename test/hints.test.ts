@@ -1,6 +1,6 @@
 import { describe, test } from 'node:test';
 import assert from 'node:assert/strict';
-import { alertHint, errorHint } from '../public/ts/core/hints';
+import { alertHint, errorHint } from '../public/ts/core/hints.ts';
 
 describe('errorHint', () => {
     const cases: [string, RegExp][] = [

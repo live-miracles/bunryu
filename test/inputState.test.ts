@@ -1,7 +1,7 @@
 import { describe, test } from 'node:test';
 import assert from 'node:assert/strict';
 
-import { createInputState } from '../src/services/inputState';
+import { createInputState } from '../src/services/inputState.ts';
 
 describe('input state', () => {
     test('requires both SRS reachability and live media for readiness', () => {

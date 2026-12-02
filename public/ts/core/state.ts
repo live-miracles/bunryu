@@ -6,7 +6,7 @@ import type {
     MetricSample,
     StreamKey,
     RejectedPublish,
-} from '../types.js';
+} from '../types.ts';
 
 export type OverviewFilter = 'all' | 'active' | 'problems';
 

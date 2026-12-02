@@ -1,9 +1,9 @@
 import crypto from 'crypto';
 import fs from 'fs';
 import path from 'path';
-import { readAppConfig } from './appConfig.js';
-import { getRelayConfigPath, readRelayConfig, readRelayPassphraseOnDisk } from './relayConfig.js';
-import { readSrsConfigValues, readSrsPassphraseOnDisk } from './srsConfig.js';
+import { readAppConfig } from './appConfig.ts';
+import { getRelayConfigPath, readRelayConfig, readRelayPassphraseOnDisk } from './relayConfig.ts';
+import { readSrsConfigValues, readSrsPassphraseOnDisk } from './srsConfig.ts';
 
 const PASSPHRASE_LENGTH = 32;
 const ALPHANUMERIC = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789';

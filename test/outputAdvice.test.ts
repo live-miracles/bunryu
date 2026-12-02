@@ -9,8 +9,8 @@ import {
     refLabel,
     restreamLoops,
     otherPipelinesOnKey,
-} from '../public/ts/core/output-advice';
-import type { InputHealth, OutputView, PipelineView } from '../public/ts/types';
+} from '../public/ts/core/output-advice.ts';
+import type { InputHealth, OutputView, PipelineView } from '../public/ts/types.ts';
 
 // The fixtures carry only the fields the advice rules read, so each factory casts once.
 const out = (id: string, name: string, url: string, over: Partial<OutputView> = {}) =>

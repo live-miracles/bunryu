@@ -1,4 +1,4 @@
-import { escapeHtml } from './utils.js';
+import { escapeHtml } from './utils.ts';
 
 // The Overview's search boxes and the labels on its table headings. What counts as a
 // problem is in core/problems.ts. Pure functions, so the DOM-bound render code stays thin.

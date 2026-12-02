@@ -1,6 +1,6 @@
 import { describe, test } from 'node:test';
 import assert from 'node:assert/strict';
-import { pipelineSections } from '../public/ts/core/pipeline-sections';
+import { pipelineSections } from '../public/ts/core/pipeline-sections.ts';
 
 const group = (id: number, position: number) => ({ id, name: `G${id}`, position });
 const pipe = (id: string, groupId: number | null) => ({ id, groupId });

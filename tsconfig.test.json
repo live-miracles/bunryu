@@ -1,16 +1,18 @@
 {
     "compilerOptions": {
         "target": "ES2022",
-        "module": "node16",
-        "moduleResolution": "node16",
+        "module": "nodenext",
+        "moduleResolution": "nodenext",
         "lib": ["ES2023", "DOM", "DOM.Iterable"],
         "allowJs": true,
         "checkJs": true,
         "noEmit": true,
         "strict": true,
+        "verbatimModuleSyntax": true,
+        "erasableSyntaxOnly": true,
+        "allowImportingTsExtensions": true,
         "noImplicitAny": true,
-        "skipLibCheck": true,
-        "esModuleInterop": true
+        "skipLibCheck": true
     },
-    "include": ["test/**/*.ts", "public/ts/features/dashboard-entry.ts"]
+    "include": ["test/**/*.ts", "scripts/*.ts", "public/ts/features/dashboard-entry.ts"]
 }

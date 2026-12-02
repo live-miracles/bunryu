@@ -2,11 +2,11 @@ import { describe, test } from 'node:test';
 import assert from 'node:assert/strict';
 import express from 'express';
 
-import { createDb } from '../../src/db/index';
-import { registerEventsApi } from '../../src/api/events';
-import type { SrsEvent } from '../../src/services/health';
-import type { ActivityEvent } from '../../src/utils/activityFeed';
-import { dispatch } from '../helpers/http';
+import { createDb } from '../../src/db/index.ts';
+import { registerEventsApi } from '../../src/api/events.ts';
+import type { SrsEvent } from '../../src/services/health.ts';
+import type { ActivityEvent } from '../../src/utils/activityFeed.ts';
+import { dispatch } from '../helpers/http.ts';
 
 function setup(serverEvents: SrsEvent[] = []) {
     const db = createDb(':memory:');

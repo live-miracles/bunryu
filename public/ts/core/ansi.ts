@@ -1,4 +1,4 @@
-import { escapeHtml } from './utils.js';
+import { escapeHtml } from './utils.ts';
 
 // Maps ANSI SGR foreground codes to the same severity colors SRS itself
 // uses (red for its ERROR lines, yellow for WARN), so the web terminal

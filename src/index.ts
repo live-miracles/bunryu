@@ -1,28 +1,28 @@
-import './utils/startupGate.js';
+import './utils/startupGate.ts';
 
 import crypto from 'crypto';
 import express from 'express';
 import compression from 'compression';
 import os from 'os';
 import path from 'path';
-import { createDb } from './db/index.js';
-import { DatabaseSchemaError } from './db/schema.js';
-import type { Db } from './types.js';
-import { createOutputService } from './services/outputs.js';
-import { createSrtRelayService } from './services/srtRelay.js';
-import { createHealthService } from './services/health.js';
-import { createResourceUsage } from './services/resourceUsage.js';
-import { registerPipelineApi } from './api/pipelines.js';
-import { registerOutputApi } from './api/outputs.js';
-import { registerConfigApi, serverNameOf } from './api/config.js';
-import { registerMetricsApi } from './api/metrics.js';
-import { registerSettingsApi } from './api/settings.js';
-import { createPreviewService } from './services/preview.js';
-import { registerPreviewApi, registerHlsRoute } from './api/preview.js';
-import { registerEventsApi } from './api/events.js';
-import { registerRejectedPublishesApi, registerSrsHooks, registerSrsLogsApi } from './api/srs.js';
-import { createInputState } from './services/inputState.js';
-import { createRejectedPublishes } from './services/rejectedPublishes.js';
+import { createDb } from './db/index.ts';
+import { DatabaseSchemaError } from './db/schema.ts';
+import type { Db } from './types.ts';
+import { createOutputService } from './services/outputs.ts';
+import { createSrtRelayService } from './services/srtRelay.ts';
+import { createHealthService } from './services/health.ts';
+import { createResourceUsage } from './services/resourceUsage.ts';
+import { registerPipelineApi } from './api/pipelines.ts';
+import { registerOutputApi } from './api/outputs.ts';
+import { registerConfigApi, serverNameOf } from './api/config.ts';
+import { registerMetricsApi } from './api/metrics.ts';
+import { registerSettingsApi } from './api/settings.ts';
+import { createPreviewService } from './services/preview.ts';
+import { registerPreviewApi, registerHlsRoute } from './api/preview.ts';
+import { registerEventsApi } from './api/events.ts';
+import { registerRejectedPublishesApi, registerSrsHooks, registerSrsLogsApi } from './api/srs.ts';
+import { createInputState } from './services/inputState.ts';
+import { createRejectedPublishes } from './services/rejectedPublishes.ts';
 import {
     registerAuthApi,
     requireAuth,
@@ -30,20 +30,20 @@ import {
     MissingInitialPasswordError,
     checkIsAuthenticated,
     proxyTrust,
-} from './api/auth.js';
-import { registerVersionApi, readAppVersion } from './api/version.js';
-import { readUdpBufferCeilings } from './utils/procStats.js';
-import { readAppConfig } from './utils/appConfig.js';
-import { EXIT_NEEDS_OPERATOR } from './utils/configCheck.js';
-import { createDiagnosticsLogger, runLogged } from './utils/diagnostics.js';
-import { checkFfmpeg } from './utils/ffmpegCheck.js';
-import { jsonErrorHandler } from './api/errors.js';
-import { rejectCrossSiteWrites, securityHeaders } from './api/securityHeaders.js';
-import { createRenditionReconciler } from './services/renditions.js';
-import { enforceDestinationPolicy } from './services/destinationPolicy.js';
-import { readSrsConfigValues } from './utils/srsConfig.js';
-import { createKeyVaultReporter } from './services/keyVaultReporter.js';
-import { KEY_VAULT_SETTING, readStoredKeyVault } from './utils/keyVaultConfig.js';
+} from './api/auth.ts';
+import { registerVersionApi, readAppVersion } from './api/version.ts';
+import { readUdpBufferCeilings } from './utils/procStats.ts';
+import { readAppConfig } from './utils/appConfig.ts';
+import { EXIT_NEEDS_OPERATOR } from './utils/configCheck.ts';
+import { createDiagnosticsLogger, runLogged } from './utils/diagnostics.ts';
+import { checkFfmpeg } from './utils/ffmpegCheck.ts';
+import { jsonErrorHandler } from './api/errors.ts';
+import { rejectCrossSiteWrites, securityHeaders } from './api/securityHeaders.ts';
+import { createRenditionReconciler } from './services/renditions.ts';
+import { enforceDestinationPolicy } from './services/destinationPolicy.ts';
+import { readSrsConfigValues } from './utils/srsConfig.ts';
+import { createKeyVaultReporter } from './services/keyVaultReporter.ts';
+import { KEY_VAULT_SETTING, readStoredKeyVault } from './utils/keyVaultConfig.ts';
 
 const app = express();
 const PORT = readAppConfig().port;
@@ -179,7 +179,7 @@ registerRejectedPublishesApi(app, rejectedPublishes);
 
 registerHlsRoute(app, previewService);
 
-const publicDir = path.join(__dirname, '..', 'public');
+const publicDir = path.join(import.meta.dirname, '..', 'public');
 
 const serveIndexOrRedirect = (req: express.Request, res: express.Response): void => {
     if (checkIsAuthenticated(req)) {

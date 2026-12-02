@@ -5,8 +5,8 @@ import {
     RELAY_PEER_WAIT_MS,
     describePublisherSource,
     nextPublisherLog,
-} from '../src/utils/publisherLog';
-import type { PublisherSource } from '../src/utils/publisherLog';
+} from '../src/utils/publisherLog.ts';
+import type { PublisherSource } from '../src/utils/publisherLog.ts';
 
 const idle = { active: false, bonded: false, peer: null };
 const plain = { active: true, bonded: false, peer: { ip: '203.0.113.9', port: 40123 } };

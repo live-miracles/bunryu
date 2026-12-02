@@ -6,21 +6,22 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 
-import { isProbeUsable, type HealthService, type HealthSnapshot } from '../src/services/health';
-import type { Db, Output, Pipeline } from '../src/types';
-import type { OutputService } from '../src/services/outputs';
+import { isProbeUsable, type HealthService, type HealthSnapshot } from '../src/services/health.ts';
+import type { Db, Output, Pipeline } from '../src/types.ts';
+import type { OutputService } from '../src/services/outputs.ts';
 import type {
     SrtRelayInputStatus,
     SrtRelayLegStatus,
     SrtRelayOutputStatus,
     SrtRelayService,
     SrtRelayStreamStatus,
-} from '../src/services/srtRelay';
-import type { InputProtocol, InputState } from '../src/services/inputState';
-import type { DiagnosticsLogger } from '../src/utils/diagnostics';
-import type { SrsApi } from '../src/utils/srs';
-import type { HealthVerdicts } from '../src/utils/healthVerdicts';
-import { dispatch } from './helpers/http';
+} from '../src/services/srtRelay.ts';
+import type { InputProtocol, InputState } from '../src/services/inputState.ts';
+import type { DiagnosticsLogger } from '../src/utils/diagnostics.ts';
+import type { SrsApi } from '../src/utils/srs.ts';
+import type { HealthVerdicts } from '../src/utils/healthVerdicts.ts';
+import { dispatch } from './helpers/http.ts';
+import { freshImport } from './helpers/freshImport.ts';
 
 describe('health media probe validation', () => {
     test('accepts video with codec and dimensions', () => {
@@ -349,7 +350,7 @@ function mockExecFile(
     ).mock.mockImplementation(implementation);
 }
 
-function loadHealthService(t: TestContext) {
+async function loadHealthService(t: TestContext) {
     fs.writeFileSync(
         path.join(tempDir, 'bunryu.json'),
         JSON.stringify(
@@ -380,11 +381,12 @@ function loadHealthService(t: TestContext) {
             queueMicrotask(() => cb(new Error('ffprobe disabled in test'), '', ''));
         },
     );
-    delete require.cache[require.resolve('../src/services/health')];
-    delete require.cache[require.resolve('../src/services/hostMonitor')];
-    delete require.cache[require.resolve('../src/utils/srsConfig')];
-    return (require('../src/services/health') as typeof import('../src/services/health'))
-        .createHealthService;
+    return (
+        await freshImport<typeof import('../src/services/health.ts')>(
+            '../src/services/health.ts',
+            import.meta.url,
+        )
+    ).createHealthService;
 }
 
 describe('createHealthService poll orchestration', () => {
@@ -394,15 +396,11 @@ describe('createHealthService poll orchestration', () => {
 
     afterEach(() => {
         process.chdir(originalCwd);
-        delete require.cache[require.resolve('../src/services/health')];
-        delete require.cache[require.resolve('../src/services/hostMonitor')];
-        delete require.cache[require.resolve('../src/utils/appConfig')];
-        delete require.cache[require.resolve('../src/utils/srsConfig')];
     });
 
     test('marks srsReachable false and logs a down event when the streams fetch rejects', async (t) => {
         const down = new Error('ECONNREFUSED');
-        const createHealthService = loadHealthService(t);
+        const createHealthService = await loadHealthService(t);
         const db = makeFakeDb([]);
         const service = createHealthService(
             db,
@@ -432,7 +430,7 @@ describe('createHealthService poll orchestration', () => {
 
     test('/api/health carries a verdict for every saved input and output, worked out when asked', async (t) => {
         t.mock.method(console, 'error', () => {});
-        const createHealthService = loadHealthService(t);
+        const createHealthService = await loadHealthService(t);
         const outputs: Array<Partial<Output>> = [
             {
                 id: '1-1',
@@ -494,7 +492,7 @@ describe('createHealthService poll orchestration', () => {
         t.mock.method(globalThis, 'fetch', async () => {
             throw new Error('ECONNREFUSED');
         });
-        const createHealthService = loadHealthService(t);
+        const createHealthService = await loadHealthService(t);
         const db = makeFakeDb([]);
         db.listPipelines = () => {
             throw new Error('database is locked');
@@ -526,7 +524,7 @@ describe('createHealthService poll orchestration', () => {
         t.mock.method(globalThis, 'fetch', async () => {
             throw new Error('ECONNREFUSED');
         });
-        const createHealthService = loadHealthService(t);
+        const createHealthService = await loadHealthService(t);
         const events: DiagEvent[] = [];
         const service = createHealthService(
             makeFakeDb([]),
@@ -560,7 +558,7 @@ describe('createHealthService poll orchestration', () => {
 
     test('does not log a second down event on consecutive unreachable polls', async (t) => {
         const down = new Error('down');
-        const createHealthService = loadHealthService(t);
+        const createHealthService = await loadHealthService(t);
         const service = createHealthService(
             makeFakeDb([]),
             makeFakeOutputService(),
@@ -589,7 +587,7 @@ describe('createHealthService poll orchestration', () => {
             }
             return jsonResponse({ code: 0, clients: [] });
         });
-        const createHealthService = loadHealthService(t);
+        const createHealthService = await loadHealthService(t);
         const service = createHealthService(
             makeFakeDb([]),
             makeFakeOutputService(),
@@ -609,7 +607,7 @@ describe('createHealthService poll orchestration', () => {
     });
 
     test('a clients-endpoint failure alone does not flip srsReachable false (streams endpoint is load-bearing)', async (t) => {
-        const createHealthService = loadHealthService(t);
+        const createHealthService = await loadHealthService(t);
         const service = createHealthService(
             makeFakeDb([]),
             makeFakeOutputService(),
@@ -638,7 +636,7 @@ describe('createHealthService poll orchestration', () => {
     test('logs an up event once SRS becomes reachable again after an outage', async (t) => {
         let failing = true;
         const down = new Error('down');
-        const createHealthService = loadHealthService(t);
+        const createHealthService = await loadHealthService(t);
         const service = createHealthService(
             makeFakeDb([]),
             makeFakeOutputService(),
@@ -687,7 +685,7 @@ describe('createHealthService poll orchestration', () => {
             recv_bytes: 0,
             send_bytes: 0,
         };
-        const createHealthService = loadHealthService(t);
+        const createHealthService = await loadHealthService(t);
         const db = makeFakeDb([pipeline]);
         const service = createHealthService(
             db,
@@ -773,7 +771,7 @@ describe('createHealthService poll orchestration', () => {
             outputs: Array<Partial<Output>> = [],
         ) {
             t.mock.method(console, 'warn', () => {});
-            const createHealthService = loadHealthService(t);
+            const createHealthService = await loadHealthService(t);
             const db = makeFakeDb(pipelines, outputs);
             const diagnostics = makeDiagnosticsSpy();
             const service = createHealthService(
@@ -935,7 +933,7 @@ describe('createHealthService poll orchestration', () => {
             }
             return jsonResponse({ code: 0, clients: [] });
         });
-        const createHealthService = loadHealthService(t);
+        const createHealthService = await loadHealthService(t);
         const db = makeFakeDb([pipeline]);
         db.appendLogThrows = true;
         const outputService = makeFakeOutputService();
@@ -987,7 +985,7 @@ describe('createHealthService poll orchestration', () => {
             }
             return jsonResponse({ code: 0, clients: [] });
         });
-        const createHealthService = loadHealthService(t);
+        const createHealthService = await loadHealthService(t);
         const outputService = makeFakeOutputService();
         const service = createHealthService(
             makeFakeDb([pipeline]),
@@ -1012,7 +1010,7 @@ describe('createHealthService poll orchestration', () => {
             fetches++;
             return jsonResponse({ code: 0, streams: [], clients: [] });
         });
-        const createHealthService = loadHealthService(t);
+        const createHealthService = await loadHealthService(t);
         const service = createHealthService(
             makeFakeDb([]),
             makeFakeOutputService(),
@@ -1058,7 +1056,7 @@ describe('createHealthService poll orchestration', () => {
             }
             return jsonResponse({ code: 0, clients: [] });
         });
-        const createHealthService = loadHealthService(t);
+        const createHealthService = await loadHealthService(t);
         const inputState = makeFakeInputState();
         const service = createHealthService(
             makeFakeDb(pipelines),
@@ -1109,7 +1107,7 @@ describe('createHealthService poll orchestration', () => {
             }
             return jsonResponse({ code: 0, clients: [] });
         });
-        const createHealthService = loadHealthService(t);
+        const createHealthService = await loadHealthService(t);
         const db = makeFakeDb(pipelines);
         const diagnostics = makeDiagnosticsSpy();
         const service = createHealthService(
@@ -1148,7 +1146,7 @@ describe('createHealthService poll orchestration', () => {
             if (String(url).includes('/streams/')) return jsonResponse({ code: 0, streams: [] });
             return jsonResponse({ code: 0, clients: [] });
         });
-        const createHealthService = loadHealthService(t);
+        const createHealthService = await loadHealthService(t);
         const service = createHealthService(
             makeFakeDb([]),
             makeFakeOutputService(),
@@ -1175,10 +1173,6 @@ describe('createHealthService diagnostics and bonded-leg alerts', () => {
 
     afterEach(() => {
         process.chdir(originalCwd);
-        delete require.cache[require.resolve('../src/services/health')];
-        delete require.cache[require.resolve('../src/services/hostMonitor')];
-        delete require.cache[require.resolve('../src/utils/appConfig')];
-        delete require.cache[require.resolve('../src/utils/srsConfig')];
     });
 
     function streamFixture(overrides = {}) {
@@ -1206,7 +1200,7 @@ describe('createHealthService diagnostics and bonded-leg alerts', () => {
                 return jsonResponse({ code: 0, streams: [stream] });
             return jsonResponse({ code: 0, clients: [] });
         });
-        const createHealthService = loadHealthService(t);
+        const createHealthService = await loadHealthService(t);
         const relay = makeFakeSrtRelayMutable(
             makeBondingStatus({
                 forwardedPackets: 1000,
@@ -1296,7 +1290,7 @@ describe('createHealthService diagnostics and bonded-leg alerts', () => {
                     });
                 return jsonResponse({ code: 0, clients: [] });
             });
-            const createHealthService = loadHealthService(t);
+            const createHealthService = await loadHealthService(t);
             mockExecFile((_cmd, _args, _opts, cb) => {
                 queueMicrotask(() =>
                     cb(
@@ -1409,7 +1403,7 @@ describe('createHealthService diagnostics and bonded-leg alerts', () => {
                     });
                 return jsonResponse({ code: 0, clients: [] });
             });
-            const createHealthService = loadHealthService(t);
+            const createHealthService = await loadHealthService(t);
             const calls: string[][] = [];
             mockExecFile((_cmd, args, _opts, cb) => {
                 calls.push(args);
@@ -1592,7 +1586,7 @@ describe('createHealthService diagnostics and bonded-leg alerts', () => {
                     });
                 return jsonResponse({ code: 0, clients: [] });
             });
-            const createHealthService = loadHealthService(t);
+            const createHealthService = await loadHealthService(t);
             const started = [];
             const waiting: ExecFileCallback[] = [];
             mockExecFile((_cmd, args, _opts, cb) => {
@@ -1689,7 +1683,7 @@ describe('createHealthService diagnostics and bonded-leg alerts', () => {
                     });
                 return jsonResponse({ code: 0, clients: [] });
             });
-            const createHealthService = loadHealthService(t);
+            const createHealthService = await loadHealthService(t);
             mockExecFile((_cmd, _args, _opts, cb) => {
                 queueMicrotask(() => {
                     if (!probe) return cb(new Error('no media'), '', '');
@@ -1830,7 +1824,7 @@ describe('createHealthService diagnostics and bonded-leg alerts', () => {
                     });
                 return jsonResponse({ code: 0, clients: [] });
             });
-            const createHealthService = loadHealthService(t);
+            const createHealthService = await loadHealthService(t);
             const probeCalls: Array<string | undefined> = [];
             mockExecFile((_cmd, args, _opts, cb) => {
                 probeCalls.push(args.at(-1));
@@ -1917,7 +1911,7 @@ describe('createHealthService diagnostics and bonded-leg alerts', () => {
                 return jsonResponse({ code: 0, streams: [stream] });
             return jsonResponse({ code: 0, clients: [] });
         });
-        const createHealthService = loadHealthService(t);
+        const createHealthService = await loadHealthService(t);
         let received = 1000;
         let dropped = 0;
         const status = () =>
@@ -1971,7 +1965,7 @@ describe('createHealthService diagnostics and bonded-leg alerts', () => {
                 return jsonResponse({ code: 0, streams: [stream] });
             return jsonResponse({ code: 0, clients: [] });
         });
-        const createHealthService = loadHealthService(t);
+        const createHealthService = await loadHealthService(t);
         const relay = makeFakeSrtRelayMutable(
             makeBondingStatus({ input: { legs: [makeLeg({ ip: '203.0.113.10' })] } }),
         );
@@ -2010,7 +2004,7 @@ describe('createHealthService diagnostics and bonded-leg alerts', () => {
                 return jsonResponse({ code: 0, streams: [stream] });
             return jsonResponse({ code: 0, clients: [] });
         });
-        const createHealthService = loadHealthService(t);
+        const createHealthService = await loadHealthService(t);
         let received = 1000;
         let dropped = 0;
         const status = () =>
@@ -2054,7 +2048,7 @@ describe('createHealthService diagnostics and bonded-leg alerts', () => {
                 return jsonResponse({ code: 0, streams: [streamFixture()] });
             return jsonResponse({ code: 0, clients: [] });
         });
-        const createHealthService = loadHealthService(t);
+        const createHealthService = await loadHealthService(t);
         const service = createHealthService(
             makeFakeDb(
                 [{ id: 1, name: 'P1', streamKey: 'key01', streamKeyId: 1 }],
@@ -2103,7 +2097,7 @@ describe('createHealthService diagnostics and bonded-leg alerts', () => {
                 return jsonResponse({ code: 0, streams: [stream] });
             return jsonResponse({ code: 0, clients: [] });
         });
-        const createHealthService = loadHealthService(t);
+        const createHealthService = await loadHealthService(t);
         const relay = makeFakeSrtRelayMutable(
             makeBondingStatus({
                 forwardedPackets: 1000,
@@ -2148,7 +2142,7 @@ describe('createHealthService diagnostics and bonded-leg alerts', () => {
                 return jsonResponse({ code: 0, streams: [stream] });
             return jsonResponse({ code: 0, clients: [] });
         });
-        const createHealthService = loadHealthService(t);
+        const createHealthService = await loadHealthService(t);
         const relay = makeFakeSrtRelayMutable(
             makeBondingStatus({
                 input: {
@@ -2219,7 +2213,7 @@ describe('createHealthService diagnostics and bonded-leg alerts', () => {
                 return jsonResponse({ code: 0, streams: [stream] });
             return jsonResponse({ code: 0, clients: [] });
         });
-        const createHealthService = loadHealthService(t);
+        const createHealthService = await loadHealthService(t);
         const leg = (ip: string) => makeLeg({ ip });
         const withLegs = (...ips: string[]) => makeBondingStatus({ input: { legs: ips.map(leg) } });
         const relay = makeFakeSrtRelayMutable(withLegs('203.0.113.10', '203.0.113.11'));
@@ -2275,7 +2269,7 @@ describe('createHealthService diagnostics and bonded-leg alerts', () => {
                 return jsonResponse({ code: 0, streams: [stream] });
             return jsonResponse({ code: 0, clients: [] });
         });
-        const createHealthService = loadHealthService(t);
+        const createHealthService = await loadHealthService(t);
         const relay = makeFakeSrtRelayMutable(
             makeBondingStatus({
                 input: {
@@ -2330,7 +2324,7 @@ describe('createHealthService diagnostics and bonded-leg alerts', () => {
                     clients: [{ id: 'cid-1', ip: '127.0.0.1', type: 'srt-publish', publish: true }],
                 });
             });
-            const createHealthService = loadHealthService(t);
+            const createHealthService = await loadHealthService(t);
             const service = createHealthService(
                 makeFakeDb([{ id: 1, name: 'P1', streamKey: 'key01', streamKeyId: 1 }]),
                 makeFakeOutputService(),
@@ -2403,7 +2397,7 @@ describe('createHealthService diagnostics and bonded-leg alerts', () => {
                 memoryLimitBytes: null,
                 cpuPercent: null,
             })) as unknown as OutputService['getStats'];
-            const createHealthService = loadHealthService(t);
+            const createHealthService = await loadHealthService(t);
             const service = createHealthService(
                 makeFakeDb(
                     [
@@ -2467,7 +2461,7 @@ describe('createHealthService diagnostics and bonded-leg alerts', () => {
                     return jsonResponse({ code: 0, streams: [stream] });
                 return jsonResponse({ code: 0, clients: [] });
             });
-            const createHealthService = loadHealthService(t);
+            const createHealthService = await loadHealthService(t);
             const service = createHealthService(
                 makeFakeDb([{ id: 1, name: 'P1', streamKey: 'key01', streamKeyId: 1 }]),
                 makeFakeOutputService(),
@@ -2521,7 +2515,7 @@ describe('createHealthService diagnostics and bonded-leg alerts', () => {
                     return jsonResponse({ code: 0, streams: [stream] });
                 return jsonResponse({ code: 0, clients: [] });
             });
-            const createHealthService = loadHealthService(t);
+            const createHealthService = await loadHealthService(t);
             const relay = makeFakeSrtRelayMutable(status);
             const diagnostics = makeDiagnosticsSpy();
             const pipeline = { id: 1, name: 'P1', streamKey: 'key01', streamKeyId: 1 };
@@ -2799,7 +2793,7 @@ describe('createHealthService diagnostics and bonded-leg alerts', () => {
                 return jsonResponse({ code: 0, streams: [stream] });
             return jsonResponse({ code: 0, clients: [] });
         });
-        const createHealthService = loadHealthService(t);
+        const createHealthService = await loadHealthService(t);
         const plainLink = (overrides: Partial<SrtRelayLegStatus>) =>
             makeLeg({ ip: '198.51.100.7', port: 49152, state: 'running', ...overrides });
         const plainStatus = (linkOverrides: Partial<SrtRelayLegStatus>) =>
@@ -2859,7 +2853,7 @@ describe('createHealthService diagnostics and bonded-leg alerts', () => {
                 return jsonResponse({ code: 0, streams: [stream] });
             return jsonResponse({ code: 0, clients: [] });
         });
-        const createHealthService = loadHealthService(t);
+        const createHealthService = await loadHealthService(t);
         const diagnostics = makeDiagnosticsSpy();
         const pipeline = { id: 1, name: 'P1', streamKey: 'key01', streamKeyId: 1 };
         const service = createHealthService(
@@ -2906,7 +2900,7 @@ describe('createHealthService diagnostics and bonded-leg alerts', () => {
                     return jsonResponse({ code: 0, streams: present ? [stream] : [] });
                 return jsonResponse({ code: 0, clients: [] });
             });
-            const createHealthService = loadHealthService(t);
+            const createHealthService = await loadHealthService(t);
             const diagnostics = makeDiagnosticsSpy();
             const service = createHealthService(
                 makeFakeDb([{ id: 1, name: 'P1', streamKey: 'key01', streamKeyId: 1 }]),
@@ -2963,7 +2957,7 @@ describe('createHealthService diagnostics and bonded-leg alerts', () => {
                     return jsonResponse({ code: 0, streams: present ? [stream] : [] });
                 return jsonResponse({ code: 0, clients: [] });
             });
-            const createHealthService = loadHealthService(t);
+            const createHealthService = await loadHealthService(t);
             const service = createHealthService(
                 makeFakeDb([{ id: 1, name: 'P1', streamKey: 'key01', streamKeyId: 1 }]),
                 makeFakeOutputService(),
@@ -3004,7 +2998,7 @@ describe('createHealthService diagnostics and bonded-leg alerts', () => {
                 return jsonResponse({ code: 0, streams: [stream] });
             return jsonResponse({ code: 0, clients: [] });
         });
-        const createHealthService = loadHealthService(t);
+        const createHealthService = await loadHealthService(t);
         const diagnostics = makeDiagnosticsSpy();
         const pipeline = { id: 1, name: 'P1', streamKey: 'key01', streamKeyId: 1 };
         const service = createHealthService(
@@ -3118,7 +3112,7 @@ describe('createHealthService diagnostics and bonded-leg alerts', () => {
                 return jsonResponse({ code: 0, streams: [streamFixture()] });
             return jsonResponse({ code: 0, clients: [] });
         });
-        const createHealthService = loadHealthService(t);
+        const createHealthService = await loadHealthService(t);
         const diagnostics = makeDiagnosticsSpy();
         const service = createHealthService(
             makeFakeDb([{ id: 1, name: 'P1', streamKey: 'key01', streamKeyId: 1 }]),
@@ -3179,7 +3173,7 @@ describe('createHealthService diagnostics and bonded-leg alerts', () => {
                 return jsonResponse({ code: 0, streams: [streamFixture()] });
             return jsonResponse({ code: 0, clients: [] });
         });
-        const createHealthService = loadHealthService(t);
+        const createHealthService = await loadHealthService(t);
         const diagnostics = makeDiagnosticsSpy();
         const service = createHealthService(
             makeFakeDb([{ id: 1, name: 'P1', streamKey: 'key01', streamKeyId: 1 }]),
@@ -3247,7 +3241,7 @@ describe('createHealthService diagnostics and bonded-leg alerts', () => {
                 return jsonResponse({ code: 0, streams: [streamFixture()] });
             return jsonResponse({ code: 0, clients: [] });
         });
-        const createHealthService = loadHealthService(t);
+        const createHealthService = await loadHealthService(t);
         const diagnostics = makeDiagnosticsSpy();
         const service = createHealthService(
             makeFakeDb([{ id: 1, name: 'P1', streamKey: 'key01', streamKeyId: 1 }]),
@@ -3321,7 +3315,7 @@ describe('createHealthService diagnostics and bonded-leg alerts', () => {
                 return jsonResponse({ code: 0, streams: [streamFixture()] });
             return jsonResponse({ code: 0, clients: [] });
         });
-        const createHealthService = loadHealthService(t);
+        const createHealthService = await loadHealthService(t);
         const diagnostics = makeDiagnosticsSpy();
         const MB = 1024 * 1024;
         const service = createHealthService(
@@ -3379,7 +3373,7 @@ describe('createHealthService diagnostics and bonded-leg alerts', () => {
                 return jsonResponse({ code: 0, streams: [streamFixture()] });
             return jsonResponse({ code: 0, clients: [] });
         });
-        const createHealthService = loadHealthService(t);
+        const createHealthService = await loadHealthService(t);
         const diagnostics = makeDiagnosticsSpy();
         const service = createHealthService(
             makeFakeDb([{ id: 1, name: 'P1', streamKey: 'key01', streamKeyId: 1 }]),
@@ -3413,7 +3407,7 @@ describe('createHealthService diagnostics and bonded-leg alerts', () => {
                 return jsonResponse({ code: 0, streams: [streamFixture()] });
             return jsonResponse({ code: 0, clients: [] });
         });
-        const createHealthService = loadHealthService(t);
+        const createHealthService = await loadHealthService(t);
         const diagnostics = makeDiagnosticsSpy();
         const service = createHealthService(
             makeFakeDb([{ id: 1, name: 'P1', streamKey: 'key01', streamKeyId: 1 }]),
@@ -3443,7 +3437,7 @@ describe('createHealthService diagnostics and bonded-leg alerts', () => {
                 return jsonResponse({ code: 0, streams: [streamFixture()] });
             return jsonResponse({ code: 0, clients: [] });
         });
-        const createHealthService = loadHealthService(t);
+        const createHealthService = await loadHealthService(t);
         const diagnostics = makeDiagnosticsSpy();
         const db = makeFakeDb([{ id: 1, name: 'P1', streamKey: 'key01', streamKeyId: 1 }]);
         const service = createHealthService(
@@ -3477,7 +3471,7 @@ describe('createHealthService diagnostics and bonded-leg alerts', () => {
                 return jsonResponse({ code: 0, streams: [streamFixture()] });
             return jsonResponse({ code: 0, clients: [] });
         });
-        const createHealthService = loadHealthService(t);
+        const createHealthService = await loadHealthService(t);
         const diagnostics = makeDiagnosticsSpy();
         diagnostics.event = (event) => {
             if (event === 'media-probe-failed') throw new Error('diagnostics write failed');
@@ -3572,10 +3566,6 @@ describe('shared encodes (renditions) in the health snapshot', () => {
 
     afterEach(() => {
         process.chdir(originalCwd);
-        delete require.cache[require.resolve('../src/services/health')];
-        delete require.cache[require.resolve('../src/services/hostMonitor')];
-        delete require.cache[require.resolve('../src/utils/appConfig')];
-        delete require.cache[require.resolve('../src/utils/srsConfig')];
     });
 
     async function pollOnce(
@@ -3598,7 +3588,7 @@ describe('shared encodes (renditions) in the health snapshot', () => {
             if (String(url).includes('/streams/')) return jsonResponse({ code: 0, streams });
             return jsonResponse({ code: 0, clients: [] });
         });
-        const createHealthService = loadHealthService(t);
+        const createHealthService = await loadHealthService(t);
         const service = createHealthService(
             makeFakeDb([pipeline], outputs),
             outputService ??

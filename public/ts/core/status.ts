@@ -1,10 +1,10 @@
-import { alertHint } from './hints.js';
+import { alertHint } from './hints.ts';
 import {
     STATUS_COLOR_ERROR,
     STATUS_COLOR_GOOD,
     STATUS_COLOR_OFF,
     STATUS_COLOR_WARN,
-} from './utils.js';
+} from './utils.ts';
 import type {
     InputHealth,
     OutputStatusVerdict,
@@ -12,7 +12,7 @@ import type {
     OutputView,
     StatusVerdict,
     Verdict,
-} from '../types.js';
+} from '../types.ts';
 
 // What the dashboard does with a status. The verdict itself, the status of an output or an
 // input and the problems behind it, is worked out by the server (src/utils/healthVerdicts.ts)

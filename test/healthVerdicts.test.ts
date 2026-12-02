@@ -8,11 +8,11 @@ import {
     buildHealthVerdicts,
     UNKNOWN_VERDICT,
     type PipelineStatusHealth,
-} from '../src/utils/healthVerdicts';
-import type { Output, Pipeline } from '../src/types';
-import type { InputStatusEntry } from '../src/utils/inputStatus';
-import type { OutputHealthEntry } from '../src/utils/outputStatus';
-import type { PipelineAlert } from '../src/utils/srtLinkAlerts';
+} from '../src/utils/healthVerdicts.ts';
+import type { Output, Pipeline } from '../src/types.ts';
+import type { InputStatusEntry } from '../src/utils/inputStatus.ts';
+import type { OutputHealthEntry } from '../src/utils/outputStatus.ts';
+import type { PipelineAlert } from '../src/utils/srtLinkAlerts.ts';
 
 const T = 1_700_000_000_000;
 const RENDITION_URL = 'rtmp://127.0.0.1:21935/internal/r1_720p_acopy';

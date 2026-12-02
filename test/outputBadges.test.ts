@@ -1,7 +1,7 @@
 import { describe, test } from 'node:test';
 import assert from 'node:assert/strict';
-import { outputMetricsBadge } from '../public/ts/features/output-badges';
-import type { InputHealth, OutputView } from '../public/ts/types';
+import { outputMetricsBadge } from '../public/ts/features/output-badges.ts';
+import type { InputHealth, OutputView } from '../public/ts/types.ts';
 
 // The badge reads only these fields of an output.
 const output = (over: Partial<OutputView>) =>

@@ -1,7 +1,7 @@
 import { describe, test, type TestContext } from 'node:test';
 import assert from 'node:assert/strict';
-import { createHostMonitor, type HostReaders } from '../src/services/hostMonitor';
-import type { DiskUsage } from '../src/utils/procStats';
+import { createHostMonitor, type HostReaders } from '../src/services/hostMonitor.ts';
+import type { DiskUsage } from '../src/utils/procStats.ts';
 
 const MB = 1024 * 1024;
 

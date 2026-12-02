@@ -1,4 +1,4 @@
-import type { SrsClient, SrsStream } from './srs.js';
+import type { SrsClient, SrsStream } from './srs.ts';
 
 // A stream SRS receives from its publisher but sends nothing to anyone who plays it.
 // SRS 6.0 does this when its cleanup tick removes a new stream's source before the

@@ -6,9 +6,9 @@ import {
     type OutputRow,
     type OverviewModelInput,
     type OverviewTable,
-} from '../public/ts/core/overview-model';
-import { withVerdicts } from './helpers/verdicts';
-import type { AudioTrackInfo, InputHealth, OutputView, PipelineView } from '../public/ts/types';
+} from '../public/ts/core/overview-model.ts';
+import { withVerdicts } from './helpers/verdicts.ts';
+import type { AudioTrackInfo, InputHealth, OutputView, PipelineView } from '../public/ts/types.ts';
 
 const NOW = 1_000_000;
 

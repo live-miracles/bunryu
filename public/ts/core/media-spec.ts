@@ -1,5 +1,5 @@
-import type { AudioInfo, AudioTrackInfo, KeyframeStats, VideoInfo } from '../types.js';
-import { escapeHtml } from './utils.js';
+import type { AudioInfo, AudioTrackInfo, KeyframeStats, VideoInfo } from '../types.ts';
+import { escapeHtml } from './utils.ts';
 
 // One-line media descriptions shared by the Overview's "Stream Specification"
 // column and the pipeline panel's input stats, so both always read the same.

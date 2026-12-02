@@ -1,13 +1,13 @@
-import { spawn } from 'child_process';
+import childProcess from 'child_process';
 import type { ChildProcess } from 'child_process';
 import fs from 'fs';
 import path from 'path';
-import { readAppConfig } from '../utils/appConfig.js';
-import { INPUT_TIMEOUT_US, ffmpegEnv } from '../utils/ffmpeg.js';
-import type { Db } from '../types.js';
-import type { InputState } from './inputState.js';
-import { MAX_AUDIO_TRACKS } from '../utils/inputLimits.js';
-import { PipelineNotFoundError } from '../utils/pipelineNotFoundError.js';
+import { readAppConfig } from '../utils/appConfig.ts';
+import { INPUT_TIMEOUT_US, ffmpegEnv } from '../utils/ffmpeg.ts';
+import type { Db } from '../types.ts';
+import type { InputState } from './inputState.ts';
+import { MAX_AUDIO_TRACKS } from '../utils/inputLimits.ts';
+import { PipelineNotFoundError } from '../utils/pipelineNotFoundError.ts';
 
 const FFMPEG_CMD = readAppConfig().ffmpegPath;
 const STDERR_TAIL_BYTES = 2000;
@@ -255,7 +255,7 @@ export function createPreviewService(
         // -rw_timeout mirrors the output pull: SRS holds publisher-less pulls
         // open indefinitely, so a preview whose input never returns would sit
         // blocked on read forever instead of exiting.
-        const proc = spawn(
+        const proc = childProcess.spawn(
             FFMPEG_CMD,
             [
                 '-fflags',

@@ -5,8 +5,8 @@ import {
     type DestinationChoice,
     type RestreamTarget,
     type ServerId,
-} from './destination.js';
-import { srtUrlFromForm, type SrtFormField, type SrtFormValues } from './srt.js';
+} from './destination.ts';
+import { srtUrlFromForm, type SrtFormField, type SrtFormValues } from './srt.ts';
 
 // The output form's rules without the DOM: what it shows when it opens (an empty form
 // prefilled from the pipeline's last output, or a saved output), whether a saved output can

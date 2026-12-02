@@ -1,8 +1,8 @@
-import * as api from '../core/api.js';
-import { state } from '../core/state.js';
-import { escapeHtml, fmtMs, fmtMbpsValue, NO_VALUE } from '../core/utils.js';
-import { createLegHistory, type LegHistoryRequest } from '../core/leg-history.js';
-import type { LegHistoryData, LegHistorySample } from '../types.js';
+import * as api from '../core/api.ts';
+import { state } from '../core/state.ts';
+import { escapeHtml, fmtMs, fmtMbpsValue, NO_VALUE } from '../core/utils.ts';
+import { createLegHistory, type LegHistoryRequest } from '../core/leg-history.ts';
+import type { LegHistoryData, LegHistorySample } from '../types.ts';
 
 const legHistory = createLegHistory({
     fetch: api.getLegHistory,

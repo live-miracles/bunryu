@@ -1,5 +1,5 @@
-import type { SrtRelayStreamStatus } from '../services/srtRelay.js';
-import { anyCounterReset } from './srtLinkAlerts.js';
+import type { SrtRelayStreamStatus } from '../services/srtRelay.ts';
+import { anyCounterReset } from './srtLinkAlerts.ts';
 
 export const SRT_RECENT_WINDOW_MS = 10 * 60 * 1000;
 // Polls come every 5 s. A longer silence means the link was gone, and its

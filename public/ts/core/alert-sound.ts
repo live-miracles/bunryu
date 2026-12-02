@@ -1,4 +1,4 @@
-import type { PipelineView } from '../types.js';
+import type { PipelineView } from '../types.ts';
 
 // Which changes between two dashboard polls deserve a beep. Only a problem that
 // is new since the last poll beeps; one that persists stays silent, so the sound

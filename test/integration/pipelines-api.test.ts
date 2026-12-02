@@ -2,12 +2,12 @@ import { describe, test } from 'node:test';
 import assert from 'node:assert/strict';
 import express from 'express';
 
-import { createDb } from '../../src/db/index';
-import { registerPipelineApi } from '../../src/api/pipelines';
-import type { OutputService } from '../../src/services/outputs';
-import type { PreviewService } from '../../src/services/preview';
-import type { SrtRelayService } from '../../src/services/srtRelay';
-import { dispatch } from '../helpers/http';
+import { createDb } from '../../src/db/index.ts';
+import { registerPipelineApi } from '../../src/api/pipelines.ts';
+import type { OutputService } from '../../src/services/outputs.ts';
+import type { PreviewService } from '../../src/services/preview.ts';
+import type { SrtRelayService } from '../../src/services/srtRelay.ts';
+import { dispatch } from '../helpers/http.ts';
 
 function makeFakePreviewService() {
     const stopped: number[] = [];

@@ -11,18 +11,18 @@ import {
     tallyStatuses,
     worstOfTally,
     worstStatus,
-} from '../public/ts/core/problems';
-import { buildStatusCards } from '../public/ts/core/status-grid';
-import { buildOverviewModel } from '../public/ts/core/overview-model';
-import type { InputStatus, OutStatus } from '../public/ts/core/status';
+} from '../public/ts/core/problems.ts';
+import { buildStatusCards } from '../public/ts/core/status-grid.ts';
+import { buildOverviewModel } from '../public/ts/core/overview-model.ts';
+import type { InputStatus, OutStatus } from '../public/ts/core/status.ts';
 import type {
     AudioTrackInfo,
     InputHealth,
     OutputView,
     PipelineView,
     SrtBondingStatus,
-} from '../public/ts/types';
-import { withVerdict, withVerdicts } from './helpers/verdicts';
+} from '../public/ts/types.ts';
+import { withVerdict, withVerdicts } from './helpers/verdicts.ts';
 
 type Status = OutStatus | InputStatus;
 type OverviewInput = Parameters<typeof buildOverviewModel>[0];

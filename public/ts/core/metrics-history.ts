@@ -1,4 +1,4 @@
-import type { MetricSample } from '../types.js';
+import type { MetricSample } from '../types.ts';
 
 // The server keeps two hours of samples (HISTORY_MAX in src/services/resourceUsage.ts), so
 // the dashboard keeps no more: a tab left open through a multi-day event would otherwise

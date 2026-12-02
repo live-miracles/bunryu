@@ -3,7 +3,10 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import type { Recipe } from '../src/utils/renditions';
+import type { Recipe } from '../src/utils/renditions.ts';
+import { createRequire } from 'node:module';
+
+const require = createRequire(import.meta.url);
 
 const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), 'bunryu-renditions-'));
 const originalCwd = process.cwd();
@@ -36,10 +39,10 @@ const {
     splitOutputs,
     renditionName,
     recipeOfRendition,
-} = require('../src/utils/renditions') as typeof import('../src/utils/renditions');
+} = require('../src/utils/renditions.ts') as typeof import('../src/utils/renditions.ts');
 const { isRenditionUrl: isRenditionUrlFrontend, sharedRecipeKey: sharedRecipeKeyFrontend } =
-    require('../public/ts/core/renditions') as typeof import('../public/ts/core/renditions');
-const { ENCODINGS } = require('../src/utils/ffmpeg') as typeof import('../src/utils/ffmpeg');
+    require('../public/ts/core/renditions.ts') as typeof import('../public/ts/core/renditions.ts');
+const { ENCODINGS } = require('../src/utils/ffmpeg.ts') as typeof import('../src/utils/ffmpeg.ts');
 
 after(() => {
     process.chdir(originalCwd);

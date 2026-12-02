@@ -1,6 +1,6 @@
 import { describe, test } from 'node:test';
 import assert from 'node:assert/strict';
-import { setHtmlKeepScroll } from '../public/ts/core/utils';
+import { setHtmlKeepScroll } from '../public/ts/core/utils.ts';
 
 interface Scroller {
     scrollLeft: number;

@@ -1,7 +1,7 @@
 import { describe, test } from 'node:test';
 import assert from 'node:assert/strict';
-import { statusHtml } from '../public/ts/features/key-vault-status';
-import type { KeyVaultStatus } from '../public/ts/types';
+import { statusHtml } from '../public/ts/features/key-vault-status.ts';
+import type { KeyVaultStatus } from '../public/ts/types.ts';
 
 const NOW = 1_800_000_000_000;
 const status = (over: Partial<KeyVaultStatus> = {}): KeyVaultStatus => ({

@@ -5,16 +5,16 @@ import {
     getSystemMetrics,
     getMetricsHistory,
     isServerUnreachable,
-} from '../core/api.js';
-import { mergeMetricSamples } from '../core/metrics-history.js';
-import { parsePipelines } from '../core/pipeline.js';
-import { state } from '../core/state.js';
-import { renderPipelines, renderMetrics } from './render.js';
-import { refreshKeyVaultStatus } from './key-vault-status.js';
-import { escapeHtml, getUrlParam } from '../core/utils.js';
-import { hostAlertBanners, hostAlertKindsToBeep } from '../core/host-alerts.js';
-import type { HostAlert } from '../types.js';
-import { noteDashboardSnapshot } from './sound-alerts.js';
+} from '../core/api.ts';
+import { mergeMetricSamples } from '../core/metrics-history.ts';
+import { parsePipelines } from '../core/pipeline.ts';
+import { state } from '../core/state.ts';
+import { renderPipelines, renderMetrics } from './render.ts';
+import { refreshKeyVaultStatus } from './key-vault-status.ts';
+import { escapeHtml, getUrlParam } from '../core/utils.ts';
+import { hostAlertBanners, hostAlertKindsToBeep } from '../core/host-alerts.ts';
+import type { HostAlert } from '../types.ts';
+import { noteDashboardSnapshot } from './sound-alerts.ts';
 
 let refreshLoop: Promise<void> | null = null;
 let refreshQueued = false;

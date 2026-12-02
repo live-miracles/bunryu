@@ -8,8 +8,8 @@ import {
     createRelayErrorLog,
     relayErrorSignature,
     relayErrorText,
-} from '../src/utils/relayErrorLog';
-import type { RelayErrorRecord } from '../src/utils/relayErrorLog';
+} from '../src/utils/relayErrorLog.ts';
+import type { RelayErrorRecord } from '../src/utils/relayErrorLog.ts';
 
 const SECOND = 1000;
 const MINUTE = 60 * SECOND;

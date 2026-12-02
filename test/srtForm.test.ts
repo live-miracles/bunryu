@@ -7,8 +7,8 @@ import {
     parseSrtUrl,
     srtUrlFromForm,
     stripSrtStreamId,
-} from '../public/ts/core/srt';
-import type { SrtOutputSettings } from '../public/ts/core/srt';
+} from '../public/ts/core/srt.ts';
+import type { SrtOutputSettings } from '../public/ts/core/srt.ts';
 
 describe('SRT output form rules', () => {
     test('listener mode allows an empty host and binds the default interfaces', () => {

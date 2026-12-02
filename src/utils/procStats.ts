@@ -270,7 +270,7 @@ function readProcCpuTicks(pid: number): number | null {
 
 // Scans /proc for running processes whose argv[0] is exactly execPath. Used at
 // startup to find ffmpeg children orphaned by a previous instance of this
-// process (killed by 'tsx watch', a crash, OOM, ...) — the '-progress pipe:1'
+// process (killed by 'node --watch', a crash, OOM, ...) — the '-progress pipe:1'
 // SIGPIPE self-exit ffmpeg is meant to trigger once our stdout pipe closes
 // isn't reliable enough to depend on alone.
 export function findPidsByExecutable(

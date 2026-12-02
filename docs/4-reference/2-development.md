@@ -35,7 +35,7 @@ bonded-input status.
 
 **4. Start the app** (terminal 3):
 ```bash
-npm run dev           # tsx watch + tsc watch + tailwind watch
+npm run dev           # node --watch + tsc watch + tailwind watch
 ```
 
 `npm run dev` seeds a fresh database with the password `admin`, or

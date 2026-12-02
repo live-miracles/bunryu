@@ -9,7 +9,7 @@ export REVIEW_DIR="${REVIEW_DIR:-/tmp/bunryu-message-review}"
 mkdir -p "$REVIEW_DIR"
 [ -f "$REVIEW_DIR/manifest.json" ] || echo '{}' > "$REVIEW_DIR/manifest.json"
 cd "$here" || exit 1
-npx tsx dump.mts
+node dump.mts
 for pass in $(seq 1 25); do
     missing=$(python3 -c "
 import json, os
@@ -22,7 +22,7 @@ print(' '.join(i for i in c if i not in m))")
         exit 0
     }
     echo "pass $pass: $(echo $missing | wc -w) entries missing"
-    timeout 900 npx tsx capture.mts 2>&1 | tail -n 100
+    timeout 900 node capture.mts 2>&1 | tail -n 100
 done
 echo "gave up: some entries are still missing" >&2
 exit 1

@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { freshImport } from './helpers/freshImport.ts';
 
 const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), 'bunryu-relayconfig-'));
 const originalCwd = process.cwd();
@@ -26,7 +27,10 @@ after(() => {
 });
 
 const { normalizeRelayConfig, renderRelayConfig, getRelayConfigPath, DEFAULT_RELAY_CONFIG } =
-    require('../src/utils/relayConfig') as typeof import('../src/utils/relayConfig');
+    await freshImport<typeof import('../src/utils/relayConfig.ts')>(
+        '../src/utils/relayConfig.ts',
+        import.meta.url,
+    );
 
 describe('getRelayConfigPath', () => {
     test('sits alongside srs.conf', () => {
@@ -96,51 +100,56 @@ describe('normalizeRelayConfig', () => {
 describe('readRelayConfig', () => {
     const relayPath = () => getRelayConfigPath();
     // relayConfig.ts caches its first successful read at module scope, so each test
-    // re-requires it, as appConfig.test.ts does.
-    function freshReadRelayConfig() {
-        delete require.cache[require.resolve('../src/utils/relayConfig')];
-        return (require('../src/utils/relayConfig') as typeof import('../src/utils/relayConfig'))
-            .readRelayConfig;
+    // loads it afresh, as appConfig.test.ts does.
+    async function freshReadRelayConfig() {
+        return (
+            await freshImport<typeof import('../src/utils/relayConfig.ts')>(
+                '../src/utils/relayConfig.ts',
+                import.meta.url,
+            )
+        ).readRelayConfig;
     }
 
-    test('throws when the file does not exist, naming the file', () => {
+    test('throws when the file does not exist, naming the file', async () => {
         fs.rmSync(relayPath(), { force: true });
-        assert.throws(() => freshReadRelayConfig()(), /Failed to read relay config .*goryu\.json/);
+        const read = await freshReadRelayConfig();
+        assert.throws(() => read(), /Failed to read relay config .*goryu\.json/);
     });
 
-    test('throws on malformed JSON', () => {
+    test('throws on malformed JSON', async () => {
         fs.writeFileSync(relayPath(), '{ not valid json', 'utf8');
-        assert.throws(() => freshReadRelayConfig()(), /Failed to read relay config/);
+        const read = await freshReadRelayConfig();
+        assert.throws(() => read(), /Failed to read relay config/);
     });
 
-    test('fills the defaults for fields a valid file leaves out', () => {
+    test('fills the defaults for fields a valid file leaves out', async () => {
         fs.writeFileSync(relayPath(), '{}', 'utf8');
-        assert.deepEqual(freshReadRelayConfig()(), DEFAULT_RELAY_CONFIG);
+        assert.deepEqual((await freshReadRelayConfig())(), DEFAULT_RELAY_CONFIG);
     });
 
-    test('reads and normalizes a valid file', () => {
+    test('reads and normalizes a valid file', async () => {
         fs.writeFileSync(
             relayPath(),
             JSON.stringify({ input_port: 55555, passphrase: 'hunter2' }),
             'utf8',
         );
-        const cfg = freshReadRelayConfig()();
+        const cfg = (await freshReadRelayConfig())();
         assert.equal(cfg.input_port, 55555);
         assert.equal(cfg.passphrase, 'hunter2');
         assert.equal(cfg.output_port, DEFAULT_RELAY_CONFIG.output_port);
     });
 
-    test('keeps the first successful read until the next start', () => {
+    test('keeps the first successful read until the next start', async () => {
         fs.writeFileSync(relayPath(), JSON.stringify({ input_port: 1111 }), 'utf8');
-        const read = freshReadRelayConfig();
+        const read = await freshReadRelayConfig();
         assert.equal(read().input_port, 1111);
         fs.writeFileSync(relayPath(), JSON.stringify({ input_port: 2222 }), 'utf8');
         assert.equal(read().input_port, 1111);
     });
 
-    test('does not cache a failed read: a file that appears later is used', () => {
+    test('does not cache a failed read: a file that appears later is used', async () => {
         fs.rmSync(relayPath(), { force: true });
-        const read = freshReadRelayConfig();
+        const read = await freshReadRelayConfig();
         assert.throws(() => read(), /Failed to read relay config/);
         fs.writeFileSync(relayPath(), JSON.stringify({ input_port: 3333 }), 'utf8');
         assert.equal(read().input_port, 3333);

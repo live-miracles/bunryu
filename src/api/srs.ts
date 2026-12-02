@@ -1,19 +1,19 @@
-import { execFile } from 'child_process';
+import childProcess from 'child_process';
 import net from 'net';
 import type { Express } from 'express';
-import type { Db } from '../types.js';
-import { kickSrsClientsByStreams } from '../utils/srs.js';
-import { RENDITION_APP, isRenditionOutput } from '../utils/renditions.js';
-import type { SrsEvent } from '../services/health.js';
-import type { InputState } from '../services/inputState.js';
-import type { DiagnosticsLogger } from '../utils/diagnostics.js';
-import { createLogThrottle } from '../utils/logThrottle.js';
+import type { Db } from '../types.ts';
+import { kickSrsClientsByStreams } from '../utils/srs.ts';
+import { RENDITION_APP, isRenditionOutput } from '../utils/renditions.ts';
+import type { SrsEvent } from '../services/health.ts';
+import type { InputState } from '../services/inputState.ts';
+import type { DiagnosticsLogger } from '../utils/diagnostics.ts';
+import { createLogThrottle } from '../utils/logThrottle.ts';
 import {
     createRejectedPublishes,
     isKeyShaped,
     type KeyState,
     type RejectedPublishes,
-} from '../services/rejectedPublishes.js';
+} from '../services/rejectedPublishes.ts';
 
 const MAX_LOG_READ_BYTES = 100 * 1024;
 const MAX_LOG_TAIL_LINES = 200;
@@ -48,7 +48,7 @@ interface LogTail {
 // renders those codes as color instead of stripping them.
 function readJournalTail(unit: string, maxLines: number): Promise<string[]> {
     return new Promise((resolve) => {
-        execFile(
+        childProcess.execFile(
             'journalctl',
             ['-u', unit, '-n', String(maxLines), '--no-pager', '-o', 'cat'],
             { timeout: 5000, maxBuffer: MAX_LOG_READ_BYTES },

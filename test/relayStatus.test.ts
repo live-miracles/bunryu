@@ -5,14 +5,14 @@ import {
     legHealthLabel,
     relayHealth,
     relayIssueList,
-} from '../public/ts/core/relay-status';
+} from '../public/ts/core/relay-status.ts';
 import type {
     PipelineAlert,
     PipelineView,
     SrtBondingInputStatus,
     SrtBondingLeg,
     SrtBondingStatus,
-} from '../public/ts/types';
+} from '../public/ts/types.ts';
 
 const NOW = 1_000_000;
 const FRESH = NOW - 1000;

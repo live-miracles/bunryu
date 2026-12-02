@@ -5,8 +5,8 @@ import {
     EVENT_SUMMARY_MAX,
     eventsForDisplay,
     summarizeEventMessage,
-} from '../public/ts/core/events';
-import type { ActivityEvent } from '../public/ts/types';
+} from '../public/ts/core/events.ts';
+import type { ActivityEvent } from '../public/ts/types.ts';
 
 describe('summarizeEventMessage', () => {
     test('a short single line is shown as it is', () => {

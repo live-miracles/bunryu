@@ -1,12 +1,12 @@
-import type { OutputView, PipelineView } from '../types.js';
-import { relayHealth, relayIssueList, type RelayHealth } from './relay-status.js';
+import type { OutputView, PipelineView } from '../types.ts';
+import { relayHealth, relayIssueList, type RelayHealth } from './relay-status.ts';
 import {
     lastErrorLine,
     summarizeOutputError,
     type InputStatus,
     type OutStatus,
     type StatusIssue,
-} from './status.js';
+} from './status.ts';
 
 // What is a Problem, and what status a pipeline's dot shows, worked out once. The sidebar,
 // the Status view, the Overview and the Outputs list draw what this returns and decide

@@ -1,7 +1,7 @@
 import { describe, test } from 'node:test';
 import assert from 'node:assert/strict';
 
-import { createRejectedPublishes } from '../src/services/rejectedPublishes';
+import { createRejectedPublishes } from '../src/services/rejectedPublishes.ts';
 
 function clockedStore() {
     let t = 1_000_000;

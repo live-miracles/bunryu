@@ -1,5 +1,5 @@
-import type { OutputErrorRecord, PipelineLog } from '../types.js';
-import type { SrsEvent } from '../services/health.js';
+import type { OutputErrorRecord, PipelineLog } from '../types.ts';
+import type { SrsEvent } from '../services/health.ts';
 
 // One line of the dashboard's Events table: what happened, newest first, across every
 // pipeline. Built on request from what is already stored (pipeline log lines, output

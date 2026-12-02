@@ -1,6 +1,6 @@
-import { getKeyVaultStatus } from '../core/api.js';
-import { escapeHtml, formatAgo, formatLocalDateTime, getUrlParam } from '../core/utils.js';
-import type { KeyVaultStatusData } from '../types.js';
+import { getKeyVaultStatus } from '../core/api.ts';
+import { escapeHtml, formatAgo, formatLocalDateTime, getUrlParam } from '../core/utils.ts';
+import type { KeyVaultStatusData } from '../types.ts';
 
 // The line under the Key Vault settings that says whether the reports get through. The server
 // words the problem; this only shows it, with the times against the server's clock.

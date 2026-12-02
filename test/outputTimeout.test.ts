@@ -9,7 +9,7 @@ import assert from 'node:assert/strict';
 import { spawn, spawnSync } from 'node:child_process';
 import net from 'node:net';
 
-import { buildFfmpegArgs, OUTPUT_IO_TIMEOUT_US } from '../src/utils/ffmpeg';
+import { buildFfmpegArgs, OUTPUT_IO_TIMEOUT_US } from '../src/utils/ffmpeg.ts';
 
 const probe = spawnSync('ffmpeg', ['-version']);
 const skip = !probe.error && probe.status === 0 ? false : 'ffmpeg is not available on PATH';

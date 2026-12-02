@@ -1,5 +1,5 @@
-import { isDestinationUrl } from './destination.js';
-import { isRenditionUrl } from './renditions.js';
+import { isDestinationUrl } from './destination.ts';
+import { isRenditionUrl } from './renditions.ts';
 
 // What the Copy / Paste buttons put on the clipboard and read back: a JSON array of outputs
 // for a whole pipeline, or one object (or a bare destination URL) for the open output form.

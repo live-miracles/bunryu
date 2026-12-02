@@ -1,5 +1,8 @@
 import { describe, test, beforeEach, afterEach } from 'node:test';
 import assert from 'node:assert/strict';
+import { createRequire } from 'node:module';
+
+const require = createRequire(import.meta.url);
 
 interface FakeElement {
     value: string;
@@ -85,7 +88,7 @@ describe('settings forms do not fail silently', () => {
 
     test('an empty server name is marked, explained and not sent', async () => {
         const { submitGeneralSettingsForm } =
-            require('../public/ts/features/editor') as typeof import('../public/ts/features/editor');
+            require('../public/ts/features/editor.ts') as typeof import('../public/ts/features/editor.ts');
 
         await submitGeneralSettingsForm();
 
@@ -97,7 +100,7 @@ describe('settings forms do not fail silently', () => {
 
     test('password: each missing or mismatched field is marked and explained', async () => {
         const { submitPasswordForm } =
-            require('../public/ts/features/editor') as typeof import('../public/ts/features/editor');
+            require('../public/ts/features/editor.ts') as typeof import('../public/ts/features/editor.ts');
         const current = elements['current-password-input'];
         const next = elements['new-password-input'];
         const confirm = elements['confirm-password-input'];

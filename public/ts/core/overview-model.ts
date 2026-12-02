@@ -4,20 +4,20 @@ import type {
     ProcUsage,
     SrtBondingLeg,
     SystemMetrics,
-} from '../types.js';
-import type { InputStatus, OutStatus } from './status.js';
-import type { RelayHealth } from './relay-status.js';
-import { matchesName } from './overview-filter.js';
+} from '../types.ts';
+import type { InputStatus, OutStatus } from './status.ts';
+import type { RelayHealth } from './relay-status.ts';
+import { matchesName } from './overview-filter.ts';
 import {
     affectedOutputCount,
     isOffline,
     isProblem,
     pipelineProblems,
     type OutputProblem,
-} from './problems.js';
-import { adviceByOutput } from './output-advice.js';
-import { sharedEncodeLabel } from './renditions.js';
-import type { OverviewFilter } from './state.js';
+} from './problems.ts';
+import { adviceByOutput } from './output-advice.ts';
+import { sharedEncodeLabel } from './renditions.ts';
+import type { OverviewFilter } from './state.ts';
 
 // Everything the Overview draws that is a decision and not markup: which rows each
 // table shows under the All / Active / Issues filter and the search boxes, how many

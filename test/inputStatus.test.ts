@@ -9,9 +9,9 @@ import {
     inputHealth,
     reportedInputState,
     toInputStatusEntry,
-} from '../src/utils/inputStatus';
-import type { InputStatusEntry } from '../src/utils/inputStatus';
-import type { PipelineAlert } from '../src/utils/srtLinkAlerts';
+} from '../src/utils/inputStatus.ts';
+import type { InputStatusEntry } from '../src/utils/inputStatus.ts';
+import type { PipelineAlert } from '../src/utils/srtLinkAlerts.ts';
 
 const T = 1_700_000_000_000;
 

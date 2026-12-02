@@ -10,7 +10,7 @@ import {
     type LegHealth,
     type PipelineAlert,
     type RelayInputSample,
-} from '../src/utils/srtLinkAlerts';
+} from '../src/utils/srtLinkAlerts.ts';
 
 type LegWindow = Parameters<typeof legQualityHealth>[0];
 

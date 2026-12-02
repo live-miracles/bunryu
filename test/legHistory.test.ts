@@ -6,8 +6,8 @@ import {
     LEG_HISTORY_WINDOW_MS as WINDOW,
     LEG_HISTORY_PAGE_STEP_MS as STEP,
     type LegHistoryLoad,
-} from '../public/ts/core/leg-history';
-import type { LegHistoryData, LegHistorySample, LegHistorySeries } from '../public/ts/types';
+} from '../public/ts/core/leg-history.ts';
+import type { LegHistoryData, LegHistorySample, LegHistorySeries } from '../public/ts/types.ts';
 
 const BASE = 100 * 60 * 60 * 1000;
 

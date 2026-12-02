@@ -8,9 +8,10 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 
-import type { Db } from '../src/types';
-import type { InputState } from '../src/services/inputState';
-import type { PreviewService } from '../src/services/preview';
+import type { Db } from '../src/types.ts';
+import type { InputState } from '../src/services/inputState.ts';
+import type { PreviewService } from '../src/services/preview.ts';
+import { freshImport } from './helpers/freshImport.ts';
 
 const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), 'bunryu-preview-'));
 const originalCwd = process.cwd();
@@ -78,7 +79,7 @@ function makeInputState(): InputState {
     } as unknown as InputState;
 }
 
-function loadPreviewService(
+async function loadPreviewService(
     t: TestContext,
     spawnImpl: (command: string, args: string[]) => FakeFfmpeg,
 ) {
@@ -99,9 +100,12 @@ function loadPreviewService(
     );
 
     t.mock.method(childProcess, 'spawn', spawnImpl as unknown as typeof childProcess.spawn);
-    delete require.cache[require.resolve('../src/services/preview')];
-    return (require('../src/services/preview') as typeof import('../src/services/preview'))
-        .createPreviewService;
+    return (
+        await freshImport<typeof import('../src/services/preview.ts')>(
+            '../src/services/preview.ts',
+            import.meta.url,
+        )
+    ).createPreviewService;
 }
 
 // start() resolves only once the playlist exists with a segment reference, so
@@ -131,14 +135,12 @@ describe('preview lifecycle', () => {
         // it cannot delete the HLS dir the next test just created.
         await sleep(30);
         process.chdir(originalCwd);
-        delete require.cache[require.resolve('../src/services/preview')];
-        delete require.cache[require.resolve('../src/utils/appConfig')];
     });
 
     test('passes -rw_timeout to the preview ffmpeg input', async (t) => {
         const proc = new FakeFfmpeg();
         let spawnArgs = null as string[] | null;
-        const createPreviewService = loadPreviewService(t, (_cmd, args) => {
+        const createPreviewService = await loadPreviewService(t, (_cmd, args) => {
             spawnArgs = args;
             return proc;
         });
@@ -161,7 +163,7 @@ describe('preview lifecycle', () => {
     test('copies video and encodes only audio', async (t) => {
         const proc = new FakeFfmpeg();
         let spawnArgs = null as string[] | null;
-        const createPreviewService = loadPreviewService(t, (_cmd, args) => {
+        const createPreviewService = await loadPreviewService(t, (_cmd, args) => {
             spawnArgs = args;
             return proc;
         });
@@ -184,7 +186,7 @@ describe('preview lifecycle', () => {
     test('copies video for a multi-track preview too', async (t) => {
         const proc = new FakeFfmpeg();
         let spawnArgs = null as string[] | null;
-        const createPreviewService = loadPreviewService(t, (_cmd, args) => {
+        const createPreviewService = await loadPreviewService(t, (_cmd, args) => {
             spawnArgs = args;
             return proc;
         });
@@ -208,7 +210,7 @@ describe('preview lifecycle', () => {
     // preview is fully started before the reaper is allowed to consider it.
     test('reaps a preview that receives no keepalive within the TTL', async (t) => {
         const proc = new FakeFfmpeg();
-        const createPreviewService = loadPreviewService(t, () => proc);
+        const createPreviewService = await loadPreviewService(t, () => proc);
         const service = createPreviewService(makeDb(), makeInputState(), {
             ttlMs: 400,
             reapIntervalMs: 50,
@@ -228,7 +230,7 @@ describe('preview lifecycle', () => {
     test('a stopped preview whose ffmpeg ignores SIGTERM is SIGKILLed after the delay', async (t) => {
         const proc = new FakeFfmpeg();
         proc.ignoreSigterm = true;
-        const createPreviewService = loadPreviewService(t, () => proc);
+        const createPreviewService = await loadPreviewService(t, () => proc);
         const service = createPreviewService(makeDb(), makeInputState(), { killDelayMs: 100 });
 
         await startWithPlaylist(service, 1, 1);
@@ -243,7 +245,7 @@ describe('preview lifecycle', () => {
 
     test('keepalives keep a preview running past the TTL', async (t) => {
         const proc = new FakeFfmpeg();
-        const createPreviewService = loadPreviewService(t, () => proc);
+        const createPreviewService = await loadPreviewService(t, () => proc);
         const service = createPreviewService(makeDb(), makeInputState(), {
             ttlMs: 400,
             reapIntervalMs: 50,
@@ -263,7 +265,7 @@ describe('preview lifecycle', () => {
     test('second start returns the running preview URL, not a recomputed one', async (t) => {
         const proc = new FakeFfmpeg();
         let spawnCount = 0;
-        const createPreviewService = loadPreviewService(t, () => {
+        const createPreviewService = await loadPreviewService(t, () => {
             spawnCount++;
             return proc;
         });
@@ -284,7 +286,7 @@ describe('preview lifecycle', () => {
 
     test('start() rejects for a pipeline that does not exist and never spawns', async (t) => {
         let spawnCount = 0;
-        const createPreviewService = loadPreviewService(t, () => {
+        const createPreviewService = await loadPreviewService(t, () => {
             spawnCount++;
             return new FakeFfmpeg();
         });
@@ -298,7 +300,7 @@ describe('preview lifecycle', () => {
 
     test('shutdown SIGKILLs an active preview process and clears its state', async (t) => {
         const proc = new FakeFfmpeg();
-        const createPreviewService = loadPreviewService(t, () => proc);
+        const createPreviewService = await loadPreviewService(t, () => proc);
         const service = createPreviewService(makeDb(), makeInputState());
 
         await startWithPlaylist(service, 1, 1);
@@ -312,7 +314,7 @@ describe('preview lifecycle', () => {
 
     test('an ffmpeg crash (not a deliberate stop) still removes it from the running map and cleans up its HLS dir', async (t) => {
         const proc = new FakeFfmpeg();
-        const createPreviewService = loadPreviewService(t, () => proc);
+        const createPreviewService = await loadPreviewService(t, () => proc);
         const service = createPreviewService(makeDb(), makeInputState());
 
         await startWithPlaylist(service, 1, 1);
@@ -333,7 +335,7 @@ describe('preview lifecycle', () => {
 
     test('starting a second pipeline after one crashes does not disturb the first outDir cleanup', async (t) => {
         const procs: FakeFfmpeg[] = [];
-        const createPreviewService = loadPreviewService(t, () => {
+        const createPreviewService = await loadPreviewService(t, () => {
             const p = new FakeFfmpeg(9000 + procs.length);
             procs.push(p);
             return p;
@@ -369,8 +371,6 @@ describe('preview spawn failure', () => {
     afterEach(async () => {
         await sleep(30);
         process.chdir(originalCwd);
-        delete require.cache[require.resolve('../src/services/preview')];
-        delete require.cache[require.resolve('../src/utils/appConfig')];
     });
 
     // A failed spawn (ENOENT, EAGAIN) emits 'error' and 'close' but never 'exit'.
@@ -389,7 +389,7 @@ describe('preview spawn failure', () => {
 
     test('a failed spawn rejects start promptly and leaves no stuck preview', async (t) => {
         const spawned: FakeFfmpeg[] = [];
-        const createPreviewService = loadPreviewService(t, failingSpawn(spawned));
+        const createPreviewService = await loadPreviewService(t, failingSpawn(spawned));
         const service = createPreviewService(makeDb(), makeInputState());
 
         const startedAt = Date.now();

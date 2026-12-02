@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { freshImport } from './helpers/freshImport.ts';
 
 const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), 'bunryu-configcheck-'));
 const originalCwd = process.cwd();
@@ -15,12 +16,12 @@ after(() => {
 });
 
 // The three readers cache their first successful read at module scope, so every
-// test re-requires them against its own fixture files.
-function load() {
-    for (const mod of ['appConfig', 'srsConfig', 'relayConfig', 'configCheck']) {
-        delete require.cache[require.resolve(`../src/utils/${mod}`)];
-    }
-    return require('../src/utils/configCheck') as typeof import('../src/utils/configCheck');
+// test loads them afresh against its own fixture files.
+async function load() {
+    return await freshImport<typeof import('../src/utils/configCheck.ts')>(
+        '../src/utils/configCheck.ts',
+        import.meta.url,
+    );
 }
 
 function writeValidFiles() {
@@ -37,8 +38,8 @@ function replaceWithDirectory(name: string) {
     fs.mkdirSync(file(name));
 }
 
-describe('isPermanentConfigError', () => {
-    const { isPermanentConfigError } = load();
+describe('isPermanentConfigError', async () => {
+    const { isPermanentConfigError } = await load();
     const withCode = (code: string) => Object.assign(new Error('read failed'), { code });
 
     test('a missing file or invalid JSON is permanent, also as the cause of a wrapper', () => {
@@ -61,8 +62,9 @@ describe('isPermanentConfigError', () => {
 describe('startup config check', () => {
     beforeEach(writeValidFiles);
 
-    test('passes when all three files are readable', () => {
-        assert.doesNotThrow(() => load().checkConfigFiles());
+    test('passes when all three files are readable', async () => {
+        const { checkConfigFiles } = await load();
+        assert.doesNotThrow(() => checkConfigFiles());
     });
 
     for (const [name, label] of [
@@ -70,9 +72,9 @@ describe('startup config check', () => {
         ['srs.conf', 'SRS config'],
         ['goryu.json', 'relay config'],
     ]) {
-        test(`${name}: missing is permanent and names the file`, () => {
+        test(`${name}: missing is permanent and names the file`, async () => {
             fs.rmSync(file(name));
-            const { checkConfigFiles, isPermanentConfigError } = load();
+            const { checkConfigFiles, isPermanentConfigError } = await load();
             assert.throws(
                 () => checkConfigFiles(),
                 (err: Error) => {
@@ -82,9 +84,9 @@ describe('startup config check', () => {
             );
         });
 
-        test(`${name}: an unreadable file that is present is not permanent`, () => {
+        test(`${name}: an unreadable file that is present is not permanent`, async () => {
             replaceWithDirectory(name);
-            const { checkConfigFiles, isPermanentConfigError } = load();
+            const { checkConfigFiles, isPermanentConfigError } = await load();
             assert.throws(
                 () => checkConfigFiles(),
                 (err) => !isPermanentConfigError(err),
@@ -93,9 +95,9 @@ describe('startup config check', () => {
     }
 
     for (const name of ['bunryu.json', 'goryu.json']) {
-        test(`${name}: invalid JSON is permanent`, () => {
+        test(`${name}: invalid JSON is permanent`, async () => {
             fs.writeFileSync(file(name), '{ not json');
-            const { checkConfigFiles, isPermanentConfigError } = load();
+            const { checkConfigFiles, isPermanentConfigError } = await load();
             assert.throws(
                 () => checkConfigFiles(),
                 (err) => isPermanentConfigError(err),
@@ -107,25 +109,28 @@ describe('startup config check', () => {
 describe('exitIfConfigUnusable', () => {
     beforeEach(writeValidFiles);
 
-    test('does nothing when the files are fine', (t) => {
+    test('does nothing when the files are fine', async (t) => {
         const exit = t.mock.method(process, 'exit', () => {});
-        load().exitIfConfigUnusable();
+        await (await load()).exitIfConfigUnusable();
         assert.equal(exit.mock.callCount(), 0);
     });
 
-    test('exits 78 with the file named when one is missing', (t) => {
+    test('exits 78 with the file named when one is missing', async (t) => {
         const exit = t.mock.method(process, 'exit', () => {});
         const error = t.mock.method(console, 'error', () => {});
         fs.rmSync(file('goryu.json'));
-        load().exitIfConfigUnusable();
+        await (await load()).exitIfConfigUnusable();
         assert.deepEqual(exit.mock.calls[0].arguments, [78]);
         assert.match(String(error.mock.calls[0].arguments[0]), /goryu\.json/);
     });
 
-    test('rethrows a failure that may pass on a retry, so the process crashes and restarts', (t) => {
+    test('rethrows a failure that may pass on a retry, so the process crashes and restarts', async (t) => {
         const exit = t.mock.method(process, 'exit', () => {});
         replaceWithDirectory('srs.conf');
-        assert.throws(() => load().exitIfConfigUnusable(), /Failed to read SRS config/);
+        await assert.rejects(
+            async () => await (await load()).exitIfConfigUnusable(),
+            /Failed to read SRS config/,
+        );
         assert.equal(exit.mock.callCount(), 0);
     });
 });

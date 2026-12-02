@@ -7,14 +7,14 @@ import {
     registerSrsHooks,
     registerSrsLogsApi,
     registerRejectedPublishesApi,
-} from '../../src/api/srs';
-import { createInputState } from '../../src/services/inputState';
-import { createRejectedPublishes } from '../../src/services/rejectedPublishes';
-import type { SrsEvent } from '../../src/services/health';
-import type { Db, Output } from '../../src/types';
+} from '../../src/api/srs.ts';
+import { createInputState } from '../../src/services/inputState.ts';
+import { createRejectedPublishes } from '../../src/services/rejectedPublishes.ts';
+import type { SrsEvent } from '../../src/services/health.ts';
+import type { Db, Output } from '../../src/types.ts';
 import childProcess from 'node:child_process';
-import { dispatch } from '../helpers/http';
-import { kickSrsClientsByStreams } from '../../src/utils/srs';
+import { dispatch } from '../helpers/http.ts';
+import { kickSrsClientsByStreams } from '../../src/utils/srs.ts';
 
 type Body = Record<string, unknown>;
 

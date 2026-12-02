@@ -1,4 +1,4 @@
-import { execFile, spawn } from 'child_process';
+import childProcess from 'child_process';
 import type { ChildProcess } from 'child_process';
 import {
     isOutputFfmpegArgs,
@@ -7,42 +7,42 @@ import {
     ffmpegEnv,
     logsInputInfo,
     validateOutputUrl,
-} from '../utils/ffmpeg.js';
-import { readAppConfig, outputMemoryLimitBytes } from '../utils/appConfig.js';
+} from '../utils/ffmpeg.ts';
+import { readAppConfig, outputMemoryLimitBytes } from '../utils/appConfig.ts';
 import {
     formatMb,
     readProcRssBytes,
     createProcCpuTracker,
     findPidsByExecutable,
-} from '../utils/procStats.js';
-import { red, yellow, green } from '../utils/ansiColor.js';
-import type { Db, Output } from '../types.js';
-import type { InputState } from './inputState.js';
+} from '../utils/procStats.ts';
+import { red, yellow, green } from '../utils/ansiColor.ts';
+import type { Db, Output } from '../types.ts';
+import type { InputState } from './inputState.ts';
 import {
     createLoopFailureReporter,
     runLogged,
     type DiagnosticsLogger,
-} from '../utils/diagnostics.js';
-import { formatDuration } from '../utils/duration.js';
+} from '../utils/diagnostics.ts';
+import { formatDuration } from '../utils/duration.ts';
 import {
     RENDITION_APP,
     encodeRecipe,
     isRenditionOutput,
     renditionUrl,
     sharedRecipe,
-} from '../utils/renditions.js';
+} from '../utils/renditions.ts';
 import {
     destinationSocketWarning,
     isNoInputDataWarning,
     parseTcpSocketSnapshot,
     type TcpSocket,
-} from './outputSockets.js';
+} from './outputSockets.ts';
 import {
     fetchSrsClientsForHealth,
     fetchSrsStreams,
     type SrsClient,
     type SrsStream,
-} from '../utils/srs.js';
+} from '../utils/srs.ts';
 
 const RETRY_DELAYS_MS = [1000, 2000, 4000, 8000, 16000];
 // Each retry waits up to this fraction less than its step, at random: when a
@@ -1087,7 +1087,7 @@ export function createOutputService(
         if (socketSnapshotInProgress) return;
         if (![...processes.values()].some((proc) => proc.pid != null)) return;
         socketSnapshotInProgress = true;
-        execFile(
+        childProcess.execFile(
             'ss',
             ['-H', '-tanp'],
             { timeout: SOCKET_SNAPSHOT_TIMEOUT_MS, maxBuffer: 2 * 1024 * 1024 },
@@ -1666,7 +1666,7 @@ export function createOutputService(
         // '-progress pipe:1', so it receives SIGPIPE within a second and exits.
         // Using 'ignore' (i.e. /dev/null) would break this coupling and leave
         // orphaned ffmpeg processes running after the parent dies.
-        const child: ChildProcess = spawn(FFMPEG_CMD, args, {
+        const child: ChildProcess = childProcess.spawn(FFMPEG_CMD, args, {
             stdio: ['ignore', 'pipe', 'pipe'],
             env: ffmpegEnv(),
         });

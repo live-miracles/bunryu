@@ -2,11 +2,11 @@ import { describe, test } from 'node:test';
 import assert from 'node:assert/strict';
 import express from 'express';
 
-import { createDb } from '../../src/db/index';
-import { registerOutputApi } from '../../src/api/outputs';
-import type { OutputService } from '../../src/services/outputs';
-import type { Db, Output, Pipeline } from '../../src/types';
-import { dispatch } from '../helpers/http';
+import { createDb } from '../../src/db/index.ts';
+import { registerOutputApi } from '../../src/api/outputs.ts';
+import type { OutputService } from '../../src/services/outputs.ts';
+import type { Db, Output, Pipeline } from '../../src/types.ts';
+import { dispatch } from '../helpers/http.ts';
 
 // An output the test expects to be stored; the assertion narrows getOutput's null.
 function storedOutput(db: Db, id: string): Output {

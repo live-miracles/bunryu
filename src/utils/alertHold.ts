@@ -1,4 +1,4 @@
-import type { PipelineAlert } from './srtLinkAlerts.js';
+import type { PipelineAlert } from './srtLinkAlerts.ts';
 
 // How long an interval alert stays in the health payload after it was last raised, in polls.
 // The SRT interval alerts (dropped packets, loss, latency, ...) are worked out from one 5 s

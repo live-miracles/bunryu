@@ -1,7 +1,7 @@
-import type { SrtRelayInputStatus, SrtRelayLegState } from './srtRelay.js';
-import type { DiagnosticsLogger } from '../utils/diagnostics.js';
-import { writePipelineLog } from '../utils/pipelineLog.js';
-import { createPipelineMaps } from '../utils/pipelineMaps.js';
+import type { SrtRelayInputStatus, SrtRelayLegState } from './srtRelay.ts';
+import type { DiagnosticsLogger } from '../utils/diagnostics.ts';
+import { writePipelineLog } from '../utils/pipelineLog.ts';
+import { createPipelineMaps } from '../utils/pipelineMaps.ts';
 import {
     allowLegLogLine,
     createLegLogState,
@@ -13,14 +13,14 @@ import {
     takeSuppressedLegLines,
     type LegHealthLogged,
     type LegLogState,
-} from '../utils/legLog.js';
+} from '../utils/legLog.ts';
 import {
     legQualityHealth,
     linkGrowth,
     percentOfReceived,
     type LegHealth,
     type PipelineAlert,
-} from '../utils/srtLinkAlerts.js';
+} from '../utils/srtLinkAlerts.ts';
 
 // What the health poll keeps about each pipeline's SRT input links between polls:
 // the legs a bonded group has had (the relay drops a failed leg instead of reporting

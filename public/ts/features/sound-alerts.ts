@@ -4,7 +4,7 @@ import {
     newAttention,
     type AttentionSnapshot,
     type AttentionState,
-} from '../core/alert-sound.js';
+} from '../core/alert-sound.ts';
 
 // The navbar's alert sound control and the beeps it plays. Works like a video
 // player's volume control: the bell mutes and unmutes, the slider beside it sets

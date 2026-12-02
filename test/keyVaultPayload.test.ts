@@ -9,11 +9,14 @@ import {
     payloadSignature,
     redactMessage,
     type PayloadSource,
-} from '../src/utils/keyVaultPayload';
-import type { PipelineStatusHealth } from '../src/utils/healthVerdicts';
-import type { InputStatusEntry } from '../src/utils/inputStatus';
-import type { OutputHealthEntry } from '../src/utils/outputStatus';
-import type { Output, Pipeline } from '../src/types';
+} from '../src/utils/keyVaultPayload.ts';
+import type { PipelineStatusHealth } from '../src/utils/healthVerdicts.ts';
+import type { InputStatusEntry } from '../src/utils/inputStatus.ts';
+import type { OutputHealthEntry } from '../src/utils/outputStatus.ts';
+import type { Output, Pipeline } from '../src/types.ts';
+import { createRequire } from 'node:module';
+
+const require = createRequire(import.meta.url);
 
 // The JSON fixture is read with require: the test tsconfig has no resolveJsonModule.
 const vectors = require('./fixtures/key-vault-hash-vectors.json') as {

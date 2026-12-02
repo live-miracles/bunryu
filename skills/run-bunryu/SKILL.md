@@ -17,7 +17,7 @@ on demand. [Shared encodes](../../docs/2-usage/2-outputs.md#shared-encodes) are
 real: the shared encode's FFmpeg (it publishes to the `internal` app) runs the
 real `objs/ffmpeg`, and an output that reads one runs the real FFmpeg too, writing
 to `/dev/null`, so reader counts, fan-out through SRS and restarts are genuine. The dashboard is driven with headless Chrome over CDP
-(`scripts/test-stack-cdp.mjs`) because `chromium-cli`/playwright are not installed here.
+(`scripts/test-stack-cdp.ts`) because `chromium-cli`/playwright are not installed here.
 
 ## Prerequisites
 
@@ -139,7 +139,7 @@ Measured in October 2026 for [Sizing](../../docs/1-getting-started/4-sizing.md#t
 2. Publish a real stream to each pipeline: stream-copy one short clip in a loop with
    `objs/ffmpeg -re -stream_loop -1 -i clip.mp4 -c copy -f flv rtmp://127.0.0.1:31935/live/<key>`
    (about 25 MB each), then `start-all` on every pipeline.
-3. Check `/api/health` (all `running`), then use `$H shot` and `scripts/test-stack-cdp.mjs`
+3. Check `/api/health` (all `running`), then use `$H shot` and `scripts/test-stack-cdp.ts`
    for screenshots and page metrics. Taking two publishers down shows how problems
    surface.
 

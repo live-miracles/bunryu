@@ -1,12 +1,12 @@
 import { describe, test } from 'node:test';
 import assert from 'node:assert/strict';
 
-import type { SrtRelayStreamStatus } from '../src/services/srtRelay';
+import type { SrtRelayStreamStatus } from '../src/services/srtRelay.ts';
 import {
     SRT_RECENT_WINDOW_MS,
     createSrtRecentTracker,
     type SrtRecentStats,
-} from '../src/utils/srtRecent';
+} from '../src/utils/srtRecent.ts';
 
 const SECOND = 1000;
 const MINUTE = 60 * SECOND;

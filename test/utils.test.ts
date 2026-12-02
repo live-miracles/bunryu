@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { freshImport } from './helpers/freshImport.ts';
 
 const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), 'bunryu-utils-'));
 const originalCwd = process.cwd();
@@ -37,11 +38,17 @@ const {
     isOutputFfmpegArgs,
     ENCODINGS,
     INPUT_TIMEOUT_US,
-} = require('../src/utils/ffmpeg') as typeof import('../src/utils/ffmpeg');
-const { rtmpPullUrl, srtPullUrl, rtmpPublishUrl, srtPublishUrl } =
-    require('../src/utils/srs') as typeof import('../src/utils/srs');
-const { red, yellow, green, cyan } =
-    require('../src/utils/ansiColor') as typeof import('../src/utils/ansiColor');
+} = await freshImport<typeof import('../src/utils/ffmpeg.ts')>(
+    '../src/utils/ffmpeg.ts',
+    import.meta.url,
+);
+const { rtmpPullUrl, srtPullUrl, rtmpPublishUrl, srtPublishUrl } = await freshImport<
+    typeof import('../src/utils/srs.ts')
+>('../src/utils/srs.ts', import.meta.url);
+const { red, yellow, green, cyan } = await freshImport<typeof import('../src/utils/ansiColor.ts')>(
+    '../src/utils/ansiColor.ts',
+    import.meta.url,
+);
 
 after(() => {
     process.chdir(originalCwd);
@@ -380,16 +387,17 @@ describe('URL builders', () => {
         );
     });
 
-    test('SRT URLs use srs.conf srt_server listen port', () => {
+    test('SRT URLs use srs.conf srt_server listen port', async () => {
         fs.writeFileSync(
             srsConfPath,
             'listen 1935;\nsrs_log_file ./objs/srs.log;\nhttp_api {\n    enabled on;\n    listen 1985;\n}\nsrt_server {\n    enabled on;\n    listen 12080;\n}\n',
             'utf8',
         );
-        delete require.cache[require.resolve('../src/utils/srsConfig')];
-        delete require.cache[require.resolve('../src/utils/srs')];
         const { srtPullUrl: configuredSrtPullUrl, srtPublishUrl: configuredSrtPublishUrl } =
-            require('../src/utils/srs') as typeof import('../src/utils/srs');
+            await freshImport<typeof import('../src/utils/srs.ts')>(
+                '../src/utils/srs.ts',
+                import.meta.url,
+            );
 
         assert.equal(
             configuredSrtPullUrl('mykey'),
@@ -401,16 +409,15 @@ describe('URL builders', () => {
         );
     });
 
-    test('srtPullUrl includes srt_server passphrase from srs.conf', () => {
+    test('srtPullUrl includes srt_server passphrase from srs.conf', async () => {
         fs.writeFileSync(
             srsConfPath,
             'listen 1935;\nsrs_log_file ./objs/srs.log;\nhttp_api {\n    enabled on;\n    listen 1985;\n}\nsrt_server {\n    enabled on;\n    listen 10080;\n    passphrase supersecretpass;\n}\n',
             'utf8',
         );
-        delete require.cache[require.resolve('../src/utils/srsConfig')];
-        delete require.cache[require.resolve('../src/utils/srs')];
-        const { srtPullUrl: configuredSrtPullUrl } =
-            require('../src/utils/srs') as typeof import('../src/utils/srs');
+        const { srtPullUrl: configuredSrtPullUrl } = await freshImport<
+            typeof import('../src/utils/srs.ts')
+        >('../src/utils/srs.ts', import.meta.url);
 
         assert.equal(
             configuredSrtPullUrl('mykey'),
@@ -418,61 +425,62 @@ describe('URL builders', () => {
         );
     });
 
-    function reloadSrs(confText: string) {
+    async function reloadSrs(confText: string) {
         fs.writeFileSync(srsConfPath, confText, 'utf8');
-        delete require.cache[require.resolve('../src/utils/srsConfig')];
-        delete require.cache[require.resolve('../src/utils/srs')];
-        return require('../src/utils/srs') as typeof import('../src/utils/srs');
+        return await freshImport<typeof import('../src/utils/srs.ts')>(
+            '../src/utils/srs.ts',
+            import.meta.url,
+        );
     }
 
-    test('missing http_api block falls back to the default API port (1985)', () => {
+    test('missing http_api block falls back to the default API port (1985)', async () => {
         // readSrsConfigValues() caches per-module-load; apiUrl isn't exposed via
         // src/utils/srs.ts directly, so exercise it through kickSrsClientsByStream's
         // fetch target indirectly is overkill here — assert via rtmp/srt URLs still
         // resolving cleanly when the whole http_api block is absent.
-        const { rtmpPullUrl: pull } = reloadSrs(
+        const { rtmpPullUrl: pull } = await reloadSrs(
             'listen 1935;\nsrt_server {\n    listen 10080;\n}\n',
         );
         assert.equal(pull('k'), 'rtmp://127.0.0.1:1935/live/k');
     });
 
-    test('missing top-level listen directive falls back to the default RTMP port (1935)', () => {
-        const { rtmpPullUrl: pull } = reloadSrs('http_api {\n    listen 1985;\n}\n');
+    test('missing top-level listen directive falls back to the default RTMP port (1935)', async () => {
+        const { rtmpPullUrl: pull } = await reloadSrs('http_api {\n    listen 1985;\n}\n');
         assert.equal(pull('k'), 'rtmp://127.0.0.1:1935/live/k');
     });
 
-    test('missing srt_server block falls back to the default SRT port and no passphrase', () => {
-        const { srtPullUrl: pull } = reloadSrs('listen 1935;\n');
+    test('missing srt_server block falls back to the default SRT port and no passphrase', async () => {
+        const { srtPullUrl: pull } = await reloadSrs('listen 1935;\n');
         assert.equal(
             pull('k'),
             'srt://127.0.0.1:10080?streamid=#!::r=live/k,m=request&latency=200000&transtype=live&timeout=600000000',
         );
     });
 
-    test('an out-of-range port directive falls back to the default rather than being used verbatim', () => {
-        const { rtmpPullUrl: pull } = reloadSrs('listen 99999;\n');
+    test('an out-of-range port directive falls back to the default rather than being used verbatim', async () => {
+        const { rtmpPullUrl: pull } = await reloadSrs('listen 99999;\n');
         assert.equal(pull('k'), 'rtmp://127.0.0.1:1935/live/k');
     });
 
-    test('a non-numeric port directive falls back to the default', () => {
-        const { rtmpPullUrl: pull } = reloadSrs('listen not-a-port;\n');
+    test('a non-numeric port directive falls back to the default', async () => {
+        const { rtmpPullUrl: pull } = await reloadSrs('listen not-a-port;\n');
         assert.equal(pull('k'), 'rtmp://127.0.0.1:1935/live/k');
     });
 
-    test('a directive missing its terminating semicolon is ignored (falls back to default)', () => {
+    test('a directive missing its terminating semicolon is ignored (falls back to default)', async () => {
         // parseDirective's regex requires a trailing ';' — SRS itself would
         // reject this config outright, but our parser must not crash on it.
-        const { rtmpPullUrl: pull } = reloadSrs('listen 1935\n');
+        const { rtmpPullUrl: pull } = await reloadSrs('listen 1935\n');
         assert.equal(pull('k'), 'rtmp://127.0.0.1:1935/live/k');
     });
 
-    test('comments on the same line as a directive are stripped before parsing', () => {
-        const { rtmpPullUrl: pull } = reloadSrs('listen 1935; # rtmp listen port\n');
+    test('comments on the same line as a directive are stripped before parsing', async () => {
+        const { rtmpPullUrl: pull } = await reloadSrs('listen 1935; # rtmp listen port\n');
         assert.equal(pull('k'), 'rtmp://127.0.0.1:1935/live/k');
     });
 
-    test('an empty config file uses every default', () => {
-        const { rtmpPullUrl: pull, srtPullUrl: srtPull } = reloadSrs('');
+    test('an empty config file uses every default', async () => {
+        const { rtmpPullUrl: pull, srtPullUrl: srtPull } = await reloadSrs('');
         assert.equal(pull('k'), 'rtmp://127.0.0.1:1935/live/k');
         assert.equal(
             srtPull('k'),
@@ -480,40 +488,40 @@ describe('URL builders', () => {
         );
     });
 
-    test('ip:port listen entries (loopback-bound http_api) yield the port, not the default', () => {
-        reloadSrs(
+    test('ip:port listen entries (loopback-bound http_api) yield the port, not the default', async () => {
+        await reloadSrs(
             'listen 21935;\nhttp_api {\n    listen 127.0.0.1:31985;\n}\nsrt_server {\n    listen 0.0.0.0:31080;\n}\n',
         );
-        const { readSrsConfigValues } =
-            require('../src/utils/srsConfig') as typeof import('../src/utils/srsConfig');
+        const { readSrsConfigValues } = await freshImport<
+            typeof import('../src/utils/srsConfig.ts')
+        >('../src/utils/srsConfig.ts', import.meta.url);
         const values = readSrsConfigValues();
         assert.equal(values.apiUrl, 'http://127.0.0.1:31985');
         assert.equal(values.rtmpPort, 21935);
         assert.equal(values.srtPort, 31080);
     });
 
-    test('the shipped srs.conf binds the SRS API to loopback and parses to port 1985', () => {
-        reloadSrs(fs.readFileSync(path.join(__dirname, '..', 'srs.conf'), 'utf8'));
-        const { readSrsConfigValues } =
-            require('../src/utils/srsConfig') as typeof import('../src/utils/srsConfig');
+    test('the shipped srs.conf binds the SRS API to loopback and parses to port 1985', async () => {
+        await reloadSrs(fs.readFileSync(path.join(import.meta.dirname, '..', 'srs.conf'), 'utf8'));
+        const { readSrsConfigValues } = await freshImport<
+            typeof import('../src/utils/srsConfig.ts')
+        >('../src/utils/srsConfig.ts', import.meta.url);
         assert.equal(readSrsConfigValues().apiUrl, 'http://127.0.0.1:1985');
         assert.match(
-            fs.readFileSync(path.join(__dirname, '..', 'srs.conf'), 'utf8'),
+            fs.readFileSync(path.join(import.meta.dirname, '..', 'srs.conf'), 'utf8'),
             /listen\s+127\.0\.0\.1:1985;/,
         );
     });
 
-    test('throws a descriptive error when srs.conf does not exist', () => {
+    test('throws a descriptive error when srs.conf does not exist', async () => {
         fs.rmSync(srsConfPath, { force: true });
-        delete require.cache[require.resolve('../src/utils/srsConfig')];
-        delete require.cache[require.resolve('../src/utils/srs')];
-        const { rtmpPullUrl: pull } =
-            require('../src/utils/srs') as typeof import('../src/utils/srs');
+        const { rtmpPullUrl: pull } = await freshImport<typeof import('../src/utils/srs.ts')>(
+            '../src/utils/srs.ts',
+            import.meta.url,
+        );
         assert.throws(() => pull('k'), /Failed to read SRS config/);
         // Restore for any tests that might run after this one in the same file.
         fs.writeFileSync(srsConfPath, 'listen 1935;\n', 'utf8');
-        delete require.cache[require.resolve('../src/utils/srsConfig')];
-        delete require.cache[require.resolve('../src/utils/srs')];
     });
 });
 

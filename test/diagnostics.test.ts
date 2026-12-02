@@ -8,7 +8,7 @@ import {
     createDiagnosticsLogger,
     runLogged,
     type DiagnosticsLogger,
-} from '../src/utils/diagnostics';
+} from '../src/utils/diagnostics.ts';
 
 function sleep(ms: number) {
     return new Promise((resolve) => setTimeout(resolve, ms));

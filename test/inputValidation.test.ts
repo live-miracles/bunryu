@@ -6,8 +6,8 @@ import {
     isCleanUrlText,
     isValidPublicHost,
     MAX_AUDIO_TRACKS,
-} from '../src/utils/inputLimits';
-import { validateOutputUrl, validateAudioEncoding } from '../src/utils/ffmpeg';
+} from '../src/utils/inputLimits.ts';
+import { validateOutputUrl, validateAudioEncoding } from '../src/utils/ffmpeg.ts';
 
 describe('parseWatchUrl', () => {
     test('none is an empty link, and a link is trimmed', () => {

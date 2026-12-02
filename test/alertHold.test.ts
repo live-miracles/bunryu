@@ -1,7 +1,7 @@
 import { describe, test } from 'node:test';
 import assert from 'node:assert/strict';
-import { createAlertHold, SRT_ALERT_HOLD_POLLS } from '../src/utils/alertHold';
-import type { PipelineAlert } from '../src/utils/srtLinkAlerts';
+import { createAlertHold, SRT_ALERT_HOLD_POLLS } from '../src/utils/alertHold.ts';
+import type { PipelineAlert } from '../src/utils/srtLinkAlerts.ts';
 
 const alert = (over: Partial<PipelineAlert> = {}): PipelineAlert => ({
     severity: 'warning',

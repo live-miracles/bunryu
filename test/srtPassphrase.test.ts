@@ -3,6 +3,9 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { createRequire } from 'node:module';
+
+const require = createRequire(import.meta.url);
 
 const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), 'bunryu-srtpassphrase-'));
 const originalCwd = process.cwd();
@@ -30,7 +33,7 @@ const {
     replaceRelayPassphrase,
     writeSrtPassphrase,
     srtPassphrasePending,
-} = require('../src/utils/srtPassphrase') as typeof import('../src/utils/srtPassphrase');
+} = require('../src/utils/srtPassphrase.ts') as typeof import('../src/utils/srtPassphrase.ts');
 
 const SRS_CONF = `listen 1935;
 srt_server {

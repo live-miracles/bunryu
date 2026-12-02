@@ -1928,8 +1928,8 @@ now stops RTMP and plain SRT too, because SRS and the relay require the app.
 Accepted because the files change only between events, when a restart shows the
 error at once, and one rule for the three files is simpler than a fallback that
 hides the fault. The call to read the files has to be the first import of
-`src/index.ts` (`startupGate.ts`): tsx and bundlers hoist imports above other
-statements, and one run found the check running after a module that had already
+`src/index.ts` (`startupGate.ts`): imports run before the importing module's own
+statements, so calls in `index.ts` would come too late, and one run found the check running after a module that had already
 read `bunryu.json` and crashed with exit 1.
 
 **Not adopted:**

@@ -1,4 +1,4 @@
-import { matchesName } from './overview-filter.js';
+import { matchesName } from './overview-filter.ts';
 
 // The Outputs list's filter box, "Problems only" toggle and summary badges. Pure
 // functions, so the DOM-bound render code stays thin.

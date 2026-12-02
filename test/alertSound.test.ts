@@ -7,8 +7,8 @@ import {
     newAttention,
     type AttentionSnapshot,
     type AttentionState,
-} from '../public/ts/core/alert-sound';
-import type { PipelineView } from '../public/ts/types';
+} from '../public/ts/core/alert-sound.ts';
+import type { PipelineView } from '../public/ts/types.ts';
 
 function out(overrides: Record<string, unknown> = {}) {
     return {

@@ -1,16 +1,16 @@
 import { describe, test, type TestContext } from 'node:test';
 import assert from 'node:assert/strict';
 
-import { createDb } from '../src/db/index';
-import { createRenditionReconciler } from '../src/services/renditions';
-import type { DiagnosticsLogger } from '../src/utils/diagnostics';
-import type { Db, Output } from '../src/types';
+import { createDb } from '../src/db/index.ts';
+import { createRenditionReconciler } from '../src/services/renditions.ts';
+import type { DiagnosticsLogger } from '../src/utils/diagnostics.ts';
+import type { Db, Output } from '../src/types.ts';
 import {
     isRenditionOutput,
     encodeRecipe,
     recipeOfRendition,
     renditionUrl,
-} from '../src/utils/renditions';
+} from '../src/utils/renditions.ts';
 
 // The saved row of an output the test expects to exist.
 function savedOutput(db: Db, id: string): Output {
