@@ -23,8 +23,6 @@ _How it works in under a minute: one input, three destinations, then the Overvie
 
 ![Bunryu dashboard: a pipeline with live preview and seven running outputs](.github/assets/pipeline-view.jpg)
 
-_The preview plays Hokusai's The Great Wave (public domain, [The Met Open Access](https://www.metmuseum.org/art/collection/search/45434)) animated for this screenshot. The outputs are simulated._
-
 ## Features
 
 - [Ingest](docs/2-usage/1-publishing.md) over RTMP, SRT and bonded SRT, with stream-key authorization and passphrase-protected SRT.
