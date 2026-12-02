@@ -15,7 +15,8 @@ let id = 0;
 const pending = new Map<number, (reply: CdpReply) => void>();
 ws.onmessage = (m) => {
     const d = JSON.parse(m.data) as CdpReply;
-    pending.get(d.id)?.(d);
+    const resolve = pending.get(d.id);
+    if (typeof resolve === 'function') resolve(d);
 };
 const send = (method: string, params: object = {}) =>
     new Promise<CdpReply>((res) => {
