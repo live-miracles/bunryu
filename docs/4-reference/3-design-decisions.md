@@ -2010,7 +2010,10 @@ still not restarted for a plain reconnect.
   there is no new polling.
 - **Failed probes and the first probe never trigger it**, since neither shows a change.
 - **The cooldown bounds it**, so an encoder that alternates formats does not cause a
-  restart storm; the skipped change is still reported.
+  restart storm. A change inside the cooldown restarts the outputs when it ends, rather
+  than being skipped: an encoder that reconnected twice within a minute (to a new format
+  and back) otherwise left the outputs restarted for the first change on its stale
+  header until something else restarted them.
 
 **Not adopted:** restarting on a frame-rate or bitrate change (copy outputs carry both);
 restarting every output on every new publisher (the rejected approach above); a

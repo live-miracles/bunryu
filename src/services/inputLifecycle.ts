@@ -24,7 +24,8 @@ import type { ProbeScheduler } from './probeScheduler.ts';
 
 // An encoder that reconnects with other video or audio codec parameters (see inputFormatOf)
 // leaves the running outputs with stale headers, so they are restarted. At most one such restart per
-// pipeline per window, so an encoder that alternates formats cannot start a storm.
+// pipeline per window, so an encoder that alternates formats cannot start a storm; a change inside
+// the window is held back and restarts the outputs when the window is over.
 const INPUT_FORMAT_RESTART_COOLDOWN_MS = 60 * 1000;
 // An input that disconnects this many times within the window is flapping (a bad
 // uplink or a crashing encoder), which one "Input disconnected" line per drop in
@@ -121,6 +122,11 @@ export function createInputLifecycle({
     // reconnects so a different one on the next publisher is noticed.
     const formats = pipelineMaps.map<string>();
     const lastFormatRestartAt = pipelineMaps.map<number>();
+    // A format change the cooldown held back: why, and the start of the publisher that
+    // brought it (outputs started since then already read it). The first poll after the
+    // cooldown restarts the outputs; an input that disconnects drops it, since going live
+    // again restarts every output.
+    const heldFormatRestart = pipelineMaps.map<{ why: string; startedBeforeMs: number }>();
     // When each pipeline's input disconnected, within INPUT_FLAP_WINDOW_MS.
     const disconnectsAt = pipelineMaps.map<number[]>();
     // Per-pipeline RTMP video-frame counter samples, one per poll, covering
@@ -221,6 +227,28 @@ export function createInputLifecycle({
                         probes.suspect(id, pipeline.streamKey, nowProtocol);
                     }
                 }
+                const held = heldFormatRestart.get(id);
+                const sinceLastRestartMs = Date.now() - (lastFormatRestartAt.get(id) ?? -Infinity);
+                if (held && sinceLastRestartMs >= INPUT_FORMAT_RESTART_COOLDOWN_MS) {
+                    heldFormatRestart.delete(id);
+                    lastFormatRestartAt.set(id, Date.now());
+                    const restarted = outputService.restartRunningOutputs(
+                        id,
+                        held.why,
+                        held.startedBeforeMs,
+                    );
+                    diagnostics?.event('input-format-deferred-restart', {
+                        pipelineId: id,
+                        why: held.why,
+                        outputsRestarted: restarted,
+                    });
+                    appendPipelineLogSafe(
+                        db,
+                        id,
+                        'format_changed',
+                        `The input format change held back by the cooldown is applied; restarting ${restarted} running ${restarted === 1 ? 'output' : 'outputs'}`,
+                    );
+                }
             } else if (!nowConnected) {
                 inputState.clearPipeline(id);
             }
@@ -251,6 +279,7 @@ export function createInputLifecycle({
                 publisherCid.delete(id);
                 inputState.clearPipeline(id);
                 liveStartMs.delete(id);
+                heldFormatRestart.delete(id);
                 probes.clear(id);
                 appendPipelineLogSafe(
                     db,
@@ -352,7 +381,10 @@ export function createInputLifecycle({
             const suppressed = sinceLastRestartMs < INPUT_FORMAT_RESTART_COOLDOWN_MS;
             const why = `input format changed from ${previous} to ${format}`;
             let restarted = 0;
-            if (!suppressed && publisherStartedAt > 0) {
+            if (suppressed && publisherStartedAt > 0) {
+                heldFormatRestart.set(pipelineId, { why, startedBeforeMs: publisherStartedAt });
+            } else if (publisherStartedAt > 0) {
+                heldFormatRestart.delete(pipelineId);
                 lastFormatRestartAt.set(pipelineId, now);
                 restarted = outputService.restartRunningOutputs(
                     pipelineId,
@@ -373,7 +405,7 @@ export function createInputLifecycle({
                 pipelineId,
                 'format_changed',
                 suppressed
-                    ? `Input format changed from ${previous} to ${format}; outputs not restarted (another format restart less than ${INPUT_FORMAT_RESTART_COOLDOWN_MS / 1000} s ago)`
+                    ? `Input format changed from ${previous} to ${format}; outputs restart when the ${INPUT_FORMAT_RESTART_COOLDOWN_MS / 1000} s since the last format restart are over`
                     : `Input format changed from ${previous} to ${format}; restarting ${restarted} running ${restarted === 1 ? 'output' : 'outputs'}`,
             );
         },

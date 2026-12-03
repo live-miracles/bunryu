@@ -521,10 +521,15 @@ the new publisher is compared with the last successful one for that pipeline.
   alert covers the first), nor do track tags and PIDs, nor the scan type, which only the
   [interlaced warning](#interlaced-input) reports (ffprobe reads it from SEI data that
   can be absent from one probe and present in the next, which would restart for nothing).
-- At most one such restart per pipeline per minute, so an encoder that alternates
-  formats cannot start a restart storm; a change inside that window is only reported.
-- Each restart is an `input-format-changed` diagnostics event (outputs restarted,
-  `suppressed`), a line in the pipeline log, and a "Restarted: input format changed
+- Every new publisher is probed, however often the encoder reconnects. At most one such
+  restart per pipeline per minute, so an encoder that alternates formats cannot start a
+  restart storm. A change inside that minute is held back, not dropped: when the minute
+  is over, the outputs that started before its publisher are restarted, so they never stay
+  on a stale header. An input that disconnects meanwhile drops it, since going live again
+  restarts every output.
+- Each change is an `input-format-changed` diagnostics event (outputs restarted,
+  `suppressed`), and a held-back restart an `input-format-deferred-restart` event when it
+  runs; each is a line in the pipeline log, and a "Restarted: input format changed
   from … to …" record in each output's History (a deliberate stop, not a crash).
 
 Restarting outputs automatically whenever the input restarts is **not implemented**

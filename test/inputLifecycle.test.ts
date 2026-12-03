@@ -466,22 +466,60 @@ describe('input lifecycle: format changes', () => {
         assert.deepEqual(formatRestarts, []);
     });
 
-    test('a second change within a minute is logged but restarts nothing', (t) => {
-        const { lifecycle, observe, formatRestarts, logs, tick } = setup(t);
+    test('a second change within a minute restarts the outputs once the minute is over', (t) => {
+        const { lifecycle, observe, formatRestarts, logs, events, tick } = setup(t);
+        const publisher = (cid: string) => stream({ publish: { active: true, cid } });
+        observe(publisher('cid-1'));
+        lifecycle.noteProbe(1, probeResult(1920));
+        tick(10 * SEC);
+        observe(publisher('cid-2'));
+        lifecycle.noteProbe(1, probeResult(1280));
+        assert.equal(formatRestarts.length, 1);
+
+        // The encoder reconnects again, back on the first format, 20 s after the restart:
+        // the outputs it restarted now carry the 1280 header.
+        tick(20 * SEC);
+        observe(publisher('cid-3'));
+        lifecycle.noteProbe(1, probeResult(1920));
+        assert.equal(formatRestarts.length, 1);
+        assert.match(
+            logs.at(-1)?.message ?? '',
+            /outputs restart when the 60 s since the last format restart are over$/,
+        );
+        tick(20 * SEC);
+        observe(publisher('cid-3'));
+        assert.equal(formatRestarts.length, 1);
+
+        tick(25 * SEC);
+        observe(publisher('cid-3'));
+        assert.equal(formatRestarts.length, 2);
+        const deferred = (formatRestarts as FormatRestart[])[1];
+        assert.equal(deferred.since, START + 30 * SEC);
+        assert.match(deferred.why, /to h264 High 4\.0 1920x1080/);
+        assert.equal(logs.at(-1)?.event, 'format_changed');
+        assert.match(logs.at(-1)?.message ?? '', /restarting 3 running outputs$/);
+        assert.equal(
+            events.find((e) => e.event === 'input-format-deferred-restart')?.outputsRestarted,
+            3,
+        );
+
+        tick(70 * SEC);
+        observe(publisher('cid-3'));
+        assert.equal(formatRestarts.length, 2);
+    });
+
+    test('a held-back format restart is dropped when the input disconnects', (t) => {
+        const { lifecycle, observe, formatRestarts, tick } = setup(t);
         observe(stream());
         lifecycle.noteProbe(1, probeResult(1920));
         lifecycle.noteProbe(1, probeResult(1280));
         tick(30 * SEC);
         lifecycle.noteProbe(1, probeResult(1920));
+        // Going live again restarts every output (restartPipelineOutputs).
+        observe(undefined);
+        tick(40 * SEC);
+        observe(stream());
         assert.equal(formatRestarts.length, 1);
-        assert.match(
-            logs.at(-1)?.message ?? '',
-            /outputs not restarted \(another format restart less than 60 s ago\)$/,
-        );
-
-        tick(31 * SEC);
-        lifecycle.noteProbe(1, probeResult(1280));
-        assert.equal(formatRestarts.length, 2);
     });
 
     test('a change with no known publisher start restarts nothing', (t) => {
