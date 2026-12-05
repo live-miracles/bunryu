@@ -1884,8 +1884,10 @@ describe('createHealthService diagnostics and bonded-leg alerts', () => {
             const idle = await post(ctx.app, '/api/pipelines/2/reprobe');
             assert.equal(idle.status, 409);
             assert.match(idle.body.error, /not connected/);
-            const junk = await post(ctx.app, '/api/pipelines/abc/reprobe');
-            assert.equal(junk.status, 404);
+            for (const id of ['abc', '1.5', '-1']) {
+                const junk = await post(ctx.app, `/api/pipelines/${id}/reprobe`);
+                assert.equal(junk.status, 400, id);
+            }
             assert.equal(ctx.probeCalls.length, 1, 'none of them started an ffprobe');
             ctx.shutdown();
         });
@@ -1993,6 +1995,10 @@ describe('createHealthService diagnostics and bonded-leg alerts', () => {
             history.legs.map((leg: { ip: string }) => leg.ip),
             ['198.51.100.20'],
         );
+        const junk = await dispatch(app, 'GET', '/api/health/pipelines/abc/legs/history');
+        assert.equal(junk.status, 400);
+        const unknown = await dispatch(app, 'GET', '/api/health/pipelines/9/legs/history');
+        assert.equal(unknown.status, 404);
 
         service.shutdown();
     });

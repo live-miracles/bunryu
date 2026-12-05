@@ -47,6 +47,7 @@ import { createInputLifecycle, type PollStaggers } from './inputLifecycle.ts';
 import { pipelineDiagnosticsOf } from './healthDiagnostics.ts';
 import { createAlertHold, type AlertHold } from '../utils/alertHold.ts';
 import { createAlertEpisodes } from '../utils/alertEpisodes.ts';
+import { parseId } from '../utils/parseId.ts';
 import { createPipelineMaps } from '../utils/pipelineMaps.ts';
 import { createLogThrottle } from '../utils/logThrottle.ts';
 import { appendPipelineLogSafe, writePipelineLog } from '../utils/pipelineLog.ts';
@@ -844,7 +845,11 @@ export function createHealthService(
             res.json({ ...snapshot, verdicts: currentVerdicts() });
         });
         app.post('/api/pipelines/:pipelineId/reprobe', (req, res) => {
-            const pipelineId = Number(req.params.pipelineId);
+            const pipelineId = parseId(req.params.pipelineId);
+            if (pipelineId === null) {
+                res.status(400).json({ error: 'invalid pipelineId' });
+                return;
+            }
             const pipeline = db.listPipelines().find((p) => p.id === pipelineId);
             if (!pipeline) {
                 res.status(404).json({ error: 'Pipeline not found' });
@@ -863,11 +868,12 @@ export function createHealthService(
             res.json({ ok: true });
         });
         app.get('/api/health/pipelines/:pipelineId/legs/history', (req, res) => {
-            const pipelineId = Number(req.params.pipelineId);
-            if (
-                !Number.isInteger(pipelineId) ||
-                !db.listPipelines().some((p) => p.id === pipelineId)
-            ) {
+            const pipelineId = parseId(req.params.pipelineId);
+            if (pipelineId === null) {
+                res.status(400).json({ error: 'invalid pipelineId' });
+                return;
+            }
+            if (!db.listPipelines().some((p) => p.id === pipelineId)) {
                 res.status(404).json({ error: 'Pipeline not found' });
                 return;
             }
