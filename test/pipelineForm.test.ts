@@ -202,7 +202,7 @@ describe('the Add Pipeline form', () => {
         const { state } =
             require('../public/ts/core/state.ts') as typeof import('../public/ts/core/state.ts');
         state.pipelines = [
-            { id: '7', name: 'Hall', streamKeyId: 11, groupId: null, outs: [] },
+            { id: '7', name: 'Hall', streamKeyId: 11, groupId: null, outs: [], renditions: [] },
         ] as unknown as typeof state.pipelines;
         editor().openEditPipeline('7');
         assert.equal(elements['pipe-modal-title'].textContent, 'Edit Pipeline');
