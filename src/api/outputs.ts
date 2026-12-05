@@ -1,11 +1,16 @@
 import type { Express } from 'express';
 import { validateOutputUrl, validateAudioEncoding, isKnownEncoding } from '../utils/ffmpeg.ts';
-import type { Db, Output } from '../types.ts';
+import type { Db } from '../types.ts';
 import type { OutputService } from '../services/outputs.ts';
-import { wantRunning, wantStopped } from '../services/outputDesiredState.ts';
+import {
+    isOutputInUse,
+    pipelineBusyReason,
+    wantRunning,
+    wantStopped,
+} from '../services/outputDesiredState.ts';
 import { cyan } from '../utils/ansiColor.ts';
 import { checkOutputDestination, isInternalAppDestination } from '../utils/destination.ts';
-import { isRenditionOutput, splitOutputs } from '../utils/renditions.ts';
+import { isRenditionOutput } from '../utils/renditions.ts';
 import { parseName, parseWatchUrl } from '../utils/inputLimits.ts';
 import { parseId } from '../utils/parseId.ts';
 
@@ -76,11 +81,6 @@ async function parseOutputConfig(body: unknown): Promise<ParsedOutputConfig> {
 }
 
 export function registerOutputApi(app: Express, db: Db, outputService: OutputService): void {
-    // Wanted running, or still running: either way its settings are in use by an FFmpeg
-    // that a stop has not finished with yet.
-    const isInUse = (output: Output): boolean =>
-        output.desiredState !== 'stopped' || outputService.getStats(output.id).status === 'running';
-
     app.post('/api/pipelines/:pipelineId/outputs', async (req, res) => {
         const pipelineId = parseId(req.params.pipelineId);
         if (pipelineId === null) return res.status(400).json({ error: 'invalid pipelineId' });
@@ -189,7 +189,7 @@ export function registerOutputApi(app: Express, db: Db, outputService: OutputSer
         // with, so only its name and watch link (display-only, ffmpeg never reads
         // them) may change: a body with any other setting is refused, even a client
         // holding stale config that sends the old values.
-        if (isInUse(output)) {
+        if (isOutputInUse(output, outputService)) {
             const body = (req.body ?? {}) as Record<string, unknown>;
             if (Object.keys(body).some((key) => key !== 'name' && key !== 'watchUrl')) {
                 return res
@@ -244,19 +244,15 @@ export function registerOutputApi(app: Express, db: Db, outputService: OutputSer
         if (!db.getPipeline(pipelineId))
             return res.status(404).json({ error: 'Pipeline not found' });
 
-        const { outputs, sharedEncodes } = splitOutputs(db.listOutputsForPipeline(pipelineId));
-        // Shared encodes do not block this: they follow their outputs and idle-stop
-        // only after a grace period, so one may still be winding down right after
-        // the user stopped everything. They are stopped and removed with the rest.
-        for (const o of outputs) {
-            if (isInUse(o)) {
-                return res.status(409).json({
-                    error: `Output "${o.name}" is still running. Stop all outputs before clearing.`,
-                });
-            }
-        }
+        const busy = pipelineBusyReason(
+            db,
+            outputService,
+            pipelineId,
+            'Stop all outputs before clearing them',
+        );
+        if (busy) return res.status(409).json({ error: busy });
 
-        for (const r of sharedEncodes) await outputService.retire(r.id);
+        for (const o of db.listOutputsForPipeline(pipelineId)) await outputService.retire(o.id);
         db.deleteOutputsForPipeline(pipelineId);
         return res.json({ ok: true });
     });

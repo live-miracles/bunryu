@@ -3,6 +3,7 @@ import { isValidPublicHost, parseName } from '../utils/inputLimits.ts';
 import type { Db } from '../types.ts';
 import type { InputState } from '../services/inputState.ts';
 import type { OutputService } from '../services/outputs.ts';
+import { isOutputInUse } from '../services/outputDesiredState.ts';
 import type { DiagnosticsLogger } from '../utils/diagnostics.ts';
 import { generateSrtPassphrase, writeSrtPassphrase } from '../utils/srtPassphrase.ts';
 import {
@@ -180,7 +181,7 @@ export function registerSettingsApi(
         const liveInputs = db.listPipelines().filter((p) => inputState.isLive(p.id)).length;
         const activeOutputs = db
             .listOutputs()
-            .filter((o) => outputService.getStats(o.id).status !== 'stopped').length;
+            .filter((o) => isOutputInUse(o, outputService)).length;
         if (liveInputs > 0 || activeOutputs > 0) {
             return res.status(409).json({
                 error:

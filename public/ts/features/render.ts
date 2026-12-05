@@ -84,7 +84,7 @@ import {
     noMatchingOutputsText,
     outputSummaryHtml,
 } from '../core/outputs-filter.ts';
-import { srtPassphraseResetBlock } from '../core/pipeline.ts';
+import { pipelineBusyHint, srtPassphraseResetBlock } from '../core/pipeline.ts';
 import { pipelineSections } from '../core/pipeline-sections.ts';
 import { countLabel, searchBoxHtml } from '../core/overview-filter.ts';
 import { whilePending, type PendingOutputs } from '../core/pending-outputs.ts';
@@ -490,13 +490,13 @@ function renderPipelineList(): void {
 
         // History, edit and delete show while the row is hovered or has keyboard focus (like
         // a group's); a touch screen has no hover and is for looking, so it never shows them.
-        // Delete is greyed out while an output runs, as the pipeline panel's button was.
-        const hasActiveOutputs = p.outs.some((o) => o.desiredState !== 'stopped');
+        // Delete is greyed out while an output or shared encode runs, as the server refuses it.
+        const busy = pipelineBusyHint(p, 'Stop all outputs before deleting');
         const name = escapeHtml(p.name);
         const tools = `<div class="hidden shrink-0 items-center gap-0.5 ml-auto -my-1 group-hover/pipe:flex group-focus-within/pipe:flex [@media(hover:none)]:!hidden">
                     <button class="btn btn-xs btn-square btn-ghost js-pipeline-history" title="Pipeline history" aria-label="History of pipeline ${name}">${ICON_HISTORY}</button>
                     <button class="btn btn-xs btn-square btn-ghost js-edit-pipeline" title="Edit pipeline" aria-label="Edit pipeline ${name}">${ICON_PENCIL}</button>
-                    <button class="btn btn-xs btn-square btn-ghost text-error js-delete-pipeline ${hasActiveOutputs ? 'btn-disabled opacity-40' : ''}" title="${hasActiveOutputs ? 'Stop all outputs before deleting' : 'Delete pipeline'}" aria-label="Delete pipeline ${name}">${ICON_TRASH}</button>
+                    <button class="btn btn-xs btn-square btn-ghost text-error js-delete-pipeline ${busy ? 'btn-disabled opacity-40' : ''}" title="${busy ? escapeHtml(busy) : 'Delete pipeline'}" aria-label="Delete pipeline ${name}">${ICON_TRASH}</button>
                 </div>`;
 
         // The whole row drags; the buttons and the name inside it still click.

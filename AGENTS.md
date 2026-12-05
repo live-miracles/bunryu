@@ -219,7 +219,9 @@ only for a new module.
 - `src/services/outputDesiredState.ts` - the one place a person, the destination policy or the
   shared-encode reconciler changes what an output should be doing: `wantRunning` (desired-running,
   then start, back to desired-stopped if the start throws) and `wantStopped` (desired-stopped, then
-  stop). `retire()` is the third, for an output about to be deleted.
+  stop). `retire()` is the third, for an output about to be deleted. It also has the one "in use"
+  rule (`isOutputInUse`, `pipelineBusyReason`) behind every route that refuses a change while an
+  output, shared encodes included, is wanted running or its process has not finished.
 - `src/services/renditions.ts` - the shared-encode reconciler (1 s tick): creates
   and removes the rendition output rows, starts them with their first running
   output and idle-stops them after 15 s. `src/utils/renditions.ts` has the recipe

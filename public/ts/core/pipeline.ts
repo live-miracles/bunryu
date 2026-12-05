@@ -217,6 +217,18 @@ export function parsePipelines(
     });
 }
 
+// Why the pipeline cannot be deleted or change its key right now, or null when it can: the
+// server's rule (`pipelineBusyReason`) from the polled config, which only knows what each
+// output is wanted to do. A shared encode stops 15 s after its last output, so it keeps the
+// button disabled for that long after Stop all.
+export function pipelineBusyHint(pipeline: PipelineView, stopFirst: string): string | null {
+    if (pipeline.outs.some((o) => o.desiredState !== 'stopped')) return stopFirst;
+    if (pipeline.renditions.some((r) => r.desiredState !== 'stopped')) {
+        return 'A shared encode is still stopping (it stops 15 s after its last output)';
+    }
+    return null;
+}
+
 // Why the SRT passphrase cannot be reset right now, or null when it can. Mirrors the
 // server's refusal (an input live, an output not stopped) from the polled health, which
 // can be a few seconds old: the server's check stays the one that counts.

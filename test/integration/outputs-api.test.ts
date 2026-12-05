@@ -621,7 +621,7 @@ describe('Outputs API integration', () => {
             assert.equal(got.body[0].message, 'boom');
         });
 
-        test('clear-all needs only the user outputs stopped, and removes renditions too', async () => {
+        test('clear-all waits for a shared encode to stop, then retires and removes every row', async () => {
             const harness = createHarness();
             const p = harness.db.createPipeline();
             const user = harness.db.createOutput({
@@ -633,13 +633,18 @@ describe('Outputs API integration', () => {
             harness.db.setOutputDesiredState(r.id, 'running');
             await harness.outputService.start(r.id);
 
+            const refused = await harness.request('DELETE', `/api/pipelines/${p.id}/outputs`);
+            assert.equal(refused.status, 409);
+            assert.match(refused.body.error, /shared encode is still stopping/);
+            assert.equal(harness.db.listOutputsForPipeline(p.id).length, 2);
+
+            harness.db.setOutputDesiredState(r.id, 'stopped');
+            harness.outputService.stop(r.id);
             const res = await harness.request('DELETE', `/api/pipelines/${p.id}/outputs`);
 
             assert.equal(res.status, 200);
-            assert.deepEqual(harness.outputService.retired, [r.id]);
+            assert.deepEqual(new Set(harness.outputService.retired), new Set([user.id, r.id]));
             assert.equal(harness.db.listOutputsForPipeline(p.id).length, 0);
-            assert.equal(harness.outputService.getStats(r.id).status, 'stopped');
-            assert.ok(user);
         });
 
         test('clear-all still refuses while a user output runs', async () => {

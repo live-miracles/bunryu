@@ -20,20 +20,15 @@ function makeFakePreviewService() {
 }
 
 function makeFakeOutputService() {
-    const stoppedAndWaited: string[] = [];
     const retired: string[] = [];
     // Outputs whose FFmpeg has not exited yet, though the operator stopped them.
     const stillRunning = new Set<string>();
     return {
-        stoppedAndWaited,
         retired,
         stillRunning,
         getStats: (outputId: string) => ({
             status: stillRunning.has(outputId) ? 'running' : 'stopped',
         }),
-        async stopAndWait(outputId: string) {
-            stoppedAndWaited.push(outputId);
-        },
         async retire(outputId: string) {
             retired.push(outputId);
         },
@@ -321,11 +316,11 @@ describe('Pipelines API integration', () => {
             assert.deepEqual(harness.previewService.stopped, []);
         });
 
-        test('a shared encode still winding down does not block a key change; it is set stopped and stopped first', async () => {
+        test('a shared encode not yet stopped refuses a key change with its own reason, and the change goes through once it is', async () => {
             const harness = createHarness();
             const p1 = harness.db.createPipeline();
             const p2 = harness.db.createPipeline();
-            const user = harness.db.createOutput({ pipelineId: p1.id, name: 'U', url: 'rtmp://u' });
+            harness.db.createOutput({ pipelineId: p1.id, name: 'U', url: 'rtmp://u' });
             const r = harness.db.createOutput({
                 pipelineId: p1.id,
                 name: 'Shared encode 720p · track 0',
@@ -334,46 +329,48 @@ describe('Pipelines API integration', () => {
                 audioEncoding: '0',
             });
             harness.db.setOutputDesiredState(r.id, 'running');
-            const desiredAtKill: Record<string, string | undefined> = {};
-            const realStopAndWait = harness.outputService.stopAndWait;
-            harness.outputService.stopAndWait = async (id: string) => {
-                desiredAtKill[id] = harness.db.getOutput(id)?.desiredState;
-                return realStopAndWait.call(harness.outputService, id);
-            };
+            const change = () =>
+                harness.request('POST', `/api/pipelines/${p1.id}`, {
+                    name: p1.name,
+                    streamKeyId: p2.streamKeyId,
+                });
 
-            const res = await harness.request('POST', `/api/pipelines/${p1.id}`, {
-                name: p1.name,
-                streamKeyId: p2.streamKeyId,
-            });
+            const refused = await change();
+            assert.equal(refused.status, 409);
+            assert.match(refused.body.error, /shared encode is still stopping/);
+            assert.equal(harness.db.getOutput(r.id)?.desiredState, 'running');
+            assert.deepEqual(harness.previewService.stopped, []);
 
+            // The reconciler idle-stops it; its FFmpeg exits a moment later.
+            harness.db.setOutputDesiredState(r.id, 'stopped');
+            harness.outputService.stillRunning.add(r.id);
+            assert.equal((await change()).status, 409);
+            harness.outputService.stillRunning.delete(r.id);
+
+            const res = await change();
             assert.equal(res.status, 200);
             assert.equal(res.body.streamKeyId, p2.streamKeyId);
-            // It pulled the old key: stopped (not respawned by its close handler) so
-            // the next one starts on the new key. User outputs are not touched.
-            assert.equal(desiredAtKill[r.id], 'stopped');
-            assert.equal(user.id in desiredAtKill, false);
             assert.deepEqual(harness.previewService.stopped, [p1.id]);
         });
 
-        test('an output the operator stopped does not block a key change while its process is still winding down', async () => {
-            // Only intent counts here: a stopped output is not restarted by its close
-            // handler, and nothing it still holds can break by the key changing.
+        test('an output the operator stopped blocks a key change until its process has exited', async () => {
             const harness = createHarness();
             const p1 = harness.db.createPipeline();
             const p2 = harness.db.createPipeline();
             const o = harness.db.createOutput({ pipelineId: p1.id, name: 'U', url: 'rtmp://u' });
-            harness.db.setOutputDesiredState(o.id, 'stopped');
             harness.outputService.stillRunning.add(o.id);
+            const change = () =>
+                harness.request('POST', `/api/pipelines/${p1.id}`, {
+                    name: p1.name,
+                    streamKeyId: p2.streamKeyId,
+                });
 
-            const res = await harness.request('POST', `/api/pipelines/${p1.id}`, {
-                name: p1.name,
-                streamKeyId: p2.streamKeyId,
-            });
+            const refused = await change();
+            assert.equal(refused.status, 409);
+            assert.equal(refused.body.error, 'Stop all outputs before changing the stream key');
 
-            assert.equal(res.status, 200);
-            assert.equal(res.body.streamKeyId, p2.streamKeyId);
-            assert.equal(harness.db.getOutput(o.id)?.desiredState, 'stopped');
-            assert.deepEqual(harness.outputService.stoppedAndWaited, []);
+            harness.outputService.stillRunning.delete(o.id);
+            assert.equal((await change()).status, 200);
         });
 
         test('a rendition-only change of key still refuses while a user output runs, touching no encode', async () => {
@@ -397,7 +394,7 @@ describe('Pipelines API integration', () => {
             });
 
             assert.equal(res.status, 409);
-            assert.deepEqual(harness.outputService.stoppedAndWaited, []);
+            assert.equal(res.body.error, 'Stop all outputs before changing the stream key');
             assert.equal(harness.db.getOutput(r.id)?.desiredState, 'running');
         });
 
@@ -515,10 +512,10 @@ describe('Pipelines API integration', () => {
             assert.deepEqual(harness.outputService.retired, []);
         });
 
-        test('a shared encode still winding down does not block deleting; every output is retired', async () => {
+        test('a shared encode not yet stopped refuses the delete with its own reason, retiring nothing', async () => {
             const harness = createHarness();
             const p = harness.db.createPipeline();
-            const user = harness.db.createOutput({ pipelineId: p.id, name: 'U', url: 'rtmp://u' });
+            harness.db.createOutput({ pipelineId: p.id, name: 'U', url: 'rtmp://u' });
             const r = harness.db.createOutput({
                 pipelineId: p.id,
                 name: 'Shared encode 720p · track 0',
@@ -530,20 +527,24 @@ describe('Pipelines API integration', () => {
 
             const res = await harness.request('DELETE', `/api/pipelines/${p.id}`);
 
-            assert.equal(res.status, 200);
-            assert.equal(harness.db.getPipeline(p.id), undefined);
-            assert.deepEqual(new Set(harness.outputService.retired), new Set([r.id, user.id]));
+            assert.equal(res.status, 409);
+            assert.match(res.body.error, /shared encode is still stopping/);
+            assert.ok(harness.db.getPipeline(p.id));
+            assert.deepEqual(harness.outputService.retired, []);
         });
 
-        test('an output the operator stopped but whose process is still winding down is retired, so it is awaited before the row goes', async () => {
+        test('an output the operator stopped blocks the delete until its process has exited', async () => {
             const harness = createHarness();
             const p = harness.db.createPipeline();
             const o = harness.db.createOutput({ pipelineId: p.id, name: 'U', url: 'rtmp://u' });
-            harness.db.setOutputDesiredState(o.id, 'stopped');
             harness.outputService.stillRunning.add(o.id);
 
-            const res = await harness.request('DELETE', `/api/pipelines/${p.id}`);
+            const refused = await harness.request('DELETE', `/api/pipelines/${p.id}`);
+            assert.equal(refused.status, 409);
+            assert.deepEqual(harness.outputService.retired, []);
 
+            harness.outputService.stillRunning.delete(o.id);
+            const res = await harness.request('DELETE', `/api/pipelines/${p.id}`);
             assert.equal(res.status, 200);
             assert.deepEqual(harness.outputService.retired, [o.id]);
             assert.equal(harness.db.getPipeline(p.id), undefined);
@@ -634,6 +635,24 @@ describe('Pipelines API integration', () => {
             for (const p of pipelines) assert.ok(harness.db.getPipeline(p.id));
             assert.deepEqual(harness.outputService.retired, []);
             assert.deepEqual(harness.previewService.stopped, []);
+
+            // With only a shared encode left to stop, the answer says so instead.
+            harness.db.setOutputDesiredState(outputs[1].id, 'stopped');
+            const r = harness.db.createOutput({
+                pipelineId: pipelines[0].id,
+                name: 'Shared encode 720p · track 0',
+                url: 'rtmp://127.0.0.1:21935/internal/r1_720p_a0',
+                videoEncoding: '720p',
+                audioEncoding: '0',
+            });
+            harness.db.setOutputDesiredState(r.id, 'running');
+            const waiting = await harness.request(
+                'DELETE',
+                `/api/settings/pipeline-groups/${group.id}`,
+            );
+            assert.equal(waiting.status, 409);
+            assert.match(waiting.body.error, /shared encode is still stopping/);
+            assert.deepEqual(harness.outputService.retired, []);
         });
 
         test('deletes an empty group', async () => {

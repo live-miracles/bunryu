@@ -6,7 +6,7 @@ Stopping an output that is about to be deleted has an order that is easy to get 
 
 The same order for an output that stays (a person's Start or Stop, the destination policy, the shared-encode reconciler) lives in `services/outputDesiredState.ts`: `wantRunning` and `wantStopped` write the desired state, then call the process, and no caller writes the pair by hand.
 
-The one place that stops without retiring is a stream-key change. It keeps the shared-encode rows, which the reconciler starts again on the new key, so it stops them (desired state first, then `stopAndWait`) and deletes nothing.
+A stream-key change used to be the one place that stopped shared encodes without retiring them, writing the desired state by hand. It now stops nothing: the change, like a delete, is refused while any output of the pipeline is in use, shared encodes included (`isOutputInUse` in `outputDesiredState.ts`, the one rule for every such check), at the cost of a 15 s wait after Stop all for a shared encode to stop.
 
 Considered: forgetting the per-output bookkeeping (run counters, last exit stderr, burst history) in `retire()` too. It would save a few bytes per output id ever created, and it would reuse run ids such as `out#1`, which breaks the one-grep-per-run guarantee in the diagnostics. So the maps are kept on purpose.
 

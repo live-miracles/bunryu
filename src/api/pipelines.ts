@@ -7,6 +7,7 @@ import type { SrtRelayService } from '../services/srtRelay.ts';
 import { splitOutputs } from '../utils/renditions.ts';
 import { createRestreamLoopChecker } from '../utils/restreamLoop.ts';
 import { parseId } from '../utils/parseId.ts';
+import { pipelineBusyReason } from '../services/outputDesiredState.ts';
 
 export function registerPipelineApi(
     app: Express,
@@ -103,15 +104,16 @@ export function registerPipelineApi(
         const keyChanged = streamKeyId !== undefined && streamKeyId !== existing.streamKeyId;
 
         if (keyChanged) {
-            const { outputs, sharedEncodes } = splitOutputs(db.listOutputsForPipeline(id));
-            // Shared encodes idle-stop 15 s after the last output stops, so one may
-            // still be desired-running right after the user stopped everything; only
-            // the user's own outputs block the change.
-            if (outputs.some((o) => o.desiredState !== 'stopped')) {
-                return res
-                    .status(409)
-                    .json({ error: 'Stop all outputs before changing the stream key' });
-            }
+            // Every output and shared encode pulls the input by its key: with none in use,
+            // the next start of each reads the new key.
+            const busy = pipelineBusyReason(
+                db,
+                outputService,
+                id,
+                'Stop all outputs before changing the stream key',
+            );
+            if (busy) return res.status(409).json({ error: busy });
+            const { outputs } = splitOutputs(db.listOutputsForPipeline(id));
             // The pipeline's outputs were checked against the key it had. On the new key
             // one of them may publish into a pipeline that leads back to it.
             const newKey = db.listStreamKeys().find((k) => k.id === streamKeyId)?.key;
@@ -125,13 +127,6 @@ export function registerPipelineApi(
                         error: `Output "${o.name}" would loop back into this pipeline on that stream key: ${loop}`,
                     });
                 }
-            }
-            // A shared encode pulls the input by its key. Stop the ones still running
-            // (desired-stopped first, see the pipeline delete below) so the next one
-            // starts on the new key instead of holding the old pull.
-            for (const r of sharedEncodes) {
-                if (r.desiredState === 'running') db.setOutputDesiredState(r.id, 'stopped');
-                await outputService.stopAndWait(r.id);
             }
             // The preview pulls a fixed stream key and has no retry loop, so a
             // key reassignment would leave it pinned to the old key. Stop it;
@@ -148,20 +143,17 @@ export function registerPipelineApi(
         }
     });
 
-    // Shared encodes follow their outputs and idle-stop 15 s after the last one
-    // stops, so one may still be desired-running right after the user stopped
-    // everything; only the user's own outputs block a delete.
-    const hasRunningOutputs = (pipelineId: number): boolean =>
-        splitOutputs(db.listOutputsForPipeline(pipelineId)).outputs.some(
-            (o) => o.desiredState !== 'stopped',
-        );
-
     // The one way a pipeline is deleted (by itself or with its group): stop the preview,
-    // retire every output row (an output still winding down is awaited before its row
-    // goes), then delete the pipeline. Refuses while an output of the operator runs.
+    // retire every output row, then delete the pipeline. Refuses while any output, shared
+    // encodes included, is in use.
     async function removePipeline(id: number): Promise<{ error: string } | null> {
-        if (hasRunningOutputs(id))
-            return { error: 'Stop all outputs before deleting this pipeline' };
+        const busy = pipelineBusyReason(
+            db,
+            outputService,
+            id,
+            'Stop all outputs before deleting this pipeline',
+        );
+        if (busy) return { error: busy };
 
         previewService.stop(id);
         const outputs = db.listOutputsForPipeline(id);
@@ -195,13 +187,18 @@ export function registerPipelineApi(
         if (!group) return res.status(404).json({ error: 'Group not found' });
 
         const members = db.listPipelines().filter((p) => p.groupId === id);
-        const running = members.filter((p) => hasRunningOutputs(p.id));
+        const STOP_FIRST = 'stop';
+        const busy = members
+            .map((p) => ({ p, reason: pipelineBusyReason(db, outputService, p.id, STOP_FIRST) }))
+            .filter((b) => b.reason !== null);
+        const running = busy.filter((b) => b.reason === STOP_FIRST).map((b) => b.p);
         if (running.length > 0) {
             const names = running.map((p) => `"${p.name}"`).join(', ');
             return res.status(409).json({
                 error: `Stop the outputs of ${names}, or move ${running.length === 1 ? 'it' : 'them'} out of the group, before deleting "${group.name}"`,
             });
         }
+        if (busy.length > 0) return res.status(409).json({ error: busy[0].reason });
 
         for (const pipeline of members) {
             // An output may have been started since the check above; stop at the first

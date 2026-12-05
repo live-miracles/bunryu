@@ -24,8 +24,8 @@ JSON, `{ "error": "…" }`; an unexpected failure is a 500 with a generic messag
 | GET | `/api/ready` | Unauthenticated readiness check used by systemd before starting SRS |
 | POST | `/api/pipelines` | Create pipeline. With no body it is named `Pipeline <id>` and gets the next free stream key (409 when every key is already assigned). An optional body `{ name?, streamKeyId?, groupId? }` sets them: `streamKeyId` may be a key another pipeline already has (a shared key, which the dashboard flags), so it works when every key is assigned. Pipeline names are unique ignoring case: 409 for a name another pipeline has; 400 for a bad name, key or group |
 | GET | `/api/pipelines/:id` | Pipeline details including relay health and bonded-input activity |
-| POST | `/api/pipelines/:id` | Rename pipeline `{ name }` (409 when another pipeline has that name, ignoring case; saving the pipeline's own name is always fine), optionally reassign key `{ name, streamKeyId }` (`400` for an unknown `streamKeyId`) — a key change returns 409 while any of your outputs is running; a shared encode still running is stopped first, so the next one pulls the new key |
-| DELETE | `/api/pipelines/:id` | Delete pipeline (stream key is freed, not deleted) — 409 while any of your outputs is running; its shared encodes are stopped and removed with it |
+| POST | `/api/pipelines/:id` | Rename pipeline `{ name }` (409 when another pipeline has that name, ignoring case; saving the pipeline's own name is always fine), optionally reassign key `{ name, streamKeyId }` (`400` for an unknown `streamKeyId`) — a key change returns 409 while an output is [in use](#outputs-in-use) |
+| DELETE | `/api/pipelines/:id` | Delete pipeline (stream key is freed, not deleted) — 409 while an output is [in use](#outputs-in-use) |
 | GET | `/api/pipelines/:id/logs` | Pipeline event log: input online/offline, probe results, and bonded legs joining or leaving (event `legs`) |
 | GET | `/api/health/pipelines/:id/legs/history` | Per-leg SRT history of a bonded input (state, health, rate, RTT, loss), 5 s samples for up to 30 min; `?from=`, `?to=`, `?after=` in ms |
 | POST | `/api/pipelines/:id/preview/start` | Start an HLS preview `{ audioTrackCount? }` (1–50, default 1); returns `{ hlsUrl }`. Video is copied, audio is AAC, one rendition per track; `404` for an unknown pipeline |
@@ -33,8 +33,8 @@ JSON, `{ "error": "…" }`; an unexpected failure is a 500 with a generic messag
 | POST | `/api/pipelines/:id/preview/stop` | Stop the HLS preview |
 | POST | `/api/pipelines/:id/outputs` | Create output `{ name, videoEncoding, url, audioEncoding, watchUrl? }` |
 | POST | `/api/pipelines/:id/outputs/bulk` | Bulk create outputs `{ outputs: [{ name, videoEncoding, url, audioEncoding, watchUrl? }] }` — validates all before creating any |
-| DELETE | `/api/pipelines/:id/outputs` | Clear all outputs for the pipeline — returns 409 if any of your outputs is still running (shared encodes are stopped and removed with them) |
-| POST | `/api/pipelines/:id/outputs/:outId` | Update output (same body as create; a field left out keeps its stored value). A running output accepts only `{ name, watchUrl }` — any other field gives 409, even with an unchanged value — and a shared encode always gives 409 |
+| DELETE | `/api/pipelines/:id/outputs` | Clear all outputs for the pipeline, shared encodes included — 409 while an output is [in use](#outputs-in-use) |
+| POST | `/api/pipelines/:id/outputs/:outId` | Update output (same body as create; a field left out keeps its stored value). An output [in use](#outputs-in-use) accepts only `{ name, watchUrl }` — any other field gives 409, even with an unchanged value — and a shared encode always gives 409 |
 | DELETE | `/api/pipelines/:id/outputs/:outId` | Delete output (stops it first if running) — 409 for a shared encode |
 | POST | `/api/pipelines/:id/outputs/start-all` | Start all outputs (staggered at 200 ms intervals, returns immediately) |
 | POST | `/api/pipelines/:id/outputs/stop-all` | Stop all outputs |
@@ -48,7 +48,7 @@ JSON, `{ "error": "…" }`; an unexpected failure is a 500 with a generic messag
 | POST | `/api/settings/key-vault` | Save the Key Vault link `{ url, secret? }` and apply it at once. An empty `secret` keeps the saved one (needed the first time and when the `url` moves to another origin); an empty `url` turns the reports off and forgets it. Answers `{ keyVault }`, the link without its secret (`{ url, secretSet }`, or `null` when off). `400` for a value that is not valid or a host that is link-local or unspecified; nothing is saved then |
 | POST | `/api/settings/layout-order` | Save the dashboard's pipeline and output order `{ order: [{ id, outs: [outputId] }] }` |
 | POST | `/api/settings/pipeline-groups` | Replace the sidebar pipeline groups `{ groups: [{ id?, name }] }`. A group left out is deleted only if it has no pipelines (`409` otherwise, nothing saved); delete a group that has pipelines with the next route |
-| DELETE | `/api/settings/pipeline-groups/:id` | Delete the group and every pipeline in it, with their outputs, as `DELETE /api/pipelines/:id` does for each. `409` and nothing deleted while any of those pipelines has an output of yours that is not stopped; the error names them. `404` for an unknown group |
+| DELETE | `/api/settings/pipeline-groups/:id` | Delete the group and every pipeline in it, with their outputs, as `DELETE /api/pipelines/:id` does for each. `409` and nothing deleted while any of those pipelines has an output [in use](#outputs-in-use); the error names the pipelines with outputs of yours to stop. `404` for an unknown group |
 | POST | `/api/settings/regenerate-stream-keys` | Regenerate all stream keys |
 | POST | `/api/settings/reset-srt-passphrase` | Write a new random SRT passphrase to `srs.conf` and `goryu.json` and answer `{ ok: true }` (the value is not returned). `409` while an input is live or an output is not stopped; `500` if a file can't be edited (nothing is left changed). SRS and Goryu enforce it after they restart, and the app shows it after its own restart |
 | POST | `/api/auth/login` | Login `{ password }` — sets session cookie |
@@ -56,6 +56,14 @@ JSON, `{ "error": "…" }`; an unexpected failure is a 500 with a generic messag
 | POST | `/api/auth/change-password` | Change password `{ currentPassword, newPassword }` |
 | POST | `/api/srs/on_play` | SRS play hook (on the loopback-only `hook_port`). Only plays from loopback (the app's own FFmpeg) are accepted; others are refused and listed in `/api/rejected-publishes` |
 | POST | `/api/srs/on_publish` | SRS publish hook (called by SRS on the loopback-only `hook_port`, not on the dashboard port). Pipeline keys are accepted in the `live` app; the reserved `internal` app is accepted only for a running shared encode, over RTMP from loopback |
+
+## Outputs in use
+
+Changing a pipeline's key, deleting it or its group, clearing its outputs, changing an
+output's destination or encoding, and resetting the SRT passphrase are refused (`409`) while
+an output is in use: wanted running, still exiting after a stop, or waiting to retry. Shared
+encodes count too, and one stops 15 s after its last output, so these succeed about 15 s
+after Stop all; until then the error says a shared encode is still stopping.
 
 ## Using the API from a script
 

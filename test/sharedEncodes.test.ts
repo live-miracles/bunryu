@@ -1,6 +1,6 @@
 import { describe, test } from 'node:test';
 import assert from 'node:assert/strict';
-import { parsePipelines } from '../public/ts/core/pipeline.ts';
+import { parsePipelines, pipelineBusyHint } from '../public/ts/core/pipeline.ts';
 import {
     renderSharedEncodeRows,
     sharedEncodeIndicator,
@@ -183,6 +183,32 @@ describe('parsePipelines: shared encodes', () => {
         assert.deepEqual(
             p.renditions.map((o) => o.id),
             ['1-2'],
+        );
+    });
+
+    test('a shared encode wanted running keeps delete and key change disabled after the outputs stop', () => {
+        const stop = 'Stop all outputs before deleting';
+        const rendition = (desiredState: 'running' | 'stopped') =>
+            outputRow('1-2', {
+                url: R720,
+                videoEncoding: '720p',
+                audioEncoding: '1',
+                desiredState,
+            });
+        const user = (desiredState: 'running' | 'stopped') => outputRow('1-1', { desiredState });
+
+        assert.equal(
+            pipelineBusyHint(parse({ outputs: [user('running'), rendition('running')] }), stop),
+            stop,
+        );
+        assert.match(
+            pipelineBusyHint(parse({ outputs: [user('stopped'), rendition('running')] }), stop) ??
+                '',
+            /shared encode is still stopping/,
+        );
+        assert.equal(
+            pipelineBusyHint(parse({ outputs: [user('stopped'), rendition('stopped')] }), stop),
+            null,
         );
     });
 

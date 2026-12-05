@@ -15,6 +15,7 @@ import {
     formatBytes,
 } from '../core/utils.ts';
 import { pipelineSections } from '../core/pipeline-sections.ts';
+import { pipelineBusyHint } from '../core/pipeline.ts';
 import { refreshAfterMutation } from './dashboard.ts';
 import { refreshKeyVaultStatus } from './key-vault-status.ts';
 import { renderSrtPassphraseReset } from './render.ts';
@@ -306,9 +307,9 @@ export function openEditPipeline(id: string): void {
     (document.getElementById('pipe-modal-title') as HTMLElement).textContent = 'Edit Pipeline';
     populateKeySelect(pipeline.streamKeyId);
     const keySelect = document.getElementById('pipe-key-select') as HTMLSelectElement;
-    const hasActiveOutputs = pipeline.outs.some((o) => o.desiredState !== 'stopped');
-    keySelect.disabled = hasActiveOutputs;
-    keySelect.title = hasActiveOutputs ? 'Stop all outputs before changing stream key' : '';
+    const busy = pipelineBusyHint(pipeline, 'Stop all outputs before changing stream key');
+    keySelect.disabled = busy !== null;
+    keySelect.title = busy ?? '';
     populateGroupSelect(pipeline.groupId);
     modal.showModal();
 }

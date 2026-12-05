@@ -1,5 +1,6 @@
-import type { Db } from '../types.ts';
+import type { Db, Output } from '../types.ts';
 import type { OutputService } from './outputs.ts';
+import { splitOutputs } from '../utils/renditions.ts';
 
 // A person, the destination policy or the shared-encode reconciler changes what an output
 // should be doing: the Desired state is written first, then the process is told. The order
@@ -40,4 +41,38 @@ export function wantStopped(
 ): void {
     db.setOutputDesiredState(outputId, 'stopped');
     outputService.stop(outputId);
+}
+
+// The one rule for "in use", for every check that refuses a change while an output is busy
+// (editing its settings, changing the pipeline's key, deleting or clearing outputs, deleting a
+// pipeline or a group, resetting the SRT passphrase). An output is in use while it is wanted
+// running or its process has not finished: still exiting after a stop, or waiting to retry
+// after a crash. Shared encodes count like any output, so a change waits the 15 s a shared
+// encode takes to stop after its last output; it then finds nothing to stop.
+export function isOutputInUse(
+    output: Pick<Output, 'id' | 'desiredState'>,
+    outputService: Pick<OutputService, 'getStats'>,
+): boolean {
+    return (
+        output.desiredState !== 'stopped' || outputService.getStats(output.id).status !== 'stopped'
+    );
+}
+
+const SHARED_ENCODE_STOPPING =
+    'A shared encode is still stopping (it stops 15 s after its last output); try again in a few seconds';
+
+// Why the pipeline's outputs cannot be changed now, or null: `stopFirst` while one of the
+// operator's outputs is in use, a shared encode's own reason while only one of those is.
+export function pipelineBusyReason(
+    db: Pick<Db, 'listOutputsForPipeline'>,
+    outputService: Pick<OutputService, 'getStats'>,
+    pipelineId: number,
+    stopFirst: string,
+): string | null {
+    const { outputs, sharedEncodes } = splitOutputs(
+        db.listOutputsForPipeline(pipelineId).filter((o) => isOutputInUse(o, outputService)),
+    );
+    if (outputs.length > 0) return stopFirst;
+    if (sharedEncodes.length > 0) return SHARED_ENCODE_STOPPING;
+    return null;
 }
