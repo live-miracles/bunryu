@@ -46,6 +46,7 @@ import { createLegTracker } from './legTracker.ts';
 import { createInputLifecycle, type PollStaggers } from './inputLifecycle.ts';
 import { pipelineDiagnosticsOf } from './healthDiagnostics.ts';
 import { createAlertHold, type AlertHold } from '../utils/alertHold.ts';
+import { createAlertEpisodes } from '../utils/alertEpisodes.ts';
 import { createPipelineMaps } from '../utils/pipelineMaps.ts';
 import { createLogThrottle } from '../utils/logThrottle.ts';
 import { appendPipelineLogSafe, writePipelineLog } from '../utils/pipelineLog.ts';
@@ -71,9 +72,6 @@ export type { LegHistorySample, LegHistorySeries } from './legTracker.ts';
 export { isProbeUsable };
 
 const POLL_INTERVAL_MS = 5000;
-// An alert absent for this many polls in a row (~30 s) ends its episode, so a
-// condition that flickers poll to poll is one episode, not dozens.
-const ALERT_EPISODE_QUIET_POLLS = 6;
 const MAX_SRS_EVENTS = 200;
 const LEG_HISTORY_MAX_SAMPLES = (60 * 60 * 1000) / POLL_INTERVAL_MS;
 const LEG_HISTORY_MAX_WINDOW_MS = 30 * 60 * 1000;
@@ -225,73 +223,7 @@ export function createHealthService(
 
     // State kept per pipeline between polls that the input lifecycle does not own.
     const pipelineMaps = createPipelineMaps();
-    // Open alert episodes by `${pipelineId}:${code}`. Alerts are rebuilt every
-    // poll; these turn them into one started and one ended diagnostics event.
-    const alertEpisodes = new Map<
-        string,
-        {
-            pipelineId: number;
-            code: string;
-            startedAtMs: number;
-            lastSeenMs: number;
-            activePolls: number;
-            absentPolls: number;
-            lastMessage: string;
-        }
-    >();
-
-    function endAlertEpisode(key: string, reason: string): void {
-        const episode = alertEpisodes.get(key);
-        if (!episode) return;
-        alertEpisodes.delete(key);
-        diagnostics?.event('pipeline-alert-ended', {
-            pipelineId: episode.pipelineId,
-            code: episode.code,
-            durationMs: episode.lastSeenMs - episode.startedAtMs,
-            activePolls: episode.activePolls,
-            lastMessage: episode.lastMessage,
-            reason,
-        });
-    }
-
-    function trackAlertEpisodes(pipelineId: number, alerts: PipelineAlert[]): void {
-        const now = Date.now();
-        const seen = new Set<string>();
-        for (const alert of alerts) {
-            const key = `${pipelineId}:${alert.code}`;
-            seen.add(key);
-            const episode = alertEpisodes.get(key);
-            if (episode) {
-                alert.sinceMs = episode.startedAtMs;
-                episode.lastSeenMs = now;
-                episode.activePolls += 1;
-                episode.absentPolls = 0;
-                episode.lastMessage = alert.message;
-                continue;
-            }
-            alertEpisodes.set(key, {
-                pipelineId,
-                code: alert.code,
-                startedAtMs: now,
-                lastSeenMs: now,
-                activePolls: 1,
-                absentPolls: 0,
-                lastMessage: alert.message,
-            });
-            alert.sinceMs = now;
-            diagnostics?.event('pipeline-alert-started', {
-                pipelineId,
-                code: alert.code,
-                severity: alert.severity,
-                message: alert.message,
-            });
-        }
-        for (const [key, episode] of alertEpisodes) {
-            if (episode.pipelineId !== pipelineId || seen.has(key)) continue;
-            episode.absentPolls += 1;
-            if (episode.absentPolls >= ALERT_EPISODE_QUIET_POLLS) endAlertEpisode(key, 'cleared');
-        }
-    }
+    const alertEpisodes = createAlertEpisodes(diagnostics);
     const relayInputSamples = pipelineMaps.map<RelayInputSample>();
     const srtAlertHolds = pipelineMaps.map<AlertHold>();
     const legTracker = createLegTracker({
@@ -480,10 +412,7 @@ export function createHealthService(
     async function doPoll(): Promise<void> {
         const pipelines = db.listPipelines();
         const activePipelineIds = new Set(pipelines.map((pipeline) => pipeline.id));
-        for (const [key, episode] of alertEpisodes) {
-            if (!activePipelineIds.has(episode.pipelineId))
-                endAlertEpisode(key, 'pipeline deleted');
-        }
+        alertEpisodes.keepOnly(activePipelineIds);
         pipelineMaps.keepOnly(activePipelineIds);
         inputLifecycle.keepOnly(activePipelineIds);
         legTracker.keepOnly(activePipelineIds);
@@ -768,7 +697,7 @@ export function createHealthService(
                 alerts,
                 srtBonding,
             };
-            trackAlertEpisodes(pipeline.id, alerts);
+            alertEpisodes.track(pipeline.id, alerts, Date.now());
         }
 
         snapshot = {
