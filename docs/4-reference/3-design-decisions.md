@@ -883,6 +883,41 @@ only), and a libsrt version other than the one built into the pinned FFmpeg.
 
 **Revisit when:** SRT outputs hang or restart late against a real destination.
 
+### Output SRT link statistics are not shown
+
+**Decision (December 2026):** an output to an SRT destination has no loss, retransmit,
+drop, RTT or send-buffer figures, unlike a relay input. SRT destinations are rare and
+the figures would be for completeness, not for an incident we could not explain; the
+card's bitrate and speed badge and the progress watchdog already cover an SRT
+destination that stops taking the stream
+([above](#srt-destinations-need-no-output-timeout)).
+
+**Why there is no cheap source:** libsrt keeps these counters inside the sending process,
+the output's FFmpeg, and nothing outside it can read them.
+- **FFmpeg** never calls `srt_bstats`: no option, log line or `-progress` field carries them.
+- **The kernel** sees only a UDP socket. Measured on an FFmpeg SRT sender with
+  `ss -uampn`: libsrt leaves the socket unconnected (`0.0.0.0:*`), so it cannot be matched
+  to a destination; the send queue stays at 0 because libsrt buffers in user space; and the
+  drop counter counts only control packets the kernel discarded on receive, which stays at
+  0 even on a lossy link. Showing it would read as a health figure that always says fine.
+- **SRS** is not on the path: an output reads from SRS on loopback and connects to the
+  destination itself. SRS 6 has no per-client SRT stats (ossrs/srs#4769), which would in
+  any case cover the loopback read, and its own forwarding is RTMP only.
+- **The relay** forwards only to its one configured downstream (SRS), not to destinations.
+
+**Rejected ways to get them:**
+- Pipe each SRT output's MPEG-TS from FFmpeg into `srt-live-transmit`, which prints JSON
+  stats every second. Every libsrt figure, from stock binaries, but a second process per
+  output that must start, stop and fail with the first: more states in the output
+  management that [ADR 0001](../adr/0001-robustness-before-performance-in-output-management.md)
+  keeps plain.
+- An FFmpeg patched to log `srt_bstats` periodically, parsed from stderr like the
+  progress lines: a small change here, but an FFmpeg fork to maintain instead of the
+  official pinned build.
+
+**Revisit when:** FFmpeg exposes SRT statistics, or an incident with an SRT destination
+needs them.
+
 ### Translation outputs were removed
 
 **Decision (October 2026):** the beta translation output (mixing a translator

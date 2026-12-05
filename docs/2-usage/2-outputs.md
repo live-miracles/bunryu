@@ -11,6 +11,10 @@ An output URL can be `rtmp://`, `rtmps://` or `srt://`. The output editor has
 presets for common platforms (for example YouTube RTMP), where you only paste
 the stream key.
 
+An SRT destination's card shows the same figures as an RTMP one (bitrate, speed), but no
+link statistics such as loss, retransmits or round-trip time: FFmpeg does not report them
+([why](../4-reference/3-design-decisions.md#output-srt-link-statistics-are-not-shown)).
+
 For safety, outputs never connect to link-local addresses such as cloud
 metadata endpoints, and connect to loopback only on the server's own RTMP/SRT
 ports. The latter allows pipeline-to-pipeline restreams, for example feeding a
