@@ -28,15 +28,12 @@ import {
 } from '../core/publish-modes.ts';
 import { rejectedVia, rejectedWhy } from '../core/rejected.ts';
 import type {
-    AudioInfo,
     AudioTrackInfo,
-    InputHealth,
     LayoutOrderEntry,
     OutputView,
     PipelineGroup,
     PipelineView,
     SrtBondingLeg,
-    VideoInfo,
 } from '../types.ts';
 import {
     reprobeInput,
@@ -69,6 +66,7 @@ import {
     relayIssueList,
 } from '../core/relay-status.ts';
 import { audioSpecLines, videoSpec } from '../core/media-spec.ts';
+import { deriveOutputMedia } from '../core/output-media.ts';
 import {
     displayInputBitrateKbps,
     errorTone,
@@ -109,28 +107,6 @@ type BondingIndicator = {
     rightColor: string;
     // What is wrong with the relay path, listed in its card.
     issues: OverviewIssue[];
-};
-
-type OutputVideoResolution = { width: number; height: number };
-type OutputVideoContext = { input: InputHealth; output: OutputView };
-type OutputVideoValue<T> = T | 'copy' | ((ctx: OutputVideoContext) => T | null);
-type OutputVideoDisplayPreset = {
-    codec: OutputVideoValue<string>;
-    resolution?: OutputVideoValue<OutputVideoResolution>;
-    fps?: OutputVideoValue<number | null>;
-    fieldOrder?: OutputVideoValue<string | null>;
-};
-
-const OUTPUT_VIDEO_PRESETS: Record<string, OutputVideoDisplayPreset> = {
-    copy: { codec: 'copy', resolution: 'copy', fps: 'copy', fieldOrder: 'copy' },
-    '720p': { codec: 'h264', resolution: { width: 1280, height: 720 }, fps: 'copy' },
-    '1080p': { codec: 'h264', resolution: { width: 1920, height: 1080 }, fps: 'copy' },
-    vertical_rotate: {
-        codec: 'h264',
-        resolution: ({ input }) => rotatedScaleResolution(input.video, 720),
-        fps: 'copy',
-        fieldOrder: 'copy',
-    },
 };
 
 const pendingOutputs: PendingOutputs = new Set();
@@ -276,111 +252,6 @@ function renderOverviewIssues(issues: OverviewIssue[], notices: string[] = []): 
         .map((n) => `<div class="text-warning text-xs leading-snug">${escapeHtml(n)}</div>`)
         .join('');
     return issueLinesHtml(issues, true) + advice;
-}
-
-function selectedAudioTrack(
-    tracks: AudioTrackInfo[],
-    audioEncoding: string | null | undefined,
-): AudioTrackInfo | null {
-    if (tracks.length === 0) return null;
-    if (!audioEncoding || audioEncoding === 'copy') return tracks[0];
-
-    const firstTrack = audioEncoding
-        .split(',')
-        .map((part) => Number(part.trim()))
-        .find((idx) => Number.isInteger(idx) && idx >= 0);
-    return firstTrack == null ? tracks[0] : (tracks[firstTrack] ?? null);
-}
-
-function rotatedScaleResolution(
-    video: VideoInfo | null,
-    scaleWidth: number,
-): { width: number; height: number } | null {
-    if (!video?.width || !video.height) return null;
-    const scaledHeight = Math.max(2, Math.round((video.height * scaleWidth) / video.width / 2) * 2);
-    return { width: scaledHeight, height: scaleWidth };
-}
-
-function inputResolution(video: VideoInfo | null): OutputVideoResolution | null {
-    return video ? { width: video.width, height: video.height } : null;
-}
-
-function resolveOutputVideoValue<T>(
-    value: OutputVideoValue<T> | undefined,
-    copyValue: T | null,
-    ctx: OutputVideoContext,
-): T | null {
-    if (value === undefined) return null;
-    if (value === 'copy') return copyValue;
-    if (typeof value === 'function') return (value as (ctx: OutputVideoContext) => T | null)(ctx);
-    return value;
-}
-
-function deriveOutputMedia(
-    input: InputHealth,
-    output: OutputView,
-): {
-    video: Pick<
-        VideoInfo,
-        'codec' | 'width' | 'height' | 'fps' | 'fieldOrder' | 'profile' | 'level'
-    > | null;
-    audio: Pick<AudioInfo, 'codec' | 'profile' | 'channel' | 'sample_rate'> | null;
-} {
-    const preset = OUTPUT_VIDEO_PRESETS[output.videoEncoding] ?? OUTPUT_VIDEO_PRESETS.copy;
-    const ctx = { input, output };
-    const codec = resolveOutputVideoValue(preset.codec, input.video?.codec ?? null, ctx);
-    const resolution = resolveOutputVideoValue(
-        preset.resolution ?? 'copy',
-        inputResolution(input.video),
-        ctx,
-    );
-    const fps = resolveOutputVideoValue(preset.fps ?? 'copy', input.video?.fps ?? null, ctx);
-    const fieldOrder = resolveOutputVideoValue(
-        preset.fieldOrder ?? 'copy',
-        input.video?.fieldOrder ?? null,
-        ctx,
-    );
-    const copiesInputVideo = output.videoEncoding === 'copy';
-    const video = codec
-        ? {
-              codec,
-              width: resolution?.width ?? 0,
-              height: resolution?.height ?? 0,
-              fps,
-              fieldOrder,
-              profile: copiesInputVideo ? (input.video?.profile ?? '') : '',
-              level: copiesInputVideo ? (input.video?.level ?? '') : '',
-          }
-        : null;
-
-    if (!output.url) return { video, audio: null };
-
-    if (!output.url.startsWith('srt://')) {
-        return {
-            video,
-            audio: {
-                codec: 'aac',
-                profile: 'LC',
-                channel: 2,
-                sample_rate: 48000,
-            },
-        };
-    }
-
-    const track = selectedAudioTrack(input.audioTracks, output.audioEncoding);
-    if (track) {
-        return {
-            video,
-            audio: {
-                codec: track.codec,
-                profile: track.profile,
-                channel: track.channels,
-                sample_rate: track.sampleRate,
-            },
-        };
-    }
-
-    return { video, audio: input.audio };
 }
 
 // SRS only sees the relay on loopback for a relay-fed input, so the encoder's

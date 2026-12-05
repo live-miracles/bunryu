@@ -377,6 +377,9 @@ only for a new module.
   message to show, and `splitNewOutputs`, which sets aside the pasted outputs whose destination the pipeline already has (Paste appends, never replaces); `core/ansi.ts` turns an SRS log line's colour codes into spans for the Logs terminals.
   `core/media-spec.ts` formats the one-line video/audio descriptions the Overview
   and the pipeline panel's input stats share.
+  `core/output-media.ts` works out what a running output or shared encode sends (video from its
+  encoding, audio copied or re-encoded to AAC stereo 48 kHz, as `src/utils/ffmpeg.ts` does) for
+  the Overview's stream specification.
   `core/audio-meter.ts` has the preview meter's level maths (peak dBFS, release
   fall-off), ported from live-gallery.
   `core/output-advice.ts` is the advice about how an output or pipeline is configured (a
