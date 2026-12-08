@@ -686,14 +686,18 @@ describe('Pipelines API integration', () => {
             const harness = createHarness();
             const p = harness.db.createPipeline();
             harness.db.appendPipelineLog(p.id, 'online', 'first');
-            harness.db.appendPipelineLog(p.id, 'online', 'second');
+            harness.db.appendPipelineLog(p.id, 'leg_failed', 'second');
 
             const res = await harness.request('GET', `/api/pipelines/${p.id}/logs`);
 
             assert.equal(res.status, 200);
+            // Each line carries the severity the Events table gives its event.
             assert.deepEqual(
-                res.body.map((l: { message: string }) => l.message),
-                ['second', 'first'],
+                res.body.map((l: { message: string; severity: string }) => [l.message, l.severity]),
+                [
+                    ['second', 'error'],
+                    ['first', 'ok'],
+                ],
             );
         });
 

@@ -7,6 +7,7 @@ import type { SrtRelayService } from '../services/srtRelay.ts';
 import { splitOutputs } from '../utils/renditions.ts';
 import { createRestreamLoopChecker } from '../utils/restreamLoop.ts';
 import { parseId } from '../utils/parseId.ts';
+import { pipelineEventSeverity } from '../utils/activityFeed.ts';
 import { pipelineBusyReason } from '../services/outputDesiredState.ts';
 
 export function registerPipelineApi(
@@ -224,6 +225,10 @@ export function registerPipelineApi(
         const id = parseId(req.params.id);
         if (id === null) return res.status(400).json({ error: 'invalid id' });
         if (!db.getPipeline(id)) return res.status(404).json({ error: 'Pipeline not found' });
-        return res.json(db.getPipelineLogs(id));
+        return res.json(
+            db
+                .getPipelineLogs(id)
+                .map((log) => ({ ...log, severity: pipelineEventSeverity(log.event) })),
+        );
     });
 }

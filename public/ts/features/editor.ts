@@ -849,7 +849,7 @@ export async function showPipelineLogs(pipelineId: string): Promise<void> {
             (
                 l,
             ) => `<div class="flex flex-wrap items-center gap-x-3 gap-y-1 border-b border-base-200 py-1.5 last:border-0">
-                <span class="badge badge-xs leading-none ${l.event === 'online' ? 'badge-success' : 'badge-neutral'} shrink-0 uppercase">${escapeHtml(l.event)}</span>
+                <span class="badge badge-xs leading-none ${EVENT_BADGE[l.severity]} shrink-0 uppercase">${escapeHtml(l.event)}</span>
                 <span class="text-xs opacity-70 shrink-0">${formatLocalDateTime(l.ts)}</span>
                 <span class="min-w-0 basis-full break-words text-xs opacity-80 sm:basis-auto">${escapeHtml(l.message)}</span>
             </div>`,
@@ -1033,6 +1033,7 @@ const LOG_TERMINALS: { label: string; elId: string; key: 'srs' | 'dashboard' | '
 let recentEvents: ActivityEvent[] | null = null;
 let eventsFilter = 'all';
 
+// An event's badge colour, in the Events table and a pipeline's History.
 const EVENT_BADGE: Record<ActivityEvent['severity'], string> = {
     error: 'badge-error',
     warning: 'badge-warning',

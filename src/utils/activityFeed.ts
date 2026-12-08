@@ -43,7 +43,14 @@ const PIPELINE_EVENT_SEVERITY: Record<string, ActivityEvent['severity']> = {
     probe_failed: 'error',
     relay_error: 'error',
     leg_failed: 'error',
+    stream_not_served: 'error',
 };
+
+// How serious a pipeline log line is: the colour of its badge in the Events table, the
+// Status view's recent problems and the pipeline's History.
+export function pipelineEventSeverity(event: string): ActivityEvent['severity'] {
+    return PIPELINE_EVENT_SEVERITY[event] ?? 'info';
+}
 
 const SERVER_SOURCE_LABEL: Record<SrsEvent['source'], string> = {
     srs: 'SRS',
@@ -151,7 +158,7 @@ export function buildActivityFeed(input: {
         events.push({
             ts: log.ts,
             source: 'input',
-            severity: PIPELINE_EVENT_SEVERITY[log.event] ?? 'info',
+            severity: pipelineEventSeverity(log.event),
             pipelineId: log.pipelineId,
             pipelineName,
             outputName: null,

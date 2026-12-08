@@ -259,6 +259,7 @@ export interface PipelineLog {
     ts: number;
     event: string;
     message: string;
+    severity: ActivityEvent['severity'];
 }
 
 export type OutputErrorKind = 'crash' | 'stopped' | 'warning' | 'started';
