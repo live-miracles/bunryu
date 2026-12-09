@@ -76,5 +76,5 @@ rotate it, and don't rely on rewriting history.
 
 ## Then
 
-Run `npm run format:check` (Markdown is formatted by Prettier) and show the user
-the report before committing. See `AGENTS.md` for the pre-commit checks.
+Show the user the report before committing (Markdown is not auto-formatted, so wrap
+it by hand like the other reports). See `AGENTS.md` for the pre-commit checks.

@@ -1,0 +1,70 @@
+{
+    "$schema": "./node_modules/@biomejs/biome/configuration_schema.json",
+    "vcs": {
+        "enabled": true,
+        "clientKind": "git",
+        "useIgnoreFile": true
+    },
+    "files": {
+        "includes": [
+            "**",
+            "!**/*.md",
+            "!**/*.yml",
+            "!**/*.svg",
+            "!package-lock.json",
+            "!public/vendor",
+            "!.claude",
+            "!.husky/_",
+            "!CLAUDE-SECURITY-*"
+        ]
+    },
+    "formatter": {
+        "indentStyle": "space",
+        "indentWidth": 4,
+        "lineWidth": 100
+    },
+    "javascript": {
+        "formatter": {
+            "quoteStyle": "single",
+            "trailingCommas": "all",
+            "semicolons": "always",
+            "bracketSameLine": true
+        }
+    },
+    "html": {
+        "formatter": {
+            "enabled": true,
+            "indentWidth": 2,
+            "lineWidth": 150,
+            "bracketSameLine": true,
+            "selfCloseVoidElements": "always",
+            "indentScriptAndStyle": true
+        }
+    },
+    "css": {
+        "parser": {
+            "tailwindDirectives": true
+        },
+        "formatter": {
+            "enabled": true,
+            "quoteStyle": "single"
+        }
+    },
+    "yaml": {
+        "formatter": {
+            "quoteStyle": "single"
+        }
+    },
+    "assist": {
+        "enabled": false
+    },
+    "linter": {
+        "enabled": true,
+        "rules": {
+            "preset": "none",
+            "nursery": {
+                "useTailwindSortedClasses": "error"
+            }
+        }
+    }
+}

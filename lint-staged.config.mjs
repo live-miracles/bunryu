@@ -1,13 +1,14 @@
 // Run by the pre-commit hook (.husky/pre-commit) on staged files only.
-// Each file matches one glob, so Prettier and ESLint never touch the same file
-// at once: lint-staged runs different globs concurrently. --ignore-unknown and
-// --no-warn-ignored skip files a tool does not handle or ignores on purpose
-// (.prettierignore, eslint.config.mjs) instead of failing the hook.
-const format = 'prettier --write --ignore-unknown';
+// Each file matches one glob, so two tools never touch the same file at once:
+// lint-staged runs different globs concurrently. The Biome flags skip files it
+// does not handle or ignores on purpose (biome.json) instead of failing the hook;
+// --unsafe applies the Tailwind class-order fix, the only lint rule Biome runs.
+const biome = 'biome check --write --unsafe --no-errors-on-unmatched --files-ignore-unknown=true';
 
 const config = {
-    '*.{ts,js,mjs,cjs}': [format, 'eslint --no-warn-ignored'],
-    '!(*.{ts,js,mjs,cjs})': format,
+    '*.{ts,js,mjs,cjs}': [biome, 'eslint --no-warn-ignored'],
+    '*.sh': 'node scripts/format-sh.ts --write',
+    '!(*.{ts,js,mjs,cjs,sh})': biome,
 };
 
 export default config;

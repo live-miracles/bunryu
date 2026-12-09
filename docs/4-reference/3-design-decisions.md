@@ -1706,12 +1706,12 @@ operators want advice shown as a colour.
 
 ## Tooling
 
-### ESLint checks promise handling; Prettier stays the formatter
+### ESLint checks promise handling
 
 **Decision:** `npm run lint` runs ESLint with the `typescript-eslint` recommended
 rules plus four type-aware ones: `no-floating-promises`, `no-misused-promises`,
-`await-thenable` and `only-throw-error`. `eslint-config-prettier` turns off every
-rule that overlaps with Prettier. CI runs lint as its own job.
+`await-thenable` and `only-throw-error`. It runs no formatting rules (Biome formats,
+see below). CI runs lint as its own job.
 
 **Why:**
 - **`tsc` misses crashes that matter here.** It accepts an `async` callback passed
@@ -1730,6 +1730,34 @@ churn working code.
 
 **Revisit when:** the lint run gets slow enough that people skip it, or a bug
 reaches production that a rule would have caught.
+
+### Biome formats, shfmt formats the shell scripts
+
+**Decision:** `npm run format` runs Biome on TypeScript, JavaScript, JSON, CSS, HTML and
+YAML, with its `useTailwindSortedClasses` rule for the order of Tailwind classes, and
+shfmt on the shell scripts (`scripts/format-sh.ts`, `-i 4 -sr`). It replaced Prettier and
+its shell and Tailwind plugins in December 2026. ESLint stays the linter.
+
+**Why:**
+- **Speed.** A full check takes 0.13 s with Biome against 7.7 s with Prettier, so the
+  pre-commit hook and `format:check` cost nothing.
+- **The same formatter as the org's other repositories** (Live Gallery uses Biome).
+- **shfmt was already the shell formatter.** `prettier-plugin-sh` runs shfmt's parser
+  (mvdan/sh) compiled to WebAssembly by `sh-syntax`; the script calls that package
+  directly. Pinned by npm, every machine and CI formats with the same version without a
+  Go install; two shfmt versions format some constructs differently.
+- **Little churn.** With settings matching the Prettier config the switch changed 4
+  files by a few lines.
+
+**Not adopted:** Biome's linter beyond the Tailwind rule, and oxlint in place of ESLint.
+The type-aware rules above (unhandled promises, exhaustive `switch`) are what matter here.
+
+**Trade-offs:** the Dockerfile is no longer formatted (Biome has no Dockerfile support).
+`useTailwindSortedClasses` is a nursery rule and may change between Biome versions,
+which are pinned for that reason. Markdown and `.yml` stay unformatted, as before.
+
+**Revisit when:** Biome formats shell scripts itself, or the Tailwind rule leaves the
+nursery with a different order.
 
 ## Logging and diagnostics
 

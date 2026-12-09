@@ -54,10 +54,13 @@ it untouched and does not start. Without a terminal it only prints the error and
 npm test              # unit and integration tests
 npm run typecheck
 npm run lint          # ESLint: unhandled promises, dead code
-npm run format:check
+npm run format:check  # Biome, and shfmt for shell scripts
 ```
 
-A pre-commit hook, installed by `npm install`, formats the staged files with Prettier and
+`npm run format` fixes what the check reports, including the order of Tailwind classes.
+Markdown and `.yml` files are not formatted.
+
+A pre-commit hook, installed by `npm install`, formats the staged files with Biome and shfmt and
 lints staged scripts with ESLint. It refuses a file that also has unstaged edits, since it
 would commit them too: stage each file in full (`git add <file>`), and don't set the rest
 aside with `git stash`, which every worktree shares.

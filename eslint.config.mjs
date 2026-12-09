@@ -1,9 +1,8 @@
 import js from '@eslint/js';
 import tseslint from 'typescript-eslint';
 import globals from 'globals';
-import eslintConfigPrettier from 'eslint-config-prettier';
 
-// Prettier owns formatting; ESLint is here for bugs tsc does not catch, above
+// Biome owns formatting; ESLint is here for bugs tsc does not catch, above
 // all unhandled promises: an async callback that rejects with no handler
 // crashes the control plane.
 export default tseslint.config(
@@ -71,5 +70,4 @@ export default tseslint.config(
             ],
         },
     },
-    eslintConfigPrettier,
 );
