@@ -353,7 +353,7 @@ join noise: it is not shown on the output card and not written to History (the
 diagnostics events still record it). Longer ones are shown and recorded.
 
 Warnings stay output warnings: there is deliberately no pipeline-level "input is
-unstable" alert, and nothing is written to the pipeline **History** (which is for
+unstable" alert, and nothing is written to the pipeline **Log** (which is for
 input and pipeline issues only), because the cause (encoder, network, relay or the
 output itself) cannot be told from the warnings alone. Each finished burst (a
 timestamp burst, or a decode-only burst of 10 s or more; stopped after 30 s of

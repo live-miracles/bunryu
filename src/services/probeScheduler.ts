@@ -1,5 +1,5 @@
 import type { ChildProcess } from 'child_process';
-import type { Db } from '../types.ts';
+import type { Db, PipelineLogEvent } from '../types.ts';
 import type { DiagnosticsLogger } from '../utils/diagnostics.ts';
 import { appendPipelineLogSafe } from '../utils/pipelineLog.ts';
 import { inputPullUrl, type InputProtocol } from './inputState.ts';
@@ -188,7 +188,7 @@ export function createProbeScheduler({
     ): void {
         const { ok, previousFailures, error, failure, elapsedMs } = outcome;
         if (ok && previousFailures === 0) return;
-        let pipelineLogEvent: string | null = null;
+        let pipelineLogEvent: PipelineLogEvent | null = null;
         let pipelineLogMessage = '';
         if (ok) {
             pipelineLogEvent = 'probe_recovered';

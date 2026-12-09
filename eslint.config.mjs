@@ -41,6 +41,12 @@ export default tseslint.config(
             '@typescript-eslint/no-misused-promises': 'error',
             '@typescript-eslint/await-thenable': 'error',
             '@typescript-eslint/only-throw-error': 'error',
+            // A switch on a union lists every member, so a member added later fails lint
+            // instead of taking a `default` nobody chose for it.
+            '@typescript-eslint/switch-exhaustiveness-check': [
+                'error',
+                { considerDefaultExhaustiveForUnions: false, requireDefaultForNonUnion: false },
+            ],
         },
     },
     {

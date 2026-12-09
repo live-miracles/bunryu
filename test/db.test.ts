@@ -805,7 +805,7 @@ describe('Pipeline logs', () => {
     test('prunes older entries once the per-pipeline cap (100) is exceeded', () => {
         const db = makeDb();
         const p = db.createPipeline();
-        for (let i = 0; i < 150; i++) db.appendPipelineLog(p.id, 'test', `msg ${i}`);
+        for (let i = 0; i < 150; i++) db.appendPipelineLog(p.id, 'online', `msg ${i}`);
         const logs = db.getPipelineLogs(p.id, 1000);
         assert.equal(logs.length, 100);
         // Newest first; oldest surviving is msg 50 (0..49 pruned), newest is msg 149.
@@ -826,7 +826,7 @@ describe('Pipeline logs', () => {
         );
         // Another pipeline's row, or one the cap has pruned, is not touched and says so.
         assert.equal(db.updatePipelineLog(other.id, id, 'x'), false);
-        for (let i = 0; i < 100; i++) db.appendPipelineLog(p.id, 'test', `msg ${i}`);
+        for (let i = 0; i < 100; i++) db.appendPipelineLog(p.id, 'online', `msg ${i}`);
         assert.equal(db.updatePipelineLog(p.id, id, 'x'), false);
     });
 
@@ -834,8 +834,8 @@ describe('Pipeline logs', () => {
         const db = makeDb();
         const p1 = db.createPipeline();
         const p2 = db.createPipeline();
-        for (let i = 0; i < 60; i++) db.appendPipelineLog(p1.id, 'test', `p1-${i}`);
-        for (let i = 0; i < 60; i++) db.appendPipelineLog(p2.id, 'test', `p2-${i}`);
+        for (let i = 0; i < 60; i++) db.appendPipelineLog(p1.id, 'online', `p1-${i}`);
+        for (let i = 0; i < 60; i++) db.appendPipelineLog(p2.id, 'online', `p2-${i}`);
         assert.equal(db.getPipelineLogs(p1.id, 1000).length, 60);
         assert.equal(db.getPipelineLogs(p2.id, 1000).length, 60);
     });
@@ -843,7 +843,7 @@ describe('Pipeline logs', () => {
     test('getPipelineLogs respects a caller-supplied limit smaller than the cap', () => {
         const db = makeDb();
         const p = db.createPipeline();
-        for (let i = 0; i < 10; i++) db.appendPipelineLog(p.id, 'test', `msg ${i}`);
+        for (let i = 0; i < 10; i++) db.appendPipelineLog(p.id, 'online', `msg ${i}`);
         const logs = db.getPipelineLogs(p.id, 3);
         assert.equal(logs.length, 3);
         assert.deepEqual(
@@ -855,7 +855,7 @@ describe('Pipeline logs', () => {
     test('getPipelineLogs defaults to the 100-entry retention limit', () => {
         const db = makeDb();
         const p = db.createPipeline();
-        for (let i = 0; i < 120; i++) db.appendPipelineLog(p.id, 'test', `msg ${i}`);
+        for (let i = 0; i < 120; i++) db.appendPipelineLog(p.id, 'online', `msg ${i}`);
         assert.equal(db.getPipelineLogs(p.id).length, 100);
     });
 

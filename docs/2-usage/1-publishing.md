@@ -96,7 +96,8 @@ next line, and every change is in the diagnostics.
 
 ## Pipeline buttons
 
-Hover a pipeline in the sidebar to show its **History**, **Edit** (name, stream key, group)
+Hover a pipeline in the sidebar to show its **Log** (clock icon: input online and offline,
+probe results, legs joining or leaving), **Edit** (name, stream key, group)
 and **Delete** buttons. Delete is greyed out while any of its outputs is running. A touch
 screen does not show them.
 

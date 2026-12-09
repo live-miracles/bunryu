@@ -827,17 +827,17 @@ export async function showPipelineLogs(pipelineId: string): Promise<void> {
     resetLogsModalLayout(modal);
 
     const pipelineName = state.pipelines.find((p) => p.id === pipelineId)?.name ?? pipelineId;
-    if (titleEl) titleEl.textContent = `History — ${pipelineName}`;
+    if (titleEl) titleEl.textContent = `Log — ${pipelineName}`;
     contentEl.textContent = 'Loading…';
     modal.showModal();
 
     const logs = await api.getPipelineLogs(pipelineId);
     if (!logs) {
-        contentEl.innerHTML = '<p class="text-muted text-sm">Could not load the history.</p>';
+        contentEl.innerHTML = '<p class="text-muted text-sm">Could not load the log.</p>';
         return;
     }
     if (logs.length === 0) {
-        contentEl.innerHTML = '<p class="text-muted text-sm">No history recorded yet.</p>';
+        contentEl.innerHTML = '<p class="text-muted text-sm">Nothing logged yet.</p>';
         return;
     }
 
@@ -1033,7 +1033,7 @@ const LOG_TERMINALS: { label: string; elId: string; key: 'srs' | 'dashboard' | '
 let recentEvents: ActivityEvent[] | null = null;
 let eventsFilter = 'all';
 
-// An event's badge colour, in the Events table and a pipeline's History.
+// An event's badge colour, in the Events table and a pipeline's log.
 const EVENT_BADGE: Record<ActivityEvent['severity'], string> = {
     error: 'badge-error',
     warning: 'badge-warning',

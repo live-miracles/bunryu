@@ -123,9 +123,10 @@ describe('buildActivityFeed', () => {
             assert.equal(pipelineSeverity('leg_health'), 'info');
         });
 
-        test('a pipeline log event nobody classified is plain information', () => {
+        test('an event an older version wrote is plain information', () => {
             assert.equal(pipelineSeverity('legs'), 'info');
-            assert.equal(pipelineSeverity('something_new'), 'info');
+            assert.equal(pipelineSeverity('something_old'), 'info');
+            assert.equal(pipelineSeverity('toString'), 'info');
         });
 
         test('Server events', () => {

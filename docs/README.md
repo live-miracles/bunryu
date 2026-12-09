@@ -44,6 +44,7 @@ Short records of decisions that are hard to reverse and surprising without conte
 
 How the engineering skills and coding agents work in this repository.
 
+- [Code map](agents/code-map.md): which file owns each feature and rule
 - [Domain docs](agents/domain.md): the glossary, decision records and how to use them
 - [Issue tracker](agents/issue-tracker.md): GitHub Issues conventions
 - [Triage labels](agents/triage-labels.md): the label vocabulary

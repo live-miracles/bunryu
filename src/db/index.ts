@@ -8,6 +8,7 @@ import type {
     CreatePipelineOptions,
     Output,
     PipelineLog,
+    PipelineLogEvent,
     StreamKey,
     OutputErrorRecord,
     OutputErrorKind,
@@ -669,7 +670,7 @@ export function createDb(dbPath?: string, streamKeyCount = DEFAULT_STREAM_KEY_CO
         },
 
         // Returns the new row's id, for a line that is updated in place later.
-        appendPipelineLog(pipelineId: number, event: string, message: string): number {
+        appendPipelineLog(pipelineId: number, event: PipelineLogEvent, message: string): number {
             const { lastInsertRowid } = stmtInsertPipelineLog.run(
                 pipelineId,
                 Date.now(),

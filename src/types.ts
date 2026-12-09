@@ -24,10 +24,29 @@ export interface PipelineGroup {
     position: number;
 }
 
+// Every event a pipeline log line is written with. Each has its severity (the colour of
+// its badge) in utils/activityFeed.ts, so a new event does not type-check until it has one.
+export type PipelineLogEvent =
+    | 'online'
+    | 'offline'
+    | 'format_changed'
+    | 'publisher'
+    | 'keyframe_interval'
+    | 'probe_recovered'
+    | 'probe_failed'
+    | 'relay_error'
+    | 'stream_not_served'
+    | 'legs'
+    | 'leg_health'
+    | 'leg_degraded'
+    | 'leg_failed'
+    | 'leg_recovered';
+
 export interface PipelineLog {
     id: number;
     pipelineId: number;
     ts: number;
+    // A PipelineLogEvent, or an event an older version wrote.
     event: string;
     message: string;
 }
@@ -169,7 +188,7 @@ export interface Db {
     markOutputRecovered(id: string): number | null;
 
     // Returns the new row's id, for a line that is updated in place later.
-    appendPipelineLog(pipelineId: number, event: string, message: string): number;
+    appendPipelineLog(pipelineId: number, event: PipelineLogEvent, message: string): number;
     // False when the row is gone (the log keeps only the newest 100 lines).
     updatePipelineLog(pipelineId: number, id: number, message: string): boolean;
     getPipelineLogs(pipelineId: number, limit?: number): PipelineLog[];

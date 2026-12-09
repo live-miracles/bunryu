@@ -1,4 +1,4 @@
-import type { Db } from '../types.ts';
+import type { Db, PipelineLogEvent } from '../types.ts';
 import { createLogThrottle } from './logThrottle.ts';
 
 // The pipeline log (each pipeline's log lines and the Events table) is evidence, not
@@ -18,7 +18,7 @@ function failedWrites(count: number): string {
 // null when it threw.
 export function writePipelineLog<T>(
     pipelineId: number,
-    event: string,
+    event: PipelineLogEvent,
     message: string,
     write: () => T,
     now = Date.now(),
@@ -44,7 +44,7 @@ export function writePipelineLog<T>(
 export function appendPipelineLogSafe(
     db: Pick<Db, 'appendPipelineLog'>,
     pipelineId: number,
-    event: string,
+    event: PipelineLogEvent,
     message: string,
 ): number | null {
     return writePipelineLog(pipelineId, event, message, () =>

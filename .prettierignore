@@ -7,3 +7,5 @@ output.css
 *.yml
 .claude/
 public/vendor/
+# Claude Security scan reports (local, they ignore themselves in git)
+CLAUDE-SECURITY-*/

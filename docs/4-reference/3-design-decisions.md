@@ -691,12 +691,12 @@ the one fact that would have told an input fault from a destination fault (what 
 held for the stream at that moment) was not captured.
 
 **Where the evidence is recorded:** in each output's own History and in the
-diagnostics, per output. Recording it once per source stream (in the pipeline History,
+diagnostics, per output. Recording it once per source stream (in the pipeline log,
 with the other outputs pointing at it) would stop the repeats and the SRS calls, and
 is the same fault for outputs that read the input directly; it was left out for now
 because the 3 s shared request already bounds the load and per-output records are
 enough while this has been seen once. It would relax the convention that outputs do
-not write to the pipeline History. Revisit if many outputs failing together make the
+not write to the pipeline log. Revisit if many outputs failing together make the
 repeats a problem.
 
 **Why not a shorter input `-rw_timeout`:** it also bounds every read while running, so
@@ -1382,7 +1382,7 @@ as stored.
 
 **Why:**
 
-- **"What just happened" meant opening each pipeline's History and each output's.** At 50
+- **"What just happened" meant opening each pipeline's log and each output's History.** At 50
   pipelines and 500 outputs that is hundreds of places during an incident.
 - **No new table or write path.** Writing events as they happen would add a write to the
   start, stop, restart and retire paths, which are kept plain on purpose

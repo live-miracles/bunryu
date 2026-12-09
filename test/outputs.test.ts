@@ -117,9 +117,9 @@ function makeDb() {
     const db = {
         lastError: null as string | null,
         lastErrorKind: null as string | null | undefined,
-        // Output warnings must stay out of the pipeline History (input issues only).
+        // Output warnings must stay out of the pipeline log (input issues only).
         appendPipelineLog() {
-            throw new Error('outputs must not write to the pipeline History');
+            throw new Error('outputs must not write to the pipeline log');
         },
         getPipeline(id: number) {
             return id === 1
@@ -2946,7 +2946,7 @@ describe('shared renditions', async () => {
             outputs,
             errorRecords: [] as FleetErrorRecord[],
             appendPipelineLog() {
-                throw new Error('outputs must not write to the pipeline History');
+                throw new Error('outputs must not write to the pipeline log');
             },
             getPipeline: (id: number) =>
                 id === 1 ? { id: 1, name: 'Live', streamKey: 'stream-key', streamKeyId: 1 } : null,

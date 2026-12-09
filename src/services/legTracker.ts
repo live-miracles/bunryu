@@ -1,4 +1,5 @@
 import type { SrtRelayInputStatus, SrtRelayLegState } from './srtRelay.ts';
+import type { PipelineLogEvent } from '../types.ts';
 import type { DiagnosticsLogger } from '../utils/diagnostics.ts';
 import { writePipelineLog } from '../utils/pipelineLog.ts';
 import { createPipelineMaps } from '../utils/pipelineMaps.ts';
@@ -77,7 +78,7 @@ export interface LegTrackerOptions {
     pollIntervalMs: number;
     // The window the one-minute quality thresholds look at.
     healthWindowMs: number;
-    appendPipelineLog: (pipelineId: number, event: string, message: string) => void;
+    appendPipelineLog: (pipelineId: number, event: PipelineLogEvent, message: string) => void;
     diagnostics?: DiagnosticsLogger;
 }
 
@@ -116,7 +117,7 @@ export function createLegTracker(options: LegTrackerOptions) {
         legs: Map<string, LegHealthLogged>;
     }>();
 
-    const appendLine = (pipelineId: number, event: string, message: string): void => {
+    const appendLine = (pipelineId: number, event: PipelineLogEvent, message: string): void => {
         writePipelineLog(pipelineId, event, message, () =>
             options.appendPipelineLog(pipelineId, event, message),
         );

@@ -365,7 +365,7 @@ function renderPipelineList(): void {
         const busy = pipelineBusyHint(p, 'Stop all outputs before deleting');
         const name = escapeHtml(p.name);
         const tools = `<div class="hidden shrink-0 items-center gap-0.5 ml-auto -my-1 group-hover/pipe:flex group-focus-within/pipe:flex [@media(hover:none)]:!hidden">
-                    <button class="btn btn-xs btn-square btn-ghost js-pipeline-history" title="Pipeline history" aria-label="History of pipeline ${name}">${ICON_HISTORY}</button>
+                    <button class="btn btn-xs btn-square btn-ghost js-pipeline-log" title="Pipeline log" aria-label="Log of pipeline ${name}">${ICON_HISTORY}</button>
                     <button class="btn btn-xs btn-square btn-ghost js-edit-pipeline" title="Edit pipeline" aria-label="Edit pipeline ${name}">${ICON_PENCIL}</button>
                     <button class="btn btn-xs btn-square btn-ghost text-error js-delete-pipeline ${busy ? 'btn-disabled opacity-40' : ''}" title="${busy ? escapeHtml(busy) : 'Delete pipeline'}" aria-label="Delete pipeline ${name}">${ICON_TRASH}</button>
                 </div>`;
@@ -434,14 +434,14 @@ function renderPipelineList(): void {
             return;
         }
         const pipelineAction = (e.target as Element).closest(
-            '.js-pipeline-history, .js-edit-pipeline, .js-delete-pipeline',
+            '.js-pipeline-log, .js-edit-pipeline, .js-delete-pipeline',
         ) as HTMLElement | null;
         const pipelineId =
             pipelineAction?.closest<HTMLElement>('li[data-pipeline-id]')?.dataset.pipelineId;
         if (pipelineAction && pipelineId) {
             if (pipelineAction.classList.contains('btn-disabled')) return;
             void import('../features/editor.ts').then((ed) => {
-                if (pipelineAction.classList.contains('js-pipeline-history'))
+                if (pipelineAction.classList.contains('js-pipeline-log'))
                     void ed.showPipelineLogs(pipelineId);
                 else if (pipelineAction.classList.contains('js-edit-pipeline'))
                     ed.openEditPipeline(pipelineId);

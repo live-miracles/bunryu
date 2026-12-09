@@ -1,4 +1,4 @@
-import type { OutputErrorRecord, PipelineLog } from '../types.ts';
+import type { OutputErrorRecord, PipelineLog, PipelineLogEvent } from '../types.ts';
 import type { SrsEvent } from '../services/health.ts';
 
 // One line of the dashboard's Events table: what happened, newest first, across every
@@ -33,7 +33,12 @@ export function parseEventsLimit(raw: unknown): number {
     return Math.min(n, MAX_EVENTS_LIMIT);
 }
 
-const PIPELINE_EVENT_SEVERITY: Record<string, ActivityEvent['severity']> = {
+// Every event has one, so a new event must choose (`info` is a plain grey badge).
+const PIPELINE_EVENT_SEVERITY: Record<PipelineLogEvent, ActivityEvent['severity']> = {
+    format_changed: 'info',
+    publisher: 'info',
+    legs: 'info',
+    leg_health: 'info',
     online: 'ok',
     probe_recovered: 'ok',
     leg_recovered: 'ok',
@@ -47,9 +52,12 @@ const PIPELINE_EVENT_SEVERITY: Record<string, ActivityEvent['severity']> = {
 };
 
 // How serious a pipeline log line is: the colour of its badge in the Events table, the
-// Status view's recent problems and the pipeline's History.
+// Status view's recent problems and the pipeline's log.
 export function pipelineEventSeverity(event: string): ActivityEvent['severity'] {
-    return PIPELINE_EVENT_SEVERITY[event] ?? 'info';
+    // A line an older version wrote may have an event no longer listed.
+    return Object.hasOwn(PIPELINE_EVENT_SEVERITY, event)
+        ? PIPELINE_EVENT_SEVERITY[event as PipelineLogEvent]
+        : 'info';
 }
 
 const SERVER_SOURCE_LABEL: Record<SrsEvent['source'], string> = {

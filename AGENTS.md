@@ -97,29 +97,11 @@ cheaper than a wrong output state, so ordinary refactoring judgment applies ther
 
 ## Diagnostics and logging
 
-Every failure or recovery path should leave enough evidence to explain what
-happened after the incident. When adding or changing behavior:
-
-- Emit structured, timestamped diagnostics for process starts, exits,
-  restarts, input/output transitions, SRS and relay transitions, watchdog
-  actions, and important media or timestamp warnings.
-- Include useful context such as pipeline/output identifiers, exit status,
-  reason, relevant configuration or threshold, and the final FFmpeg stderr
-  tail when available. Logs are private, so they are not redacted: stream
-  keys, destination URLs and passphrases may appear in them (see the
-  pre-commit rule on never committing them).
-- Bound the volume of any warning that can repeat per packet or per frame
-  (FFmpeg timestamp warnings are grouped per output into first-of-kind events,
-  periodic summaries and a recovery event; a pipeline alert covers faults
-  shared by several outputs). Count every suppressed line so totals stay exact.
-- Keep normal-operation logs useful and avoid treating known benign disconnect
-  noise as an incident. Document unavoidable upstream noise and filter or
-  classify it where appropriate.
-- Preserve enough history for post-incident investigation. Production uses
-  journald plus rotated diagnostics under
-  `/var/lib/bunryu/diagnostics/`; respect retention and size caps.
-- Do not silently swallow errors. If an error is intentionally tolerated,
-  record the decision and the resulting degraded state.
+Every failure or recovery path leaves enough evidence to explain the incident afterwards:
+structured, timestamped diagnostics with their context, bounded repeats, no silently swallowed
+error (the rules are in [CODING_STANDARDS.md](CODING_STANDARDS.md#failures-leave-evidence)).
+Production keeps journald plus rotated diagnostics under `/var/lib/bunryu/diagnostics/`; respect
+their retention and size caps.
 
 ## Operational boundaries
 
@@ -175,25 +157,14 @@ find every doc page that describes it and update it in the same change. Search
     `4-sizing.md` for measured CPU/RAM costs and example machine sizes;
   - install and Docker for install steps or pinned components.
 - **`README.md`** only when the pitch, feature list or install steps change.
-- **This guide's code map** when you add a module or a code map entry goes stale.
+- **[`docs/agents/code-map.md`](docs/agents/code-map.md)** when you add a module or an entry goes stale.
 
 Remove or correct text that the change makes wrong; don't just append. A stale
 statement is worse than a missing one.
 
-**Keep the docs lean.** They have two audiences and nothing else:
-
-- **Users** learning what the app does and how to use it. Say what a feature is
-  and the steps to use it; leave out implementation detail.
-- **Developers** learning why the system is the way it is. Record the real
-  problem we hit and why a watchdog, parameter, threshold or alert exists, backed
-  by data (an incident, a measurement, a test showing the case it catches and the
-  failure it prevents). That goes in `docs/4-reference/3-design-decisions.md` and
-  the reliability and sizing pages. A parameter or alert with no recorded reason
-  gets removed or questioned later.
-
-Don't add changelog-style narration, speculative options, repeated explanations
-or text that restates the code. Say each thing once, in the page it belongs to,
-and link to it from elsewhere.
+**Keep the docs lean:** users learn what a feature is and how to use it, developers learn why,
+backed by data; each thing is said once (rules in
+[CODING_STANDARDS.md](CODING_STANDARDS.md#docs)).
 
 CI fails on a broken relative link or anchor in `README.md` or `docs/`, and on a
 docs page that `docs/README.md` does not link to. The checker is
@@ -203,222 +174,15 @@ before committing doc changes.
 
 ## Code map
 
-Navigation only; correct an entry when a change makes it stale, and add one
-only for a new module.
+[`docs/agents/code-map.md`](docs/agents/code-map.md) says which file owns each feature and rule
+(services, the health poll's modules, the dashboard's `core/` rules and `features/` drawing).
+Read it before searching for where something lives.
 
-- `src/index.ts` - app bootstrap: middleware, auth gate, route registration,
-  service wiring, graceful shutdown.
-- `src/services/outputs.ts` - one FFmpeg process per output: start/stop/retry,
-  stall/socket/memory watchdogs (a socket or stall restart first reads the input's
-  SRS stream into the History and event, and a no-input or stall restart notes an input
-  fault that the health poll takes with `takeInputFault`), timestamp-warning bursts and warning
-  episodes, output History writes (including a manual Start); shared-encode readiness, dependents' restart on a
-  rendition failure, `restart()` and `retire()` (stop for good before a row is deleted).
-  `outputSockets.ts` parses `ss` for
-  destination socket health.
-- `src/services/outputDesiredState.ts` - the one place a person, the destination policy or the
-  shared-encode reconciler changes what an output should be doing: `wantRunning` (desired-running,
-  then start, back to desired-stopped if the start throws) and `wantStopped` (desired-stopped, then
-  stop). `retire()` is the third, for an output about to be deleted. It also has the one "in use"
-  rule (`isOutputInUse`, `pipelineBusyReason`) behind every route that refuses a change while an
-  output, shared encodes included, is wanted running or its process has not finished.
-- `src/services/renditions.ts` - the shared-encode reconciler (1 s tick): creates
-  and removes the rendition output rows, starts them with their first running
-  output and idle-stops them after 15 s. `src/utils/renditions.ts` has the recipe
-  rules (`encodeRecipe`, and `sharedRecipe`, which also needs two outputs with the
-  recipe), naming and URL recognition, and `splitOutputs`, which sets a pipeline's rows into
-  operator outputs and shared encodes; the dashboard twins are in
-  `public/ts/core/renditions.ts`.
-- `src/services/health.ts` - the 5 s poll behind `/api/health`: SRS and relay state,
-  alerts, the per-minute diagnostics snapshot. It reads state from these modules:
-    - `inputLifecycle.ts` keeps each pipeline's input between polls (connect and
-      disconnect transitions, publisher and format changes, the frame-rate, keyframe and
-      flapping alerts) and acts on them through the output service, the probe scheduler and
-      `inputState`. A new publisher whose probed format differs from the last one restarts
-      the running outputs.
-    - `probeScheduler.ts` owns each publisher's ffprobe lifecycle: when to probe, the
-      retries, the once-per-publisher keyframe check, the one re-probe an output watchdog asks
-      for (`suspect()`, read from `outputs.ts`'s `takeInputFault` by `inputLifecycle.ts`), and
-      cancelling it all when the publisher changes (`mediaProbe.ts` is the runner and parser).
-    - `inputState.ts` holds per-input readiness and protocol and builds the pull URL
-      outputs read.
-    - `legTracker.ts` keeps each pipeline's SRT legs between polls (the group's size, which
-      legs stopped delivering, health, history, and the pipeline-log lines for a leg joining, leaving or
-      changing health: `utils/legLog.ts` has their wording, rate limit and the 30 s recovery hold);
-      `utils/srtLinkAlerts.ts` holds the pure SRT
-      link rules (the per-interval alerts, a leg's one-minute health thresholds, and `linkGrowth`, the
-      one rule that turns two polls of a link's counters into growth: a counter that went down
-      restarted, so its new value is the growth; `srtRecent.ts` shares the reset test);
-      `utils/srtRecent.ts` keeps the 10-minute loss/retransmit/drop counts behind `recent`
-      in the health payload; `utils/relayErrorLog.ts` turns Goryu's per-stream `lastError`
-      into merged pipeline-log lines.
-    - `utils/pipelineHealth.ts` puts one pipeline's input and relay blocks together from what the
-      poll read (`buildPipelineHealth`: the displayed media, whether SRS accepted the relay's
-      stream and the publish conflict, the leg join) and builds once per poll the index of local
-      SRT outputs that publish into another pipeline's key (`localSrtTargets`). Pure: the poll
-      keeps every call with a side effect and its order.
-    - `hostMonitor.ts` turns the host's memory, CPU (busy and pressure) and disk readings into
-      host alerts (warning from 70%, error from 90%, which `/api/health` carries as `hostAlerts`
-      for the banners and the top bar's colours) and Server events (readings are injectable).
-    - `utils/streamServing.ts` finds a stream SRS receives but serves to no reader (each
-      reader's `send_bytes` in SRS's clients list, readers of this publisher session only),
-      for every input and shared encode, and decides when the poll reconnects its publisher
-      (`SrsApi.kick`; once per 10 min, 3 in a row), with the alert's wording.
-    - `utils/alertHold.ts` keeps each SRT interval alert in the payload for 30 s, so the status
-      it sets stays on screen.
-    - `utils/alertEpisodes.ts` turns each pipeline alert's run of polls into one started and one
-      ended diagnostics event (it ends after 6 quiet polls) and stamps the alert's `sinceMs`.
-    - `healthDiagnostics.ts` trims each pipeline's health for the per-minute snapshot event.
-    - `utils/healthVerdicts.ts` works out the verdict (status and issues) of every saved input
-      and output for `/api/health`, from the rules in `utils/outputStatus.ts` and
-      `utils/inputStatus.ts` (the only copy: the dashboard shows the result); one that throws is
-      unknown and logged, never a failed response.
-- `src/services/resourceUsage.ts` - samples the host's CPU, RAM, disk and network and the CPU/RAM
-  of this server, SRS and the relay on timers, and keeps two hours of history (`createResourceUsage`;
-  the readers and the clock are injectable). `api/metrics.ts` only serves it; the health poll's
-  diagnostics snapshot and CPU suspects read the same samples. `utils/procStats.ts` has the
-  readings, including `watchedFilesystems`, the one rule for which disks the dashboard figure
-  and the host disk alert look at.
-- `src/services/keyVaultReporter.ts` - the Key Vault status report (60 s heartbeat, on a change
-  at most every 10 s; no retries (the next heartbeat is the retry), one log per failure episode; reads its link from the
-  `keyVault` setting and applies a change at once, `reconfigure()`; `status()` says whether the reports
-  get through, worded by `utils/keyVaultStatus.ts`, served by `api/settings.ts` and shown by
-  `public/ts/features/key-vault-status.ts`); `utils/keyVaultConfig.ts`
-  validates and reads that setting (`api/settings.ts` saves it, `api/config.ts` shows it without
-  its secrets); `utils/keyVaultPayload.ts`
-  builds the payload (destination hash, message redaction, one entry per output and one per
-  pipeline input); `utils/outputStatus.ts` and `utils/inputStatus.ts` are the status rules (see
-  `healthVerdicts.ts` above) plus the state the report sends from them.
-- `src/services/srtRelay.ts` (relay status; a plain SRT input is presented as one link), `preview.ts`
-  (HLS previews with a keepalive TTL),
-  `rejectedPublishes.ts`.
-  `src/utils/logThrottle.ts` is the shared "log the first, count the rest" rule (rejected
-  publishes, cross-protocol refusals, shared-encode reconcile errors); `utils/pipelineLog.ts`
-  writes a pipeline log line without letting a failure break the caller, and reports the
-  failures to the journal through it.
-- `src/api/*` - REST routes (`utils/parseId.ts` reads the numeric ids in their paths); `errors.ts` is the JSON error handler (also on the hook app). `securityHeaders.ts` has the
-  response headers on every dashboard answer and the refusal of cross-site writes. `events.ts`
-  serves the Logs page's Events table, which `utils/activityFeed.ts` merges on request from the
-  pipeline log lines, each output's History and the Server events. `srs.ts` has the SRS `on_publish`/`on_play` hooks
-  and journal log tails; `auth.ts` login/sessions. `src/setPassword.ts` is the set-password command
-  (`scripts/server-set-password.sh`, and the installer on a fresh database).
-- `src/utils/destination.ts` is the output destination policy (blocked and loopback hosts,
-  the reserved `internal` app, `ownIngestKey`: the stream key a destination publishes into on
-  this server); `restreamLoop.ts` uses it to find an output that feeds its own pipeline's
-  input, directly or through other pipelines (key reassignment refuses the move; the startup
-  re-check stops a running one). The outputs API does not refuse it: the dashboard marks it
-  on the card (`restreamLoops` in `core/output-advice.ts`).
-- `src/utils/ffmpeg.ts` builds FFmpeg arguments and the minimal environment every
-  FFmpeg/ffprobe child gets (`ffmpegEnv`); `ffmpegCheck.ts` is the startup check of the
-  build's protocols, encoders and filters; `appConfig.ts` reads
-  `bunryu.json` (watchdog defaults, the optional `key_vault` block; path overridden by `BUNRYU_CONFIG`, which the installed unit sets to `/etc/bunryu/bunryu.json`); `configCheck.ts` / `startupGate.ts` read
-  the three config files first thing at startup and exit 78 if one is missing or invalid; `srtPassphrase.ts` generates a new SRT passphrase and writes it to `srs.conf` and `goryu.json` (Settings reset); `diagnostics.ts` is the rotated JSONL
-  writer and the loop failure reporter; `srs*.ts`/`relayConfig.ts` generate and
-  read SRS and relay config; `utils/srs.ts` is the SRS HTTP API client (streams, clients, kick,
-  summaries, version) and the pull/publish URLs, and its `SrsApi` is the slot the health poll
-  takes, so a test says which streams and clients SRS has instead of faking `fetch`.
-- `src/db/` - SQLite schema and access (output History lives in
-  `outputs.last_error` as JSON).
-- `public/input.css` - the dashboard's design tokens (`light-dark()` pairs, in the style of
-  Linear) and its few components (`btn`, `badge`, `input`, `modal`, `tabs`, `table`, `banner`),
-  compiled by Tailwind to untracked `public/output.css`; there is no component library.
-  `public/ts/features/theme.ts` is the navbar's light/dark toggle (`theme-init.ts` applies it
-  before first paint; `login.ts` is the login page).
-- `public/ts/` - dashboard TypeScript, compiled to untracked `public/js/`. The
-  Content-Security-Policy allows no inline script or handlers: markup names its handler in a
-  `data-click`, `data-input`, `data-change` or `data-paste` attribute, wired in
-  `features/dashboard-entry.ts`.
-  `core/status.ts` shows the server's verdict on an output or input (`toStatusVerdict` adds the
-  hints to what `/api/health` sends; there are no rules in the dashboard) and has the display
-  helpers (colour, error line, bitrate to show); the Overview, the pipeline panel, the output
-  cards and the Problems filter read `view.verdict`, which `parsePipelines` sets.
-  `core/relay-status.ts` is the same for a pipeline's relay path (`relayHealth`: the input and
-  output halves with the issues behind each, given the clock; the leg health colour and label).
-  `core/problems.ts` is the one place that decides what is a Problem and what status a pipeline's
-  dot shows (`pipelineProblems` per pipeline, `groupProblems`,
-  `outputProblem`): the input half is the verdict raised to the relay's warning or error, a
-  Problem is a warning or error status (not advice, not the error a stopped output keeps),
-  and the sidebar, Status view, Overview and Outputs list only draw its answer;
-  `core/status-grid.ts` builds the Status view's cards, dots (and a pipeline's shared-encode dots, apart from the outputs), groups, counts and problem list
-  (and the count behind its red Rejected publishers card)
-  (`features/status-view.ts` draws it, in parts replaced only when their HTML changed);
-  `core/overview-model.ts` is the same for the Overview (`buildOverviewModel`: each table's
-  rows under the All / Active / Issues filter and the search boxes, its counts and empty-state
-  sentence, the chip totals and the System usage sums; `features/render.ts` only draws the
-  HTML), on top of `core/problems.ts` and the search and label helpers in `core/overview-filter.ts`;
-  `core/leg-history.ts` is the SRT details modal's leg history (`createLegHistory`: which
-  30-minute window to load, the live window's increments, the page cache and read-ahead, and
-  dropping a response a newer request replaced; fetch, clock and tab visibility are injected,
-  and `features/srt-bonding-details.ts` only draws);
-  `core/events.ts` is the Events table's display rules (first line of a long message, order,
-  filter).
-  `core/pipeline.ts` splits shared-encode rows out of `PipelineView.outs` into
-  `renditions` and decides which pipeline alerts belong to the input (`INPUT_ALERT_CODES`);
-  `features/shared-encodes.ts` renders the Shared encodes card.
-  `core/pipeline-sections.ts` is the sidebar's order (groups by position, pipelines in the dragged order,
-  the ungrouped last), which the sidebar and the pipeline dropdowns (an output's destination pipeline, the
-  Logs events filter) all take from `pipelineSections`.
-  `features/pipeline-groups.ts` has the sidebar's add, rename and delete for pipeline groups
-  (each saved at once through the bulk groups endpoint; reordering is drag-and-drop in `render.ts`).
-  `core/config-payload.ts` and `features/config-copy.ts` are Settings' Copy / Paste configuration
-  (every group, pipeline and output to another instance): the clipboard format, the plan (match by
-  name, an existing pipeline keeps its group, new ones take free keys and then share the last) and
-  the calls that apply it.
-  `core/publish-modes.ts` has the Publish card's modes (which one the live input is on) and
-  its rows, with the secrets masked.
-  `core/destination.ts` and `core/srt.ts` are the output form's rules between its fields and the
-  stored destination URL, both ways (server presets, the SRT fields), without the DOM.
-  `core/output-form.ts` is the output modal's rules without the DOM (`addOutputForm` and
-  `editOutputForm`: what it opens with, prefilled from the pipeline's last output or a saved
-  one, and locked while the output runs; `submitOutputForm`: the payload Save sends, only the
-  name for a running output, or the fields that are wrong); `features/editor.ts` reads and fills the fields.
-  `core/output-payload.ts` reads what the output Copy / Paste buttons put on the clipboard (a
-  list for a pipeline, one output or a bare URL for the form) and returns the outputs or the
-  message to show, and `splitNewOutputs`, which sets aside the pasted outputs whose destination the pipeline already has (Paste appends, never replaces); `core/ansi.ts` turns an SRS log line's colour codes into spans for the Logs terminals.
-  `core/media-spec.ts` formats the one-line video/audio descriptions the Overview
-  and the pipeline panel's input stats share.
-  `core/output-media.ts` works out what a running output or shared encode sends (video from its
-  encoding, audio copied or re-encoded to AAC stereo 48 kHz, as `src/utils/ffmpeg.ts` does) for
-  the Overview's stream specification.
-  `core/audio-meter.ts` has the preview meter's level maths (peak dBFS, release
-  fall-off), ported from live-gallery.
-  `core/output-advice.ts` is the advice about how an output or pipeline is configured (a
-  destination another output uses, audio settings that do not suit the input, a stream key
-  two pipelines share): pure, dashboard-only, never part of a status or of the Key Vault report.
-  Every line is one yellow line on the output card, and a "notice" elsewhere (`adviceByOutput`: a
-  yellow outline round the output's dot on the Status view and the Overview, the lines in its
-  tooltip and Issues cell): it tints neither the card nor a dot's colour and reaches no pipeline
-  badge, count or Problem;
-  `core/outputs-filter.ts` has the Outputs list's filter, "Problems" test and summary
-  counts (`outputProblem` in `core/problems.ts` says what counts as a problem);
-  `core/pending-outputs.ts` keeps an output's Start/Stop button disabled from the click until the
-  operation and its refresh end, however they end (`whilePending`);
-  `core/alert-sound.ts` decides which changes between polls beep;
-  `features/sound-alerts.ts` is the navbar bell and volume and plays the beeps.
-  `features/status-tooltip.ts` is the gradient of every two-half status dot and the hover text
-  of the pipeline list's (the relay card and a shared encode row list their problems on the card).
-  `core/hints.ts` maps known FFmpeg errors, warnings and alert codes to the
-  one-line "Hint:" advice under them.
-- `test/*.test.ts` unit tests and `test/integration/` API tests (`npm test`). They are
-  TypeScript, type-checked with `strict` by `tsconfig.test.json` (`npm run typecheck`), so a fake
-  that stops matching its real interface fails there. `test/helpers/freshImport.ts` loads a module again with its relative imports (ESM has no
-  `require.cache` to clear), for a test that sets the environment a module reads at load;
-  `test/helpers/http.ts` is the shared
-  request/response double for the API tests; `helpers/verdicts.ts` adds verdicts to fixtures.
-- `Dockerfile`, `compose.yaml`, `docker/entrypoint.sh` - single-container image
-  for evaluation; the entrypoint supervises the app, SRS and the relay with the
-  same readiness ordering as the systemd units. Media binary pins mirror
-  `scripts/server-install.sh`; bump both together. `docker/README.dockerhub.md`
-  is the Docker Hub description (synced by `.github/workflows/docker.yml`).
-- `GLOSSARY.md` is the project's vocabulary (use its terms, not the `_Avoid_` ones); `docs/adr/`
-  has the short decision records and `docs/agents/` the notes the engineering skills read.
-- `README.md` is a short pitch, feature list and quick start; everything else
-  lives in `docs/` (numbered section folders of numbered pages, index in
-  `docs/README.md`). Link between pages with relative `.md` links. The org
-  site (`live-miracles.github.io`, `/projects/bunryu/`) renders the README
-  and `docs/`; this repo publishes no Pages site of its own. `.github/assets/`
-  holds the dashboard screenshots the README uses. `docs/superpowers/` and
-  `docs/srs-runtime-forward-plan.md` are local, gitignored planning notes.
+## Coding standards
+
+[`CODING_STANDARDS.md`](CODING_STANDARDS.md) holds the judgement rules a review checks: plain
+output management, failure evidence, TypeScript types, design, tests, docs. Review a diff
+against it before committing.
 
 ## Repo skills
 
@@ -465,9 +229,6 @@ is explicitly required by the current application and deployment workflow.
 When you change a table or column, bump `SCHEMA_VERSION` in `src/db/schema.ts`: a
 database of another version is refused at startup (exit 78, which the systemd unit
 does not restart) instead of failing later.
-
-Keep the implementation straightforward: prefer simple code and clear
-behavior over abstractions, compatibility layers, or speculative flexibility.
 
 ## Pre-commit checks
 
@@ -521,10 +282,5 @@ Preserve existing behavior unless the change explicitly
 requires a behavioral adjustment, and document any known limitation or
 operational tradeoff.
 
-Keep the test suite lean as behavior changes. When a change removes an element or
-alters existing behavior, update the existing tests to match; do not add a test (or a
-"no longer has X" assertion) whose only job is to prove something is gone, and delete
-one you find. Such a check runs on every build for no lasting value, and the old
-assertions it replaces already cover what remains. Add a new test only when it guards
-something meaningful on its own: a rule, a failure case, an ordering the code relies
-on. Prefer folding a one-line check into an existing test over a new `test(...)`.
+Keep the test suite lean as behaviour changes: update existing tests rather than adding ones
+that prove something is gone (see [CODING_STANDARDS.md](CODING_STANDARDS.md#tests)).

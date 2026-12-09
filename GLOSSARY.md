@@ -68,6 +68,10 @@ _Avoid_: state (alone)
 An output's record of its starts, failures and recoveries, shown on its card. A repeated crash is one record.
 _Avoid_: log (the pipeline log is a different thing)
 
+**Pipeline log**:
+A pipeline's lines about its input: online and offline, probe results, legs joining, leaving or changing health. The dashboard's **Log** button on a pipeline opens it; the API serves it at `/api/pipelines/:id/logs`.
+_Avoid_: pipeline history (History is an output's)
+
 ## Health
 
 **Alert**:
