@@ -1771,7 +1771,14 @@ bug for each type-aware rule, in `src/` and in `public/ts/` (each with its own t
 including a promise returned from an imported module), was caught by both.
 
 **Not adopted:** stylistic rule sets and the `strict` presets. They would mostly
-churn working code. The type-aware rules on tests: `node:test`'s `test()` returns a
+churn working code. Nor the wider oxlint sets of Live Gallery (whole `correctness` and
+`suspicious` categories) and Sandcastle (also `pedantic`, `perf` and `style`, held by a
+lint ratchet). Tried on this tree in December 2026, they reported 3,106 and 9,839
+findings. Leaving out `no-floating-promises` on `node:test` calls (2,326) and
+`no-unsafe-type-assertion` on every `as` (480), the rest were style or false positives:
+`unbound-method` on functions that never use `this`, `no-base-to-string` on deliberate
+`String(unknown)`, and `no-async-endpoint-handlers`, although Express 5 handles an
+`async` handler's rejection. None was a bug. The type-aware rules on tests: `node:test`'s `test()` returns a
 promise that the runner awaits, so every test would need a `void`.
 
 **Revisit when:** a bug reaches production that a rule would have caught, or an oxlint
