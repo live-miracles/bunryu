@@ -165,7 +165,9 @@ function setup({
     world,
     events,
     listeners,
-    emit: () => listeners.forEach((listener) => listener(snapshot())),
+    emit: () => {
+      for (const listener of listeners) listener(snapshot());
+    },
   };
 }
 

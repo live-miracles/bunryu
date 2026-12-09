@@ -1,6 +1,6 @@
-import dns from "dns";
-import net from "net";
-import os from "os";
+import dns from "node:dns";
+import net from "node:net";
+import os from "node:os";
 import { RENDITION_APP } from "./renditions.ts";
 import { extractStreamResource } from "./srs.ts";
 import { readSrsConfigValues } from "./srsConfig.ts";

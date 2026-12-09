@@ -403,11 +403,12 @@ export async function submitPipelineForm(
   if (!name) return;
   const streamKeyId = parseInt(
     (document.getElementById("pipe-key-select") as HTMLSelectElement).value,
+    10,
   );
   const groupRaw = (
     document.getElementById("pipe-group-select") as HTMLSelectElement
   ).value;
-  const groupId = groupRaw === "" ? null : parseInt(groupRaw);
+  const groupId = groupRaw === "" ? null : parseInt(groupRaw, 10);
   await withBusy(btn, async () => {
     if (id === "") {
       const created = await api.createPipeline({ name, streamKeyId, groupId });

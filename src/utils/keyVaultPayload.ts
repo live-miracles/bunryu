@@ -1,4 +1,4 @@
-import crypto from "crypto";
+import crypto from "node:crypto";
 import type { Output, Pipeline } from "../types.ts";
 import type { PipelineStatusHealth } from "./healthVerdicts.ts";
 import { reportedInputState, toInputStatusEntry } from "./inputStatus.ts";

@@ -1,4 +1,4 @@
-import crypto from "crypto";
+import crypto from "node:crypto";
 import { classifyAddress, resolveAddresses } from "./destination.ts";
 
 // The Key Vault link as the operator sets it in Settings (stored as JSON in the

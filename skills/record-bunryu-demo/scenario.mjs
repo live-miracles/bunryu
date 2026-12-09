@@ -58,7 +58,7 @@ async function scenario(d) {
       if (await d.js(`!!(${expr})`)) return;
       await d.sleep(200);
     }
-    throw new Error("until timed out: " + expr);
+    throw new Error(`until timed out: ${expr}`);
   };
   const clear = (sel) =>
     d.js(`(() => { document.querySelector(${q(sel)}).value = ''; })()`);
@@ -181,7 +181,7 @@ async function scenario(d) {
       const p = j.pipelines.find((x) => x.name === 'Main Stage');
       return p ? p.rtmpPublishUrlLocal.replace('localhost', '127.0.0.1') : 'MISSING ' + JSON.stringify(j.pipelines.map((x) => x.name));
     })()`);
-  d.log("publish url: " + url.replace(/key\d+_\w+/, "key<redacted>")); // the log is not for the repo
+  d.log(`publish url: ${url.replace(/key\d+_\w+/, "key<redacted>")}`); // the log is not for the repo
   if (url.startsWith("MISSING")) throw new Error(url);
   await d.sleep(1500); // let the viewer read the Publish card
   publisher = spawn(
@@ -252,7 +252,7 @@ async function scenario(d) {
   await say("6   Overview: host charts and every input and output at a glance");
   await d.click("#overview-nav-btn", { wait: 2800 });
   await shot("overview");
-  d.log("overview scroller: " + (await scrollMain(1, 2600)));
+  d.log(`overview scroller: ${await scrollMain(1, 2600)}`);
   // The caption would cover the last table row at the bottom of the scroll
   await d.js(`document.getElementById('__demo_caption')?.remove()`);
   await d.sleep(2200);
@@ -267,5 +267,5 @@ async function scenario(d) {
   const state = await d.js(
     `fetch('/api/config').then(r => r.json()).then(j => ({ pipelines: j.pipelines.map(p => p.name), outputs: j.outputs.map(o => o.name) }))`,
   );
-  d.log("config: " + JSON.stringify(state));
+  d.log(`config: ${JSON.stringify(state)}`);
 }

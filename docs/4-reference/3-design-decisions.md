@@ -1766,12 +1766,12 @@ churn working code.
 **Revisit when:** the lint run gets slow enough that people skip it, or a bug
 reaches production that a rule would have caught.
 
-### Biome formats, shfmt formats the shell scripts
+### Biome formats and lints, shfmt formats the shell scripts
 
 **Decision:** `npm run format` runs Biome on TypeScript, JavaScript, JSON, CSS, HTML and
 YAML, with its `useTailwindSortedClasses` rule for the order of Tailwind classes, and
 shfmt on the shell scripts (`scripts/format-sh.ts`, `-i 2 -sr`). It replaced Prettier and
-its shell and Tailwind plugins in December 2026. ESLint stays the linter.
+its shell and Tailwind plugins in December 2026.
 
 **Why:**
 
@@ -1787,8 +1787,29 @@ its shell and Tailwind plugins in December 2026. ESLint stays the linter.
   directly. Pinned by npm, every machine and CI formats with the same version without a
   Go install; two shfmt versions format some constructs differently.
 
-**Not adopted:** Biome's linter beyond the Tailwind rule, and oxlint in place of ESLint.
-The type-aware rules above (unhandled promises, exhaustive `switch`) are what matter here.
+**Biome also lints and sorts imports**, as part of the same `biome check`: its
+recommended rules, the Tailwind class order, and `organizeImports` (which never moves an
+import across a side-effect import such as `./utils/startupGate.ts`). ESLint stays for
+the type-aware rules above (unhandled promises, exhaustive `switch`), which Biome cannot
+check. Where both tools have a rule, ESLint's is kept and Biome's is off in
+`biome.json`: `noExplicitAny`, `noUnusedVariables`, `noUnusedFunctionParameters`
+(ESLint already exempts `_` names and unused parameters before a used one) and
+`noControlCharactersInRegex`. Also off:
+
+- `noNonNullAssertion`: `!` is a deliberate assertion under strict TypeScript, mostly
+  in tests and DOM lookups (113 places).
+- `noImplicitAnyLet`: TypeScript types `let x;` from its assignments.
+- `noAssignInExpressions`: `while ((m = re.exec(s)))` and `x ??= {}` are idioms here.
+- `noDescendingSpecificity`: moving CSS rules to satisfy it can change the cascade.
+
+Its first run fixed `[^]` to `[\s\S]`, `isNaN` to `Number.isNaN`, added a radix to
+`parseInt`, `type` to every `<button>` (`submit` inside `<form method="dialog">`, where
+it closes the modal) and `aria-hidden` to decorative SVG icons. One automatic fix was
+refused: `typeof Hls !== "undefined" && Hls.isSupported()` must stay, since `Hls?.`
+throws while hls.js has not loaded. So `npm run format` and the hook apply only safe
+fixes; `biome.json` marks the Tailwind class order as one.
+
+**Not adopted:** oxlint in place of ESLint.
 
 **Trade-offs:** the Dockerfile is no longer formatted (Biome has no Dockerfile support).
 `useTailwindSortedClasses` is a nursery rule and may change between Biome versions,

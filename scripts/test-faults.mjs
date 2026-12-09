@@ -461,7 +461,7 @@ async function setup({
   );
   check(`${healthy} healthy outputs reach running with data flowing`, !!ready);
   if (!ready)
-    throw new Error("healthy outputs did not start; see " + WORK + "/app.log");
+    throw new Error(`healthy outputs did not start; see ${WORK}/app.log`);
   return {
     ids,
     healthyIds,
@@ -486,8 +486,7 @@ async function baselineOf(healthyIds) {
 function restartedHealthy(o, baseline) {
   return [...baseline].filter(
     ([id, b]) =>
-      !o[id] ||
-      o[id].status !== "running" ||
+      o[id]?.status !== "running" ||
       o[id].startedAtMs !== b.startedAtMs ||
       o[id].failures !== b.failures,
   ).length;
@@ -1109,7 +1108,9 @@ async function contention(ctx, burnSeconds) {
       spawn(process.execPath, ["-e", "for(;;){}"], { stdio: "ignore" }),
     );
   }
-  cleanups.push(() => burners.forEach((b) => b.kill("SIGKILL")));
+  cleanups.push(() => {
+    for (const b of burners) b.kill("SIGKILL");
+  });
 
   let worstHealthy = 0;
   let maxFfmpeg = 0;
@@ -1131,7 +1132,7 @@ async function contention(ctx, burnSeconds) {
     await sleep(2000);
   }
   const load = os.loadavg()[0];
-  burners.forEach((b) => b.kill("SIGKILL"));
+  for (const b of burners) b.kill("SIGKILL");
   await sleep(5000);
 
   const restarts = diagnosticsEvents("ffmpeg-restart", undefined, since);

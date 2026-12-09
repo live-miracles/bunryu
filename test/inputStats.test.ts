@@ -298,7 +298,7 @@ describe("renderInputStats", () => {
     );
     assert.match(html, />Input is interlaced \(1080i25tff\)\./);
     // The hint is behind an info icon on the line, not a line of its own.
-    assert.match(html, /js-tooltip[^]*>Hint: Set the encoder/);
+    assert.match(html, /js-tooltip[\s\S]*>Hint: Set the encoder/);
     assert.doesNotMatch(html, /text-muted">Hint:/);
     assert.match(html, /since 1 min ago/);
   });

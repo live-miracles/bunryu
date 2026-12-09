@@ -1,4 +1,4 @@
-import path from "path";
+import path from "node:path";
 import { readAppConfig } from "../utils/appConfig.ts";
 import type { DiagnosticsLogger } from "../utils/diagnostics.ts";
 import { formatDuration } from "../utils/duration.ts";

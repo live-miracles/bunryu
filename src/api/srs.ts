@@ -1,6 +1,6 @@
-import childProcess from "child_process";
+import childProcess from "node:child_process";
+import net from "node:net";
 import type { Express } from "express";
-import net from "net";
 import type { SrsEvent } from "../services/health.ts";
 import type { InputState } from "../services/inputState.ts";
 import {

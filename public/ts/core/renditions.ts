@@ -40,6 +40,6 @@ export function sharedEncodeLabel(rendition: {
   const parts: string[] = [];
   if (rendition.videoEncoding !== "copy") parts.push(rendition.videoEncoding);
   if (rendition.audioEncoding !== "copy")
-    parts.push(`T${parseInt(rendition.audioEncoding) + 1}`);
+    parts.push(`T${parseInt(rendition.audioEncoding, 10) + 1}`);
   return parts.join(" · ");
 }

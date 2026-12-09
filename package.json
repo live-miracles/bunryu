@@ -24,7 +24,7 @@
     "test:unit": "node --test --test-concurrency=1 test/*.test.ts",
     "test:integration": "node --test test/integration/*.test.ts",
     "lint": "eslint . && node scripts/shellcheck.ts",
-    "format": "biome check --write --unsafe . && node scripts/format-sh.ts --write",
+    "format": "biome check --write . && node scripts/format-sh.ts --write",
     "format:check": "biome check . && node scripts/format-sh.ts --check",
     "prepare": "husky"
   },

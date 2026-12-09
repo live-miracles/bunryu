@@ -38,7 +38,7 @@ function silentServer() {
     server.listen(0, "127.0.0.1", () => {
       const close = server.close.bind(server);
       server.close = (callback?: (err?: Error) => void) => {
-        sockets.forEach((s) => s.destroy());
+        for (const s of sockets) s.destroy();
         return close(callback);
       };
       servers.push(server);

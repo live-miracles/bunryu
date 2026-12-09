@@ -106,7 +106,7 @@ describe("findPidsByExecutable", () => {
     t.mock.method(fs, "readdirSync", () => ["self", "cpuinfo", "42"]);
     t.mock.method(fs, "readFileSync", (p: unknown) => {
       if (String(p) === "/proc/42/cmdline") return "/usr/bin/ffmpeg\0-i\0in\0";
-      throw new Error("should not read this path: " + p);
+      throw new Error(`should not read this path: ${p}`);
     });
     assert.deepEqual(findPidsByExecutable("/usr/bin/ffmpeg"), [42]);
   });

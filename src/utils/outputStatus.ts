@@ -64,7 +64,7 @@ function parseLastError(
   const nl = raw.indexOf("\n");
   if (nl === -1) return { message: raw, ts: 0 };
   const ts = parseInt(raw.slice(0, nl), 10);
-  return { message: raw.slice(nl + 1), ts: isNaN(ts) ? 0 : ts };
+  return { message: raw.slice(nl + 1), ts: Number.isNaN(ts) ? 0 : ts };
 }
 
 // The outputs grouped by the pipeline they belong to.

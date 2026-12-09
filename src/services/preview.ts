@@ -1,7 +1,7 @@
-import type { ChildProcess } from "child_process";
-import childProcess from "child_process";
-import fs from "fs";
-import path from "path";
+import type { ChildProcess } from "node:child_process";
+import childProcess from "node:child_process";
+import fs from "node:fs";
+import path from "node:path";
 import type { Db } from "../types.ts";
 import { readAppConfig } from "../utils/appConfig.ts";
 import { ffmpegEnv, INPUT_TIMEOUT_US } from "../utils/ffmpeg.ts";

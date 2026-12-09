@@ -165,7 +165,7 @@ http
                 : ctx.rejected;
       const text = JSON.stringify(out);
       delete headers["content-length"];
-      delete headers["etag"];
+      delete headers.etag;
       headers["content-type"] = "application/json; charset=utf-8";
       headers["content-length"] = String(Buffer.byteLength(text));
       res.writeHead(200, headers);

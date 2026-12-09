@@ -1,10 +1,10 @@
 import "./utils/startupGate.ts";
 
+import crypto from "node:crypto";
+import os from "node:os";
+import path from "node:path";
 import compression from "compression";
-import crypto from "crypto";
 import express from "express";
-import os from "os";
-import path from "path";
 import {
   checkIsAuthenticated,
   initializePassword,

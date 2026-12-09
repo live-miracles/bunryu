@@ -1,5 +1,5 @@
-import type { ChildProcess } from "child_process";
-import childProcess from "child_process";
+import type { ChildProcess } from "node:child_process";
+import childProcess from "node:child_process";
 import type { Db, Output } from "../types.ts";
 import { green, red, yellow } from "../utils/ansiColor.ts";
 import { outputMemoryLimitBytes, readAppConfig } from "../utils/appConfig.ts";
@@ -728,7 +728,7 @@ export function createOutputService(
     startLocks.add(outputId);
     try {
       const output = db.getOutput(outputId);
-      if (!output || output.desiredState !== "running") return;
+      if (output?.desiredState !== "running") return;
       if (statuses.get(outputId)?.status === "running") return;
       // Don't spawn a doomed ffmpeg against a dead input; re-check until ready.
       const gate = sourceGate(output);
@@ -1599,7 +1599,7 @@ export function createOutputService(
       if (watchdogKills.has(outputId) || watchdogRestarting.has(outputId))
         continue;
       const output = db.getOutput(outputId);
-      if (!output || output.desiredState !== "running") continue;
+      if (output?.desiredState !== "running") continue;
 
       const startedAtMs = startTimes.get(outputId);
       const p = progress.get(outputId);

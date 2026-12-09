@@ -1,4 +1,4 @@
-import childProcess from "child_process";
+import childProcess from "node:child_process";
 import { ffmpegEnv } from "./ffmpeg.ts";
 
 const CHECK_TIMEOUT_MS = 10_000;

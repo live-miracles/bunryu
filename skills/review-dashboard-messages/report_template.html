@@ -502,7 +502,7 @@ body::before {
 </div>
 
 <script>
-(function () {
+(() => {
   var KEY = "bunryu-message-review-v3";
   var state = {};
   try {
@@ -522,12 +522,12 @@ body::before {
   function paint(card) {
     var s = state[card.dataset.code] || {};
     card.classList.remove("decided-ok", "decided-change", "decided-question");
-    if (s.d) card.classList.add("decided-" + s.d);
+    if (s.d) card.classList.add(`decided-${s.d}`);
   }
   function counts() {
     var done = 0,
       flag = 0;
-    cards.forEach(function (c) {
+    cards.forEach((c) => {
       var s = state[c.dataset.code] || {};
       if (s.d) done++;
       if (s.d === "change" || s.d === "question") flag++;
@@ -535,13 +535,13 @@ body::before {
     document.getElementById("done").textContent = done;
     document.getElementById("flag").textContent = flag;
   }
-  cards.forEach(function (card) {
+  cards.forEach((card) => {
     var code = card.dataset.code,
       s = state[code] || {};
     var radios = card.querySelectorAll("input[type=radio]");
-    Array.prototype.forEach.call(radios, function (r) {
+    Array.prototype.forEach.call(radios, (r) => {
       if (s.d === r.value) r.checked = true;
-      r.addEventListener("change", function () {
+      r.addEventListener("change", () => {
         state[code] = state[code] || {};
         state[code].d = r.value;
         save();
@@ -551,7 +551,7 @@ body::before {
     });
     var note = card.querySelector(".note");
     if (s.n) note.value = s.n;
-    note.addEventListener("input", function () {
+    note.addEventListener("input", () => {
       state[code] = state[code] || {};
       state[code].n = note.value;
       save();
@@ -563,7 +563,7 @@ body::before {
   function summary() {
     var lines = [],
       ok = 0;
-    cards.forEach(function (c) {
+    cards.forEach((c) => {
       var s = state[c.dataset.code] || {};
       if (s.d === "ok" && !s.n) {
         ok++;
@@ -577,13 +577,13 @@ body::before {
           (LABEL[s.d] || "Note") +
           "] " +
           c.dataset.title +
-          (s.n ? " :: " + s.n : ""),
+          (s.n ? ` :: ${s.n}` : ""),
       );
     });
-    lines.push("", ok + " marked Keep as is with no note.");
-    return "Bunryu message review\n" + lines.join("\n");
+    lines.push("", `${ok} marked Keep as is with no note.`);
+    return `Bunryu message review\n${lines.join("\n")}`;
   }
-  document.getElementById("copy").addEventListener("click", function () {
+  document.getElementById("copy").addEventListener("click", () => {
     var text = summary(),
       fb = document.getElementById("fallback");
     function show() {
@@ -593,10 +593,10 @@ body::before {
       fb.select();
     }
     try {
-      navigator.clipboard.writeText(text).then(function () {
+      navigator.clipboard.writeText(text).then(() => {
         var b = document.getElementById("copy");
         b.textContent = "Copied";
-        setTimeout(function () {
+        setTimeout(() => {
           b.textContent = "Copy my notes";
         }, 1800);
       }, show);
@@ -604,13 +604,13 @@ body::before {
       show();
     }
   });
-  document.getElementById("clear").addEventListener("click", function () {
+  document.getElementById("clear").addEventListener("click", () => {
     state = {};
     save();
-    cards.forEach(function (c) {
+    cards.forEach((c) => {
       Array.prototype.forEach.call(
         c.querySelectorAll("input[type=radio]"),
-        function (r) {
+        (r) => {
           r.checked = false;
         },
       );

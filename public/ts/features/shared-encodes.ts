@@ -115,7 +115,7 @@ function renderRow(
   }
   if (rendition.audioEncoding !== "copy") {
     encoding.push(
-      `<span class="badge badge-xs badge-accent badge-soft whitespace-nowrap">T${parseInt(rendition.audioEncoding) + 1}</span>`,
+      `<span class="badge badge-xs badge-accent badge-soft whitespace-nowrap">T${parseInt(rendition.audioEncoding, 10) + 1}</span>`,
     );
   }
   const uptime =

@@ -345,7 +345,7 @@ describe("card buttons", () => {
   test("History, Edit and Delete take no room until the card is hovered or focused, but stay on a touch screen", () => {
     const html = render({});
     const tools =
-      /<div class="([^"]*)">\s*(?:<button[^>]*error-info[^>]*>[^]*?<\/button>\s*)?<button[^>]*data-action="edit"/.exec(
+      /<div class="([^"]*)">\s*(?:<button[^>]*error-info[^>]*>[\s\S]*?<\/button>\s*)?<button[^>]*data-action="edit"/.exec(
         html,
       );
     assert.ok(tools, "the tools container is found");
@@ -496,7 +496,7 @@ describe("hints on the output card", () => {
     // The advice is in the info tooltip on the error line, not a line of its own.
     assert.match(
       html,
-      /js-tooltip-content[^]*Hint:[^]*refused the connection/i,
+      /js-tooltip-content[\s\S]*Hint:[\s\S]*refused the connection/i,
     );
   });
 

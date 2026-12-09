@@ -1,5 +1,5 @@
+import crypto from "node:crypto";
 import BetterSqlite3 from "better-sqlite3";
-import crypto from "crypto";
 import type {
   CreatePipelineOptions,
   Db,

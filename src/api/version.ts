@@ -1,8 +1,8 @@
-import childProcess from "child_process";
+import childProcess from "node:child_process";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
 import type { Express } from "express";
-import fs from "fs";
-import os from "os";
-import path from "path";
 import { readAppConfig } from "../utils/appConfig.ts";
 import { ffmpegEnv } from "../utils/ffmpeg.ts";
 import { readUdpBufferCeilings } from "../utils/procStats.ts";

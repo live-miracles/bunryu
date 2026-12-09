@@ -1,4 +1,4 @@
-import fs from "fs";
+import fs from "node:fs";
 import { readAppConfig } from "./appConfig.ts";
 
 export interface SrsConfigValues {

@@ -1,4 +1,4 @@
-import type { ChildProcess } from "child_process";
+import type { ChildProcess } from "node:child_process";
 import type { Db, PipelineLogEvent } from "../types.ts";
 import type { DiagnosticsLogger } from "../utils/diagnostics.ts";
 import { appendPipelineLogSafe } from "../utils/pipelineLog.ts";

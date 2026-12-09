@@ -1,5 +1,5 @@
-import fs from "fs";
-import path from "path";
+import fs from "node:fs";
+import path from "node:path";
 
 const RETENTION_MS = 7 * 24 * 60 * 60 * 1000;
 const MAX_FILE_BYTES = 100 * 1024 * 1024;

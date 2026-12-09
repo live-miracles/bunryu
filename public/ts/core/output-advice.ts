@@ -125,7 +125,7 @@ export function stoppedAdvice(output: OutputView): string[] {
 // key on `live/` (RTMP `.../live/<key>`, SRT `streamid=#!::r=live/<key>,m=publish`).
 const RTMP_INGEST = /^rtmps?:\/\/([^/:?#]+)(?::(\d+))?\/live\/([^/?#]+)/;
 const SRT_INGEST =
-  /^srt:\/\/([^/:?#]+)(?::(\d+))?[^]*?r=live\/([^,&#]+)[^]*?m=publish/;
+  /^srt:\/\/([^/:?#]+)(?::(\d+))?[\s\S]*?r=live\/([^,&#]+)[\s\S]*?m=publish/;
 
 function ingestParts(
   url: string,

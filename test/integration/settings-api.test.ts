@@ -21,8 +21,7 @@ const SRS_CONF_PATH = path.join(confDir, "srs.conf");
 const RELAY_CONF_PATH = path.join(confDir, "goryu.json");
 const SRS_CONF =
   "srt_server {\n    listen 10080;\n    passphrase      old-passphrase-value;\n}\n";
-const RELAY_CONF =
-  JSON.stringify({ passphrase: "old-passphrase-value" }, null, 4) + "\n";
+const RELAY_CONF = `${JSON.stringify({ passphrase: "old-passphrase-value" }, null, 4)}\n`;
 fs.writeFileSync(
   path.join(confDir, "bunryu.json"),
   JSON.stringify({

@@ -111,7 +111,7 @@ export function renderOutputCard(
   if (output.audioEncoding !== "copy") {
     const label = output.audioEncoding
       .split(",")
-      .map((track) => `T${parseInt(track) + 1}`)
+      .map((track) => `T${parseInt(track, 10) + 1}`)
       .join("+");
     badges.push(
       `<span class="badge badge-xs badge-accent badge-soft whitespace-nowrap">${label}</span>`,
@@ -131,7 +131,7 @@ export function renderOutputCard(
     const display =
       sinkLabel ??
       (output.url.length > 27
-        ? output.url.slice(0, 25) + "..." + output.url.slice(-2)
+        ? `${output.url.slice(0, 25)}...${output.url.slice(-2)}`
         : output.url);
     inlineSink = `<code class="text-xs font-normal text-muted min-w-0 flex-1 basis-24 truncate" title="${escapeHtml(output.url)}">${escapeHtml(display)}</code>`;
   }

@@ -459,6 +459,7 @@ function startPlayback(video: HTMLVideoElement, hlsUrl: string): void {
 
   recoveries = 0;
   startStallWatch(video);
+  // biome-ignore lint/complexity/useOptionalChain: Hls is undeclared until hls.js loads, so ?. would throw
   if (typeof Hls !== "undefined" && Hls.isSupported()) {
     const hls = new Hls({
       // Always start at the live edge — no DVR.
@@ -548,7 +549,8 @@ export function previewTrackChange(): void {
     "preview-audio-select",
   ) as HTMLSelectElement | null;
   if (!sel) return;
-  const trackIndex = sel.value === "" ? 0 : Math.max(0, parseInt(sel.value));
+  const trackIndex =
+    sel.value === "" ? 0 : Math.max(0, parseInt(sel.value, 10));
   setPreviewAudioTrack(trackIndex);
 }
 

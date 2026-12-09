@@ -5,7 +5,7 @@ export const CHART_SCROLL_STEP_MS = 10 * 60 * 1000;
 
 function roundUpNice(v: number): number {
   if (v <= 0) return 1;
-  const exp = Math.pow(10, Math.floor(Math.log10(v)));
+  const exp = 10 ** Math.floor(Math.log10(v));
   const f = v / exp;
   return (f <= 1 ? 1 : f <= 2 ? 2 : f <= 5 ? 5 : 10) * exp;
 }

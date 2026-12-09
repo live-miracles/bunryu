@@ -71,7 +71,7 @@ describe("status dot tooltip", () => {
       [{ severity: "warning", message: "m", hint: "try <this>" }],
       true,
     );
-    assert.match(html, /js-tooltip[^]*Hint: try &lt;this&gt;/);
+    assert.match(html, /js-tooltip[\s\S]*Hint: try &lt;this&gt;/);
     assert.equal(
       issueLinesHtml([{ severity: "warning", message: "m" }], true).includes(
         "js-tooltip",

@@ -1,4 +1,4 @@
-import fs from "fs";
+import fs from "node:fs";
 
 const CLK_TCK = 100; // USER_HZ; the near-universal Linux default (no portable sysconf() from Node)
 
@@ -270,7 +270,7 @@ export function topProcessesByRss(limit: number): ProcessRss[] {
         });
       }
     } catch {
-      continue; // process exited mid-scan
+      // process exited mid-scan
     }
   }
   return found.sort((a, b) => b.rssBytes - a.rssBytes).slice(0, limit);

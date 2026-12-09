@@ -1,11 +1,11 @@
-import type { ChildProcess, ExecFileException } from "child_process";
-import childProcess from "child_process";
+import type { ChildProcess, ExecFileException } from "node:child_process";
+import childProcess from "node:child_process";
 import { readAppConfig } from "../utils/appConfig.ts";
 import { ffmpegEnv } from "../utils/ffmpeg.ts";
-import {
-  type AudioTrackInfo,
-  type SrsStreamAudio,
-  type SrsStreamVideo,
+import type {
+  AudioTrackInfo,
+  SrsStreamAudio,
+  SrsStreamVideo,
 } from "../utils/srs.ts";
 
 const FFPROBE_CMD = readAppConfig().ffprobePath;

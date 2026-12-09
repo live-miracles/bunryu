@@ -1,6 +1,6 @@
-import crypto from "crypto";
+import crypto from "node:crypto";
+import net from "node:net";
 import type { Express, NextFunction, Request, Response } from "express";
-import net from "net";
 import type { Db } from "../types.ts";
 import { classifyAddress } from "../utils/destination.ts";
 

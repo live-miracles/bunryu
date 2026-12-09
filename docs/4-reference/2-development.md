@@ -59,10 +59,11 @@ it untouched and does not start. Without a terminal it only prints the error and
 npm test              # unit and integration tests
 npm run typecheck
 npm run lint          # ESLint: unhandled promises, dead code; ShellCheck for shell scripts
-npm run format:check  # Biome, and shfmt for shell scripts
+npm run format:check  # Biome (format, imports, lint rules), shfmt for shell scripts
 ```
 
-`npm run format` fixes what the check reports, including the order of Tailwind classes.
+`npm run format` fixes what the check reports that has a safe fix: formatting, import order,
+Tailwind class order and some lint rules. The rest needs a hand fix.
 Markdown is formatted too, but its paragraphs keep the line breaks they are written with.
 
 ShellCheck is not an npm package: install it (`apt install shellcheck`, or a
