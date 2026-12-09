@@ -1,8 +1,17 @@
 {
   "$schema": "./node_modules/oxlint/configuration_schema.json",
   "plugins": ["typescript"],
-  "categories": { "correctness": "off" },
-  "env": { "builtin": true, "node": true },
+  "categories": {
+    "correctness": "off"
+  },
+  "env": {
+    "builtin": true,
+    "node": true
+  },
+  "options": {
+    "typeAware": true,
+    "reportUnusedDisableDirectives": "error"
+  },
   "ignorePatterns": [
     ".agents/**",
     ".claude/**",
@@ -61,10 +70,17 @@
         ]
       }
     },
-    { "files": ["public/ts/**/*.ts"], "env": { "browser": true } },
+    {
+      "files": ["public/ts/**/*.ts"],
+      "env": {
+        "browser": true
+      }
+    },
     {
       "files": ["**/*.js", "test/**/*.ts"],
-      "rules": { "typescript/no-require-imports": "off" }
+      "rules": {
+        "typescript/no-require-imports": "off"
+      }
     }
   ]
 }

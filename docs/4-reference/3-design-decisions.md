@@ -1742,7 +1742,7 @@ operators want advice shown as a colour.
 
 ### oxlint checks promise handling
 
-**Decision:** `npm run lint` runs oxlint with type information (`--type-aware`, through
+**Decision:** `npm run lint` runs oxlint with type information (`typeAware` in `.oxlintrc.json`, through
 `oxlint-tsgolint`) on `src/` and `public/ts/`: `no-floating-promises`,
 `no-misused-promises`, `await-thenable`, `only-throw-error` and
 `switch-exhaustiveness-check` (a `default` does not count as covering a union's members).
