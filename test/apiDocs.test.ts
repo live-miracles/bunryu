@@ -22,7 +22,8 @@ const normalize = (method: string, route: string) =>
 
 function registeredRoutes() {
   const routes = new Set<string>();
-  const pattern = /\bapp\.(get|post|put|delete)\(\s*'(\/api\/[^']*)'/g;
+  const pattern =
+    /\bapp\.(get|post|put|delete)\(\s*["'`](\/api\/[^"'`]*)["'`]/g;
   for (const file of sourceFiles(path.join(ROOT, "src"))) {
     for (const [, method, route] of fs
       .readFileSync(file, "utf8")
@@ -40,7 +41,7 @@ function documentedRoutes() {
   );
   const routes = new Set<string>();
   for (const [, method, route] of doc.matchAll(
-    /^\| (GET|POST|PUT|DELETE) \| `([^`]+)` \|/gm,
+    /^\|\s*(GET|POST|PUT|DELETE)\s*\|\s*`([^`]+)`\s*\|/gm,
   )) {
     routes.add(normalize(method, route));
   }

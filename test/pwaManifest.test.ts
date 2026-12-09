@@ -49,10 +49,12 @@ describe("installable app manifest", () => {
   for (const page of ["index.html", "login.html"]) {
     test(`${page} links the manifest with credentials`, () => {
       const html = fs.readFileSync(path.join(publicDir, page), "utf8");
-      assert.match(
-        html,
-        /<link rel="manifest" href="manifest\.webmanifest" crossorigin="use-credentials" \/>/,
-      );
+      const link = html
+        .match(/<link\s[^>]*>/g)
+        ?.find((tag) => /\brel="manifest"/.test(tag));
+      assert.ok(link, "no manifest link");
+      assert.match(link, /\shref="manifest\.webmanifest"/);
+      assert.match(link, /\scrossorigin="use-credentials"/);
       assert.ok(html.includes(`content="${manifest.theme_color}"`));
     });
   }
