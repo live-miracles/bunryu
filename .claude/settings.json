@@ -1,0 +1,29 @@
+{
+    "permissions": {
+        "allow": [
+            "Bash(npm run build)",
+            "Bash(npm run lint)",
+            "Bash(npm run lint *)",
+            "Bash(npm run typecheck)",
+            "Bash(npm run format)",
+            "Bash(npm run format:check)",
+            "Bash(npx prettier --check *)",
+            "Bash(npx prettier --write *)",
+            "Bash(npx eslint *)",
+            "Bash(node --test test/*)",
+            "Bash(node ../live-miracles.github.io/scripts/check-docs.js .)",
+            "Bash(git status *)",
+            "Bash(git diff *)",
+            "Bash(git log *)",
+            "Bash(git show *)",
+            "Bash(git add *)",
+            "Bash(git commit *)",
+            "Bash(gh issue view *)",
+            "Bash(gh issue list *)",
+            "Bash(gh pr view *)",
+            "Bash(gh pr diff *)",
+            "Bash(gh run list *)",
+            "Bash(gh run view *)"
+        ]
+    }
+}

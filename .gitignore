@@ -1,6 +1,6 @@
 .vscode/
-# .claude/ is shared (skills, launch configs); only per-user/runtime files are
-# ignored. preview-scratch holds a scratch DB with stream keys and a session.
+# .claude/ is shared (skills, launch configs, the settings.json allowlist); only
+# per-user/runtime files are ignored. preview-scratch holds a scratch DB with stream keys and a session.
 .claude/settings.local.json
 .claude/scheduled_tasks.lock
 .claude/preview-scratch/
