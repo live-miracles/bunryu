@@ -1,4 +1,4 @@
-/* eslint-disable @typescript-eslint/no-explicit-any -- the payloads edited here are the dashboard's untyped JSON */
+/* oxlint-disable typescript/no-explicit-any -- the payloads edited here are the dashboard's untyped JSON */
 // Runs with plain `node`. Drives headless Chrome (CDP 9333)
 // against the scenario proxy and writes one clipped PNG per shot plus a manifest with the text seen.
 import fs from "node:fs";

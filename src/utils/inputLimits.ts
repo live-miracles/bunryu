@@ -9,7 +9,7 @@ export const MAX_PUBLIC_HOST_LENGTH = 253;
 // Highest audio track index/count the dashboard offers (MAX_AUDIO_TRACKS there).
 export const MAX_AUDIO_TRACKS = 50;
 
-// eslint-disable-next-line no-control-regex
+// oxlint-disable-next-line no-control-regex
 const CONTROL_CHARS = /[\u0000-\u001f\u007f]/;
 
 // Returns the trimmed name, or an error message. Names are display labels:

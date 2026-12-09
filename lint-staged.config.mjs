@@ -7,7 +7,10 @@ const biome =
   "biome check --write --no-errors-on-unmatched --files-ignore-unknown=true";
 
 const config = {
-  "*.{ts,js,mjs,cjs}": [biome, "eslint --no-warn-ignored"],
+  "*.{ts,js,mjs,cjs}": [
+    biome,
+    "oxlint --type-aware --report-unused-disable-directives-severity=error",
+  ],
   "*.sh": ["node scripts/format-sh.ts --write", "node scripts/shellcheck.ts"],
   "!(*.{ts,js,mjs,cjs,sh})": biome,
 };

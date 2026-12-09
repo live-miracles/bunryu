@@ -1,4 +1,4 @@
-/* eslint-disable @typescript-eslint/no-explicit-any -- the payloads edited here are the dashboard's untyped JSON */
+/* oxlint-disable typescript/no-explicit-any -- the payloads edited here are the dashboard's untyped JSON */
 // Scenario proxy: forwards everything to the isolated test stack (18080) and rewrites
 // /api/health, /api/config, /api/metrics/system, /api/events and /api/rejected-publishes
 // according to the scenario named in $SCEN_FILE. Verdicts are recomputed with the real

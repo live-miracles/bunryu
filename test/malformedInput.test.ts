@@ -257,7 +257,7 @@ describe("malformed input", () => {
         if ("error" in result)
           return assert.equal(typeof result.error, "string");
         assert.ok(result.name.length > 0 && result.name.length <= 80);
-        // eslint-disable-next-line no-control-regex
+        // oxlint-disable-next-line no-control-regex
         assert.ok(!/[\u0000-\u001f\u007f]/.test(result.name));
       },
     );

@@ -11,7 +11,7 @@ export interface MockResult {
   text: string;
   // `any` on purpose: each test knows the shape of the one route it calls, and
   // asserting on `res.body.pipelines[0].name` would otherwise need a cast per line.
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  // oxlint-disable-next-line typescript/no-explicit-any
   body: any;
 }
 

@@ -17,7 +17,7 @@ const ANSI_FG_CLASS: Record<string, string> = {
   "35": "text-secondary",
   "95": "text-secondary",
 };
-// eslint-disable-next-line no-control-regex -- matches the ESC that starts an ANSI sequence
+// oxlint-disable-next-line no-control-regex -- matches the ESC that starts an ANSI sequence
 const ANSI_SGR_REGEX = /\x1b\[([0-9;]*)m/g;
 
 export function ansiLineToHtml(line: string): string {

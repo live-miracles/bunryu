@@ -12,7 +12,7 @@
             "Bash(node scripts/format-sh.ts *)",
             "Bash(node scripts/shellcheck.ts*)",
             "Bash(shellcheck *)",
-            "Bash(npx eslint *)",
+            "Bash(npx oxlint *)",
             "Bash(node --test test/*)",
             "Bash(node ../live-miracles.github.io/scripts/check-docs.js .)",
             "Bash(git status *)",

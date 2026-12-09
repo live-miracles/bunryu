@@ -1,4 +1,4 @@
-/* eslint-disable @typescript-eslint/no-explicit-any -- the payloads edited here are the dashboard's untyped JSON */
+/* oxlint-disable typescript/no-explicit-any -- the payloads edited here are the dashboard's untyped JSON */
 // The catalogue: one entry per message the dashboard can show, the data that provokes it, and
 // which screenshots to take. `apply` edits the real health/config payloads in the proxy.
 export interface Ctx {

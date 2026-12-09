@@ -238,7 +238,7 @@ unintended changes. Always run the applicable formatting and format-check
 commands for every change, including documentation and UI changes, and
 `npm run lint` for every code change.
 The pre-commit hook formats staged files with Biome (shell scripts with shfmt)
-and lints staged scripts with ESLint (shell scripts with ShellCheck, if installed), and refuses files that are only partly staged; it does not
+and lints staged scripts with oxlint (shell scripts with ShellCheck, if installed), and refuses files that are only partly staged; it does not
 replace `npm run typecheck`.
 
 Never run `git push` (or force-push, tag, or open/merge a PR) unless the user

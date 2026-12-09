@@ -1,0 +1,70 @@
+{
+  "$schema": "./node_modules/oxlint/configuration_schema.json",
+  "plugins": ["typescript"],
+  "categories": { "correctness": "off" },
+  "env": { "builtin": true, "node": true },
+  "ignorePatterns": [
+    ".agents/**",
+    ".claude/**",
+    "dist/**",
+    "build/**",
+    "public/js/**",
+    "public/vendor/**",
+    "objs/**",
+    "hls/**",
+    "diagnostics/**",
+    "docs/superpowers/**"
+  ],
+  "rules": {
+    "no-cond-assign": "error",
+    "no-constant-binary-expression": "error",
+    "no-control-regex": "error",
+    "no-delete-var": "error",
+    "no-empty": "error",
+    "no-empty-static-block": "error",
+    "no-invalid-regexp": "error",
+    "no-unassigned-vars": "error",
+    "no-unexpected-multiline": "error",
+    "no-unused-expressions": "error",
+    "no-unused-vars": [
+      "warn",
+      {
+        "argsIgnorePattern": "^_",
+        "varsIgnorePattern": "^_",
+        "caughtErrorsIgnorePattern": "^_"
+      }
+    ],
+    "no-var": "error",
+    "prefer-spread": "error",
+    "preserve-caught-error": "error",
+    "typescript/ban-ts-comment": "error",
+    "typescript/no-explicit-any": "error",
+    "typescript/no-namespace": "error",
+    "typescript/no-require-imports": "error",
+    "typescript/prefer-as-const": "error",
+    "typescript/triple-slash-reference": "error"
+  },
+  "overrides": [
+    {
+      "files": ["src/**/*.ts", "public/ts/**/*.ts"],
+      "rules": {
+        "typescript/no-floating-promises": "error",
+        "typescript/no-misused-promises": "error",
+        "typescript/await-thenable": "error",
+        "typescript/only-throw-error": "error",
+        "typescript/switch-exhaustiveness-check": [
+          "error",
+          {
+            "considerDefaultExhaustiveForUnions": false,
+            "requireDefaultForNonUnion": false
+          }
+        ]
+      }
+    },
+    { "files": ["public/ts/**/*.ts"], "env": { "browser": true } },
+    {
+      "files": ["**/*.js", "test/**/*.ts"],
+      "rules": { "typescript/no-require-imports": "off" }
+    }
+  ]
+}

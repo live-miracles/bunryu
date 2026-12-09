@@ -2680,7 +2680,7 @@ describe("restartPipelineOutputs", () => {
 
 // A diagnostics event has whatever fields the code under test logged, and the tests read
 // them by name.
-// eslint-disable-next-line @typescript-eslint/no-explicit-any
+// oxlint-disable-next-line typescript/no-explicit-any
 type DiagEvent = { event: string; [field: string]: any };
 
 function makeDiagnosticsSpy() {

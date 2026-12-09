@@ -1,11 +1,11 @@
 # Coding standards
 
 The judgement calls a reviewer checks a change against. Mechanical rules are checks instead:
-ESLint and ShellCheck (`npm run lint`), `tsc` with `strict` (`npm run typecheck`), Biome
+oxlint and ShellCheck (`npm run lint`), `tsc` with `strict` (`npm run typecheck`), Biome
 (format, import order and its recommended lint rules) and shfmt (`npm run format:check`),
 and the docs link checker. Where a rule below has a check, it says so. Fix the code to pass
-a check; loosen a rule only in its own commit, with the reason in `eslint.config.mjs` or,
-for Biome, in its [design decision](docs/4-reference/3-design-decisions.md).
+a check; loosen a rule only in its own commit, with the reason in the tool's
+[design decision](docs/4-reference/3-design-decisions.md).
 
 [`AGENTS.md`](AGENTS.md) has the product priorities these rules serve (reliability first) and
 the steps of a change (docs, checks, redaction).
@@ -47,8 +47,8 @@ means for it (`PipelineLogEvent` and its severities in `utils/activityFeed.ts`).
 back from the database or an older version is still `string`, narrowed with `Object.hasOwn`.
 
 A `switch` on a union names every member as its own `case`, without a `default` that quietly
-absorbs the member added next month. Enforced by ESLint
-(`@typescript-eslint/switch-exhaustiveness-check`).
+absorbs the member added next month. Enforced by oxlint
+(`switch-exhaustiveness-check`).
 
 ### Every `any` and every assertion is a leak
 
@@ -70,7 +70,7 @@ old call shape working (the repo keeps no back-compat layers).
 An async callback that rejects with no handler crashes the control plane. Await a promise,
 `.catch` it where it is made, or write `void promise` when fire-and-forget is the intent; never
 hand an async function to a slot that expects a `void` callback. Throw `Error`s, not values.
-Enforced by ESLint (`no-floating-promises`, `no-misused-promises`, `await-thenable`,
+Enforced by oxlint (`no-floating-promises`, `no-misused-promises`, `await-thenable`,
 `only-throw-error`).
 
 ## Design

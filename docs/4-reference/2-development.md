@@ -58,7 +58,7 @@ it untouched and does not start. Without a terminal it only prints the error and
 ```bash
 npm test              # unit and integration tests
 npm run typecheck
-npm run lint          # ESLint: unhandled promises, dead code; ShellCheck for shell scripts
+npm run lint          # oxlint: unhandled promises, dead code; ShellCheck for shell scripts
 npm run format:check  # Biome (format, imports, lint rules), shfmt for shell scripts
 ```
 
@@ -71,7 +71,7 @@ ShellCheck is not an npm package: install it (`apt install shellcheck`, or a
 locally. Without it `npm run lint` skips them with a note, and CI lints them.
 
 A pre-commit hook, installed by `npm install`, formats the staged files with Biome and shfmt and
-lints staged scripts with ESLint and ShellCheck. It refuses a file that also has unstaged edits, since it
+lints staged scripts with oxlint and ShellCheck. It refuses a file that also has unstaged edits, since it
 would commit them too: stage each file in full (`git add <file>`), and don't set the rest
 aside with `git stash`, which every worktree shares.
 

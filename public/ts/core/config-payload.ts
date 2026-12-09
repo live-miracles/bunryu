@@ -64,7 +64,7 @@ function parseLabel(
       error: `A ${what} name must be at most ${MAX_NAME_LENGTH} characters.`,
     };
   }
-  // eslint-disable-next-line no-control-regex
+  // oxlint-disable-next-line no-control-regex
   if (/[\u0000-\u001f\u007f]/.test(name)) {
     return { error: `A ${what} name contains control characters.` };
   }

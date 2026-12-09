@@ -1740,31 +1740,42 @@ operators want advice shown as a colour.
 
 ## Tooling
 
-### ESLint checks promise handling
+### oxlint checks promise handling
 
-**Decision:** `npm run lint` runs ESLint with the `typescript-eslint` recommended
-rules plus four type-aware ones: `no-floating-promises`, `no-misused-promises`,
-`await-thenable` and `only-throw-error`. It runs no formatting rules (Biome formats,
-see below). CI runs lint as its own job.
+**Decision:** `npm run lint` runs oxlint with type information (`--type-aware`, through
+`oxlint-tsgolint`) on `src/` and `public/ts/`: `no-floating-promises`,
+`no-misused-promises`, `await-thenable`, `only-throw-error` and
+`switch-exhaustiveness-check` (a `default` does not count as covering a union's members).
+Its other rules are the ones from ESLint's and typescript-eslint's recommended sets that
+Biome lacks, such as `no-unused-vars`, `no-empty` and `no-explicit-any`; the rest are
+Biome's (see below), so no rule runs twice. CI runs lint as its own job. Suppressions are
+`oxlint-disable` comments with a reason, and an unused one fails lint.
 
 **Why:**
 
 - **`tsc` misses crashes that matter here.** It accepts an `async` callback passed
   to `setTimeout` or an event emitter. If that callback rejects, nothing handles
   the rejection and Node exits, taking every pipeline's control plane with it.
-- **The type-aware rules are cheap at this size.** A full run takes about 10 s.
+- **oxlint replaced ESLint in December 2026** once its type-aware rules were stable
+  (July 2026). A full run takes 0.8 s and 210 MB against ESLint's 9.5 s and 1.2 GB. It
+  needs no typescript-eslint, which lags new TypeScript majors.
 
-**Evidence:** the first run, in October 2026, found about 30 issues in 18,000
+**Evidence:** ESLint's first run, in October 2026, found about 30 issues in 18,000
 lines. One was a real crash path: the scheduled ffprobe in `health.ts` had
 `try`/`finally` with no `catch`, so a throw while recording the result would have
 been an unhandled rejection. It is now covered by a test. The rest were unused code
 and small cleanups.
 
-**Not adopted:** stylistic rule sets and the `strict` presets. They would mostly
-churn working code.
+Before the switch both linters checked the same 261 files and found nothing, and a planted
+bug for each type-aware rule, in `src/` and in `public/ts/` (each with its own tsconfig,
+including a promise returned from an imported module), was caught by both.
 
-**Revisit when:** the lint run gets slow enough that people skip it, or a bug
-reaches production that a rule would have caught.
+**Not adopted:** stylistic rule sets and the `strict` presets. They would mostly
+churn working code. The type-aware rules on tests: `node:test`'s `test()` returns a
+promise that the runner awaits, so every test would need a `void`.
+
+**Revisit when:** a bug reaches production that a rule would have caught, or an oxlint
+upgrade changes what a type-aware rule reports (oxlint and `oxlint-tsgolint` are pinned).
 
 ### Biome formats and lints, shfmt formats the shell scripts
 
@@ -1789,12 +1800,12 @@ its shell and Tailwind plugins in December 2026.
 
 **Biome also lints and sorts imports**, as part of the same `biome check`: its
 recommended rules, the Tailwind class order, and `organizeImports` (which never moves an
-import across a side-effect import such as `./utils/startupGate.ts`). ESLint stays for
-the type-aware rules above (unhandled promises, exhaustive `switch`), which Biome cannot
-check. Where both tools have a rule, ESLint's is kept and Biome's is off in
-`biome.json`: `noExplicitAny`, `noUnusedVariables`, `noUnusedFunctionParameters`
-(ESLint already exempts `_` names and unused parameters before a used one) and
-`noControlCharactersInRegex`. Also off:
+import across a side-effect import such as `./utils/startupGate.ts`). oxlint keeps the
+type-aware rules above (unhandled promises, exhaustive `switch`), which Biome cannot
+check. A few rules are oxlint's and off in `biome.json`, because oxlint's version allows
+what the code relies on: `noExplicitAny` (oxlint accepts a suppression comment with a
+reason), `noUnusedVariables` and `noUnusedFunctionParameters` (oxlint exempts `_` names
+and unused parameters before a used one) and `noControlCharactersInRegex`. Also off:
 
 - `noNonNullAssertion`: `!` is a deliberate assertion under strict TypeScript, mostly
   in tests and DOM lookups (113 places).
@@ -1808,8 +1819,6 @@ it closes the modal) and `aria-hidden` to decorative SVG icons. One automatic fi
 refused: `typeof Hls !== "undefined" && Hls.isSupported()` must stay, since `Hls?.`
 throws while hls.js has not loaded. So `npm run format` and the hook apply only safe
 fixes; `biome.json` marks the Tailwind class order as one.
-
-**Not adopted:** oxlint in place of ESLint.
 
 **Trade-offs:** the Dockerfile is no longer formatted (Biome has no Dockerfile support).
 `useTailwindSortedClasses` is a nursery rule and may change between Biome versions,
@@ -1826,7 +1835,7 @@ hooks. CI installs a pinned release, checked against its SHA-256, and fails with
 machine without `shellcheck` skips it with a note.
 
 **Why:** the install, deploy and test-stack scripts run as root or manage the services,
-and ESLint does not see them. Its first run found one real bug class: `cmd | grep -q`
+and oxlint does not see them. Its first run found one real bug class: `cmd | grep -q`
 under `set -o pipefail`. `grep -q` exits at the first match, the writer can then die of
 SIGPIPE, and the pipeline fails although the text matched, so `server-install.sh` could
 have rebuilt FFmpeg it already had. Those checks now read from process substitution.
@@ -1871,7 +1880,7 @@ a throw as `step-failed` and carries on. Requests answer errors in JSON.
 unwritable diagnostics directory at startup. The health poll and the host-probe loop
 (since removed, see [Don't probe platform hosts from the server](#dont-probe-platform-hosts-from-the-server))
 had `try`/`finally` with no `catch`, the same pattern the ffprobe fix (see the
-ESLint entry above) removed. Regression tests cover a write-stream error, an
+oxlint entry above) removed. Regression tests cover a write-stream error, an
 unwritable directory, a throwing health poll, a corrupt History row, `runLogged`
 and the JSON error handler.
 

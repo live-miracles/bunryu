@@ -10,7 +10,7 @@ import {
 import { escapeHtml } from "../core/utils.ts";
 import type { PipelineView } from "../types.ts";
 
-// eslint-disable-next-line @typescript-eslint/no-explicit-any
+// oxlint-disable-next-line typescript/no-explicit-any
 declare const Hls: any;
 
 // ── State ─────────────────────────────────────────────
