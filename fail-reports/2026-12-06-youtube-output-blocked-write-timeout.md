@@ -10,13 +10,13 @@
 
 The 4K outputs (pipeline 1, about 20 Mbps each) each ran for 21 to 25 h and then exited with code 146 (`ETIMEDOUT`, -110):
 
-| Output | Exit (IST) | Ran before it |
-|---|---|---|
-| 1-1 | 2026-12-06 10:50:00 | 22 h 02 m |
-| 1-1 | 2026-12-07 08:10:21 | 21 h 20 m |
-| 1-2 | 2026-12-07 11:46:06 | 22 h 03 m |
-| 1-1 | 2026-12-08 08:42:22 | 24 h 32 m |
-| 1-2 | 2026-12-08 08:55:15 | 21 h 09 m |
+| Output | Exit (IST)          | Ran before it |
+| ------ | ------------------- | ------------- |
+| 1-1    | 2026-12-06 10:50:00 | 22 h 02 m     |
+| 1-1    | 2026-12-07 08:10:21 | 21 h 20 m     |
+| 1-2    | 2026-12-07 11:46:06 | 22 h 03 m     |
+| 1-1    | 2026-12-08 08:42:22 | 24 h 32 m     |
+| 1-2    | 2026-12-08 08:55:15 | 21 h 09 m     |
 
 Every RTMP output carries `-rw_timeout 10000000`, which ends an RTMP destination that stops reading mid-stream after about 30 s with `Connection timed out` ([reliability: blocked destinations](../docs/3-operations/4-reliability.md)). The libsrt flood pushed the first exit's error line out of the stderr tail. The tails of the other four end in `Connection timed out` on the RTMP output. The retry loop restarted each output at once, and each was marked recovered a minute later.
 
@@ -28,24 +28,24 @@ Version on the VM: `43a3bd7` (package version 3.3.0), the same as `master` at th
 
 ## Timeline
 
-| Time (IST) | Event |
-|---|---|
-| 2026-12-05 12:48 | Output 1-1 (4K) starts, pulling the input over SRT from SRS, audio re-encoded. |
-| 2026-12-06 10:50:00 | **4K exit 1:** 1-1, code 146, after 79,305 s. Restarted 0.9 s later. |
-| 13:41:47 | Shared encode T1 (1-3) created for pipeline 1. It exits 5 s after starting (code 234, a startup error, not a timeout) and restarts in 0.8 s. |
-| 13:42:51 | Output 1-2 (4K) started by an operator, reading from the shared encode. |
-| 14:20 | 1080p outputs 2-1 and 2-2 started, with their shared encode 2-3. Host CPU pressure rises to 30–38% (2 vCPUs). |
-| 2026-12-07 01:22 | `host-cpu-saturated` (pressure 59% for 30 s). |
-| 06:32 | `host-cpu-high` (94% busy for 30 s; recovered after 1 min). |
-| 08:10:21 | **4K exit 2:** 1-1, code 146, after 76,820 s. Restarted 0.8 s later, now reading from the shared encode. CPU pressure falls to about 24%. |
-| 11:46:06 | **4K exit 3:** 1-2, code 146, after 79,395 s. Restarted 0.8 s later. |
-| 2026-12-08 00:46 | `host-cpu-critical`: 93% busy for 30 s; peak 95% over 1 min. |
-| 06:53 | `host-cpu-critical`: 94% busy; peak 95% over 4 min 20 s. |
-| 08:42:22 | **4K exit 4:** 1-1, code 146, after 88,321 s. Restarted 0.8 s later. |
-| 08:55:15 | **4K exit 5:** 1-2, code 146, after 76,148 s. Restarted 0.8 s later. |
-| 09:10:36 and 09:12:46 | On both pipelines at once, one bonded leg drops 4–5% of packets, and both streams lose packets (`srt-packets-dropped`). No output exits. |
-| 09:42:41 | A third pipeline (3) goes live, and an operator starts its output. CPU pressure rises to 50–74%. |
-| 11:09:44 | **1080p exit:** 2-2, code 224 (`Broken pipe`), after 161,325 s. Restarted 0.8 s later. |
+| Time (IST)            | Event                                                                                                                                        |
+| --------------------- | -------------------------------------------------------------------------------------------------------------------------------------------- |
+| 2026-12-05 12:48      | Output 1-1 (4K) starts, pulling the input over SRT from SRS, audio re-encoded.                                                               |
+| 2026-12-06 10:50:00   | **4K exit 1:** 1-1, code 146, after 79,305 s. Restarted 0.9 s later.                                                                         |
+| 13:41:47              | Shared encode T1 (1-3) created for pipeline 1. It exits 5 s after starting (code 234, a startup error, not a timeout) and restarts in 0.8 s. |
+| 13:42:51              | Output 1-2 (4K) started by an operator, reading from the shared encode.                                                                      |
+| 14:20                 | 1080p outputs 2-1 and 2-2 started, with their shared encode 2-3. Host CPU pressure rises to 30–38% (2 vCPUs).                                |
+| 2026-12-07 01:22      | `host-cpu-saturated` (pressure 59% for 30 s).                                                                                                |
+| 06:32                 | `host-cpu-high` (94% busy for 30 s; recovered after 1 min).                                                                                  |
+| 08:10:21              | **4K exit 2:** 1-1, code 146, after 76,820 s. Restarted 0.8 s later, now reading from the shared encode. CPU pressure falls to about 24%.    |
+| 11:46:06              | **4K exit 3:** 1-2, code 146, after 79,395 s. Restarted 0.8 s later.                                                                         |
+| 2026-12-08 00:46      | `host-cpu-critical`: 93% busy for 30 s; peak 95% over 1 min.                                                                                 |
+| 06:53                 | `host-cpu-critical`: 94% busy; peak 95% over 4 min 20 s.                                                                                     |
+| 08:42:22              | **4K exit 4:** 1-1, code 146, after 88,321 s. Restarted 0.8 s later.                                                                         |
+| 08:55:15              | **4K exit 5:** 1-2, code 146, after 76,148 s. Restarted 0.8 s later.                                                                         |
+| 09:10:36 and 09:12:46 | On both pipelines at once, one bonded leg drops 4–5% of packets, and both streams lose packets (`srt-packets-dropped`). No output exits.     |
+| 09:42:41              | A third pipeline (3) goes live, and an operator starts its output. CPU pressure rises to 50–74%.                                             |
+| 11:09:44              | **1080p exit:** 2-2, code 224 (`Broken pipe`), after 161,325 s. Restarted 0.8 s later.                                                       |
 
 ## Evidence
 
@@ -96,12 +96,12 @@ In the snapshot 47 s before this exit, 2-2 was sending at speed 1.00 with progre
 - **The other outputs kept sending.** In the per-minute snapshots on either side of every exit since 2026-12-07, every other output's progress is under 3 s old and its bitrate is unchanged.
 - **Live TCP statistics** of the four YouTube connections, read on 2026-12-07 at 12:30:
 
-| Connection | Connected for | Retransmissions | Bytes retransmitted |
-|---|---|---|---|
-| 1-1 (4K, since exit 2) | 4 h 20 m | 7,172 | 9.4 MB |
-| 1-2 (4K, since exit 3) | 44 m | 1 | 1.3 KB |
-| 2-1 (1080p) | 22 h 10 m | 38 | 28 KB |
-| 2-2 (1080p) | 22 h 10 m | 120 | 165 KB |
+| Connection             | Connected for | Retransmissions | Bytes retransmitted |
+| ---------------------- | ------------- | --------------- | ------------------- |
+| 1-1 (4K, since exit 2) | 4 h 20 m      | 7,172           | 9.4 MB              |
+| 1-2 (4K, since exit 3) | 44 m          | 1               | 1.3 KB              |
+| 2-1 (1080p)            | 22 h 10 m     | 38              | 28 KB               |
+| 2-2 (1080p)            | 22 h 10 m     | 120             | 165 KB              |
 
 The round-trip time to the ingest is 0.2 to 1.7 ms, so these losses happen at YouTube's edge, not on a long network path.
 

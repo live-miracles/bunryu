@@ -51,14 +51,14 @@ and then breaks the SRT pull. Each
 case runs `--warm` seconds (default 15) then measures `--run` seconds (default 45),
 and prints a `RESULT {json}` line:
 
-| Field | Meaning |
-|---|---|
-| `cpu_per_proc_cores`, `cpu_total_cores` | vCPUs used per output FFmpeg and by all of them (1.0 is one vCPU fully busy) |
-| `rss_mb_avg`, `hwm_mb_max` | output FFmpeg memory, average and peak |
-| `hub_srs_cores`, `sink_srs_cores` | the SRS the outputs pull from and the one they push to |
-| `host_util_pct` | whole-host CPU during the window |
-| `min_speed` | slowest output's FFmpeg speed; below about 0.97 it fell behind real time |
-| `udp_rcvbuf_errors`, `hub_srt_drops` | UDP datagrams the kernel dropped during the window, host-wide and on the hub's SRT socket; `null` if `/proc/net/snmp` was unreadable |
+| Field                                   | Meaning                                                                                                                              |
+| --------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------ |
+| `cpu_per_proc_cores`, `cpu_total_cores` | vCPUs used per output FFmpeg and by all of them (1.0 is one vCPU fully busy)                                                         |
+| `rss_mb_avg`, `hwm_mb_max`              | output FFmpeg memory, average and peak                                                                                               |
+| `hub_srs_cores`, `sink_srs_cores`       | the SRS the outputs pull from and the one they push to                                                                               |
+| `host_util_pct`                         | whole-host CPU during the window                                                                                                     |
+| `min_speed`                             | slowest output's FFmpeg speed; below about 0.97 it fell behind real time                                                             |
+| `udp_rcvbuf_errors`, `hub_srt_drops`    | UDP datagrams the kernel dropped during the window, host-wide and on the hub's SRT socket; `null` if `/proc/net/snmp` was unreadable |
 
 A `min_speed` of `null` means no progress data arrived: discard that case. A nonzero
 `udp_rcvbuf_errors` or `hub_srt_drops` means the host lost datagrams during the window,

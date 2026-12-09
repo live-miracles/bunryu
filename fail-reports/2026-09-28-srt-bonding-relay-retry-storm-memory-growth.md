@@ -47,22 +47,22 @@ are no active streams."
 
 ## Timeline (IST, host time)
 
-| Time | Event |
-|---|---|
-| 12:19:47–49 | All three services start (restart predates this investigation; cause not captured — see Open items) |
-| 12:19:49.806 | First relay log line after startup is already the retry-storm pattern: `Accepted bonded SRT source peer=<redacted-ip-1>:7963 ... streamid=...key03_...` |
-| ~12:29–12:30 (first checked) | `free -h`: 958Mi total, 776Mi used, 82Mi free, 57Mi available (~94% utilized) — only ~10 minutes after a fresh restart. Top RSS: `srt-bonding-relay` 221MB, `node` 158MB, `srs` 106MB |
-| 12:30:25–26 | journal sample shows the retry burst directly: paired `srt_sendmsg2 failed ... error="Connection was broken"` (relay) and `srt serve error ... on_publish failed ... code=403` (SRS) lines for `key03`/`key04`/`key05`, 10-40ms apart |
-| ~12:31 | `journalctl --since '10 seconds ago' -u srt-bonding-relay \| wc -l` → 124 lines/10s (~12/s) sustained since service start |
-| ~12:31 | `ss -s`: TCP `timewait` 2337 (of 2364 total TCP entries) |
-| ~12:33 | Second `free -m` sample 15s later: used climbed 763→802MB, available dropped 64→42MB — confirmed actively growing, not a one-time high-water mark |
-| ~12:34 | Confirmed no swap, `OOMPolicy=stop` and `MemoryMax=infinity` on all three units — no cgroup ceiling, no swap cushion |
-| ~12:36 | Restarted all three services (user-approved) to relieve immediate pressure while root-causing; `free -m` afterward: used 527MB, available 288MB |
+| Time                              | Event                                                                                                                                                                                                                                                  |
+| --------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| 12:19:47–49                       | All three services start (restart predates this investigation; cause not captured — see Open items)                                                                                                                                                    |
+| 12:19:49.806                      | First relay log line after startup is already the retry-storm pattern: `Accepted bonded SRT source peer=<redacted-ip-1>:7963 ... streamid=...key03_...`                                                                                                |
+| ~12:29–12:30 (first checked)      | `free -h`: 958Mi total, 776Mi used, 82Mi free, 57Mi available (~94% utilized) — only ~10 minutes after a fresh restart. Top RSS: `srt-bonding-relay` 221MB, `node` 158MB, `srs` 106MB                                                                  |
+| 12:30:25–26                       | journal sample shows the retry burst directly: paired `srt_sendmsg2 failed ... error="Connection was broken"` (relay) and `srt serve error ... on_publish failed ... code=403` (SRS) lines for `key03`/`key04`/`key05`, 10-40ms apart                  |
+| ~12:31                            | `journalctl --since '10 seconds ago' -u srt-bonding-relay \| wc -l` → 124 lines/10s (~12/s) sustained since service start                                                                                                                              |
+| ~12:31                            | `ss -s`: TCP `timewait` 2337 (of 2364 total TCP entries)                                                                                                                                                                                               |
+| ~12:33                            | Second `free -m` sample 15s later: used climbed 763→802MB, available dropped 64→42MB — confirmed actively growing, not a one-time high-water mark                                                                                                      |
+| ~12:34                            | Confirmed no swap, `OOMPolicy=stop` and `MemoryMax=infinity` on all three units — no cgroup ceiling, no swap cushion                                                                                                                                   |
+| ~12:36                            | Restarted all three services (user-approved) to relieve immediate pressure while root-causing; `free -m` afterward: used 527MB, available 288MB                                                                                                        |
 | ~12:51 (user reports "still 75%") | Recheck: used 600MB, available 215MB (~78% utilized) after only ~15 minutes back up; retry storm still running at 136 lines/10s; relay RSS already 158MB; `systemd-journald` itself at 142MB RSS (2nd-highest process); TCP `timewait` climbed to 3245 |
-| 12:36–12:58 | Root-caused both bugs (see below), implemented and tested fixes in both repos |
-| 12:59:56–57 | Fix deployed to production (`srt-bonding-relay` v3.0.4 + control-plane debounce); all three services restart cleanly |
-| 13:00:29–31 | Verified: relay log now shows the intended pattern — `srt_sendmsg2 failed ...` immediately followed by `Output send retry ... failures=1 retry_ms=1000`, with successive retries for the same stream ~1.04s apart (was 10-40ms) |
-| 13:00:56 (30s later) | `free -m`: used 377MB, available 436MB (~55% utilized); `ss -s` TCP `timewait` down to 312 (from 3245) |
+| 12:36–12:58                       | Root-caused both bugs (see below), implemented and tested fixes in both repos                                                                                                                                                                          |
+| 12:59:56–57                       | Fix deployed to production (`srt-bonding-relay` v3.0.4 + control-plane debounce); all three services restart cleanly                                                                                                                                   |
+| 13:00:29–31                       | Verified: relay log now shows the intended pattern — `srt_sendmsg2 failed ...` immediately followed by `Output send retry ... failures=1 retry_ms=1000`, with successive retries for the same stream ~1.04s apart (was 10-40ms)                        |
+| 13:00:56 (30s later)              | `free -m`: used 377MB, available 436MB (~55% utilized); `ss -s` TCP `timewait` down to 312 (from 3245)                                                                                                                                                 |
 
 ## Evidence
 
@@ -89,6 +89,7 @@ Sep 28 12:30:25 srs[227507]: srt serve error code=4005(HttpStatus) ... on_publis
 ```
 
 First occurrence confirmed at service start:
+
 ```
 Sep 28 12:19:49.806 srt-bonding-relay[227510]: Accepted bonded SRT source peer=<redacted-ip-1>:7963 streamid=#!::r=live/key03_<redacted>,m=publish
 ```
@@ -117,6 +118,7 @@ MemoryMax=infinity, MemoryHigh=infinity, OOMPolicy=stop   (all three)
 
 `srt-bonding-relay/src/srt-bonding-relay.c` (session_main, post-connect send
 failure path):
+
 ```c
 srt_out = SRT_INVALID_SOCK;
 next_output_retry_at_ms = now_ms();   // no backoff — immediate retry, forever
@@ -124,6 +126,7 @@ continue;
 ```
 
 `restream-srs/src/api/srs.ts` (`on_publish`):
+
 ```ts
 if (!valid) {
     console.log(`[srs-hook] rejected publish from ${ip}: ${stream}`);
@@ -190,7 +193,7 @@ working as intended
 
 **`srt-bonding-relay`** (`live-miracles/srt-bonding-relay@b9e7be8`, released as
 `v3.0.4`, pinned in this repo at `2214b0f`): route the post-connect
-send-failure path through the *same* `increment_stream_retry_failures()` /
+send-failure path through the _same_ `increment_stream_retry_failures()` /
 `get_retry_delay_ms()` backoff table already used for outright connect
 failures, instead of resetting the retry timer to now. Retry cadence for a
 persistently-rejected stream key is now bounded to a floor of 1000ms (from

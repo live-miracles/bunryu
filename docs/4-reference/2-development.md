@@ -3,6 +3,7 @@
 Prerequisites: Node.js 26+ plus `curl`, `unzip`, `tar`, and `xz-utils`.
 
 **1. Install dependencies and local media binaries:**
+
 ```bash
 npm install
 npm run dev-install   # downloads SRS and pinned FFmpeg into ./objs
@@ -13,16 +14,19 @@ The relay lives in the sibling `../goryu` repo in development (and in
 rebuilds `./objs/goryu`.
 
 To use a local SRS binary:
+
 ```bash
 SRS_LOCAL_BIN=./build/srs npm run dev-install
 ```
 
 **2. Start SRS** (terminal 1):
+
 ```bash
 npm run srs           # runs ./objs/srs -c srs.conf in the foreground
 ```
 
 **3. Start Goryu** (terminal 2):
+
 ```bash
 npm run goryu          # runs the ./objs/goryu binary built by dev-install
 npm run goryu:update   # pulls the latest ../goryu source and rebuilds ./objs/goryu
@@ -34,6 +38,7 @@ that endpoint to show the top-level relay health and the per-pipeline
 bonded-input status.
 
 **4. Start the app** (terminal 3):
+
 ```bash
 npm run dev           # node --watch + tsc watch + tailwind watch
 ```
@@ -58,7 +63,7 @@ npm run format:check  # Biome, and shfmt for shell scripts
 ```
 
 `npm run format` fixes what the check reports, including the order of Tailwind classes.
-Markdown and `.yml` files are not formatted.
+Markdown is formatted too, but its paragraphs keep the line breaks they are written with.
 
 ShellCheck is not an npm package: install it (`apt install shellcheck`, or a
 [release binary](https://github.com/koalaman/shellcheck/releases)) to lint shell scripts

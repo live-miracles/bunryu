@@ -25,6 +25,7 @@ the stream API and the local fan-out to outputs. The installer pins the official
 release binary (currently v6.0-r3) by SHA-256.
 
 **Why:**
+
 - These are SRS's core features: widely deployed, and stable in production here.
 - v6.0-r3 bundles libsrt 1.5.6 (as r2 did), which fixes CVE-2026-55868/55869.
 - A custom build was tried (a 6.0 branch with one patch, built by CI). It was
@@ -42,6 +43,7 @@ from an SRT input gets it from FFmpeg, not from SRS's built-in bridge.
 
 **Why:** the bridge failed in several independent ways (tested on the official
 v6.0-r2):
+
 - **Video frames dropped.** A plain H.264 + AAC SRT stream came out at about
   13 fps instead of 25, with regular gaps over 200 ms. The same stream pulled
   over SRT, and the same source published over RTMP, both kept 25 fps.
@@ -57,6 +59,7 @@ HEVC and a 33-bit timestamp wrap.
 
 **The bridge looks immature.** These aren't corner cases: a 48 kHz AAC track, a
 second audio track or MP2 audio are ordinary encoder output.
+
 - The 48 kHz bug has been present since the SRS 5.0 SRT rewrite.
 - Its audio is only audibly broken where players place audio by timestamp (HLS in
   a browser, YouTube ingest). Players such as ffplay and the HTTP-FLV web player
@@ -74,6 +77,7 @@ frame count, two audio tracks, MP2/AC-3, HEVC, timestamp wrap.
 **Decision:** outputs are FFmpeg processes, not SRS `forward` destinations.
 
 **Why:**
+
 - SRS 6.0 can't add or remove a forward destination on a live stream without
   kicking the publisher, which cuts every other destination. A runtime API was
   proposed upstream (ossrs/srs#4760) and declined.
@@ -85,6 +89,7 @@ frame count, two audio tracks, MP2/AC-3, HEVC, timestamp wrap.
 **Decision:** MediaMTX isn't in the ingest path.
 
 **Why:**
+
 - **Its SRT stack is gosrt,** which is much less used and maintained than
   Haivision's libsrt (used by SRS, FFmpeg and the relay). On public ingest, SRT's
   loss recovery is the part that matters most.
@@ -112,6 +117,7 @@ frame count, two audio tracks, MP2/AC-3, HEVC, timestamp wrap.
 **Decision:** Restreamer was tried first and was not adopted as the base.
 
 **Why:**
+
 - **Its SRT server is gosrt, not libsrt.** Restreamer's Core uses datarhei's own Go
   implementation ([gosrt](https://github.com/datarhei/gosrt), v0.6.0 in its `go.mod`).
   On a flaky network we saw heavy pixelation in streams passing through it that did not
@@ -144,6 +150,7 @@ stream.
 **Growing `goryu` into that server was considered (October 2026)** to drop SRS,
 have one fewer process and remove the loopback SRT hop on bonded inputs. It was
 rejected:
+
 - **It moves code in-house rather than removing it.** Goryu would grow from about
   2,000 to an estimated 9,000 to 12,000 lines of C: SRT fan-out, an RTMP server,
   publish authorization, kick and stream stats. The control plane would barely
@@ -177,6 +184,7 @@ It connects to SRS only after an encoder has connected, so SRS's idle-publisher
 timeout is not triggered by an empty publisher at boot.
 
 **Why a relay at all:**
+
 - FFmpeg's SRT handler does not set `SRTO_GROUPCONNECT=1` on its listener socket,
   so bonded connection attempts are rejected at the handshake.
 - SRS accepts normal SRT publishers but not bonded groups.
@@ -204,6 +212,7 @@ an SRT publisher; see the next decision), and offering both left operators choos
 between a stream they can watch and one they cannot.
 
 **What choosing the relay costs, accepted:**
+
 - SRS's SRT is also libsrt, so a bad network is handled by the same retransmission
   code either way.
 - Through the relay, SRS only sees `127.0.0.1`. That hides the encoder's IP
@@ -233,6 +242,7 @@ worked end to end, including a reader that could not affect a stream (bounded bu
 a malformed line only counted, a dead `journalctl` restarted with backoff).
 
 **Why it was dropped:**
+
 - **Needs `trace`.** At `srs_log_level warn`, the setting since 2026-06-14, there are
   no such lines (0 in 60 s with an SRT input connected). The setting came with the log
   rotation commit and records no reason; log volume is the likely one.
@@ -410,6 +420,7 @@ point at a cause worth an alert of its own.
 connection) and doesn't serve readers.
 
 **Why:**
+
 - Serving pulls would make the relay a media server. It would need fan-out with
   isolation for slow readers, play authorization, a stream registry for health
   checks, and the ability to kick publishers.
@@ -430,6 +441,7 @@ relay fan-out.
 Bunryu pins a release binary like it pins SRS and FFmpeg.
 
 **Why:**
+
 - It's a different toolchain (C, libsrt, a Docker build) from Bunryu's Node.js
   and TypeScript.
 - It's useful on its own as a standalone SRT relay.
@@ -448,6 +460,7 @@ else.
 no health alert or startup check for the value.
 
 **Why:**
+
 - libsrt requests a 12 MB UDP buffer per socket. Prod had the Linux default
   ceiling of 212992, so SRS (10080) and goryu (10081) ingest sockets ran with
   `rb425984` (the kernel doubles the capped value), about 70 ms of a 50 Mbps feed.
@@ -480,6 +493,7 @@ ceiling and the counter), or inputs carry
 **Decision:** each output runs in its own FFmpeg process with its own watchdogs.
 
 **Why:**
+
 - A stalled destination, a corrupt input frame or a memory blow-up affects only
   that output, and it can be restarted on its own (see
   [Reliability](../3-operations/4-reliability.md)).
@@ -503,12 +517,13 @@ FFmpeg.
 
 **Decision:** outputs on the same pipeline that need the same encode, meaning the
 same video preset and the same single audio track, share one upstream FFmpeg, the
-*rendition* (the dashboard calls it a "shared encode"). It encodes once and
+_rendition_ (the dashboard calls it a "shared encode"). It encodes once and
 publishes into SRS as an internal RTMP stream on loopback
 (`rtmp://127.0.0.1:<port>/internal/r<pipelineId>_<video>_a<audio>`); the sharing
 outputs pull that stream in copy mode.
 
 **Why:**
+
 - Before, every output with a track selection or a video preset ran its own
   encode: ten RTMP outputs on track 1 of an SRT input meant ten SRT pulls and ten
   identical AAC encodes, and ten 720p outputs meant ten x264 encodes (about a
@@ -518,6 +533,7 @@ outputs pull that stream in copy mode.
   50 SRT readers (SRS 6.0-r2).
 
 **How it's built:**
+
 - **A rendition is an output row** of the same pipeline, recognised by its URL
   (`rtmp://127.0.0.1:<port>/internal/r<id>_<video>_a<audio>`). It reuses the output
   service's supervision, watchdogs, retry back-off, History, stats and
@@ -552,10 +568,10 @@ outputs pull that stream in copy mode.
 **Evidence** (local isolated stack, 2026-10-17, SRS 6.0-r2, FFmpeg 7.1.4, one
 1280×720 SRT input with two audio tracks, two outputs on track 1, CPU summed over 60 s):
 
-| | Processes | CPU | RSS |
-|---|---|---|---|
-| Before: each output pulls SRT and encodes AAC | 2 | 29.5% of a core (14.6% + 14.8%) | 74 MB |
-| Shared: one encode (12.3%) and two copy readers (0.4% each) | 3 | 13.1% of a core | 93 MB |
+|                                                             | Processes | CPU                             | RSS   |
+| ----------------------------------------------------------- | --------- | ------------------------------- | ----- |
+| Before: each output pulls SRT and encodes AAC               | 2         | 29.5% of a core (14.6% + 14.8%) | 74 MB |
+| Shared: one encode (12.3%) and two copy readers (0.4% each) | 3         | 13.1% of a core                 | 93 MB |
 
 CPU more than halves with two outputs and the saving grows with each further
 output (a reader costs 0.4%); memory is slightly higher for few outputs, from the
@@ -569,6 +585,7 @@ cycle (SRS drops the idle internal publish; see
 [Known issues](../3-operations/5-known-issues.md)).
 
 **Tradeoffs:**
+
 - A failed rendition affects every output that shares it. The blast radius is one
   recipe on one pipeline.
 - Starting a shared output takes a few seconds longer (the encode must be writing
@@ -590,6 +607,7 @@ per audio track). Only Chrome is supported. Previews are stopped automatically
 when no viewer remains.
 
 **Why:**
+
 - **CPU:** the previous 480p video transcode took about 80% of a core per open
   preview for a 1080p input, which made previews unusable on a 2 vCPU server.
   With video copy the same preview takes about 9% (3% for a single-track input).
@@ -601,6 +619,7 @@ when no viewer remains.
   `srt_to_rtmp` for SRT inputs.
 
 **Costs:**
+
 - **Bandwidth:** each viewer receives the source bitrate (e.g. 6 Mbps for a
   1080p input instead of ~1 Mbps).
 - **Keyframe interval:** HLS segments can only start on a keyframe, so an input
@@ -619,26 +638,26 @@ socket ESTABLISHED. The socket watchdog treats that as healthy, and FFmpeg waits
 forever, so only the progress watchdog (45 s without progress, after a 90 s warmup)
 ends it. Measured with the pinned FFmpeg n7.1.4 on loopback, 100-110 s cap per run:
 
-| Case | Without | With 10 s |
-|------|---------|-----------|
-| Connect never completes (accept queue full) | 5.2 s | 5.2 s |
-| Accepts, never answers (RTMP and RTMPS, also a completed TLS handshake) | never | 10.2-10.3 s |
-| Frozen mid-stream, RTMP (SRS `SIGSTOP`; `ss` showed ESTAB with 2.7 MB queued) | never | 30.8 s |
-| Frozen mid-stream, RTMPS (TLS proxy in front of the frozen SRS) | never | 10.6 s |
-| Healthy destination, 70 s at real pace, RTMP and RTMPS | publishing | publishing (also at 3 s) |
+| Case                                                                          | Without    | With 10 s                |
+| ----------------------------------------------------------------------------- | ---------- | ------------------------ |
+| Connect never completes (accept queue full)                                   | 5.2 s      | 5.2 s                    |
+| Accepts, never answers (RTMP and RTMPS, also a completed TLS handshake)       | never      | 10.2-10.3 s              |
+| Frozen mid-stream, RTMP (SRS `SIGSTOP`; `ss` showed ESTAB with 2.7 MB queued) | never      | 30.8 s                   |
+| Frozen mid-stream, RTMPS (TLS proxy in front of the frozen SRS)               | never      | 10.6 s                   |
+| Healthy destination, 70 s at real pace, RTMP and RTMPS                        | publishing | publishing (also at 3 s) |
 
 - **How each case was produced** (all on loopback, FFmpeg copying a local file with
   Bunryu's real arguments, runs in parallel):
-  - *connect never completes:* a listener with a full accept queue, so the kernel
+  - _connect never completes:_ a listener with a full accept queue, so the kernel
     drops further SYNs;
-  - *accepts, never answers:* a listener that accepts and sends nothing; for RTMPS
+  - _accepts, never answers:_ a listener that accepts and sends nothing; for RTMPS
     also a TLS server (self-signed certificate) that completes the handshake and then
     says nothing;
-  - *frozen mid-stream:* SRS as the destination, stopped with `SIGSTOP`, so the
+  - _frozen mid-stream:_ SRS as the destination, stopped with `SIGSTOP`, so the
     kernel keeps accepting until the socket buffers are full and then advertises a
     zero window. For RTMPS a TLS proxy sat in front of the frozen SRS. FFmpeg ran
     unthrottled so the buffers fill at once and the block starts right away;
-  - *healthy:* SRS behind the same proxy, FFmpeg paced at real time (`-re`).
+  - _healthy:_ SRS behind the same proxy, FFmpeg paced at real time (`-re`).
 - **Scaling:** for RTMP mid-stream the give-up time is three times the value (5 s gave
   15.6 s, 10 s gave 30.9 s twice, 20 s gave 60.9 s).
 - **10 s is a compromise:** 30 s of fully blocked writes is under the progress
@@ -652,6 +671,7 @@ ends it. Measured with the pinned FFmpeg n7.1.4 on loopback, 100-110 s cap per r
   and the development machine's 8.0.1.
 
 **Not adopted:**
+
 - **`-timeout`.** It is not a TCP timeout for RTMP: it implies listen mode and
   FFmpeg tries to bind the destination port ("Address already in use").
 - **SRT destinations.** The option is a different setting for `srt://`; they need no
@@ -813,14 +833,15 @@ output's `-rw_timeout 10000000`. The fault started at t=20 s; "ack stall" is the
 `bytes_acked` has not advanced while data is queued. The silent drop was one
 `iptables` DROP rule on the destination port.
 
-| Fault | First ack stall of 3 s | 10 s | Exit by FFmpeg |
-|-------|------------------------|------|----------------|
-| Silent drop (nothing delivered) | +3.2 s | n/a | +34.6 s |
-| Frozen receiver (SRS `SIGSTOP`, zero window) | +9.8 s | +16.9 s | +40.1 s |
-| 8% of packets dropped, still working | never | never | never |
-| 30% of packets dropped, still working | +22.0 s | never (max 6.1 s) | never |
+| Fault                                        | First ack stall of 3 s | 10 s              | Exit by FFmpeg |
+| -------------------------------------------- | ---------------------- | ----------------- | -------------- |
+| Silent drop (nothing delivered)              | +3.2 s                 | n/a               | +34.6 s        |
+| Frozen receiver (SRS `SIGSTOP`, zero window) | +9.8 s                 | +16.9 s           | +40.1 s        |
+| 8% of packets dropped, still working         | never                  | never             | never          |
+| 30% of packets dropped, still working        | +22.0 s                | never (max 6.1 s) | never          |
 
 **Why not:**
+
 - **The gain is about 25 s on a rare failure.** A rule of "10 s without ack progress"
   would end a dead connection at about +10 s instead of +35 s. That is more aggressive
   than the 30 s of blocked writes the `-rw_timeout` decision accepts, so it would
@@ -856,11 +877,11 @@ false restarts that a shorter `-rw_timeout` risks.
 push of a looped clip, `-c copy -f mpegts srt://127.0.0.1:<port>?streamid=…`, no extra
 options, to a private loopback port:
 
-| Destination | What ffmpeg did |
-|-------------|-----------------|
-| Never answers (a bound UDP socket that replies to nothing) | exit after 4 s with "Connection … failed: Input/output error" |
-| SRS as the SRT listener, `SIGSTOP`'d mid-stream | exit 6 s later (`Error writing trailer: Input/output error`) |
-| SRS as the listener, every packet of the port dropped in both directions mid-stream | exit 6 s later, the same error |
+| Destination                                                                                             | What ffmpeg did                                                                 |
+| ------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------- |
+| Never answers (a bound UDP socket that replies to nothing)                                              | exit after 4 s with "Connection … failed: Input/output error"                   |
+| SRS as the SRT listener, `SIGSTOP`'d mid-stream                                                         | exit 6 s later (`Error writing trailer: Input/output error`)                    |
+| SRS as the listener, every packet of the port dropped in both directions mid-stream                     | exit 6 s later, the same error                                                  |
 | A libsrt receiver (FFmpeg) whose output pipe nobody drains, so it stops consuming the stream mid-stream | kept sending for 150 s: progress advanced, no stall, RSS flat at 35 MB, no exit |
 
 - **Why 6 s:** libsrt's peer idle timeout (5 s by default) closes a connection that
@@ -894,6 +915,7 @@ destination that stops taking the stream
 
 **Why there is no cheap source:** libsrt keeps these counters inside the sending process,
 the output's FFmpeg, and nothing outside it can read them.
+
 - **FFmpeg** never calls `srt_bstats`: no option, log line or `-progress` field carries them.
 - **The kernel** sees only a UDP socket. Measured on an FFmpeg SRT sender with
   `ss -uampn`: libsrt leaves the socket unconnected (`0.0.0.0:*`), so it cannot be matched
@@ -906,6 +928,7 @@ the output's FFmpeg, and nothing outside it can read them.
 - **The relay** forwards only to its one configured downstream (SRS), not to destinations.
 
 **Rejected ways to get them:**
+
 - Pipe each SRT output's MPEG-TS from FFmpeg into `srt-live-transmit`, which prints JSON
   stats every second. Every libsrt figure, from stock binaries, but a second process per
   output that must start, stop and fail with the first: more states in the output
@@ -928,6 +951,7 @@ dependency, together with the `amix` and `azmq` filters the FFmpeg build check
 asked for.
 
 **Why:**
+
 - It was a beta that no production event used, and it was not clear that one would.
 - It was a second path through the system. Its own module (868 lines) ran and
   supervised a separate FFmpeg per output, copying the output service's kill
@@ -1016,6 +1040,7 @@ and RAM costs, a formula and example GCP machine sizes. There is no calculator i
 the dashboard, and no cost model for individual machine families.
 
 **Why:**
+
 - **The inputs are few.** CPU is dominated by the number of distinct video encodes.
   Copy outputs and audio re-encodes are small, so a table answers "which VM?" as
   well as a form would.
@@ -1037,6 +1062,7 @@ the application's own arguments, each case 15 s warm-up and 45 s measured, CPU f
 appeared. It ran as two per-origin scripts, now merged into
 `skills/benchmark-sizing/sizing-benchmark.py` (the `benchmark-sizing` skill), which
 is how to repeat it.
+
 - Copy output: 0.005 vCPU on an RTMP input, 0.02 on SRT (plus 0.01 in SRS); 30
   outputs: 0.16 and 0.93 vCPU.
 - Audio re-encode: +0.03 (RTMP) and +0.04 (SRT).
@@ -1047,6 +1073,7 @@ is how to repeat it.
 
 Observed on production from the per-minute health snapshots (10 to 19 October 2026,
 read-only, before shared encodes were deployed there):
+
 - Copy output at 7–10 Mbps on an RTMP input: 0.039 vCPU to an RTMP destination and
   0.036 to RTMPS, 34 MB, against 0.005 in the benchmark. The extra is sending, not
   TLS: about 0.004 vCPU per Mbps sent, which with the benchmark figures reproduces
@@ -1086,6 +1113,7 @@ input and audio re-encodes on an RTMP input have no clean production observation
 They exclude previews.
 
 **Revisit when:**
+
 - FFmpeg, x264 or an encoding profile changes, since every cost above depends on
   them.
 - Other machine families (`c3`, `n4`) are measured.
@@ -1102,6 +1130,7 @@ tested envelope, as a recommendation. The number of stream keys is
 key it is the most inputs there can be.
 
 **Why:**
+
 - **The machine is the limit, and the operator knows it.** Whether 500 outputs fit
   depends on bitrate, protocol and audio re-encodes (about 4 vCPUs per 100 copy
   outputs at 8 Mbps, see [Sizing a server](../1-getting-started/4-sizing.md)). A fixed
@@ -1284,6 +1313,7 @@ hides a real fault.
 
 **Decision:** the dashboard beeps once a second for 5 s when a problem appears that was
 not there at the previous 5 s poll:
+
 - the server, SRS or the SRT relay becoming unreachable;
 - an error-level pipeline alert;
 - the host's memory or disk reaching 90% (an error in `hostAlerts`; a warning is silent);
@@ -1414,6 +1444,7 @@ tab that opened a TCP connection every 5 s from the server to up to 10 configure
 Destination failures are diagnosed from the outputs themselves.
 
 **Why:**
+
 - **It left no evidence.** The samples were kept only in memory (6 h) and never
   written to the diagnostics, the journal or the pipeline log, so a service restart
   erased them and nothing could be read back after an incident. Only someone with the
@@ -1455,6 +1486,7 @@ copy of the rules (`outputHealth`, `inputHealth`) is deleted. The Key Vault repo
 same rules. See [ADR 0006](../adr/0006-the-server-decides-status.md).
 
 **Why:**
+
 - **There were two copies of the rules.** Key Vault needed the verdict on the server, and the
   server cannot import `public/ts/core/status.ts`: a probe file in `src/` that imported it
   failed `tsc -p tsconfig.backend.json` with `TS6059` (the imported `hints.ts`, `utils.ts` and
@@ -1594,6 +1626,7 @@ dot, minus the advice (see
 [Configuration](../3-operations/3-configuration.md#key-vault-status-reporting)).
 
 **Why:**
+
 - **The link is a setting, not part of `bunryu.json`.** The first version read a
   `key_vault` block from `bunryu.json` at start-up. That made the operator edit a file on
   the server and restart the app to change a token, and, to catch typos, a bad block had
@@ -1693,6 +1726,7 @@ report (URL, token, hash secret), and that an unusable stored value leaves the r
 off with one event.
 
 **Not adopted:**
+
 - Pulling status through the dashboard API: needs a public route and a second credential.
 - Sending the URL over HTTPS and hashing at Key Vault: the stream key would sit in
   Key Vault's logs and database.
@@ -1714,6 +1748,7 @@ rules plus four type-aware ones: `no-floating-promises`, `no-misused-promises`,
 see below). CI runs lint as its own job.
 
 **Why:**
+
 - **`tsc` misses crashes that matter here.** It accepts an `async` callback passed
   to `setTimeout` or an event emitter. If that callback rejects, nothing handles
   the rejection and Node exits, taking every pipeline's control plane with it.
@@ -1739,6 +1774,7 @@ shfmt on the shell scripts (`scripts/format-sh.ts`, `-i 2 -sr`). It replaced Pre
 its shell and Tailwind plugins in December 2026. ESLint stays the linter.
 
 **Why:**
+
 - **Speed.** A full check takes 0.13 s with Biome against 7.7 s with Prettier, so the
   pre-commit hook and `format:check` cost nothing.
 - **The same style as Live Gallery and Sandcastle.** Their `biome.json` is Biome's
@@ -1756,7 +1792,8 @@ The type-aware rules above (unhandled promises, exhaustive `switch`) are what ma
 
 **Trade-offs:** the Dockerfile is no longer formatted (Biome has no Dockerfile support).
 `useTailwindSortedClasses` is a nursery rule and may change between Biome versions,
-which are pinned for that reason. Markdown stays unformatted.
+which are pinned for that reason. Markdown is formatted with `proseWrap: preserve`, so
+paragraphs keep their hand wrapping and tables are aligned.
 
 **Revisit when:** Biome formats shell scripts itself, or the Tailwind rule leaves the
 nursery with a different order.
@@ -1792,6 +1829,7 @@ errors. Shutdown steps and staggered restarts run through `runLogged`, which rec
 a throw as `step-failed` and carries on. Requests answer errors in JSON.
 
 **Why:**
+
 - **Exiting kills every output.** The FFmpeg processes exit by SIGPIPE when the
   control plane dies (by design, so none are orphaned). A bug in one timer or a
   full disk would otherwise end every forward of a live event, and systemd's
@@ -1822,6 +1860,7 @@ after an uncaught error. Then exit on `uncaughtException` and rely on systemd.
 ### Diagnostics ideas taken from SRS, MediaMTX and restream-krsna
 
 **Decision (October 2026):** adopted:
+
 - a per-run id on every output event (SRS tags every line, hook and API entry
   of a connection with one context id);
 - the first occurrence plus a count of the rest for repeating events (SRS's
@@ -1832,6 +1871,7 @@ after an uncaught error. Then exit on `uncaughtException` and rely on systemd.
 - a random id per server start (SRS's heartbeat `service_id`).
 
 Not adopted:
+
 - **A Prometheus `/metrics` endpoint** (both SRS and MediaMTX have one). Nothing
   scrapes it yet, and it would be a new port or route to secure.
 - **Delivery ratio** (destination-acknowledged bytes ÷ offered bytes) and
@@ -1843,6 +1883,7 @@ Reviewed again on 2026-10-25, when krsna had added alert notifications, picture 
 sound checks, destination anomaly baselines and a keyframe-interval verdict. Adopted:
 the keyframe check, as a [one-time ffprobe per publisher](#measure-the-keyframe-interval-once-per-publisher-in-a-second-ffprobe-and-only-report-it).
 Not adopted:
+
 - **Alert notifications** (Slack, Discord, signed webhooks, Web Push). The operators
   do not need the server to send them.
 - **Picture and sound checks** (frozen or black picture, silent track). `live-gallery`
@@ -1859,6 +1900,7 @@ Not adopted:
 Its rebuilt dashboard (a fleet console for thousands of outputs, with roles, tours and a
 command palette) mostly does not fit a 50-input, 10-viewer tool. Three small things did,
 adopted on 2026-10-26:
+
 - **Secondary text meets WCAG AA contrast.** Measured on the pipeline page, 15 of 73
   texts were below 4.5:1 (labels and timestamps dimmed with `opacity-60` or `opacity-40`
   were at 2.6 to 4.0, the table headers at 4.1, inactive tabs at 3.3). One
@@ -1892,6 +1934,7 @@ is computed from FFmpeg's `out_time` progress, not read from its `speed=` or `fp
 It is a warning only, like the other card warnings.
 
 **Why:**
+
 - **The existing watchdogs miss it.** The progress watchdog fires only when progress
   stops for 45 s, and the socket watchdog only when the socket is gone. An output
   whose destination or encode accepts data slower than realtime has both, yet gets
@@ -1920,6 +1963,7 @@ Server events table, a banner and the top bar's colours) and nothing is acted on
 numbers are in [Reliability](../3-operations/4-reliability.md#host-resource-alerts).
 
 **Why:**
+
 - Before this only memory had an alert. A CPU-starved host (the sizing page shows a
   `1080p` encode of a 4K input not keeping up on 4 vCPUs) makes outputs fall behind
   and SRT ingest drop packets, and the operator saw only each symptom per pipeline.
@@ -1944,11 +1988,11 @@ low until the machine is full, so it is kept as an error on its own. A kernel wi
 
 **Evidence for the pressure threshold (8-CPU development host, busy loops, `some avg10`):**
 
-| Busy loops | Load | Pressure after 45 s |
-|---|---|---|
-| 8 | 1.0x | 25-30% |
-| 10 | 1.25x | 46-53% |
-| 16 | 2.0x | 68-70% |
+| Busy loops | Load  | Pressure after 45 s |
+| ---------- | ----- | ------------------- |
+| 8          | 1.0x  | 25-30%              |
+| 10         | 1.25x | 46-53%              |
+| 16         | 2.0x  | 68-70%              |
 
 A first draft used 90 to start and 85 to end; that never fires, since pressure stays
 near 70 even with the host twice oversubscribed, and a threshold of 70 would stay
@@ -2017,6 +2061,7 @@ statements, so calls in `index.ts` would come too late, and one run found the ch
 read `bunryu.json` and crashed with exit 1.
 
 **Not adopted:**
+
 - A migration path, which AGENTS.md rules out; the schema version only turns a
   confusing failure into a clear one.
 - A dashboard alert with the app running on the wrong database: login, sessions and
@@ -2039,6 +2084,7 @@ class needs the same treatment.
 every 2 s until someone fixes it.
 
 **Why:**
+
 - The loops that matter are already bounded: an error only an operator can fix exits
   with 78 and is not restarted, SRS waits for the app's readiness check (up to 60 s)
   before it starts, and the journal is capped at 1 GB.
@@ -2047,6 +2093,7 @@ every 2 s until someone fixes it.
 - No crash loop has happened, so there is no incident to size a back-off against.
 
 **Not adopted:**
+
 - `RestartSteps=` and `RestartMaxDelaySec=`: they need systemd 254. The production VM
   runs Ubuntu 22.04 with systemd 249, where a throwaway unit with `RestartSec=1`,
   `RestartSteps=4` and `RestartMaxDelaySec=8` restarted 21 times in 25 s at a constant
@@ -2085,6 +2132,7 @@ connected are restarted, 200 ms apart, at most once per pipeline per minute. Out
 still not restarted for a plain reconnect.
 
 **Why:**
+
 - **It is a deterministic signal.** The decision to never restart on a reconnect rests on
   there being no reliable way to tell an encoder restart from a network drop (see
   [Reliability](../3-operations/4-reliability.md#encoder-restarts-do-not-restart-outputs)).
@@ -2117,6 +2165,7 @@ diagnostics event. A longest gap over 4.25 s raises the `input-keyframe-interval
 warning alert. Nothing is restarted or rejected.
 
 **Why:**
+
 - **A long keyframe interval is an encoder setting that breaks a destination without
   any error on our side**: YouTube needs a keyframe at least every 4 s and recommends
   2 s, and copy-mode outputs forward the gaps unchanged. Before this nothing showed
@@ -2218,6 +2267,7 @@ is restarted, de-interlaced or rejected. The output card's status dot also lists
 problems on hover, and a yellow dot always has a line on the card.
 
 **Why:**
+
 - **YouTube does not support interlaced video.** Its help page "Live streaming error
   messages" lists "The current video is interlaced, but interlaced video is not
   supported" and says to send progressive video, otherwise "you will see artifacts on
@@ -2273,6 +2323,7 @@ through shows up in practice.
 that is where the built-in protection stops.
 
 **Why:**
+
 - **It was tried and removed.** Earlier versions used fail2ban as a narrow
   RTMP/app-hook protection. It added root-owned config, sudo helper scripts, a
   dashboard whitelist/status UI and extra test surface, and still left the most
@@ -2330,6 +2381,7 @@ Docker entrypoint set only `port` and the file paths in that file and keep every
 key.
 
 **Why:**
+
 - **Install output is copied.** The old installer printed a generated password at
   the end, and the container logged one. Startup scripts, SSH session logs,
   `docker logs` and pasted tickets all kept it. A password the operator chose is
@@ -2356,6 +2408,7 @@ key.
   the file paths) and keeps every other key.
 
 **Not adopted:**
+
 - **Carrying over a named list of keys** (first the password, then
   `trust_proxy`): every setting someone needs next would need adding to the list.
 - **The same merge for `srs.conf` and `goryu.json`:** they are refreshed from the
@@ -2401,6 +2454,7 @@ namespace and personality protections. SRS writes its pid file to a runtime dire
 The dashboard and FFmpeg stay as `bunryu`.
 
 **Why:**
+
 - **They are the code reached first from the internet.** SRS parses RTMP and SRT, and
   Goryu SRT, before any stream key is checked. As the service user, a flaw in either
   could read the database (every destination's stream key) and the dashboard's files.
@@ -2416,6 +2470,7 @@ summaries and Goryu's status still answer, and `bunryu-media` cannot read the da
 `bunryu.json` or the dashboard's `/proc/<pid>/root`, nor see its process.
 
 **Not adopted:**
+
 - **`MemoryDenyWriteExecute` for SRS:** the official SRS build marks its stack executable,
   so every thread stack it starts needs writable and executable memory and SRT fails to
   listen. Goryu has it.
@@ -2435,6 +2490,7 @@ It changes files only: SRS and Goryu pick the value up at their next start, whic
 the operator causes by rebooting the server or restarting the container.
 
 **Why:**
+
 - **Restarting from the app is the riskier code.** It would mean signalling SRS and
   Goryu, waiting for both to answer with a new PID and handling one not returning:
   about 150 to 250 lines of new process supervision, in the area this project
@@ -2464,6 +2520,7 @@ the operator causes by rebooting the server or restarting the container.
   dashboard's copy buttons give it after the restart.
 
 **Not adopted:**
+
 - **Restarting SRS and Goryu from the app:** see above. Resets are not needed
   during an event today.
 - **Clearing the cache so the dashboard shows the new value at once:** the direct

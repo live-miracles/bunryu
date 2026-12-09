@@ -9,7 +9,7 @@ outputs never go through the tunnel, so restarting `cloudflared` only
 interrupts dashboard/API access.
 
 1. **Create the tunnel** in Cloudflare Zero Trust → Networks → Tunnels →
-   *Create a tunnel* (type *Cloudflared*). Copy the tunnel token from the
+   _Create a tunnel_ (type _Cloudflared_). Copy the tunnel token from the
    install command it shows (the long string after `--token`).
 2. **Add a public hostname** to the tunnel, e.g. `restream.example.com`, with
    service `HTTP` → `localhost:8080`.
@@ -24,13 +24,16 @@ interrupts dashboard/API access.
    command line. Do **not** use `cloudflared service install <token>`: it puts
    the token in `ExecStart`, where every local user can read it via
    `ps`/`/proc/<pid>/cmdline` and the world-readable unit file.
+
    ```bash
    sudo install -d -m 0750 /etc/cloudflared
    sudo sh -c 'umask 077; printf "TUNNEL_TOKEN=%s\n" "<paste-token-here>" > /etc/cloudflared/tunnel.env'
    ```
+
    `cloudflared tunnel run` reads the `TUNNEL_TOKEN` environment variable
    itself, so no `--token` flag is needed.
 6. **Create the unit** `/etc/systemd/system/cloudflared.service`:
+
    ```ini
    [Unit]
    Description=Cloudflare Tunnel client
@@ -55,6 +58,7 @@ interrupts dashboard/API access.
    out the others, and the logs show only that address. The installer keeps this
    value when you update. See [Configuration](3-configuration.md).
 8. **Start it and check**:
+
    ```bash
    sudo systemctl daemon-reload
    sudo systemctl enable --now cloudflared
@@ -70,7 +74,7 @@ terminal, or was previously passed on the command line.
 ## Installing the dashboard as an app
 
 In Chrome or Edge, open the dashboard over HTTPS (the tunnel hostname) and use
-the install icon in the address bar, or the menu's *Install Bunryu*. It opens
+the install icon in the address bar, or the menu's _Install Bunryu_. It opens
 in its own window without browser chrome and gets a launcher icon. It is the
 same dashboard: you still log in, and it needs the server to be reachable (there
 is no offline mode). Plain `http://` is installable only on `localhost`, so a

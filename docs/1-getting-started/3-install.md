@@ -3,11 +3,11 @@
 The native install is the supported way to run Bunryu in production; the
 [Docker image](2-docker.md) is for testing and demos. It targets Debian/Ubuntu on x86_64 and sets up three systemd services:
 
-| Service | Purpose |
-|---------|---------|
-| `srs.service` | Native SRS binary, started as `/usr/local/bin/srs -c /etc/bunryu/srs.conf` |
-| `goryu.service` | Shared Goryu relay, started on UDP port 10081 |
-| `bunryu.service` | Node.js dashboard/API, started from `/opt/bunryu/dist/index.js` |
+| Service          | Purpose                                                                    |
+| ---------------- | -------------------------------------------------------------------------- |
+| `srs.service`    | Native SRS binary, started as `/usr/local/bin/srs -c /etc/bunryu/srs.conf` |
+| `goryu.service`  | Shared Goryu relay, started on UDP port 10081                              |
+| `bunryu.service` | Node.js dashboard/API, started from `/opt/bunryu/dist/index.js`            |
 
 The installer downloads the official SRS release binary and a pinned `goryu` binary from the standalone [`live-miracles/goryu`](https://github.com/live-miracles/goryu) GitHub releases.
 
@@ -19,6 +19,7 @@ their process 2 s after it exits and never give up (`StartLimitIntervalSec=0`); 
 [Reliability](../3-operations/4-reliability.md#watchdogs).
 
 **Production install:**
+
 ```bash
 sudo apt-get update -q && sudo apt-get install -y -q git  # in case git is not installed
 sudo git clone https://github.com/live-miracles/bunryu /opt/bunryu
@@ -34,15 +35,18 @@ prints a password. A re-run that keeps the existing database needs none.
 **Set server timezone (optional, for readable log timestamps):**
 
 SRS and journald log timestamps in the system's local timezone, which defaults to UTC on most fresh servers. Set it to your local timezone so log times make sense at a glance, e.g. for IST (Asia/Kolkata):
+
 ```bash
 sudo timedatectl set-timezone Asia/Kolkata
 ```
 List available timezone names with `timedatectl list-timezones`. No reboot is needed, but already-running services may have the old timezone cached in memory, so restart them to apply it to new log lines immediately:
+
 ```bash
 sudo systemctl restart srs.service bunryu.service goryu.service
 ```
 
 **Update an installed server:**
+
 ```bash
 sudo bash /opt/bunryu/scripts/server-install.sh
 ```
@@ -60,6 +64,7 @@ terminal it stops, and you re-run it with `WIPE_DB=y`. A database that still fit
 [Configuration](../3-operations/3-configuration.md#database-schema-version).
 
 **Stop services:**
+
 ```bash
 sudo bash /opt/bunryu/scripts/server-down.sh
 ```
@@ -74,12 +79,12 @@ the dashboard securely from outside, see [Remote access](../3-operations/2-remot
 
 Default ports from `srs.conf` and `goryu.json`:
 
-| Port | Protocol | Purpose |
-|------|----------|---------|
-| 21935 | TCP | RTMP input (non-default port to avoid 1935 scanner noise) |
-| 10080 | UDP | SRT input (passphrase required) |
-| 10081 | UDP | SRT relay input (bonded or plain SRT, passphrase required) |
-| 8080 | TCP | Dashboard + API |
+| Port  | Protocol | Purpose                                                    |
+| ----- | -------- | ---------------------------------------------------------- |
+| 21935 | TCP      | RTMP input (non-default port to avoid 1935 scanner noise)  |
+| 10080 | UDP      | SRT input (passphrase required)                            |
+| 10081 | UDP      | SRT relay input (bonded or plain SRT, passphrase required) |
+| 8080  | TCP      | Dashboard + API                                            |
 
 Do **not** expose 8080 if the dashboard is served through a tunnel, or 8081 (relay
 status). The SRS HTTP API (1985) is bound to `127.0.0.1` in `srs.conf`, and SRS's
@@ -107,6 +112,7 @@ everyone else off the ingest ports. Before you turn it on:
 ## SRS and SRT relay config
 
 The repository copies both runtime config files during install:
+
 - `/etc/bunryu/srs.conf`
 - `/etc/bunryu/goryu.json`
 

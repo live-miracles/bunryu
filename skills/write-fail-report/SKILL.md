@@ -25,15 +25,24 @@ incident allows.
 - **Impact:** <who/what was affected, for how long; what was NOT affected>
 
 ## Summary
+
 ## Timeline
-| Time (IST) | Event |  (host-local times; say so if you mix in UTC)
+
+| Time (IST) | Event | (host-local times; say so if you mix in UTC)
+
 ## Evidence
+
 <short, redacted excerpts: journal lines, diagnostics events, counts; name the
 source (unit, file, query) so it can be re-run>
+
 ## Root cause chain / Why the input (or output) is the source
+
 ## Findings and follow-ups
+
 <numbered; mark each done / open; what is outside this repo>
+
 ## Status
+
 <what is implemented, what is verified, what remains open>
 ```
 
@@ -50,13 +59,13 @@ Rules for the content:
 
 Replace, keeping the useful non-secret part:
 
-| Found in logs | Write |
-|---|---|
-| Stream key `key01_abc...` | `key01_<redacted>` |
-| SRT passphrase, `passphrase=...` | `<redacted-srt-passphrase>` |
+| Found in logs                                                                 | Write                                         |
+| ----------------------------------------------------------------------------- | --------------------------------------------- |
+| Stream key `key01_abc...`                                                     | `key01_<redacted>`                            |
+| SRT passphrase, `passphrase=...`                                              | `<redacted-srt-passphrase>`                   |
 | Destination RTMP/SRT URL with a key (`rtmp://a.rtmp.youtube.com/live2/<key>`) | bare hostname only, e.g. `a.rtmp.youtube.com` |
-| Encoder / customer / viewer IPs, `ip:port` | `<redacted-ip>` |
-| Cookies, tokens, `Authorization`, dashboard password, cloudflared token | omit |
+| Encoder / customer / viewer IPs, `ip:port`                                    | `<redacted-ip>`                               |
+| Cookies, tokens, `Authorization`, dashboard password, cloudflared token       | omit                                          |
 
 Before staging, scan the new file and the diff:
 
@@ -76,5 +85,5 @@ rotate it, and don't rely on rewriting history.
 
 ## Then
 
-Show the user the report before committing (Markdown is not auto-formatted, so wrap
-it by hand like the other reports). See `AGENTS.md` for the pre-commit checks.
+Show the user the report before committing. Biome formats Markdown but keeps line breaks,
+so wrap it by hand like the other reports. See `AGENTS.md` for the pre-commit checks.

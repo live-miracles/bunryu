@@ -25,12 +25,12 @@ Open `http://localhost:8080`, log in with the password the log shows (printed on
 the first start), create a pipeline and publish to the URL the dashboard shows. To
 choose the password yourself, add `-e BUNRYU_DASHBOARD_PASSWORD='choose-a-long-password'`.
 
-| Port | Protocol | Purpose |
-|------|----------|---------|
-| 8080 | TCP | Dashboard and REST API |
-| 21935 | TCP | RTMP input |
-| 10080 | UDP | SRT input |
-| 10081 | UDP | Bonded SRT input |
+| Port  | Protocol | Purpose                |
+| ----- | -------- | ---------------------- |
+| 8080  | TCP      | Dashboard and REST API |
+| 21935 | TCP      | RTMP input             |
+| 10080 | UDP      | SRT input              |
+| 10081 | UDP      | Bonded SRT input       |
 
 Everything persistent (database, config, generated passphrase, diagnostics)
 lives in the `/data` volume.

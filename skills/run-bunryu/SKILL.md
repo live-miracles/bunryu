@@ -11,7 +11,7 @@ its own ports (app 18080, hooks 18082, SRS RTMP 31935 / API 31985 / SRT 31080, C
 with a **fresh database** in `$WORK` (default `${TMPDIR:-/tmp}/bunryu-ui`),
 so it never collides with a developer's own instance on 8080/1985. The
 control plane is the real code, and the test publisher, HLS preview and ffprobe
-use the real pinned `objs/` binaries; only the *output* ffmpeg is a shim that
+use the real pinned `objs/` binaries; only the _output_ ffmpeg is a shim that
 reports healthy progress and can emit an FFmpeg timestamp-discontinuity flood
 on demand. [Shared encodes](../../docs/2-usage/2-outputs.md#shared-encodes) are
 real: the shared encode's FFmpeg (it publishes to the `internal` app) runs the
@@ -189,7 +189,7 @@ Run the repo's own tests separately with `npm test` (not part of this harness).
   sustained flood pushed the machine into thrashing (load average >80, the
   publisher died). Check `free -m` first, keep floods to a few minutes, and
   `stop` when done.
-- The test input is RTMP. To exercise the SRT *pull* path publish SRT with the
+- The test input is RTMP. To exercise the SRT _pull_ path publish SRT with the
   pinned `objs/ffmpeg` (7.1; the system ffmpeg 8 stalls on SRS SRT pulls) to
   `srt://127.0.0.1:31080?streamid=#!::r=live/<key>,m=publish&passphrase=<from $WORK/srs.conf>&pbkeylen=16`.
 

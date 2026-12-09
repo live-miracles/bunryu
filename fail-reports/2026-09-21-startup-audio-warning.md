@@ -36,8 +36,15 @@ The warning normally disappeared when `ffprobe` completed and populated the audi
 The dashboard now reports missing audio only after a successful media probe:
 
 ```ts
-if (input.mediaOk === true && input.audioTracks.length === 0 && input.audio === null) {
-    issues.push({ severity: 'warning', message: 'No audio track detected in input.' });
+if (
+  input.mediaOk === true &&
+  input.audioTracks.length === 0 &&
+  input.audio === null
+) {
+  issues.push({
+    severity: "warning",
+    message: "No audio track detected in input.",
+  });
 }
 ```
 

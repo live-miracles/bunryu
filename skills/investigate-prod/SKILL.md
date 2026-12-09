@@ -33,13 +33,13 @@ suggest they run `! gcloud auth login` in the prompt (it needs a browser).
 
 ## Layout
 
-| Thing | Where |
-|---|---|
-| Services | `srs.service` (SRS), `goryu.service` (UDP 10081), `bunryu.service` (Node dashboard/API) |
-| App checkout / build | `/opt/bunryu` (`dist/index.js`) |
-| Config | `/etc/bunryu/srs.conf`, `/etc/bunryu/goryu.json` (contain secrets) |
-| Database | `/var/lib/bunryu/db.sqlite` |
-| Diagnostics | `/var/lib/bunryu/diagnostics/diagnostics-YYYY-MM-DD.jsonl` (file date is the host's local date, with a `.N` suffix when a file passes 100 MB; 7 days, 5 GB total) |
+| Thing                | Where                                                                                                                                                             |
+| -------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Services             | `srs.service` (SRS), `goryu.service` (UDP 10081), `bunryu.service` (Node dashboard/API)                                                                           |
+| App checkout / build | `/opt/bunryu` (`dist/index.js`)                                                                                                                                   |
+| Config               | `/etc/bunryu/srs.conf`, `/etc/bunryu/goryu.json` (contain secrets)                                                                                                |
+| Database             | `/var/lib/bunryu/db.sqlite`                                                                                                                                       |
+| Diagnostics          | `/var/lib/bunryu/diagnostics/diagnostics-YYYY-MM-DD.jsonl` (file date is the host's local date, with a `.N` suffix when a file passes 100 MB; 7 days, 5 GB total) |
 
 `ts` inside the diagnostics is UTC ISO, while file names, journald and the
 older fail reports use the host's local time (IST, UTC+05:30) - convert before
@@ -59,7 +59,7 @@ sudo journalctl -k --since '-1 day' --no-pager | grep -i -E 'oom|killed process'
 ```
 
 The diagnostics directory is not world-readable and a bare `sudo grep ... *.jsonl`
-fails because the glob expands *before* sudo. Wrap it in a shell:
+fails because the glob expands _before_ sudo. Wrap it in a shell:
 
 ```bash
 # Events of one kind, newest file

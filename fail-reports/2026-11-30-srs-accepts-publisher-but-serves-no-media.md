@@ -21,19 +21,19 @@ Versions on the VM: Bunryu `3db18d3` (the stack was restarted, not reinstalled, 
 
 Pipeline 4 receives the bonded SRT input and ten of its outputs push copies, each with one audio track re-encoded, into loopback RTMP inputs: pipelines 5, 6, 7 and 10 to 16 ("Track 1" to "Track 10").
 
-| Time (IST) | Event |
-|---|---|
-| 14:07:06 | `server-install.sh` restarts the stack. |
-| 14:07:12 | The ten outputs of pipeline 4 start within 1 s, all logging the usual `non-existing PPS 0 referenced` start-up burst. |
-| 14:07:16 | SRS allows pipeline 11's publish (`publish-allowed`, `suppressed: 0`: one publish). It goes live at 14:07:21. |
-| 14:07:37 - 14:14:16 | Nine ffprobe attempts on pipeline 11, every one a timeout after 15 s with empty stderr. The input is red. |
-| 14:09 - 14:14 | By hand: SRS shows the stream publishing normally; an ffprobe or ffmpeg play hangs and is killed; the same on pipelines 5, 10 and 12 returns in under 1 s. The ffmpeg trace ends at `Sending play command`. |
-| 14:14:43 | The publisher of pipeline 11 (output `4-6`) is stopped by hand with SIGTERM. Its retry loop restarts it 1 s later, the input goes live at 14:14:51, and a probe succeeds in 311 ms. |
-| 14:31:28 - 14:33:08 | Six rounds, each stopping all ten outputs of pipeline 4 at once and letting them restart (SRS and the input left running). A probe of every Track stream after each round: **60 of 60 ok**. |
-| 14:33:54 | Round 1 of a **full restart in the installer's order** (stop goryu, srs, bunryu; start bunryu, srs, goryu). 10 of 10 Track streams publish after 18 s. **Pipeline 15 hangs.** State left alone and captured (below). |
-| 14:44:24 | A second full restart. **Pipeline 10 hangs**; its publish was allowed at 14:44:36.0 and its first probe started 0.4 s later (pipeline 11's started 5 s after its publish, so the delay is not what decides it). |
-| 14:44 - 15:00 | The publisher of the stuck pipeline 10 is disconnected through SRS's own API (`DELETE /api/v1/clients/<id>`). Its output ffmpeg reconnects as a new SRS client within 5 s and a probe succeeds in 1.6 s. |
-| 15:09:04 | A fourth full restart, with ten ffmpeg readers (like outputs) attached to the Track streams 8 s after they publish. **Pipeline 11 hangs.** Its reader had been sent 4 KB; the other nine readers about 31 MB each. The stuck publisher is disconnected through SRS's API; 20 s later the **same, never restarted reader** has been sent 11.6 MB and a fresh probe succeeds. |
+| Time (IST)          | Event                                                                                                                                                                                                                                                                                                                                                                       |
+| ------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 14:07:06            | `server-install.sh` restarts the stack.                                                                                                                                                                                                                                                                                                                                     |
+| 14:07:12            | The ten outputs of pipeline 4 start within 1 s, all logging the usual `non-existing PPS 0 referenced` start-up burst.                                                                                                                                                                                                                                                       |
+| 14:07:16            | SRS allows pipeline 11's publish (`publish-allowed`, `suppressed: 0`: one publish). It goes live at 14:07:21.                                                                                                                                                                                                                                                               |
+| 14:07:37 - 14:14:16 | Nine ffprobe attempts on pipeline 11, every one a timeout after 15 s with empty stderr. The input is red.                                                                                                                                                                                                                                                                   |
+| 14:09 - 14:14       | By hand: SRS shows the stream publishing normally; an ffprobe or ffmpeg play hangs and is killed; the same on pipelines 5, 10 and 12 returns in under 1 s. The ffmpeg trace ends at `Sending play command`.                                                                                                                                                                 |
+| 14:14:43            | The publisher of pipeline 11 (output `4-6`) is stopped by hand with SIGTERM. Its retry loop restarts it 1 s later, the input goes live at 14:14:51, and a probe succeeds in 311 ms.                                                                                                                                                                                         |
+| 14:31:28 - 14:33:08 | Six rounds, each stopping all ten outputs of pipeline 4 at once and letting them restart (SRS and the input left running). A probe of every Track stream after each round: **60 of 60 ok**.                                                                                                                                                                                 |
+| 14:33:54            | Round 1 of a **full restart in the installer's order** (stop goryu, srs, bunryu; start bunryu, srs, goryu). 10 of 10 Track streams publish after 18 s. **Pipeline 15 hangs.** State left alone and captured (below).                                                                                                                                                        |
+| 14:44:24            | A second full restart. **Pipeline 10 hangs**; its publish was allowed at 14:44:36.0 and its first probe started 0.4 s later (pipeline 11's started 5 s after its publish, so the delay is not what decides it).                                                                                                                                                             |
+| 14:44 - 15:00       | The publisher of the stuck pipeline 10 is disconnected through SRS's own API (`DELETE /api/v1/clients/<id>`). Its output ffmpeg reconnects as a new SRS client within 5 s and a probe succeeds in 1.6 s.                                                                                                                                                                    |
+| 15:09:04            | A fourth full restart, with ten ffmpeg readers (like outputs) attached to the Track streams 8 s after they publish. **Pipeline 11 hangs.** Its reader had been sent 4 KB; the other nine readers about 31 MB each. The stuck publisher is disconnected through SRS's API; 20 s later the **same, never restarted reader** has been sent 11.6 MB and a fresh probe succeeds. |
 
 ## Evidence
 
@@ -57,13 +57,13 @@ From `/var/lib/bunryu/diagnostics/diagnostics-2026-11-30.jsonl` (`publish-allowe
 
 **Reproduction.**
 
-| Trigger | Streams | Stuck |
-|---|---|---|
-| Install at 14:07 | 10 | 1 (pipeline 11) |
-| Full restart 14:33 | 10 | 1 (pipeline 15) |
-| Full restart 14:44 | 10 | 1 (pipeline 10) |
-| Full restart 15:09, readers attached | 10 | 1 (pipeline 11) |
-| Stopping all ten publishers at once, 6 times, SRS running | 60 | 0 |
+| Trigger                                                   | Streams | Stuck           |
+| --------------------------------------------------------- | ------- | --------------- |
+| Install at 14:07                                          | 10      | 1 (pipeline 11) |
+| Full restart 14:33                                        | 10      | 1 (pipeline 15) |
+| Full restart 14:44                                        | 10      | 1 (pipeline 10) |
+| Full restart 15:09, readers attached                      | 10      | 1 (pipeline 11) |
+| Stopping all ten publishers at once, 6 times, SRS running | 60      | 0               |
 
 What differs is that a full restart gives SRS new stream objects, all created within a second of each other.
 
@@ -83,11 +83,11 @@ What differs is that a full restart gives SRS new stream objects, all created wi
 **Reproduced on a private SRS** (two builds of the same `bunryu/6.0` tree, 6.0.193, differing only in the three constructors that set `stream_die_at_ = 0`; hook server answering `on_publish` after a delay; 20 streams each, SRS listing all 20 as publishing every time):
 
 | `on_publish` hook delay | unpatched stuck | patched stuck |
-|---|---|---|
-| 0 ms | 1/20 | 0/20 |
-| 1500 ms | 10/20 | 0/20 |
-| 2500 ms | 17/20 | 0/20 |
-| 4000 ms | 20/20 | 0/20 |
+| ----------------------- | --------------- | ------------- |
+| 0 ms                    | 1/20            | 0/20          |
+| 1500 ms                 | 10/20           | 0/20          |
+| 2500 ms                 | 17/20           | 0/20          |
+| 4000 ms                 | 20/20           | 0/20          |
 
 The stuck fraction follows hook delay divided by the 3 s tick, as the mechanism predicts, and a stream is stuck even with an instant hook about one time in twenty. The harness, the patch and the build notes are kept in a local, untracked note (`docs/superpowers/upstream-repro/srs-source-cleanup-race/`).
 

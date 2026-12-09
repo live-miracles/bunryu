@@ -17,14 +17,14 @@ defaults, such as publishing the dashboard port on every interface, are not find
 
 ## System and trust boundaries
 
-| Listener | Exposure | Protection |
-|---|---|---|
-| Dashboard and API, `8080/tcp` | Not opened by the installer. Meant to be reached through a zero-trust tunnel ([Remote access](2-remote-access.md)) | Tunnel identity check, then the dashboard password and a session cookie |
-| RTMP ingest, `21935/tcp` | Reachable by encoders; the recommended setup allows only their IPs in the cloud firewall | Per-pipeline stream key checked by SRS's `on_publish` hook; playback refused |
-| SRT ingest, `10080/udp` and `10081/udp` | Reachable by encoders; allowlisted like RTMP where the encoders' IPs are fixed | Passphrase checked at the handshake, then the same stream key check |
-| SRS HTTP API, `1985/tcp` | Loopback only | Bound to `127.0.0.1` in `srs.conf` |
-| SRS hooks, `8082/tcp` | Loopback only | Bound to `127.0.0.1`; a separate listener from the dashboard |
-| Relay status, `8081/tcp` | Loopback only | Goryu binds it to `127.0.0.1`; read by the app only |
+| Listener                                | Exposure                                                                                                           | Protection                                                                   |
+| --------------------------------------- | ------------------------------------------------------------------------------------------------------------------ | ---------------------------------------------------------------------------- |
+| Dashboard and API, `8080/tcp`           | Not opened by the installer. Meant to be reached through a zero-trust tunnel ([Remote access](2-remote-access.md)) | Tunnel identity check, then the dashboard password and a session cookie      |
+| RTMP ingest, `21935/tcp`                | Reachable by encoders; the recommended setup allows only their IPs in the cloud firewall                           | Per-pipeline stream key checked by SRS's `on_publish` hook; playback refused |
+| SRT ingest, `10080/udp` and `10081/udp` | Reachable by encoders; allowlisted like RTMP where the encoders' IPs are fixed                                     | Passphrase checked at the handshake, then the same stream key check          |
+| SRS HTTP API, `1985/tcp`                | Loopback only                                                                                                      | Bound to `127.0.0.1` in `srs.conf`                                           |
+| SRS hooks, `8082/tcp`                   | Loopback only                                                                                                      | Bound to `127.0.0.1`; a separate listener from the dashboard                 |
+| Relay status, `8081/tcp`                | Loopback only                                                                                                      | Goryu binds it to `127.0.0.1`; read by the app only                          |
 
 Outbound connections: one FFmpeg per output to the destinations the operator configures,
 and, if set up, one HTTPS report a minute to Key Vault.
@@ -34,29 +34,29 @@ What an attacker would want, in order of value: the stream keys and destination 
 as the organisation), the SRT passphrase, the dashboard password, and the ability to
 interrupt a live stream.
 
-| Actor | What they can reach | Main limit |
-|---|---|---|
-| Internet scanner | Ingest ports, and the dashboard port if it is exposed | Unknown keys and apps are refused before any stream starts; login is rate limited |
-| Publisher with a valid key | One pipeline's input | The key only authorises publishing to its own pipeline; the public ports cannot play streams back |
-| Holder of the dashboard password | Everything in the dashboard | One role by design (see the first point below) |
-| Compromised media component (SRS, Goryu, FFmpeg) | The service user's files | See the installer point below |
+| Actor                                            | What they can reach                                   | Main limit                                                                                        |
+| ------------------------------------------------ | ----------------------------------------------------- | ------------------------------------------------------------------------------------------------- |
+| Internet scanner                                 | Ingest ports, and the dashboard port if it is exposed | Unknown keys and apps are refused before any stream starts; login is rate limited                 |
+| Publisher with a valid key                       | One pipeline's input                                  | The key only authorises publishing to its own pipeline; the public ports cannot play streams back |
+| Holder of the dashboard password                 | Everything in the dashboard                           | One role by design (see the first point below)                                                    |
+| Compromised media component (SRS, Goryu, FFmpeg) | The service user's files                              | See the installer point below                                                                     |
 
 ## Controls in place
 
-| Area | Control | Detail |
-|---|---|---|
-| Authentication | scrypt password hash (the password is never stored in a file), 12-character minimum when set or changed, 7-day sessions stored as SHA-256 hashes, revoked on password change and logout | [Security](1-security.md#authentication) |
-| Brute force | 5 failures a minute per client (IPv6 grouped by /64), then a 5-minute block; scrypt runs off the event loop | [Security](1-security.md) |
-| Cross-site requests | `SameSite=Strict` cookie, JSON-only bodies, and a browser-declared cross-site write is refused | [Security](1-security.md) |
-| Browser hardening | A Content-Security-Policy that runs only the dashboard's own scripts; frame, sniffing, referrer, device-feature and cross-origin-embedding headers; HSTS over TLS; API answers are `no-store`; the dashboard escapes everything it renders | [Security](1-security.md) |
-| Input validation | Bounded names, URLs and counts; destination schemes limited to `rtmp`, `rtmps` and `srt`; arguments passed to FFmpeg as an argument list, never through a shell | [Security](1-security.md) |
-| Outbound policy | Link-local, unspecified and loopback destinations refused by what the host resolves to, with the same host parsing FFmpeg uses; the reserved `internal` app refused; restream loops marked on the output card (SRS refuses the second publisher) | [Security](1-security.md) |
-| Process isolation | FFmpeg gets a minimal environment; the three services run as an unprivileged user; the application tree is root-owned | [Security](1-security.md) |
-| Ingest | Per-server random SRT passphrase, per-pipeline stream keys of 128 random bits, publish and play hooks, non-default RTMP port | [Security](1-security.md) |
-| Data access | One embedded SQLite database; every query is parameterised and the only dynamic SQL is a column list built from constants | `src/db/index.ts` |
-| Secrets at rest | No secret has a default on a production install; the database is mode 600 and the configuration directory mode 750 | [Install](../1-getting-started/3-install.md) |
-| Supply chain | SRS, Goryu and FFmpeg pinned with SHA-256 checks; `npm ci` with integrity hashes; Dependabot for npm, GitHub Actions and the Docker base images; CodeQL; every GitHub Action pinned to a commit | `.github/` |
-| Resilience | A malformed request, a failed output or an uncaught error does not stop the server; restart and watchdog loops are bounded | [Reliability](4-reliability.md) |
+| Area                | Control                                                                                                                                                                                                                                          | Detail                                       |
+| ------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | -------------------------------------------- |
+| Authentication      | scrypt password hash (the password is never stored in a file), 12-character minimum when set or changed, 7-day sessions stored as SHA-256 hashes, revoked on password change and logout                                                          | [Security](1-security.md#authentication)     |
+| Brute force         | 5 failures a minute per client (IPv6 grouped by /64), then a 5-minute block; scrypt runs off the event loop                                                                                                                                      | [Security](1-security.md)                    |
+| Cross-site requests | `SameSite=Strict` cookie, JSON-only bodies, and a browser-declared cross-site write is refused                                                                                                                                                   | [Security](1-security.md)                    |
+| Browser hardening   | A Content-Security-Policy that runs only the dashboard's own scripts; frame, sniffing, referrer, device-feature and cross-origin-embedding headers; HSTS over TLS; API answers are `no-store`; the dashboard escapes everything it renders       | [Security](1-security.md)                    |
+| Input validation    | Bounded names, URLs and counts; destination schemes limited to `rtmp`, `rtmps` and `srt`; arguments passed to FFmpeg as an argument list, never through a shell                                                                                  | [Security](1-security.md)                    |
+| Outbound policy     | Link-local, unspecified and loopback destinations refused by what the host resolves to, with the same host parsing FFmpeg uses; the reserved `internal` app refused; restream loops marked on the output card (SRS refuses the second publisher) | [Security](1-security.md)                    |
+| Process isolation   | FFmpeg gets a minimal environment; the three services run as an unprivileged user; the application tree is root-owned                                                                                                                            | [Security](1-security.md)                    |
+| Ingest              | Per-server random SRT passphrase, per-pipeline stream keys of 128 random bits, publish and play hooks, non-default RTMP port                                                                                                                     | [Security](1-security.md)                    |
+| Data access         | One embedded SQLite database; every query is parameterised and the only dynamic SQL is a column list built from constants                                                                                                                        | `src/db/index.ts`                            |
+| Secrets at rest     | No secret has a default on a production install; the database is mode 600 and the configuration directory mode 750                                                                                                                               | [Install](../1-getting-started/3-install.md) |
+| Supply chain        | SRS, Goryu and FFmpeg pinned with SHA-256 checks; `npm ci` with integrity hashes; Dependabot for npm, GitHub Actions and the Docker base images; CodeQL; every GitHub Action pinned to a commit                                                  | `.github/`                                   |
+| Resilience          | A malformed request, a failed output or an uncaught error does not stop the server; restart and watchdog loops are bounded                                                                                                                       | [Reliability](4-reliability.md)              |
 
 Unauthenticated routes are `/api/ready` (a bare `{"ok":true}`), `/api/auth/login`, the
 login page and the static dashboard files, which contain no secrets. Every other `/api`

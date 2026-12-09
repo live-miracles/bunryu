@@ -20,14 +20,14 @@ This was a problem on the input (encoder) side, not on the server.
 
 ## Timeline
 
-| Time (IST) | Event |
-|---|---|
-| 10:19:39 | SRS: the original SRT publisher timed out (`SrtTimeout`, no data received). |
-| 10:19:43 | Control plane: pipeline 1 `connected -> disconnected` (it had been up 1h44m). |
-| 10:19:53 | The same encoder address reconnected over SRT; pipeline 1 `offline -> live`. |
-| 10:20:00 | First `ffmpeg-timestamp-warning` burst on all four outputs. |
-| 10:20 - 10:32 | About 255,000 warnings, around 21,500 per minute across the four outputs, with identical +/-14.98 s deltas. |
-| 10:31:57 | The encoder's SRT connection was replaced by a new one (`input-publisher-transition`); the warnings stopped immediately. |
+| Time (IST)    | Event                                                                                                                    |
+| ------------- | ------------------------------------------------------------------------------------------------------------------------ |
+| 10:19:39      | SRS: the original SRT publisher timed out (`SrtTimeout`, no data received).                                              |
+| 10:19:43      | Control plane: pipeline 1 `connected -> disconnected` (it had been up 1h44m).                                            |
+| 10:19:53      | The same encoder address reconnected over SRT; pipeline 1 `offline -> live`.                                             |
+| 10:20:00      | First `ffmpeg-timestamp-warning` burst on all four outputs.                                                              |
+| 10:20 - 10:32 | About 255,000 warnings, around 21,500 per minute across the four outputs, with identical +/-14.98 s deltas.              |
+| 10:31:57      | The encoder's SRT connection was replaced by a new one (`input-publisher-transition`); the warnings stopped immediately. |
 
 ## Why the input is the source
 

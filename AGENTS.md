@@ -33,12 +33,12 @@ not targets to exceed. None is enforced in code: the operator sizes the host, an
 only the stream key count (`stream_key_count` in `bunryu.json`, default 100) bounds
 the number of inputs:
 
-| Resource | Intended maximum |
-|---|---:|
-| Input pipelines | 50 |
-| Output forwards | 500 total (shared encodes are not counted) |
-| Distinct concurrent custom/transcoding encodes | A few at a time |
-| Concurrent dashboard clients | Approximately 10 |
+| Resource                                       |                           Intended maximum |
+| ---------------------------------------------- | -----------------------------------------: |
+| Input pipelines                                |                                         50 |
+| Output forwards                                | 500 total (shared encodes are not counted) |
+| Distinct concurrent custom/transcoding encodes |                            A few at a time |
+| Concurrent dashboard clients                   |                           Approximately 10 |
 
 Most outputs should use `copy` mode. Copy-mode outputs are comparatively cheap,
 while custom video encoding is expensive on a GCP `n2` with the 50 fps production

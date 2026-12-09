@@ -100,6 +100,7 @@ be played back over RTMP. Testing on SRS 6.0-r2 found:
   check).
 
 **How it's avoided:** `srt_to_rtmp` is turned **off** in `srs.conf`.
+
 - SRT inputs stay in the native SRT/MPEG-TS domain and are pulled back over SRT,
   which keeps every audio track and the original timestamps.
 - Wherever RTMP is needed, FFmpeg does the conversion.
@@ -128,7 +129,7 @@ that propagates up to that log call. `check_error()` just stringifies whatever
 socket to `SRTS_BROKEN` regardless of how gracefully the peer closed.
 
 **No client-side fix exists.** SRT socket options like `linger` only affect
-how the *closing side* waits to flush unsent data — since ffprobe is a
+how the _closing side_ waits to flush unsent data — since ffprobe is a
 receive-only client, they don't change what SRS observes or logs. This was
 verified by adding `&linger=1` to the ffprobe pull URL and confirming SRS still
 logged `SRTS_BROKEN` on every probe close. Fixing this would require patching

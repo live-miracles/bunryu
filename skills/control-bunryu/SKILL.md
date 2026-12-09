@@ -77,19 +77,19 @@ api GET /api/health | jq '.pipelines | map_values({live: .input.live, mediaOk: .
 
 ## Common tasks
 
-| Task | Call |
-|---|---|
-| Create a pipeline | `api POST /api/pipelines` → `{ id, name, streamKey, … }` (key auto-assigned) |
-| Rename it | `api POST /api/pipelines/<id> '{"name":"Main"}'` |
-| Publish URLs | `api GET /api/config`, the pipeline's `rtmpPublishUrl`, `srtPublishUrl` (contain the key: give them to the user, don't log them) |
-| Add one output | `api POST /api/pipelines/<id>/outputs '{"name":"YouTube","url":"rtmp://…","videoEncoding":"copy","audioEncoding":"copy"}'` → `201` with the output |
-| Add many outputs | `api POST /api/pipelines/<id>/outputs/bulk '{"outputs":[{…},{…}]}'` (all validated before any is created) |
-| Rename a running output | `api POST /api/pipelines/<id>/outputs/<outId> '{"name":"New"}'` |
-| Start / stop one | `api POST /api/pipelines/<id>/outputs/<outId>/start` (or `/stop`) |
-| Start / stop all | `api POST /api/pipelines/<id>/outputs/start-all` (or `/stop-all`); start-all returns at once and staggers the starts, so poll `/api/health` |
-| Restart a running output | `api POST /api/pipelines/<id>/outputs/<outId>/restart` |
-| Change an output's destination or encoding | stop it, `api POST …/outputs/<outId> '{…fields to change…}'`, start it |
-| Delete an output / pipeline | `api DELETE …/outputs/<outId>` / `api DELETE /api/pipelines/<id>` |
+| Task                                       | Call                                                                                                                                               |
+| ------------------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Create a pipeline                          | `api POST /api/pipelines` → `{ id, name, streamKey, … }` (key auto-assigned)                                                                       |
+| Rename it                                  | `api POST /api/pipelines/<id> '{"name":"Main"}'`                                                                                                   |
+| Publish URLs                               | `api GET /api/config`, the pipeline's `rtmpPublishUrl`, `srtPublishUrl` (contain the key: give them to the user, don't log them)                   |
+| Add one output                             | `api POST /api/pipelines/<id>/outputs '{"name":"YouTube","url":"rtmp://…","videoEncoding":"copy","audioEncoding":"copy"}'` → `201` with the output |
+| Add many outputs                           | `api POST /api/pipelines/<id>/outputs/bulk '{"outputs":[{…},{…}]}'` (all validated before any is created)                                          |
+| Rename a running output                    | `api POST /api/pipelines/<id>/outputs/<outId> '{"name":"New"}'`                                                                                    |
+| Start / stop one                           | `api POST /api/pipelines/<id>/outputs/<outId>/start` (or `/stop`)                                                                                  |
+| Start / stop all                           | `api POST /api/pipelines/<id>/outputs/start-all` (or `/stop-all`); start-all returns at once and staggers the starts, so poll `/api/health`        |
+| Restart a running output                   | `api POST /api/pipelines/<id>/outputs/<outId>/restart`                                                                                             |
+| Change an output's destination or encoding | stop it, `api POST …/outputs/<outId> '{…fields to change…}'`, start it                                                                             |
+| Delete an output / pipeline                | `api DELETE …/outputs/<outId>` / `api DELETE /api/pipelines/<id>`                                                                                  |
 
 Output fields: `videoEncoding` is `copy` (default, almost always right) or one of
 the encodings in `/api/config` `.encodings`; `audioEncoding` is `copy`, a track

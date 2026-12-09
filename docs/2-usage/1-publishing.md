@@ -16,11 +16,11 @@ into an encoder by hand. Copy always copies the real value. When another pipelin
 same stream key (a primary and its backup, say), a yellow line under the rows names it:
 only one of them can publish at a time.
 
-| Protocol | Port | URL shape |
-|----------|------|-----------|
-| RTMP | 21935/tcp | `rtmp://<public-host>:21935/live/<stream-key>` |
-| SRT (single link) | 10081/udp | `srt://<public-host>:10081?mode=caller&streamid=#!::r=live/<stream-key>,m=publish&passphrase=<passphrase>&pbkeylen=16` |
-| SRT (bonded) | 10081/udp | `srt://<public-host>:10081?mode=caller&grouptype=broadcast&streamid=#!::r=live/<stream-key>,m=publish&passphrase=<passphrase>&pbkeylen=16` |
+| Protocol          | Port      | URL shape                                                                                                                                  |
+| ----------------- | --------- | ------------------------------------------------------------------------------------------------------------------------------------------ |
+| RTMP              | 21935/tcp | `rtmp://<public-host>:21935/live/<stream-key>`                                                                                             |
+| SRT (single link) | 10081/udp | `srt://<public-host>:10081?mode=caller&streamid=#!::r=live/<stream-key>,m=publish&passphrase=<passphrase>&pbkeylen=16`                     |
+| SRT (bonded)      | 10081/udp | `srt://<public-host>:10081?mode=caller&grouptype=broadcast&streamid=#!::r=live/<stream-key>,m=publish&passphrase=<passphrase>&pbkeylen=16` |
 
 `<public-host>` is the **Public Host** set in Settings. It is empty on a new install:
 the dashboard shows a banner asking for it, and the publish URLs use `localhost` until

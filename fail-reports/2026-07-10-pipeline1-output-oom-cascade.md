@@ -22,25 +22,25 @@ Root cause is a **self-reinforcing cycle**: flaky upstream connectivity → ffmp
 
 ## Timeline (IST, host time)
 
-| Time | Event |
-|---|---|
-| 11:45:11 | Output `1-1` process exited cleanly (`status=stopped`, explicit stop) |
-| 12:07:33–12:18:57 | Repeated `[srs-hook] allowed publish` events for **every** stream key (key01–key06) from source IPs `<redacted-ip-1>` / `<redacted-ip-2>` — encoder-side reconnect flapping |
-| 12:07:57 (06:37:57 UTC) | Pipeline 1: `offline - Input disconnected (was live for 10s)` |
-| 12:09:02 (06:39:02 UTC) | Pipeline 1: `online - Input media detected (srt)` |
-| 12:09:12 (06:39:12 UTC) | Pipeline 1: `offline - Input disconnected (was live for 10s)` |
-| 12:14:27 (06:44:27 UTC) | Pipeline 1: `online - Input media detected (srt)` |
-| 12:17:42 (06:47:42 UTC) | Pipeline 1: `media_lost - Input media lost (was valid for 195s)` |
-| 12:17:52 (06:47:52 UTC) | Pipeline 1: `online - Input media detected (srt)` |
-| 12:18:57–12:19:02 | All 6 outputs across pipelines 1/2/3 start fresh ffmpeg pulls (pids 92902, 92912, 92919, 92924, 92931, 92936) |
-| 12:53:49 | Kernel OOM-killer kills ffmpeg pid **92919** (output `2-1`), anon-rss 1.58GB. `restream-srs.service` marked `Failed with result 'oom-kill'` |
-| 12:53:49 | Node app: `[server] SIGTERM received, killing media jobs` |
-| 12:53:51–12:53:54 | systemd restarts `restream-srs.service`, cascading restart of `srs.service` and `srt-bonding-relay.service` |
-| 12:53:54–12:53:56 | All 6 encoders reconnect (`allowed publish`) within the same 2-second window |
-| 12:54:08–12:54:09 | All 6 outputs start fresh again (pids 96066, 96071, 96076, 96081, 96086, 96091) — `1-1`→96066, `1-2`→96071 |
-| 13:08:07 | Kernel OOM-killer kills ffmpeg pid **96066** (output `1-1`), anon-rss 1.64GB — **this is the `last_error` the user saw** |
-| 13:08:08 | Output `1-1` auto-restarts, pid 97690 |
-| ~13:48 (time of investigation) | Output `1-2` (pid 96071) still on its original 12:54:08 process, RSS 644MB / peak 2.47GB and climbing — same pattern as the two prior victims, not yet OOM-killed |
+| Time                           | Event                                                                                                                                                                       |
+| ------------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 11:45:11                       | Output `1-1` process exited cleanly (`status=stopped`, explicit stop)                                                                                                       |
+| 12:07:33–12:18:57              | Repeated `[srs-hook] allowed publish` events for **every** stream key (key01–key06) from source IPs `<redacted-ip-1>` / `<redacted-ip-2>` — encoder-side reconnect flapping |
+| 12:07:57 (06:37:57 UTC)        | Pipeline 1: `offline - Input disconnected (was live for 10s)`                                                                                                               |
+| 12:09:02 (06:39:02 UTC)        | Pipeline 1: `online - Input media detected (srt)`                                                                                                                           |
+| 12:09:12 (06:39:12 UTC)        | Pipeline 1: `offline - Input disconnected (was live for 10s)`                                                                                                               |
+| 12:14:27 (06:44:27 UTC)        | Pipeline 1: `online - Input media detected (srt)`                                                                                                                           |
+| 12:17:42 (06:47:42 UTC)        | Pipeline 1: `media_lost - Input media lost (was valid for 195s)`                                                                                                            |
+| 12:17:52 (06:47:52 UTC)        | Pipeline 1: `online - Input media detected (srt)`                                                                                                                           |
+| 12:18:57–12:19:02              | All 6 outputs across pipelines 1/2/3 start fresh ffmpeg pulls (pids 92902, 92912, 92919, 92924, 92931, 92936)                                                               |
+| 12:53:49                       | Kernel OOM-killer kills ffmpeg pid **92919** (output `2-1`), anon-rss 1.58GB. `restream-srs.service` marked `Failed with result 'oom-kill'`                                 |
+| 12:53:49                       | Node app: `[server] SIGTERM received, killing media jobs`                                                                                                                   |
+| 12:53:51–12:53:54              | systemd restarts `restream-srs.service`, cascading restart of `srs.service` and `srt-bonding-relay.service`                                                                 |
+| 12:53:54–12:53:56              | All 6 encoders reconnect (`allowed publish`) within the same 2-second window                                                                                                |
+| 12:54:08–12:54:09              | All 6 outputs start fresh again (pids 96066, 96071, 96076, 96081, 96086, 96091) — `1-1`→96066, `1-2`→96071                                                                  |
+| 13:08:07                       | Kernel OOM-killer kills ffmpeg pid **96066** (output `1-1`), anon-rss 1.64GB — **this is the `last_error` the user saw**                                                    |
+| 13:08:08                       | Output `1-1` auto-restarts, pid 97690                                                                                                                                       |
+| ~13:48 (time of investigation) | Output `1-2` (pid 96071) still on its original 12:54:08 process, RSS 644MB / peak 2.47GB and climbing — same pattern as the two prior victims, not yet OOM-killed           |
 
 ## Evidence
 
@@ -223,6 +223,7 @@ ffmpeg version n7.1.4-39-ga5faeca88f-20260612
 ### Passphrase check (ruled out as cause)
 
 Bonding relay's own republish into SRS and ffmpeg's pull URL use the identical passphrase:
+
 ```
 srt-bonding-relay startup log: ...-> srt://127.0.0.1:10080?mode=caller&transtype=live&latency=200&passphrase=<redacted-srt-passphrase>&pbkeylen=16
 ffmpeg pull cmdline:            -i srt://127.0.0.1:10080?streamid=#!::r=live/key01_...,m=request&latency=200000&transtype=live&passphrase=<redacted-srt-passphrase>&pbkeylen=16

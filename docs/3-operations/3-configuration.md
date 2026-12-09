@@ -16,28 +16,29 @@ which file and exits with status 78, which systemd does not restart (see
 
 `bunryu.json`:
 
-| Field | Default | Description |
-|-------|---------|-------------|
-| `port` | `8080` | App HTTP port |
-| `hook_port` | `8082` | Loopback-only port for SRS's `on_publish`/`on_play` hooks. Must match the hook URLs in `srs.conf` |
-| `trust_proxy` | `0` | Reverse-proxy hops whose `X-Forwarded-For` is trusted for client IPs (login rate limit, logs). Set `1` behind cloudflared/nginx on this host. The header is used only when the connection comes from loopback, so a client reaching the port directly cannot set its own address, and a proxy on another machine is treated as the client |
-| `database_path` | `./db.sqlite` | SQLite database path |
-| `srs_config_path` | `./srs.conf` | SRS config path |
-| `ffmpeg_path` | `ffmpeg` | FFmpeg binary for outputs and previews |
-| `ffprobe_path` | `ffprobe` | FFprobe binary for input media probing and validation |
-| `stream_key_count` | `100` | Stream keys generated for pipelines to publish with. One pipeline uses one key, so this is also the most inputs the server accepts. A whole number from 1 to 10000; anything else gives 100. Raising it adds keys at the next start; lowering it removes the unassigned keys above it (keys a pipeline uses stay). The inputs and outputs recommended in the [introduction](../1-getting-started/1-introduction.md#capacity-and-limits) are not enforced |
-| `output_watchdog.warmup_ms` | `90000` | Warmup before stall checks, used by the output progress watchdog |
-| `output_watchdog.stall_ms` | `45000` | Output progress stall window before restarting FFmpeg |
-| `output_watchdog.interval_ms` | `5000` | Output watchdog polling interval |
-| `output_watchdog.socket_warmup_ms` | `15000` | Socket watchdog warmup before socket-state checks |
-| `output_watchdog.socket_grace_ms` | `30000` | Socket warning grace window before restarting FFmpeg |
-| `output_watchdog.memory_limit_mb` | `200` | FFmpeg RSS limit (MB) before an output is killed and restarted; applies to `copy` and any `videoEncoding` not listed below |
-| `output_watchdog.memory_limit_mb_by_encoding` | `{vertical_rotate: 450, "720p": 650, "1080p": 950}` | Per-`videoEncoding` RSS limit override (MB); libx264 transcode profiles run at a much higher legitimate baseline than `copy` |
+| Field                                         | Default                                             | Description                                                                                                                                                                                                                                                                                                                                                                                                                                              |
+| --------------------------------------------- | --------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `port`                                        | `8080`                                              | App HTTP port                                                                                                                                                                                                                                                                                                                                                                                                                                            |
+| `hook_port`                                   | `8082`                                              | Loopback-only port for SRS's `on_publish`/`on_play` hooks. Must match the hook URLs in `srs.conf`                                                                                                                                                                                                                                                                                                                                                        |
+| `trust_proxy`                                 | `0`                                                 | Reverse-proxy hops whose `X-Forwarded-For` is trusted for client IPs (login rate limit, logs). Set `1` behind cloudflared/nginx on this host. The header is used only when the connection comes from loopback, so a client reaching the port directly cannot set its own address, and a proxy on another machine is treated as the client                                                                                                                |
+| `database_path`                               | `./db.sqlite`                                       | SQLite database path                                                                                                                                                                                                                                                                                                                                                                                                                                     |
+| `srs_config_path`                             | `./srs.conf`                                        | SRS config path                                                                                                                                                                                                                                                                                                                                                                                                                                          |
+| `ffmpeg_path`                                 | `ffmpeg`                                            | FFmpeg binary for outputs and previews                                                                                                                                                                                                                                                                                                                                                                                                                   |
+| `ffprobe_path`                                | `ffprobe`                                           | FFprobe binary for input media probing and validation                                                                                                                                                                                                                                                                                                                                                                                                    |
+| `stream_key_count`                            | `100`                                               | Stream keys generated for pipelines to publish with. One pipeline uses one key, so this is also the most inputs the server accepts. A whole number from 1 to 10000; anything else gives 100. Raising it adds keys at the next start; lowering it removes the unassigned keys above it (keys a pipeline uses stay). The inputs and outputs recommended in the [introduction](../1-getting-started/1-introduction.md#capacity-and-limits) are not enforced |
+| `output_watchdog.warmup_ms`                   | `90000`                                             | Warmup before stall checks, used by the output progress watchdog                                                                                                                                                                                                                                                                                                                                                                                         |
+| `output_watchdog.stall_ms`                    | `45000`                                             | Output progress stall window before restarting FFmpeg                                                                                                                                                                                                                                                                                                                                                                                                    |
+| `output_watchdog.interval_ms`                 | `5000`                                              | Output watchdog polling interval                                                                                                                                                                                                                                                                                                                                                                                                                         |
+| `output_watchdog.socket_warmup_ms`            | `15000`                                             | Socket watchdog warmup before socket-state checks                                                                                                                                                                                                                                                                                                                                                                                                        |
+| `output_watchdog.socket_grace_ms`             | `30000`                                             | Socket warning grace window before restarting FFmpeg                                                                                                                                                                                                                                                                                                                                                                                                     |
+| `output_watchdog.memory_limit_mb`             | `200`                                               | FFmpeg RSS limit (MB) before an output is killed and restarted; applies to `copy` and any `videoEncoding` not listed below                                                                                                                                                                                                                                                                                                                               |
+| `output_watchdog.memory_limit_mb_by_encoding` | `{vertical_rotate: 450, "720p": 650, "1080p": 950}` | Per-`videoEncoding` RSS limit override (MB); libx264 transcode profiles run at a much higher legitimate baseline than `copy`                                                                                                                                                                                                                                                                                                                             |
 
 Relative file paths are resolved from the directory of `bunryu.json`. Command names like `ffmpeg`
 and `ffprobe` are left as command names.
 
 SRS values are inferred from `srs.conf`:
+
 - RTMP pull/publish port from top-level `listen`
 - SRT pull/publish port from `srt_server { listen ... }`
 - SRS HTTP API port from `http_api { listen ... }`
@@ -135,10 +136,10 @@ Set the link in the dashboard, under **Settings > Key Vault**, and Bunryu sends 
 once a minute, and at once when an output or an input changes status (at most one every
 10 s). It applies when you save, with no restart, and a report is sent at once.
 
-| Field | What to enter |
-|---|---|
-| Link | Key Vault's ingest endpoint, such as `https://<project>.supabase.co/functions/v1/ingest`. `https`, or `http` only for `localhost` (a test receiver); no credentials in it, and not a link-local or unspecified address |
-| Secret | The secret Key Vault shows its owners (its `KEY_VAULT_SECRET`). At least 32 characters of printable ASCII, no spaces |
+| Field  | What to enter                                                                                                                                                                                                          |
+| ------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Link   | Key Vault's ingest endpoint, such as `https://<project>.supabase.co/functions/v1/ingest`. `https`, or `http` only for `localhost` (a test receiver); no credentials in it, and not a link-local or unspecified address |
+| Secret | The secret Key Vault shows its owners (its `KEY_VAULT_SECRET`). At least 32 characters of printable ASCII, no spaces                                                                                                   |
 
 One secret is all the link needs: Bunryu derives from it the bearer token it sends
 (`Authorization: Bearer <token>`) and the hash secret for the destination hashes, the same
@@ -166,29 +167,29 @@ The report is a JSON `POST` with the token as a bearer token:
 
 ```json
 {
-    "version": 1,
-    "instance": "prod",
-    "sentAt": "2026-11-01T10:00:00.000Z",
-    "outputs": [
-        {
-            "hash": "9cd8fc4d3e06aafeb1aa71d4e7310d38",
-            "pipeline": "Hindi",
-            "output": "YouTube main",
-            "status": "running",
-            "message": "",
-            "failures": 0,
-            "stoppedAfterFailures": false,
-            "sinceMs": 1730455200000
-        }
-    ],
-    "inputs": [
-        {
-            "pipeline": "Hindi",
-            "status": "running",
-            "message": "",
-            "sinceMs": 1730455100000
-        }
-    ]
+  "version": 1,
+  "instance": "prod",
+  "sentAt": "2026-11-01T10:00:00.000Z",
+  "outputs": [
+    {
+      "hash": "9cd8fc4d3e06aafeb1aa71d4e7310d38",
+      "pipeline": "Hindi",
+      "output": "YouTube main",
+      "status": "running",
+      "message": "",
+      "failures": 0,
+      "stoppedAfterFailures": false,
+      "sinceMs": 1730455200000
+    }
+  ],
+  "inputs": [
+    {
+      "pipeline": "Hindi",
+      "status": "running",
+      "message": "",
+      "sinceMs": 1730455100000
+    }
+  ]
 }
 ```
 
@@ -212,13 +213,13 @@ The report is a JSON `POST` with the token as a bearer token:
 `inputs` has one entry for every pipeline, also one with no outputs. It is the state of the
 signal coming in, from the same rules as the input's dot on the dashboard:
 
-| Dashboard input | Reported `status` | Key Vault shows |
-|---|---|---|
-| Good | `running` | Receiving |
-| Warning (no audio, low bitrate, still probing, an alert about the input) | `warning` | Unstable |
-| Error (the probe failed, an error alert) | `error` | Not arriving |
-| Off, and at least one output of the pipeline is set to run | `error`, "No signal is arriving." | Not arriving |
-| Off, and no output of the pipeline is set to run | `stopped` | Idle |
+| Dashboard input                                                          | Reported `status`                 | Key Vault shows |
+| ------------------------------------------------------------------------ | --------------------------------- | --------------- |
+| Good                                                                     | `running`                         | Receiving       |
+| Warning (no audio, low bitrate, still probing, an alert about the input) | `warning`                         | Unstable        |
+| Error (the probe failed, an error alert)                                 | `error`                           | Not arriving    |
+| Off, and at least one output of the pipeline is set to run               | `error`, "No signal is arriving." | Not arriving    |
+| Off, and no output of the pipeline is set to run                         | `stopped`                         | Idle            |
 
 - **`pipeline`** is the pipeline's name exactly as it is typed. Key Vault matches it to the
   input of the same name, ignoring case, leading and trailing spaces and repeated spaces
@@ -266,13 +267,13 @@ Relay ports, status polling and the SRT passphrase are read from `goryu.json`, l
 
 Installer/development overrides:
 
-| Variable | Used by | Description |
-|----------|---------|-------------|
-| `REPO_URL` | `server-install.sh` | Repository URL cloned into `/opt/bunryu` on first install |
-| `SRT_RELEASE_TAG` | `server-install.sh` | Relay GitHub release tag to install |
-| `SRT_URL` | `server-install.sh` | Custom relay release archive URL |
-| `SRT_SHA256` | `server-install.sh` | Expected SHA256 for the relay archive; blank skips verification |
+| Variable                    | Used by                                                                   | Description                                                                                                                                                                                                                                                                                                                                                                                                                                                                |
+| --------------------------- | ------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `REPO_URL`                  | `server-install.sh`                                                       | Repository URL cloned into `/opt/bunryu` on first install                                                                                                                                                                                                                                                                                                                                                                                                                  |
+| `SRT_RELEASE_TAG`           | `server-install.sh`                                                       | Relay GitHub release tag to install                                                                                                                                                                                                                                                                                                                                                                                                                                        |
+| `SRT_URL`                   | `server-install.sh`                                                       | Custom relay release archive URL                                                                                                                                                                                                                                                                                                                                                                                                                                           |
+| `SRT_SHA256`                | `server-install.sh`                                                       | Expected SHA256 for the relay archive; blank skips verification                                                                                                                                                                                                                                                                                                                                                                                                            |
 | `BUNRYU_DASHBOARD_PASSWORD` | the app, `server-install.sh`, `server-set-password.sh`, Docker entrypoint | Initial dashboard password, needed when the database is empty (first install, a wipe, or an empty `/data` volume); the installer asks for it when it is unset and it runs in a terminal. Only its hash is stored, in the database. There is no default: with an empty database and no password the server does not start (exit status 78), except in the Docker image, whose entrypoint then generates one and prints it once. `npm run dev` uses `admin` when it is unset |
-| `BUNRYU_CONFIG` | the app | Path of `bunryu.json`; unset reads `./bunryu.json`. Set by the installer's unit |
-| `WIPE_DB` | `server-install.sh` | Set `y` to wipe the existing SQLite DB without asking (needed when its schema changed and there is no terminal); `n` never wipes. A wipe first copies it to `db.sqlite.<timestamp>.bak` (owner-only, it holds stream keys and destination URLs) |
-| `SRS_LOCAL_BIN` | `dev-server-install.sh` | Local executable SRS binary to copy into `./objs/srs` |
+| `BUNRYU_CONFIG`             | the app                                                                   | Path of `bunryu.json`; unset reads `./bunryu.json`. Set by the installer's unit                                                                                                                                                                                                                                                                                                                                                                                            |
+| `WIPE_DB`                   | `server-install.sh`                                                       | Set `y` to wipe the existing SQLite DB without asking (needed when its schema changed and there is no terminal); `n` never wipes. A wipe first copies it to `db.sqlite.<timestamp>.bak` (owner-only, it holds stream keys and destination URLs)                                                                                                                                                                                                                            |
+| `SRS_LOCAL_BIN`             | `dev-server-install.sh`                                                   | Local executable SRS binary to copy into `./objs/srs`                                                                                                                                                                                                                                                                                                                                                                                                                      |

@@ -17,13 +17,13 @@ OBS / ffmpeg  ──RTMP────────►  SRS (21935)  ──FFmpeg�
               ──SRT relay───►  goryu (10081) ──► SRS
 ```
 
-| Component | Description |
-|-----------|-------------|
-| SRS | Ingest broker — accepts RTMP and SRT streams |
-| goryu | Standalone bonded SRT relay (GitHub release in prod, sibling repo in dev) |
-| Node.js app | REST API + dashboard on port 8080 |
-| FFmpeg | One process per output, plus one per [shared encode](../2-usage/2-outputs.md#shared-encodes), spawned and managed by the app |
-| SQLite | Persistent state for pipelines, outputs, stream keys, settings |
+| Component   | Description                                                                                                                  |
+| ----------- | ---------------------------------------------------------------------------------------------------------------------------- |
+| SRS         | Ingest broker — accepts RTMP and SRT streams                                                                                 |
+| goryu       | Standalone bonded SRT relay (GitHub release in prod, sibling repo in dev)                                                    |
+| Node.js app | REST API + dashboard on port 8080                                                                                            |
+| FFmpeg      | One process per output, plus one per [shared encode](../2-usage/2-outputs.md#shared-encodes), spawned and managed by the app |
+| SQLite      | Persistent state for pipelines, outputs, stream keys, settings                                                               |
 
 Each output is its own FFmpeg process that pulls the input from SRS over
 loopback and pushes it to one destination, so outputs fail and recover
@@ -39,12 +39,12 @@ enforced: Bunryu does not refuse an output or a pipeline because of a count, so
 size the machine for your load ([Sizing a server](4-sizing.md)) and treat these as
 the tested ceiling, not a target to exceed.
 
-| Recommended ceiling | Tested up to |
-|---------------------|--------------|
-| Inputs (pipelines) | up to **50**. The most the server accepts is its number of stream keys, **100** by default ([`stream_key_count`](../3-operations/3-configuration.md)) |
-| Outputs (forwards) | up to **500** in total (shared encodes are not counted) |
-| Distinct custom (transcoding) encodes | only **a few** at a time — see below |
-| Parallel dashboard clients | up to **~10** |
+| Recommended ceiling                   | Tested up to                                                                                                                                          |
+| ------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Inputs (pipelines)                    | up to **50**. The most the server accepts is its number of stream keys, **100** by default ([`stream_key_count`](../3-operations/3-configuration.md)) |
+| Outputs (forwards)                    | up to **500** in total (shared encodes are not counted)                                                                                               |
+| Distinct custom (transcoding) encodes | only **a few** at a time — see below                                                                                                                  |
+| Parallel dashboard clients            | up to **~10**                                                                                                                                         |
 
 Past these figures, expect host CPU/RAM/network and the number of concurrent
 FFmpeg processes (one per output, plus one per shared encode) to become the limiting factors well before the

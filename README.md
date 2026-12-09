@@ -1,4 +1,4 @@
-<img src="public/logo.png" alt="Bunryu logo" width="96" align="right" />
+<img src="public/logo.png" alt="Bunryu logo" width="96" align="right">
 
 # Bunryu
 
@@ -15,7 +15,7 @@ _Bunryu (分流, "branching flow"): one live stream, many destinations._
 Built on official [SRS](https://github.com/ossrs/srs) for ingest, [`goryu`](https://github.com/live-miracles/goryu) for bonded SRT ingress, and FFmpeg for outputs, with a Node.js + TypeScript control plane, web dashboard and REST API.
 
 | [Install](docs/1-getting-started/3-install.md) | [Try with Docker](docs/1-getting-started/2-docker.md) | [Documentation](docs/README.md) |
-| --- | --- | --- |
+| ---------------------------------------------- | ----------------------------------------------------- | ------------------------------- |
 
 ![Bunryu walkthrough: create a pipeline, publish a stream to it, preview the live input, add three destinations, start them, then open the Overview with host charts and every input and output](.github/assets/how-it-works.gif)
 

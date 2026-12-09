@@ -15,20 +15,20 @@ The version running on the VM was `4828224`. The VM lagged `master` by one commi
 
 ## Timeline
 
-| Time (IST) | Event |
-|---|---|
-| 09:42:07 - 09:42:11 | Inputs of pipelines 10, 12, 11 and 13 are allowed and go live over SRT from the same encoder address (`<redacted-ip>`). |
-| 09:42:11 | Shared encode `12-3` (pid 154881, run `12-3#10`) starts. It logs the usual start-up burst (`non-existing PPS 0 referenced`, `decode_slice_header error`, 54 lines in 1 s), like the shared encodes of pipelines 10, 11 and 13. |
-| 09:42:17 | SRS accepts the shared encode's publish of `internal/r12_copy_a0` (hook `allowed shared-encode publish`). |
-| 09:42:20 | Output `12-1` (YT) starts reading it. |
-| 09:43:06 | First watchdog kill of `12-1`: socket warning began 30 s earlier, process had run 45 s. Same again about every 50 s. |
-| 09:59:59 | A second output `12-4` ("new yt", another key) is started on the same shared encode. It fails the same way. |
-| 10:03:41, 10:04:41 | The kills quoted in the report (pids 156268 and 156770), each with `socket_snapshot: ESTAB peer=127.0.0.1:21935` and an empty ffmpeg stderr tail. |
-| 10:05:05 - 10:06:40 | A new pipeline 14 ("new EU arabic") goes live; its shared encode is created at 10:06:34 and published at 10:06:40. It works. |
-| 10:05:30 | `12-1` stopped after 19 failed attempts. |
-| 10:06:40 | `12-4` stopped after 7 failed attempts. |
-| 10:06:56 - 10:06:59 | With no output left running, `12-3` idle-stops after 15 s; its process had run 24 min 48 s. |
-| 10:08:09 | `12-3` starts again (run `12-3#12`); 10 s later a third output, `12-5` ("livestream yt", a third key), starts on it. It runs until 11:17:27 (69 min) with no failure or restart event. |
+| Time (IST)          | Event                                                                                                                                                                                                                          |
+| ------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| 09:42:07 - 09:42:11 | Inputs of pipelines 10, 12, 11 and 13 are allowed and go live over SRT from the same encoder address (`<redacted-ip>`).                                                                                                        |
+| 09:42:11            | Shared encode `12-3` (pid 154881, run `12-3#10`) starts. It logs the usual start-up burst (`non-existing PPS 0 referenced`, `decode_slice_header error`, 54 lines in 1 s), like the shared encodes of pipelines 10, 11 and 13. |
+| 09:42:17            | SRS accepts the shared encode's publish of `internal/r12_copy_a0` (hook `allowed shared-encode publish`).                                                                                                                      |
+| 09:42:20            | Output `12-1` (YT) starts reading it.                                                                                                                                                                                          |
+| 09:43:06            | First watchdog kill of `12-1`: socket warning began 30 s earlier, process had run 45 s. Same again about every 50 s.                                                                                                           |
+| 09:59:59            | A second output `12-4` ("new yt", another key) is started on the same shared encode. It fails the same way.                                                                                                                    |
+| 10:03:41, 10:04:41  | The kills quoted in the report (pids 156268 and 156770), each with `socket_snapshot: ESTAB peer=127.0.0.1:21935` and an empty ffmpeg stderr tail.                                                                              |
+| 10:05:05 - 10:06:40 | A new pipeline 14 ("new EU arabic") goes live; its shared encode is created at 10:06:34 and published at 10:06:40. It works.                                                                                                   |
+| 10:05:30            | `12-1` stopped after 19 failed attempts.                                                                                                                                                                                       |
+| 10:06:40            | `12-4` stopped after 7 failed attempts.                                                                                                                                                                                        |
+| 10:06:56 - 10:06:59 | With no output left running, `12-3` idle-stops after 15 s; its process had run 24 min 48 s.                                                                                                                                    |
+| 10:08:09            | `12-3` starts again (run `12-3#12`); 10 s later a third output, `12-5` ("livestream yt", a third key), starts on it. It runs until 11:17:27 (69 min) with no failure or restart event.                                         |
 
 ## Evidence
 

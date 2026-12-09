@@ -39,12 +39,12 @@ while the output runs, and Copy and Paste carry it with the output.
 
 ## Video encoding
 
-| Encoding | What it does | CPU cost |
-|----------|--------------|----------|
-| `copy` | Passthrough: the video is forwarded as received | About 0.04 vCPU per 8 Mbps output |
-| `720p` | Scales to 1280×720, H.264 (`veryfast`, 3 Mbps); meant for down-converting a 1080p input | About 2 vCPUs per encode (1080p50 input) |
-| `1080p` | Scales to 1920×1080, H.264 (`veryfast`, 5 Mbps); meant for down-converting a 4K input | About 6 vCPUs from a 4K50 input (does not keep up on 4) |
-| `vertical_rotate` | Scales to 720 px wide and rotates 90° for vertical platforms (Shorts, Reels); usually applied to a 1080p input | About 1.2 vCPUs per encode (1080p50 input) |
+| Encoding          | What it does                                                                                                   | CPU cost                                                |
+| ----------------- | -------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------- |
+| `copy`            | Passthrough: the video is forwarded as received                                                                | About 0.04 vCPU per 8 Mbps output                       |
+| `720p`            | Scales to 1280×720, H.264 (`veryfast`, 3 Mbps); meant for down-converting a 1080p input                        | About 2 vCPUs per encode (1080p50 input)                |
+| `1080p`           | Scales to 1920×1080, H.264 (`veryfast`, 5 Mbps); meant for down-converting a 4K input                          | About 6 vCPUs from a 4K50 input (does not keep up on 4) |
+| `vertical_rotate` | Scales to 720 px wide and rotates 90° for vertical platforms (Shorts, Reels); usually applied to a 1080p input | About 1.2 vCPUs per encode (1080p50 input)              |
 
 Keep almost all outputs in `copy` mode and only a few distinct encodes on a
 transcoding profile. Ten outputs on `720p` with the same audio track are one
@@ -55,11 +55,11 @@ measured on a GCP `n2` and depend on the content; see
 
 ## Audio
 
-| Audio setting | Result |
-|---------------|--------|
-| `copy` | Forwards the input's default audio track unchanged |
-| Track number (`0`, `1`, ...) | Forwards that track, re-encoded to AAC 128 kbps stereo 48 kHz. Outputs on the same track (and video encoding) share the encode |
-| Several tracks (`0,1`) | Forwards each listed track; SRT destinations only, since RTMP carries a single audio track. Never shared: each output encodes on its own |
+| Audio setting                | Result                                                                                                                                   |
+| ---------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------- |
+| `copy`                       | Forwards the input's default audio track unchanged                                                                                       |
+| Track number (`0`, `1`, ...) | Forwards that track, re-encoded to AAC 128 kbps stereo 48 kHz. Outputs on the same track (and video encoding) share the encode           |
+| Several tracks (`0,1`)       | Forwards each listed track; SRT destinations only, since RTMP carries a single audio track. Never shared: each output encodes on its own |
 
 When an SRT input is forwarded to an RTMP destination, select a track instead of
 `copy`: re-encoding absorbs the timestamp jitter that SRT inputs can carry, and
@@ -84,16 +84,16 @@ pipeline input ──► shared encode "720p · T2" (encodes once)
                ──► output C (copy video, source audio): pulls the input directly
 ```
 
-**What is shared.** Outputs share when their *recipe* is identical (the same
+**What is shared.** Outputs share when their _recipe_ is identical (the same
 video encoding and the same single audio selection) **and at least two outputs of
 the pipeline are configured with it**, whether they are running or not.
 
-| Output | Shared? |
-|--------|---------|
-| Video `copy` and audio `copy` (plain passthrough) | No: pulls the input directly, as before |
-| Any video encoding (`720p`, `1080p`, `vertical_rotate`) with audio `copy` or one track | Yes, once a second output of the pipeline has the same recipe |
-| Video `copy` with one audio track | Yes, once a second output of the pipeline has the same recipe |
-| Several audio tracks (`0,1`) | No: RTMP/FLV carries one audio track, so these keep their own encode |
+| Output                                                                                 | Shared?                                                              |
+| -------------------------------------------------------------------------------------- | -------------------------------------------------------------------- |
+| Video `copy` and audio `copy` (plain passthrough)                                      | No: pulls the input directly, as before                              |
+| Any video encoding (`720p`, `1080p`, `vertical_rotate`) with audio `copy` or one track | Yes, once a second output of the pipeline has the same recipe        |
+| Video `copy` with one audio track                                                      | Yes, once a second output of the pipeline has the same recipe        |
+| Several audio tracks (`0,1`)                                                           | No: RTMP/FLV carries one audio track, so these keep their own encode |
 
 A recipe used by a single output is **not** shared: that output encodes on its
 own, as it always did, because an encode with one reader would only add a process
@@ -134,9 +134,10 @@ recipes, other pipelines and outputs that read the input directly are not
 affected. See [Reliability](../3-operations/4-reliability.md#shared-encodes).
 
 **Changing the configuration while outputs are running.** An output decides how it
-runs when it *starts* and never switches while running. For that reason the
+runs when it _starts_ and never switches while running. For that reason the
 editor of a running output disables the destination and encodings and lets you
 change only its name and watch link; stop the output to change the rest.
+
 - If an output was already running alone and you add a second output with the same
   recipe, the shared encode starts at once, but the first output keeps encoding on
   its own until it is next started or restarted; the new output reads the shared
@@ -148,6 +149,7 @@ change only its name and watch link; stop the output to change the rest.
   runs on its own.
 
 **Trade-offs.**
+
 - A shared output starts slower than a direct one when its encode is not running
   yet: the encode starts first and the output connects once it is writing data
   (about 5 s measured). With the encode already running an output starts at once,

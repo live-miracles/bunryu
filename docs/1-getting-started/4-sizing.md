@@ -13,10 +13,10 @@ production (real destinations, 4K50 and 1080p50 SRT feeds, an event with 22 outp
 
 ### Outputs
 
-| 100 outputs | RTMP input | SRT input | RAM (RTMP / SRT input) |
-|---|---:|---:|---:|
-| Copy (video and audio copied) | 0.6 vCPU | 3.1 vCPU | 3.1 / 4.4 GB |
-| Audio re-encode (a track selected, e.g. `T1`), instead of copy | 3.8 vCPU | 7.2 vCPU | 3.3 / 4.6 GB |
+| 100 outputs                                                    | RTMP input | SRT input | RAM (RTMP / SRT input) |
+| -------------------------------------------------------------- | ---------: | --------: | ---------------------: |
+| Copy (video and audio copied)                                  |   0.6 vCPU |  3.1 vCPU |           3.1 / 4.4 GB |
+| Audio re-encode (a track selected, e.g. `T1`), instead of copy |   3.8 vCPU |  7.2 vCPU |           3.3 / 4.6 GB |
 
 These are processing costs, extrapolated from runs at 30 and 10 outputs (the cost per
 output stayed flat). An SRT input costs about four times as much per copy output, 0.9
@@ -34,11 +34,11 @@ with their own recipe; production did not have shared encodes yet.
 `720p` down-converts a 1080p input, `1080p` a 4K input, and `vertical_rotate` is applied
 to a 1080p input. Both production feeds are 50 fps.
 
-| Encode, with its usual input | vCPU | RAM |
-|---|---:|---:|
-| `720p` from 1080p50 | 2.05 | 270–280 MB |
-| `vertical_rotate` from 1080p50 | 1.19 | 175 MB |
-| `1080p` from 4K50 | 5.94 on 8 vCPUs; does not keep up on 4 | 930–940 MB |
+| Encode, with its usual input   |                                   vCPU |        RAM |
+| ------------------------------ | -------------------------------------: | ---------: |
+| `720p` from 1080p50            |                                   2.05 | 270–280 MB |
+| `vertical_rotate` from 1080p50 |                                   1.19 |     175 MB |
+| `1080p` from 4K50              | 5.94 on 8 vCPUs; does not keep up on 4 | 930–940 MB |
 
 - The first two are one encode of the live feed, sent to YouTube for 60–90 s at 1.0x
   speed. At 30 fps the benchmark gave 1.1–1.7 and 0.6–0.8, so the cost grows with the
@@ -76,14 +76,14 @@ output or 50–60 MB per output with an audio re-encode.
 Examples, with one 8 Mbps input and every output sending 8 Mbps (video encodings are
 rarely used, so they are left out):
 
-| Workload | vCPUs | RAM |
-|---|---:|---:|
-| 20 copy outputs, RTMP input | 2 | 1.5 GB |
-| 100 copy outputs, RTMP input | 7 | 4 GB |
-| 100 copy outputs, SRT input | 10 | 5 GB |
-| 20 outputs with an audio re-encode, RTMP input | 3 | 1.5 GB |
-| 20 outputs with an audio re-encode, SRT input | 4 | 1.5 GB |
-| 100 outputs with an audio re-encode, SRT input | 15 | 6 GB |
+| Workload                                       | vCPUs |    RAM |
+| ---------------------------------------------- | ----: | -----: |
+| 20 copy outputs, RTMP input                    |     2 | 1.5 GB |
+| 100 copy outputs, RTMP input                   |     7 |   4 GB |
+| 100 copy outputs, SRT input                    |    10 |   5 GB |
+| 20 outputs with an audio re-encode, RTMP input |     3 | 1.5 GB |
+| 20 outputs with an audio re-encode, SRT input  |     4 | 1.5 GB |
+| 100 outputs with an audio re-encode, SRT input |    15 |   6 GB |
 
 The audio rows are the worst case, where every output has its own encode; with shared
 encodes each should come close to a copy output plus one encode (an estimate, not
@@ -100,14 +100,14 @@ outputs are a stand-in for FFmpeg that reports progress and sends nothing, so FF
 own CPU and RAM are not here (see [Outputs](#outputs)). These numbers are the cost of
 the control plane and the dashboard.
 
-| Measure | Result |
-|---|---|
-| Control plane with one dashboard open | about 17% of one core, 251 MB RSS |
-| `/api/health`, fetched every 5 s by each dashboard | 296 KB, 18 KB gzipped, about 30 ms to produce |
-| `/api/config` | 149 KB, 11 KB gzipped |
-| Dashboard first render (headless Chrome, same machine) | 0.7-0.8 s (one run of four took 1.3 s), about 9,100 DOM nodes |
-| Overview page length | about 28,000 px (about 32 screens): 50 input rows, then 500 output rows |
-| Status view (50 pipelines, 501 outputs) | one screen at 1920×1080, 935 DOM nodes; a poll that finds nothing new takes about 16 ms (worst of 20: 27 ms), a full rebuild about 36 ms (worst 56 ms) |
+| Measure                                                | Result                                                                                                                                                 |
+| ------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Control plane with one dashboard open                  | about 17% of one core, 251 MB RSS                                                                                                                      |
+| `/api/health`, fetched every 5 s by each dashboard     | 296 KB, 18 KB gzipped, about 30 ms to produce                                                                                                          |
+| `/api/config`                                          | 149 KB, 11 KB gzipped                                                                                                                                  |
+| Dashboard first render (headless Chrome, same machine) | 0.7-0.8 s (one run of four took 1.3 s), about 9,100 DOM nodes                                                                                          |
+| Overview page length                                   | about 28,000 px (about 32 screens): 50 input rows, then 500 output rows                                                                                |
+| Status view (50 pipelines, 501 outputs)                | one screen at 1920×1080, 935 DOM nodes; a poll that finds nothing new takes about 16 ms (worst of 20: 27 ms), a full rebuild about 36 ms (worst 56 ms) |
 
 What the dashboard shows at that size:
 

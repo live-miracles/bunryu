@@ -3,7 +3,6 @@
 Which file owns what, for finding where a feature or rule lives before searching. Navigation
 only: correct an entry when a change makes it stale, and add one only for a new module.
 
-
 - `src/index.ts` - app bootstrap: middleware, auth gate, route registration,
   service wiring, graceful shutdown.
 - `src/services/outputs.ts` - one FFmpeg process per output: start/stop/retry,
@@ -29,48 +28,48 @@ only: correct an entry when a change makes it stale, and add one only for a new 
   `public/ts/core/renditions.ts`.
 - `src/services/health.ts` - the 5 s poll behind `/api/health`: SRS and relay state,
   alerts, the per-minute diagnostics snapshot. It reads state from these modules:
-    - `inputLifecycle.ts` keeps each pipeline's input between polls (connect and
-      disconnect transitions, publisher and format changes, the frame-rate, keyframe and
-      flapping alerts) and acts on them through the output service, the probe scheduler and
-      `inputState`. A new publisher whose probed format differs from the last one restarts
-      the running outputs.
-    - `probeScheduler.ts` owns each publisher's ffprobe lifecycle: when to probe, the
-      retries, the once-per-publisher keyframe check, the one re-probe an output watchdog asks
-      for (`suspect()`, read from `outputs.ts`'s `takeInputFault` by `inputLifecycle.ts`), and
-      cancelling it all when the publisher changes (`mediaProbe.ts` is the runner and parser).
-    - `inputState.ts` holds per-input readiness and protocol and builds the pull URL
-      outputs read.
-    - `legTracker.ts` keeps each pipeline's SRT legs between polls (the group's size, which
-      legs stopped delivering, health, history, and the pipeline-log lines for a leg joining, leaving or
-      changing health: `utils/legLog.ts` has their wording, rate limit and the 30 s recovery hold);
-      `utils/srtLinkAlerts.ts` holds the pure SRT
-      link rules (the per-interval alerts, a leg's one-minute health thresholds, and `linkGrowth`, the
-      one rule that turns two polls of a link's counters into growth: a counter that went down
-      restarted, so its new value is the growth; `srtRecent.ts` shares the reset test);
-      `utils/srtRecent.ts` keeps the 10-minute loss/retransmit/drop counts behind `recent`
-      in the health payload; `utils/relayErrorLog.ts` turns Goryu's per-stream `lastError`
-      into merged pipeline-log lines.
-    - `utils/pipelineHealth.ts` puts one pipeline's input and relay blocks together from what the
-      poll read (`buildPipelineHealth`: the displayed media, whether SRS accepted the relay's
-      stream and the publish conflict, the leg join) and builds once per poll the index of local
-      SRT outputs that publish into another pipeline's key (`localSrtTargets`). Pure: the poll
-      keeps every call with a side effect and its order.
-    - `hostMonitor.ts` turns the host's memory, CPU (busy and pressure) and disk readings into
-      host alerts (warning from 70%, error from 90%, which `/api/health` carries as `hostAlerts`
-      for the banners and the top bar's colours) and Server events (readings are injectable).
-    - `utils/streamServing.ts` finds a stream SRS receives but serves to no reader (each
-      reader's `send_bytes` in SRS's clients list, readers of this publisher session only),
-      for every input and shared encode, and decides when the poll reconnects its publisher
-      (`SrsApi.kick`; once per 10 min, 3 in a row), with the alert's wording.
-    - `utils/alertHold.ts` keeps each SRT interval alert in the payload for 30 s, so the status
-      it sets stays on screen.
-    - `utils/alertEpisodes.ts` turns each pipeline alert's run of polls into one started and one
-      ended diagnostics event (it ends after 6 quiet polls) and stamps the alert's `sinceMs`.
-    - `healthDiagnostics.ts` trims each pipeline's health for the per-minute snapshot event.
-    - `utils/healthVerdicts.ts` works out the verdict (status and issues) of every saved input
-      and output for `/api/health`, from the rules in `utils/outputStatus.ts` and
-      `utils/inputStatus.ts` (the only copy: the dashboard shows the result); one that throws is
-      unknown and logged, never a failed response.
+  - `inputLifecycle.ts` keeps each pipeline's input between polls (connect and
+    disconnect transitions, publisher and format changes, the frame-rate, keyframe and
+    flapping alerts) and acts on them through the output service, the probe scheduler and
+    `inputState`. A new publisher whose probed format differs from the last one restarts
+    the running outputs.
+  - `probeScheduler.ts` owns each publisher's ffprobe lifecycle: when to probe, the
+    retries, the once-per-publisher keyframe check, the one re-probe an output watchdog asks
+    for (`suspect()`, read from `outputs.ts`'s `takeInputFault` by `inputLifecycle.ts`), and
+    cancelling it all when the publisher changes (`mediaProbe.ts` is the runner and parser).
+  - `inputState.ts` holds per-input readiness and protocol and builds the pull URL
+    outputs read.
+  - `legTracker.ts` keeps each pipeline's SRT legs between polls (the group's size, which
+    legs stopped delivering, health, history, and the pipeline-log lines for a leg joining, leaving or
+    changing health: `utils/legLog.ts` has their wording, rate limit and the 30 s recovery hold);
+    `utils/srtLinkAlerts.ts` holds the pure SRT
+    link rules (the per-interval alerts, a leg's one-minute health thresholds, and `linkGrowth`, the
+    one rule that turns two polls of a link's counters into growth: a counter that went down
+    restarted, so its new value is the growth; `srtRecent.ts` shares the reset test);
+    `utils/srtRecent.ts` keeps the 10-minute loss/retransmit/drop counts behind `recent`
+    in the health payload; `utils/relayErrorLog.ts` turns Goryu's per-stream `lastError`
+    into merged pipeline-log lines.
+  - `utils/pipelineHealth.ts` puts one pipeline's input and relay blocks together from what the
+    poll read (`buildPipelineHealth`: the displayed media, whether SRS accepted the relay's
+    stream and the publish conflict, the leg join) and builds once per poll the index of local
+    SRT outputs that publish into another pipeline's key (`localSrtTargets`). Pure: the poll
+    keeps every call with a side effect and its order.
+  - `hostMonitor.ts` turns the host's memory, CPU (busy and pressure) and disk readings into
+    host alerts (warning from 70%, error from 90%, which `/api/health` carries as `hostAlerts`
+    for the banners and the top bar's colours) and Server events (readings are injectable).
+  - `utils/streamServing.ts` finds a stream SRS receives but serves to no reader (each
+    reader's `send_bytes` in SRS's clients list, readers of this publisher session only),
+    for every input and shared encode, and decides when the poll reconnects its publisher
+    (`SrsApi.kick`; once per 10 min, 3 in a row), with the alert's wording.
+  - `utils/alertHold.ts` keeps each SRT interval alert in the payload for 30 s, so the status
+    it sets stays on screen.
+  - `utils/alertEpisodes.ts` turns each pipeline alert's run of polls into one started and one
+    ended diagnostics event (it ends after 6 quiet polls) and stamps the alert's `sinceMs`.
+  - `healthDiagnostics.ts` trims each pipeline's health for the per-minute snapshot event.
+  - `utils/healthVerdicts.ts` works out the verdict (status and issues) of every saved input
+    and output for `/api/health`, from the rules in `utils/outputStatus.ts` and
+    `utils/inputStatus.ts` (the only copy: the dashboard shows the result); one that throws is
+    unknown and logged, never a failed response.
 - `src/services/resourceUsage.ts` - samples the host's CPU, RAM, disk and network and the CPU/RAM
   of this server, SRS and the relay on timers, and keeps two hours of history (`createResourceUsage`;
   the readers and the clock are injectable). `api/metrics.ts` only serves it; the health poll's
@@ -219,4 +218,3 @@ only: correct an entry when a change makes it stale, and add one only for a new 
   and `docs/`; this repo publishes no Pages site of its own. `.github/assets/`
   holds the dashboard screenshots the README uses. `docs/superpowers/` and
   `docs/srs-runtime-forward-plan.md` are local, gitignored planning notes.
-

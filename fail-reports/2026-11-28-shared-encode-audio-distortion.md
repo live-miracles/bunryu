@@ -15,21 +15,21 @@ Version on the VM: `6734c46` (package version 3.1.0), the same as `master` at th
 
 ## Timeline
 
-| Time (IST) | Event |
-|---|---|
-| 13:00 - 13:42 | Before the install, `8-3` runs normally: about 2630 kbps, 5% CPU, speed 1.00, SRT loss and drops low. |
-| 13:58:22 | `server-install.sh` restarts the stack (`server-started` 13:58:23). All inputs disconnect. |
-| 13:58:28 | The relay is running again and the three SRT inputs go live from the same encoder address (`<redacted-ip>`). |
-| 13:58:28.7 / 29.1 / 29.5 | Shared encodes `2-3`, `3-3` and `8-3` start. Only `8-3` logs `non-existing PPS 0 referenced` and `decode_slice_header error` (44 lines in 1.1 s). |
-| 13:58:38 | Output `8-2` (YT) starts reading `8-3`. `8-4` (VDO) is started by hand at 14:00:58. |
-| 13:58 - 14:58 | `8-3` writes about 2513 kbps at 2.8% CPU. The siblings write about 2638 kbps at 5 to 6%. The 125 kbps difference is one 128k AAC track, so no audio was being sent on key08 (`3-3` shows the same drop for a few minutes before 14:58). |
-| 14:58:23 - 15:00:33 | Audio starts on key08 (reported by the operator, who did not note the time). `8-3` goes to 2601 kbps and 16.4% CPU. |
-| 15:00 - 15:07 | `8-3` stays at 10 to 16% CPU; `2-3` and `3-3` stay at 5 to 7%. Speed stays 1.000, `failures` 0, SRT loss about 18 packets in the hour, no drops. The operator hears distortion on both outputs. |
-| 15:06:56 | `8-2` (YT) stopped by hand. |
-| 15:07:07 - 15:07:48 | Two new publishes allowed on key08 (15:07:07 and 15:07:45), with publisher changes at 15:07:08 and 15:07:48: a different source address, then back to the original. Pipeline alert `publisher-reconnected` for 65 s. The running `8-3` is not restarted by them. |
-| 15:07:46 | `8-2` started by hand. |
-| 15:07:50 | Shared encode `8-3` restarted by hand; its two outputs restart with it (`shared encode restarted by user`). New run `8-3#2` starts 15:07:53 (6 warning lines at start). |
-| 15:09 - 15:22 | `8-3` runs at 4.6 to 6.6% CPU and about 2640 kbps (one-minute dips also appear on the siblings), the same as `2-3` and `3-3`. The operator confirms the audio is fixed. |
+| Time (IST)               | Event                                                                                                                                                                                                                                                            |
+| ------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 13:00 - 13:42            | Before the install, `8-3` runs normally: about 2630 kbps, 5% CPU, speed 1.00, SRT loss and drops low.                                                                                                                                                            |
+| 13:58:22                 | `server-install.sh` restarts the stack (`server-started` 13:58:23). All inputs disconnect.                                                                                                                                                                       |
+| 13:58:28                 | The relay is running again and the three SRT inputs go live from the same encoder address (`<redacted-ip>`).                                                                                                                                                     |
+| 13:58:28.7 / 29.1 / 29.5 | Shared encodes `2-3`, `3-3` and `8-3` start. Only `8-3` logs `non-existing PPS 0 referenced` and `decode_slice_header error` (44 lines in 1.1 s).                                                                                                                |
+| 13:58:38                 | Output `8-2` (YT) starts reading `8-3`. `8-4` (VDO) is started by hand at 14:00:58.                                                                                                                                                                              |
+| 13:58 - 14:58            | `8-3` writes about 2513 kbps at 2.8% CPU. The siblings write about 2638 kbps at 5 to 6%. The 125 kbps difference is one 128k AAC track, so no audio was being sent on key08 (`3-3` shows the same drop for a few minutes before 14:58).                          |
+| 14:58:23 - 15:00:33      | Audio starts on key08 (reported by the operator, who did not note the time). `8-3` goes to 2601 kbps and 16.4% CPU.                                                                                                                                              |
+| 15:00 - 15:07            | `8-3` stays at 10 to 16% CPU; `2-3` and `3-3` stay at 5 to 7%. Speed stays 1.000, `failures` 0, SRT loss about 18 packets in the hour, no drops. The operator hears distortion on both outputs.                                                                  |
+| 15:06:56                 | `8-2` (YT) stopped by hand.                                                                                                                                                                                                                                      |
+| 15:07:07 - 15:07:48      | Two new publishes allowed on key08 (15:07:07 and 15:07:45), with publisher changes at 15:07:08 and 15:07:48: a different source address, then back to the original. Pipeline alert `publisher-reconnected` for 65 s. The running `8-3` is not restarted by them. |
+| 15:07:46                 | `8-2` started by hand.                                                                                                                                                                                                                                           |
+| 15:07:50                 | Shared encode `8-3` restarted by hand; its two outputs restart with it (`shared encode restarted by user`). New run `8-3#2` starts 15:07:53 (6 warning lines at start).                                                                                          |
+| 15:09 - 15:22            | `8-3` runs at 4.6 to 6.6% CPU and about 2640 kbps (one-minute dips also appear on the siblings), the same as `2-3` and `3-3`. The operator confirms the audio is fixed.                                                                                          |
 
 ## Evidence
 
@@ -38,10 +38,10 @@ From `/var/lib/bunryu/diagnostics/diagnostics-2026-11-28.jsonl` (events `ffmpeg-
 - Same stream clock: at 15:03:33 `2-3` and `8-3` report the identical `lastOutTimeUs` (3897621333), and both inputs show 3049 kbps. `lastTotalSizeBytes` was 1285 MB for `2-3` and 1227 MB for `8-3`, so `8-3` wrote 58 MB less over the same 3897 s.
 - Output rate and CPU per five minutes, from the snapshot size and CPU deltas:
 
-| Window (IST) | `2-3` kbps / CPU % | `3-3` | `8-3` |
-|---|---|---|---|
-| 14:30 - 14:55 | 2634 - 2650 / 5 - 7 | 2514 - 2640 / 3 - 6 | 2497 - 2528 / 2.7 - 2.9 |
-| 15:00 - 15:05 | 2578 - 2680 / 6 - 7 | 2650 - 2681 / 5 | 2601 - 2684 / 10 - 16 |
+| Window (IST)  | `2-3` kbps / CPU %       | `3-3`                   | `8-3`                   |
+| ------------- | ------------------------ | ----------------------- | ----------------------- |
+| 14:30 - 14:55 | 2634 - 2650 / 5 - 7      | 2514 - 2640 / 3 - 6     | 2497 - 2528 / 2.7 - 2.9 |
+| 15:00 - 15:05 | 2578 - 2680 / 6 - 7      | 2650 - 2681 / 5         | 2601 - 2684 / 10 - 16   |
 | 15:10 - 15:20 | 2545 - 2683 / 4.4 - 10.6 | 2559 - 2678 / 4.6 - 6.8 | 2506 - 2682 / 4.6 - 6.6 |
 
 - `8-3#1`'s exit event (`status: stopped`, 15:07:53) has a 3 KB stderr tail of repeated `non-existing PPS` / `decode_slice_header error` lines and four `Packet corrupt` and two `PES packet size mismatch` lines from the mpegts demuxer. Those came with the publisher changes seconds earlier. The tail holds nothing from 15:00.
@@ -65,12 +65,12 @@ From `/var/lib/bunryu/diagnostics/diagnostics-2026-11-28.jsonl` (events `ffmpeg-
 
 None reproduced the fault. Each ran the production output arguments (`aresample=async=1:first_pts=0`, AAC 128k, `-readrate 1`) and measured the output audio second by second: the level left after notching out a test tone (a clean output sits at -84 to -88 dBFS), or, for music, the output compared with an identical track that was never silent.
 
-| Run | What it reproduced of 28 Nov | Result |
-|---|---|---|
-| Local, pinned FFmpeg 7.1 and SRS, synthetic SRT publisher | Ten 320 kb/s AAC tracks, video last (the shape of the production encoder's stream), five tracks digitally silent then a tone, ten transcodes on 2 CPUs, a mid-GOP start | Clean, the same as the never-silent tracks |
-| Local, the same through a UDP proxy | Random jitter and a 0.6 s outage the 200 ms SRT latency cannot recover | One glitch of about 1 s on every output, then clean again: a network fault gives a click, not a lasting distortion |
-| Production VM, 14:24 - 14:32 IST, otherwise idle | Real video from the production encoder looped, silent tracks becoming a tone and real music after 4 min, two outputs reading one shared encode | Clean; the silent-then-music encode went from 3% to 6.5% CPU, like the never-silent one |
-| Production VM, 14:34 - 15:41 IST, replica | Publisher through the relay, full stack restart as `server-install.sh` does it (the shared encode restarted 1 s after the input with the same `non-existing PPS` burst as `8-3`, its readers 8 s later), 60 min of silence, then music | Clean: tone at -87 dBFS with no bad second over 5 min; CPU 3.1% in silence, 6.2% with music, as the never-silent encode (6.7%) |
+| Run                                                       | What it reproduced of 28 Nov                                                                                                                                                                                                           | Result                                                                                                                         |
+| --------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------ |
+| Local, pinned FFmpeg 7.1 and SRS, synthetic SRT publisher | Ten 320 kb/s AAC tracks, video last (the shape of the production encoder's stream), five tracks digitally silent then a tone, ten transcodes on 2 CPUs, a mid-GOP start                                                                | Clean, the same as the never-silent tracks                                                                                     |
+| Local, the same through a UDP proxy                       | Random jitter and a 0.6 s outage the 200 ms SRT latency cannot recover                                                                                                                                                                 | One glitch of about 1 s on every output, then clean again: a network fault gives a click, not a lasting distortion             |
+| Production VM, 14:24 - 14:32 IST, otherwise idle          | Real video from the production encoder looped, silent tracks becoming a tone and real music after 4 min, two outputs reading one shared encode                                                                                         | Clean; the silent-then-music encode went from 3% to 6.5% CPU, like the never-silent one                                        |
+| Production VM, 14:34 - 15:41 IST, replica                 | Publisher through the relay, full stack restart as `server-install.sh` does it (the shared encode restarted 1 s after the input with the same `non-existing PPS` burst as `8-3`, its readers 8 s later), 60 min of silence, then music | Clean: tone at -87 dBFS with no bad second over 5 min; CPU 3.1% in silence, 6.2% with music, as the never-silent encode (6.7%) |
 
 A first production run at 14:08 IST does not count: the operator's own ten-output test was still running, CPU pressure reached 95%, every output fell behind (0.74 - 0.87x), and the shared encode's tone glitched for 29 s. That run also made the operator's outputs restart; it shows only that a starved host breaks audio for everyone, which 28 Nov (9% pressure, one encode affected) was not.
 

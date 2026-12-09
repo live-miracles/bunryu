@@ -16,6 +16,7 @@ of through a tunnel, put a real reverse proxy (TLS + rate limiting) in front
 of it rather than relying on the dashboard password alone.
 
 Hardening that is on by default:
+
 - **Sessions:** 7-day lifetime, stored only as SHA-256 hashes; changing the
   password signs out every other session; new passwords must be ≥ 12 characters;
   the cookie gets `Secure` when the request came over TLS (directly or via
@@ -102,6 +103,7 @@ Hardening that is on by default:
 have to reach them. The recommended setup opens them only to the encoders' IPs in the
 cloud firewall (see [Firewall ports](../1-getting-started/3-install.md#firewall-ports)),
 and they're also hardened at the SRS/relay layer:
+
 - SRT (`10080`, `10081`) requires a passphrase, checked at the handshake
   before a connection is accepted at all. It can be replaced from Settings; see
   [SRS and SRT relay config](../1-getting-started/3-install.md#srs-and-srt-relay-config).
@@ -136,6 +138,7 @@ talks to those over loopback.
 The dashboard is protected by a password, stored only as a salted scrypt hash in the database, never in a file. A fresh install asks for it (or takes `BUNRYU_DASHBOARD_PASSWORD` for an unattended install) and fails before changing anything if there is none; it never generates or prints a password, so none ends up in install logs. A reinstall that keeps the database needs none. The Docker image, meant for trying Bunryu, takes `BUNRYU_DASHBOARD_PASSWORD` on its first start or, when it is unset, generates a random password and prints it once in the container log; the app itself exits with status 78 (not restarted by systemd) if it finds an empty database and no password; there is no default password. Change it in **Settings → Change Password** after logging in.
 
 To set a new password when it has been forgotten:
+
 ```bash
 sudo bash /opt/bunryu/scripts/server-set-password.sh
 ```

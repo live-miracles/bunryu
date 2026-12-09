@@ -9,7 +9,6 @@
     "ignoreUnknown": true,
     "includes": [
       "**",
-      "!**/*.md",
       "!**/*.svg",
       "!package-lock.json",
       "!public/vendor",
@@ -53,6 +52,11 @@
   "yaml": {
     "formatter": {
       "quoteStyle": "double"
+    }
+  },
+  "markdown": {
+    "parser": {
+      "frontmatter": true
     }
   },
   "assist": {
