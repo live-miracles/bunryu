@@ -57,6 +57,11 @@ npm run lint          # ESLint: unhandled promises, dead code
 npm run format:check
 ```
 
+A pre-commit hook, installed by `npm install`, formats the staged files with Prettier and
+lints staged scripts with ESLint. It refuses a file that also has unstaged edits, since it
+would commit them too: stage each file in full (`git add <file>`), and don't set the rest
+aside with `git stash`, which every worktree shares.
+
 The tests are TypeScript. `npm run typecheck` checks them against the types in `src/`
 (`tsconfig.test.json`, `strict`), so a fake that no longer matches the real interface fails there
 instead of passing quietly. Build a partial fake in one typed factory with a single

@@ -25,7 +25,8 @@
         "test:integration": "node --test test/integration/*.test.ts",
         "lint": "npx eslint .",
         "format": "npx prettier --write .",
-        "format:check": "npx prettier --check ."
+        "format:check": "npx prettier --check .",
+        "prepare": "husky"
     },
     "engines": {
         "node": ">=26"
@@ -46,6 +47,8 @@
         "eslint": "^10.13.0",
         "eslint-config-prettier": "^10.1.8",
         "globals": "^17.13.0",
+        "husky": "^9.1.7",
+        "lint-staged": "^15.5.2",
         "prettier": "3.7.4",
         "prettier-plugin-sh": "^0.19.0",
         "prettier-plugin-tailwindcss": "0.7.2",
