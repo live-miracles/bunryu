@@ -1,7 +1,7 @@
 # Coding standards
 
 The judgement calls a reviewer checks a change against. Mechanical rules are checks instead:
-ESLint (`npm run lint`), `tsc` with `strict` (`npm run typecheck`), Biome and shfmt
+ESLint and ShellCheck (`npm run lint`), `tsc` with `strict` (`npm run typecheck`), Biome and shfmt
 (`npm run format:check`) and the docs link checker. Where a rule below has a check, it says so. Fix the code to pass a check; loosen a
 rule only in its own commit, with the reason in `eslint.config.mjs`.
 

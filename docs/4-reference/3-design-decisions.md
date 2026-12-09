@@ -1759,6 +1759,25 @@ which are pinned for that reason. Markdown and `.yml` stay unformatted, as befor
 **Revisit when:** Biome formats shell scripts itself, or the Tailwind rule leaves the
 nursery with a different order.
 
+### ShellCheck lints the shell scripts
+
+**Decision:** `npm run lint` runs ShellCheck on every tracked shell script and the git
+hooks. CI installs a pinned release, checked against its SHA-256, and fails without it; a
+machine without `shellcheck` skips it with a note.
+
+**Why:** the install, deploy and test-stack scripts run as root or manage the services,
+and ESLint does not see them. Its first run found one real bug class: `cmd | grep -q`
+under `set -o pipefail`. `grep -q` exits at the first match, the writer can then die of
+SIGPIPE, and the pipeline fails although the text matched, so `server-install.sh` could
+have rebuilt FFmpeg it already had. Those checks now read from process substitution.
+
+**Trade-offs:** ShellCheck is a Haskell binary, not an npm package, so it is not
+installed by `npm install`, and a local copy may be another version than CI's. The npm
+`shellcheck` wrapper was not used: it downloads the binary at first run without
+checking it.
+
+**Revisit when:** ShellCheck ships as a verified npm or WebAssembly package.
+
 ## Logging and diagnostics
 
 ### Keep the process running after an uncaught error

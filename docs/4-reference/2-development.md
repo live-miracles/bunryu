@@ -53,15 +53,19 @@ it untouched and does not start. Without a terminal it only prints the error and
 ```bash
 npm test              # unit and integration tests
 npm run typecheck
-npm run lint          # ESLint: unhandled promises, dead code
+npm run lint          # ESLint: unhandled promises, dead code; ShellCheck for shell scripts
 npm run format:check  # Biome, and shfmt for shell scripts
 ```
 
 `npm run format` fixes what the check reports, including the order of Tailwind classes.
 Markdown and `.yml` files are not formatted.
 
+ShellCheck is not an npm package: install it (`apt install shellcheck`, or a
+[release binary](https://github.com/koalaman/shellcheck/releases)) to lint shell scripts
+locally. Without it `npm run lint` skips them with a note, and CI lints them.
+
 A pre-commit hook, installed by `npm install`, formats the staged files with Biome and shfmt and
-lints staged scripts with ESLint. It refuses a file that also has unstaged edits, since it
+lints staged scripts with ESLint and ShellCheck. It refuses a file that also has unstaged edits, since it
 would commit them too: stage each file in full (`git add <file>`), and don't set the rest
 aside with `git stash`, which every worktree shares.
 

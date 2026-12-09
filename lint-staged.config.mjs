@@ -7,7 +7,7 @@ const biome = 'biome check --write --unsafe --no-errors-on-unmatched --files-ign
 
 const config = {
     '*.{ts,js,mjs,cjs}': [biome, 'eslint --no-warn-ignored'],
-    '*.sh': 'node scripts/format-sh.ts --write',
+    '*.sh': ['node scripts/format-sh.ts --write', 'node scripts/shellcheck.ts'],
     '!(*.{ts,js,mjs,cjs,sh})': biome,
 };
 

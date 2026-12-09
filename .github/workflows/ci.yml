@@ -51,6 +51,18 @@ jobs:
           node-version: '26'
           cache: npm
       - run: npm ci
+      # ShellCheck is not on npm; pinned here, and verified against its checksum.
+      - name: Install ShellCheck
+        env:
+          VERSION: v0.12.0
+          SHA256: 28827970d4166f58329182a0593f506ea54b40e34f18414ff43392baff9dc754
+        run: |
+          curl -fsSL -o /tmp/shellcheck.tar.xz \
+            "https://github.com/koalaman/shellcheck/releases/download/$VERSION/shellcheck-$VERSION.linux.x86_64.tar.xz"
+          echo "$SHA256  /tmp/shellcheck.tar.xz" | sha256sum -c -
+          tar -xJf /tmp/shellcheck.tar.xz -C /tmp
+          sudo install /tmp/shellcheck-$VERSION/shellcheck /usr/local/bin/shellcheck
+          shellcheck --version
       - run: npm run lint
 
   build:
