@@ -5,7 +5,7 @@
 // two consumers are a human running `journalctl` in a real terminal and that
 // web parser, neither of which cares that stdout here is a pipe to journald
 // rather than a tty.
-const RESET = '\x1b[0m';
+const RESET = "\x1b[0m";
 
 export const red = (text: string): string => `\x1b[31m${text}${RESET}`;
 export const yellow = (text: string): string => `\x1b[33m${text}${RESET}`;

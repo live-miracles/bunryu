@@ -1,87 +1,109 @@
-import { rtmpPullUrl, srtPullUrl } from '../utils/srs.ts';
-import { createPipelineMaps } from '../utils/pipelineMaps.ts';
+import { rtmpPullUrl, srtPullUrl } from "../utils/srs.ts";
+import { createPipelineMaps } from "../utils/pipelineMaps.ts";
 
-export type InputProtocol = 'srt' | 'rtmp';
+export type InputProtocol = "srt" | "rtmp";
 
 // 4K UHD is 3840x2160; check against the larger dimension so a portrait/rotated
 // 4K source (e.g. 2160x3840) is still caught.
 const HIGH_RES_MIN_DIMENSION = 3840;
 
 export interface InputState {
-    setSrsReachable(reachable: boolean): void;
-    setPipelineState(pipelineId: number, live: boolean, protocol: InputProtocol | null): void;
-    setInputResolution(pipelineId: number, width: number | null, height: number | null): void;
-    clearPipeline(pipelineId: number): void;
-    // Forget every pipeline that is not in the set (the ones that were deleted).
-    keepOnly(activePipelineIds: Set<number>): void;
-    isLive(pipelineId: number): boolean;
-    isReady(pipelineId: number): boolean;
-    getProtocol(pipelineId: number): InputProtocol | null;
-    isHighRes(pipelineId: number): boolean;
-    pullUrl(pipelineId: number, streamKey: string): string;
+  setSrsReachable(reachable: boolean): void;
+  setPipelineState(
+    pipelineId: number,
+    live: boolean,
+    protocol: InputProtocol | null,
+  ): void;
+  setInputResolution(
+    pipelineId: number,
+    width: number | null,
+    height: number | null,
+  ): void;
+  clearPipeline(pipelineId: number): void;
+  // Forget every pipeline that is not in the set (the ones that were deleted).
+  keepOnly(activePipelineIds: Set<number>): void;
+  isLive(pipelineId: number): boolean;
+  isReady(pipelineId: number): boolean;
+  getProtocol(pipelineId: number): InputProtocol | null;
+  isHighRes(pipelineId: number): boolean;
+  pullUrl(pipelineId: number, streamKey: string): string;
 }
 
-export function inputPullUrl(streamKey: string, protocol: InputProtocol | null): string {
-    return protocol === 'srt' ? srtPullUrl(streamKey) : rtmpPullUrl(streamKey);
+export function inputPullUrl(
+  streamKey: string,
+  protocol: InputProtocol | null,
+): string {
+  return protocol === "srt" ? srtPullUrl(streamKey) : rtmpPullUrl(streamKey);
 }
 
 export function createInputState(): InputState {
-    let srsReachable = false;
-    // Every per-pipeline map comes from here, so keepOnly forgets a deleted pipeline in all.
-    const pipelineMaps = createPipelineMaps();
-    const liveInputs = pipelineMaps.map<boolean>();
-    const inputProtocols = pipelineMaps.map<InputProtocol>();
-    const inputResolutions = pipelineMaps.map<{ width: number; height: number }>();
+  let srsReachable = false;
+  // Every per-pipeline map comes from here, so keepOnly forgets a deleted pipeline in all.
+  const pipelineMaps = createPipelineMaps();
+  const liveInputs = pipelineMaps.map<boolean>();
+  const inputProtocols = pipelineMaps.map<InputProtocol>();
+  const inputResolutions = pipelineMaps.map<{
+    width: number;
+    height: number;
+  }>();
 
-    return {
-        setSrsReachable(reachable: boolean): void {
-            srsReachable = reachable;
-        },
+  return {
+    setSrsReachable(reachable: boolean): void {
+      srsReachable = reachable;
+    },
 
-        setPipelineState(pipelineId: number, live: boolean, protocol: InputProtocol | null): void {
-            liveInputs.set(pipelineId, live);
-            if (protocol) {
-                inputProtocols.set(pipelineId, protocol);
-            } else {
-                inputProtocols.delete(pipelineId);
-            }
-        },
+    setPipelineState(
+      pipelineId: number,
+      live: boolean,
+      protocol: InputProtocol | null,
+    ): void {
+      liveInputs.set(pipelineId, live);
+      if (protocol) {
+        inputProtocols.set(pipelineId, protocol);
+      } else {
+        inputProtocols.delete(pipelineId);
+      }
+    },
 
-        setInputResolution(pipelineId: number, width: number | null, height: number | null): void {
-            if (width && height && width > 0 && height > 0) {
-                inputResolutions.set(pipelineId, { width, height });
-            } else {
-                inputResolutions.delete(pipelineId);
-            }
-        },
+    setInputResolution(
+      pipelineId: number,
+      width: number | null,
+      height: number | null,
+    ): void {
+      if (width && height && width > 0 && height > 0) {
+        inputResolutions.set(pipelineId, { width, height });
+      } else {
+        inputResolutions.delete(pipelineId);
+      }
+    },
 
-        clearPipeline(pipelineId: number): void {
-            liveInputs.delete(pipelineId);
-            inputProtocols.delete(pipelineId);
-            inputResolutions.delete(pipelineId);
-        },
+    clearPipeline(pipelineId: number): void {
+      liveInputs.delete(pipelineId);
+      inputProtocols.delete(pipelineId);
+      inputResolutions.delete(pipelineId);
+    },
 
-        keepOnly: pipelineMaps.keepOnly,
+    keepOnly: pipelineMaps.keepOnly,
 
-        isLive(pipelineId: number): boolean {
-            return liveInputs.get(pipelineId) ?? false;
-        },
+    isLive(pipelineId: number): boolean {
+      return liveInputs.get(pipelineId) ?? false;
+    },
 
-        isReady(pipelineId: number): boolean {
-            return srsReachable && (liveInputs.get(pipelineId) ?? false);
-        },
+    isReady(pipelineId: number): boolean {
+      return srsReachable && (liveInputs.get(pipelineId) ?? false);
+    },
 
-        getProtocol(pipelineId: number): InputProtocol | null {
-            return inputProtocols.get(pipelineId) ?? null;
-        },
+    getProtocol(pipelineId: number): InputProtocol | null {
+      return inputProtocols.get(pipelineId) ?? null;
+    },
 
-        isHighRes(pipelineId: number): boolean {
-            const res = inputResolutions.get(pipelineId);
-            return !!res && Math.max(res.width, res.height) >= HIGH_RES_MIN_DIMENSION;
-        },
+    isHighRes(pipelineId: number): boolean {
+      const res = inputResolutions.get(pipelineId);
+      return !!res && Math.max(res.width, res.height) >= HIGH_RES_MIN_DIMENSION;
+    },
 
-        pullUrl(pipelineId: number, streamKey: string): string {
-            return inputPullUrl(streamKey, inputProtocols.get(pipelineId) ?? null);
-        },
-    };
+    pullUrl(pipelineId: number, streamKey: string): string {
+      return inputPullUrl(streamKey, inputProtocols.get(pipelineId) ?? null);
+    },
+  };
 }

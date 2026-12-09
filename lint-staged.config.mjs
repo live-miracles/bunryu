@@ -3,12 +3,13 @@
 // lint-staged runs different globs concurrently. The Biome flags skip files it
 // does not handle or ignores on purpose (biome.json) instead of failing the hook;
 // --unsafe applies the Tailwind class-order fix, the only lint rule Biome runs.
-const biome = 'biome check --write --unsafe --no-errors-on-unmatched --files-ignore-unknown=true';
+const biome =
+  "biome check --write --unsafe --no-errors-on-unmatched --files-ignore-unknown=true";
 
 const config = {
-    '*.{ts,js,mjs,cjs}': [biome, 'eslint --no-warn-ignored'],
-    '*.sh': ['node scripts/format-sh.ts --write', 'node scripts/shellcheck.ts'],
-    '!(*.{ts,js,mjs,cjs,sh})': biome,
+  "*.{ts,js,mjs,cjs}": [biome, "eslint --no-warn-ignored"],
+  "*.sh": ["node scripts/format-sh.ts --write", "node scripts/shellcheck.ts"],
+  "!(*.{ts,js,mjs,cjs,sh})": biome,
 };
 
 export default config;

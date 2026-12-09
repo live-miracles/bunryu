@@ -1,20 +1,20 @@
-import type { Db } from '../types.ts';
-import type { SrsStream, SrsStreamVideo } from '../utils/srs.ts';
-import type { DiagnosticsLogger } from '../utils/diagnostics.ts';
-import { formatDuration } from '../utils/duration.ts';
-import { createPipelineMaps } from '../utils/pipelineMaps.ts';
-import { appendPipelineLogSafe } from '../utils/pipelineLog.ts';
-import type { PipelineAlert } from '../utils/srtLinkAlerts.ts';
-import type { OutputService } from './outputs.ts';
-import type { InputProtocol, InputState } from './inputState.ts';
+import type { Db } from "../types.ts";
+import type { SrsStream, SrsStreamVideo } from "../utils/srs.ts";
+import type { DiagnosticsLogger } from "../utils/diagnostics.ts";
+import { formatDuration } from "../utils/duration.ts";
+import { createPipelineMaps } from "../utils/pipelineMaps.ts";
+import { appendPipelineLogSafe } from "../utils/pipelineLog.ts";
+import type { PipelineAlert } from "../utils/srtLinkAlerts.ts";
+import type { OutputService } from "./outputs.ts";
+import type { InputProtocol, InputState } from "./inputState.ts";
 import {
-    interlacedScan,
-    keyframeIntervalTooLong,
-    keyframeSummary,
-    type KeyframeStats,
-    type ProbeResult,
-} from './mediaProbe.ts';
-import type { ProbeScheduler } from './probeScheduler.ts';
+  interlacedScan,
+  keyframeIntervalTooLong,
+  keyframeSummary,
+  type KeyframeStats,
+  type ProbeResult,
+} from "./mediaProbe.ts";
+import type { ProbeScheduler } from "./probeScheduler.ts";
 
 // What the health poll keeps about each pipeline's input between polls: whether it is
 // connected and since when, which publisher is on it, how often it dropped, the
@@ -49,374 +49,402 @@ const PUBLISHER_RECONNECTED_ALERT_MS = 30_000;
 // and bitrate are no part of a header (see the frame-rate alert); track tags and PIDs
 // neither. Identical tracks are shown once, so ten like tracks stay one short phrase.
 function inputFormatOf(result: ProbeResult): string {
-    const v = result.video;
-    const video = v
-        ? [v.codec, v.profile, v.level, `${v.width}x${v.height}`].filter(Boolean).join(' ')
-        : 'no video';
-    const tracks = result.audioTracks.map((a) =>
-        [
-            a.codec,
-            a.profile,
-            a.sampleRate ? `${a.sampleRate} Hz` : '',
-            a.channels ? `${a.channels}ch` : '',
-        ]
-            .filter(Boolean)
-            .join(' '),
-    );
-    const n = tracks.length;
-    const distinct = [...new Set(tracks)];
-    const detail = n === 0 ? '' : ` (${distinct.length === 1 ? distinct[0] : tracks.join('; ')})`;
-    return `${video}, ${n} audio track${n === 1 ? '' : 's'}${detail}`;
+  const v = result.video;
+  const video = v
+    ? [v.codec, v.profile, v.level, `${v.width}x${v.height}`]
+        .filter(Boolean)
+        .join(" ")
+    : "no video";
+  const tracks = result.audioTracks.map((a) =>
+    [
+      a.codec,
+      a.profile,
+      a.sampleRate ? `${a.sampleRate} Hz` : "",
+      a.channels ? `${a.channels}ch` : "",
+    ]
+      .filter(Boolean)
+      .join(" "),
+  );
+  const n = tracks.length;
+  const distinct = [...new Set(tracks)];
+  const detail =
+    n === 0
+      ? ""
+      : ` (${distinct.length === 1 ? distinct[0] : tracks.join("; ")})`;
+  return `${video}, ${n} audio track${n === 1 ? "" : "s"}${detail}`;
 }
 
 export interface InputLifecycleDeps {
-    db: Pick<Db, 'appendPipelineLog'>;
-    outputService: Pick<
-        OutputService,
-        'restartPipelineOutputs' | 'restartRunningOutputs' | 'takeInputFault'
-    >;
-    inputState: InputState;
-    probes: Pick<ProbeScheduler, 'ensure' | 'clear' | 'suspect'>;
-    diagnostics?: DiagnosticsLogger;
+  db: Pick<Db, "appendPipelineLog">;
+  outputService: Pick<
+    OutputService,
+    "restartPipelineOutputs" | "restartRunningOutputs" | "takeInputFault"
+  >;
+  inputState: InputState;
+  probes: Pick<ProbeScheduler, "ensure" | "clear" | "suspect">;
+  diagnostics?: DiagnosticsLogger;
 }
 
 // Launch and restart spacing shared by all the pipelines of one poll: each `observe`
 // that starts an ffprobe or restarts outputs moves the next one later.
 export interface PollStaggers {
-    ffprobe: number;
-    restart: number;
+  ffprobe: number;
+  restart: number;
 }
 
 export interface InputObservation {
-    // What the dashboard shows: false while SRS is unreachable, even though the
-    // lifecycle keeps its last known state for restart and logging decisions.
-    live: boolean;
-    connected: boolean;
-    isSrt: boolean;
+  // What the dashboard shows: false while SRS is unreachable, even though the
+  // lifecycle keeps its last known state for restart and logging decisions.
+  live: boolean;
+  connected: boolean;
+  isSrt: boolean;
 }
 
 export interface InputAlertSources {
-    // The stream whose RTMP frame counter to measure; none for SRT or no live input.
-    fpsStream: SrsStream | undefined;
-    // The frame rate ffprobe reports for the publisher.
-    nominalFps: number | null;
-    connected: boolean;
-    keyframes: (KeyframeStats & { checkedAt: number }) | null;
-    // The video ffprobe reports for the publisher (its scan type, for the interlaced alert).
-    video: SrsStreamVideo | null;
+  // The stream whose RTMP frame counter to measure; none for SRT or no live input.
+  fpsStream: SrsStream | undefined;
+  // The frame rate ffprobe reports for the publisher.
+  nominalFps: number | null;
+  connected: boolean;
+  keyframes: (KeyframeStats & { checkedAt: number }) | null;
+  // The video ffprobe reports for the publisher (its scan type, for the interlaced alert).
+  video: SrsStreamVideo | null;
 }
 
 export function createInputLifecycle({
-    db,
-    outputService,
-    inputState,
-    probes,
-    diagnostics,
+  db,
+  outputService,
+  inputState,
+  probes,
+  diagnostics,
 }: InputLifecycleDeps) {
-    const pipelineMaps = createPipelineMaps();
-    const connected = pipelineMaps.map<boolean>();
-    const liveStartMs = pipelineMaps.map<number>();
-    const publisherCid = pipelineMaps.map<string>();
-    const publisherChangedAt = pipelineMaps.map<number>();
-    // The format of each pipeline's last successfully probed input, kept across
-    // reconnects so a different one on the next publisher is noticed.
-    const formats = pipelineMaps.map<string>();
-    const lastFormatRestartAt = pipelineMaps.map<number>();
-    // A format change the cooldown held back: why, and the start of the publisher that
-    // brought it (outputs started since then already read it). The first poll after the
-    // cooldown restarts the outputs; an input that disconnects drops it, since going live
-    // again restarts every output.
-    const heldFormatRestart = pipelineMaps.map<{ why: string; startedBeforeMs: number }>();
-    // When each pipeline's input disconnected, within INPUT_FLAP_WINDOW_MS.
-    const disconnectsAt = pipelineMaps.map<number[]>();
-    // Per-pipeline RTMP video-frame counter samples, one per poll, covering
-    // the last INPUT_FPS_WINDOW_MS.
-    const frameSamples = pipelineMaps.map<{
-        cid: string | undefined;
-        points: { at: number; frames: number }[];
-    }>();
+  const pipelineMaps = createPipelineMaps();
+  const connected = pipelineMaps.map<boolean>();
+  const liveStartMs = pipelineMaps.map<number>();
+  const publisherCid = pipelineMaps.map<string>();
+  const publisherChangedAt = pipelineMaps.map<number>();
+  // The format of each pipeline's last successfully probed input, kept across
+  // reconnects so a different one on the next publisher is noticed.
+  const formats = pipelineMaps.map<string>();
+  const lastFormatRestartAt = pipelineMaps.map<number>();
+  // A format change the cooldown held back: why, and the start of the publisher that
+  // brought it (outputs started since then already read it). The first poll after the
+  // cooldown restarts the outputs; an input that disconnects drops it, since going live
+  // again restarts every output.
+  const heldFormatRestart = pipelineMaps.map<{
+    why: string;
+    startedBeforeMs: number;
+  }>();
+  // When each pipeline's input disconnected, within INPUT_FLAP_WINDOW_MS.
+  const disconnectsAt = pipelineMaps.map<number[]>();
+  // Per-pipeline RTMP video-frame counter samples, one per poll, covering
+  // the last INPUT_FPS_WINDOW_MS.
+  const frameSamples = pipelineMaps.map<{
+    cid: string | undefined;
+    points: { at: number; frames: number }[];
+  }>();
 
-    // Frame rate over the last full window, or null while the window is not
-    // full (new publisher, counter reset, SRS not counting yet).
-    function measureFps(
-        pipelineId: number,
-        stream: SrsStream | undefined,
-        now: number,
-    ): number | null {
-        const frames = stream?.frames ?? 0;
-        if (!stream || !frames) {
-            frameSamples.delete(pipelineId);
-            return null;
-        }
-        const cid = stream.publish?.cid;
-        let entry = frameSamples.get(pipelineId);
-        const last = entry?.points.at(-1);
-        if (!entry || entry.cid !== cid || (last && frames < last.frames)) {
-            entry = { cid, points: [] };
-            frameSamples.set(pipelineId, entry);
-        }
-        const { points } = entry;
-        points.push({ at: now, frames });
-        // Keep the newest sample that is at least a window old as the baseline.
-        while (points.length > 1 && now - points[1].at >= INPUT_FPS_WINDOW_MS) points.shift();
-        const oldest = points[0];
-        const elapsedMs = now - oldest.at;
-        if (elapsedMs < INPUT_FPS_WINDOW_MS) return null;
-        return ((frames - oldest.frames) * 1000) / elapsedMs;
+  // Frame rate over the last full window, or null while the window is not
+  // full (new publisher, counter reset, SRS not counting yet).
+  function measureFps(
+    pipelineId: number,
+    stream: SrsStream | undefined,
+    now: number,
+  ): number | null {
+    const frames = stream?.frames ?? 0;
+    if (!stream || !frames) {
+      frameSamples.delete(pipelineId);
+      return null;
     }
+    const cid = stream.publish?.cid;
+    let entry = frameSamples.get(pipelineId);
+    const last = entry?.points.at(-1);
+    if (!entry || entry.cid !== cid || (last && frames < last.frames)) {
+      entry = { cid, points: [] };
+      frameSamples.set(pipelineId, entry);
+    }
+    const { points } = entry;
+    points.push({ at: now, frames });
+    // Keep the newest sample that is at least a window old as the baseline.
+    while (points.length > 1 && now - points[1].at >= INPUT_FPS_WINDOW_MS)
+      points.shift();
+    const oldest = points[0];
+    const elapsedMs = now - oldest.at;
+    if (elapsedMs < INPUT_FPS_WINDOW_MS) return null;
+    return ((frames - oldest.frames) * 1000) / elapsedMs;
+  }
 
-    return {
-        // Records this poll's view of a pipeline's input. `stream` is its live SRS
-        // stream, none when it is not publishing or SRS is unreachable (then the
-        // last known state stands, so an API failure is not a mass disconnect).
-        observe(
-            pipeline: { id: number; streamKey: string },
-            stream: SrsStream | undefined,
-            srsReachable: boolean,
-            staggers: PollStaggers,
-        ): InputObservation {
-            const id = pipeline.id;
-            const prevConnected = connected.get(id) ?? false;
-            const prevLive = inputState.isLive(id);
-            const nowConnected = srsReachable ? !!stream : prevConnected;
-            const isSrt = !!stream?.tcUrl?.startsWith('srt://');
-            const prevPublisherCid = publisherCid.get(id) ?? null;
-            const nowPublisherCid = stream?.publish?.cid ?? null;
-            const publisherChanged =
-                nowConnected &&
-                nowPublisherCid !== null &&
-                prevPublisherCid !== null &&
-                nowPublisherCid !== prevPublisherCid;
-            if (publisherChanged) {
-                probes.clear(id);
-                publisherChangedAt.set(id, Date.now());
-                diagnostics?.event('input-publisher-transition', {
-                    pipelineId: id,
-                    fromCid: prevPublisherCid,
-                    toCid: nowPublisherCid,
-                    protocol: isSrt ? 'srt' : 'rtmp',
-                });
-            }
-            const nowProtocol: InputProtocol | null = nowConnected
-                ? isSrt
-                    ? 'srt'
-                    : 'rtmp'
-                : null;
-            const nowLive = srsReachable ? nowConnected : prevLive;
-            // The dashboard reflects whether the input is currently usable through SRS.
-            // nowLive stays sticky internally during an SRS outage, but a stale green
-            // input is not presented while SRS is down.
-            const observation = {
-                live: srsReachable ? nowLive : false,
-                connected: srsReachable ? nowConnected : false,
-                isSrt,
-            };
-            if (!srsReachable) return observation;
+  return {
+    // Records this poll's view of a pipeline's input. `stream` is its live SRS
+    // stream, none when it is not publishing or SRS is unreachable (then the
+    // last known state stands, so an API failure is not a mass disconnect).
+    observe(
+      pipeline: { id: number; streamKey: string },
+      stream: SrsStream | undefined,
+      srsReachable: boolean,
+      staggers: PollStaggers,
+    ): InputObservation {
+      const id = pipeline.id;
+      const prevConnected = connected.get(id) ?? false;
+      const prevLive = inputState.isLive(id);
+      const nowConnected = srsReachable ? !!stream : prevConnected;
+      const isSrt = !!stream?.tcUrl?.startsWith("srt://");
+      const prevPublisherCid = publisherCid.get(id) ?? null;
+      const nowPublisherCid = stream?.publish?.cid ?? null;
+      const publisherChanged =
+        nowConnected &&
+        nowPublisherCid !== null &&
+        prevPublisherCid !== null &&
+        nowPublisherCid !== prevPublisherCid;
+      if (publisherChanged) {
+        probes.clear(id);
+        publisherChangedAt.set(id, Date.now());
+        diagnostics?.event("input-publisher-transition", {
+          pipelineId: id,
+          fromCid: prevPublisherCid,
+          toCid: nowPublisherCid,
+          protocol: isSrt ? "srt" : "rtmp",
+        });
+      }
+      const nowProtocol: InputProtocol | null = nowConnected
+        ? isSrt
+          ? "srt"
+          : "rtmp"
+        : null;
+      const nowLive = srsReachable ? nowConnected : prevLive;
+      // The dashboard reflects whether the input is currently usable through SRS.
+      // nowLive stays sticky internally during an SRS outage, but a stale green
+      // input is not presented while SRS is down.
+      const observation = {
+        live: srsReachable ? nowLive : false,
+        connected: srsReachable ? nowConnected : false,
+        isSrt,
+      };
+      if (!srsReachable) return observation;
 
-            connected.set(id, nowConnected);
-            if (nowConnected && stream) {
-                if (nowPublisherCid) publisherCid.set(id, nowPublisherCid);
-                inputState.setPipelineState(id, nowLive, nowProtocol);
-                if (nowProtocol) {
-                    if (probes.ensure(id, pipeline.streamKey, nowProtocol, staggers.ffprobe)) {
-                        staggers.ffprobe++;
-                    }
-                    // An output's watchdog found this input stuck: probe its media again if
-                    // the last probe passed (the scheduler bounds how often).
-                    if (outputService.takeInputFault(id)) {
-                        probes.suspect(id, pipeline.streamKey, nowProtocol);
-                    }
-                }
-                const held = heldFormatRestart.get(id);
-                const sinceLastRestartMs = Date.now() - (lastFormatRestartAt.get(id) ?? -Infinity);
-                if (held && sinceLastRestartMs >= INPUT_FORMAT_RESTART_COOLDOWN_MS) {
-                    heldFormatRestart.delete(id);
-                    lastFormatRestartAt.set(id, Date.now());
-                    const restarted = outputService.restartRunningOutputs(
-                        id,
-                        held.why,
-                        held.startedBeforeMs,
-                    );
-                    diagnostics?.event('input-format-deferred-restart', {
-                        pipelineId: id,
-                        why: held.why,
-                        outputsRestarted: restarted,
-                    });
-                    appendPipelineLogSafe(
-                        db,
-                        id,
-                        'format_changed',
-                        `The input format change held back by the cooldown is applied; restarting ${restarted} running ${restarted === 1 ? 'output' : 'outputs'}`,
-                    );
-                }
-            } else if (!nowConnected) {
-                inputState.clearPipeline(id);
-            }
+      connected.set(id, nowConnected);
+      if (nowConnected && stream) {
+        if (nowPublisherCid) publisherCid.set(id, nowPublisherCid);
+        inputState.setPipelineState(id, nowLive, nowProtocol);
+        if (nowProtocol) {
+          if (
+            probes.ensure(id, pipeline.streamKey, nowProtocol, staggers.ffprobe)
+          ) {
+            staggers.ffprobe++;
+          }
+          // An output's watchdog found this input stuck: probe its media again if
+          // the last probe passed (the scheduler bounds how often).
+          if (outputService.takeInputFault(id)) {
+            probes.suspect(id, pipeline.streamKey, nowProtocol);
+          }
+        }
+        const held = heldFormatRestart.get(id);
+        const sinceLastRestartMs =
+          Date.now() - (lastFormatRestartAt.get(id) ?? -Infinity);
+        if (held && sinceLastRestartMs >= INPUT_FORMAT_RESTART_COOLDOWN_MS) {
+          heldFormatRestart.delete(id);
+          lastFormatRestartAt.set(id, Date.now());
+          const restarted = outputService.restartRunningOutputs(
+            id,
+            held.why,
+            held.startedBeforeMs,
+          );
+          diagnostics?.event("input-format-deferred-restart", {
+            pipelineId: id,
+            why: held.why,
+            outputsRestarted: restarted,
+          });
+          appendPipelineLogSafe(
+            db,
+            id,
+            "format_changed",
+            `The input format change held back by the cooldown is applied; restarting ${restarted} running ${restarted === 1 ? "output" : "outputs"}`,
+          );
+        }
+      } else if (!nowConnected) {
+        inputState.clearPipeline(id);
+      }
 
-            if (!prevLive && nowLive) {
-                liveStartMs.set(id, Date.now());
-                staggers.restart += outputService.restartPipelineOutputs(id, staggers.restart);
-                appendPipelineLogSafe(
-                    db,
-                    id,
-                    'online',
-                    `Input media detected (${inputState.getProtocol(id) ?? 'unknown'})`,
-                );
-                diagnostics?.event('input-transition', {
-                    pipelineId: id,
-                    from: prevLive ? 'live' : 'offline',
-                    to: 'live',
-                    protocol: inputState.getProtocol(id),
-                });
-            }
+      if (!prevLive && nowLive) {
+        liveStartMs.set(id, Date.now());
+        staggers.restart += outputService.restartPipelineOutputs(
+          id,
+          staggers.restart,
+        );
+        appendPipelineLogSafe(
+          db,
+          id,
+          "online",
+          `Input media detected (${inputState.getProtocol(id) ?? "unknown"})`,
+        );
+        diagnostics?.event("input-transition", {
+          pipelineId: id,
+          from: prevLive ? "live" : "offline",
+          to: "live",
+          protocol: inputState.getProtocol(id),
+        });
+      }
 
-            if (prevConnected && !nowConnected) {
-                const startMs = liveStartMs.get(id);
-                const uptimeSec =
-                    startMs != null ? Math.round((Date.now() - startMs) / 1000) : null;
-                disconnectsAt.set(id, [...(disconnectsAt.get(id) ?? []), Date.now()]);
-                connected.delete(id);
-                publisherCid.delete(id);
-                inputState.clearPipeline(id);
-                liveStartMs.delete(id);
-                heldFormatRestart.delete(id);
-                probes.clear(id);
-                appendPipelineLogSafe(
-                    db,
-                    id,
-                    'offline',
-                    uptimeSec == null
-                        ? 'Input disconnected'
-                        : `Input disconnected (was live for ${formatDuration(uptimeSec * 1000)})`,
-                );
-                diagnostics?.event('input-transition', {
-                    pipelineId: id,
-                    from: 'connected',
-                    to: 'disconnected',
-                    uptimeSec,
-                });
-            }
-            return observation;
-        },
+      if (prevConnected && !nowConnected) {
+        const startMs = liveStartMs.get(id);
+        const uptimeSec =
+          startMs != null ? Math.round((Date.now() - startMs) / 1000) : null;
+        disconnectsAt.set(id, [...(disconnectsAt.get(id) ?? []), Date.now()]);
+        connected.delete(id);
+        publisherCid.delete(id);
+        inputState.clearPipeline(id);
+        liveStartMs.delete(id);
+        heldFormatRestart.delete(id);
+        probes.clear(id);
+        appendPipelineLogSafe(
+          db,
+          id,
+          "offline",
+          uptimeSec == null
+            ? "Input disconnected"
+            : `Input disconnected (was live for ${formatDuration(uptimeSec * 1000)})`,
+        );
+        diagnostics?.event("input-transition", {
+          pipelineId: id,
+          from: "connected",
+          to: "disconnected",
+          uptimeSec,
+        });
+      }
+      return observation;
+    },
 
-        // The input's own alerts for this poll: a frame rate off the probed one, keyframes
-        // too far apart, interlaced video, an input that keeps disconnecting, a publisher
-        // that just changed.
-        alerts(pipelineId: number, sources: InputAlertSources, now: number): PipelineAlert[] {
-            const alerts: PipelineAlert[] = [];
-            const inputFps = measureFps(pipelineId, sources.fpsStream, now);
-            const { nominalFps, keyframes } = sources;
-            if (inputFps !== null && nominalFps) {
-                const low = inputFps < nominalFps * (1 - INPUT_FPS_TOLERANCE);
-                if (low || inputFps > nominalFps * (1 + INPUT_FPS_TOLERANCE)) {
-                    alerts.push({
-                        severity: 'warning',
-                        code: low ? 'input-low-framerate' : 'input-high-framerate',
-                        message: `Input is delivering ${inputFps.toFixed(1)} fps; ffprobe reports ${nominalFps} fps.`,
-                        sinceMs: now,
-                    });
-                }
-            }
-            if (sources.connected && keyframes && keyframeIntervalTooLong(keyframes)) {
-                alerts.push({
-                    severity: 'warning',
-                    code: 'input-keyframe-interval',
-                    message: `Input keyframes are too far apart: ${keyframeSummary(keyframes)}`,
-                    sinceMs: keyframes.checkedAt,
-                });
-            }
-            // YouTube's help page calls interlaced video unsupported (artifacts).
-            const scan = sources.connected ? interlacedScan(sources.video) : null;
-            if (scan) {
-                alerts.push({
-                    severity: 'warning',
-                    code: 'input-interlaced',
-                    message: `Input is interlaced (${scan}).`,
-                    sinceMs: now,
-                });
-            }
-            const recentDisconnects = (disconnectsAt.get(pipelineId) ?? []).filter(
-                (at) => now - at <= INPUT_FLAP_WINDOW_MS,
-            );
-            if (recentDisconnects.length > 0) disconnectsAt.set(pipelineId, recentDisconnects);
-            else disconnectsAt.delete(pipelineId);
-            if (recentDisconnects.length >= INPUT_FLAP_DISCONNECTS) {
-                alerts.push({
-                    severity: 'warning',
-                    code: 'input-flapping',
-                    message: `Input disconnected ${recentDisconnects.length} times in the last 5 minutes.`,
-                    sinceMs: recentDisconnects[0],
-                });
-            }
-            const changedAt = publisherChangedAt.get(pipelineId);
-            if (changedAt && now - changedAt <= PUBLISHER_RECONNECTED_ALERT_MS) {
-                alerts.push({
-                    severity: 'warning',
-                    code: 'publisher-reconnected',
-                    message: 'SRT publisher reconnected; input timing may be recovering.',
-                    sinceMs: changedAt,
-                });
-            } else if (changedAt) {
-                publisherChangedAt.delete(pipelineId);
-            }
-            return alerts;
-        },
+    // The input's own alerts for this poll: a frame rate off the probed one, keyframes
+    // too far apart, interlaced video, an input that keeps disconnecting, a publisher
+    // that just changed.
+    alerts(
+      pipelineId: number,
+      sources: InputAlertSources,
+      now: number,
+    ): PipelineAlert[] {
+      const alerts: PipelineAlert[] = [];
+      const inputFps = measureFps(pipelineId, sources.fpsStream, now);
+      const { nominalFps, keyframes } = sources;
+      if (inputFps !== null && nominalFps) {
+        const low = inputFps < nominalFps * (1 - INPUT_FPS_TOLERANCE);
+        if (low || inputFps > nominalFps * (1 + INPUT_FPS_TOLERANCE)) {
+          alerts.push({
+            severity: "warning",
+            code: low ? "input-low-framerate" : "input-high-framerate",
+            message: `Input is delivering ${inputFps.toFixed(1)} fps; ffprobe reports ${nominalFps} fps.`,
+            sinceMs: now,
+          });
+        }
+      }
+      if (
+        sources.connected &&
+        keyframes &&
+        keyframeIntervalTooLong(keyframes)
+      ) {
+        alerts.push({
+          severity: "warning",
+          code: "input-keyframe-interval",
+          message: `Input keyframes are too far apart: ${keyframeSummary(keyframes)}`,
+          sinceMs: keyframes.checkedAt,
+        });
+      }
+      // YouTube's help page calls interlaced video unsupported (artifacts).
+      const scan = sources.connected ? interlacedScan(sources.video) : null;
+      if (scan) {
+        alerts.push({
+          severity: "warning",
+          code: "input-interlaced",
+          message: `Input is interlaced (${scan}).`,
+          sinceMs: now,
+        });
+      }
+      const recentDisconnects = (disconnectsAt.get(pipelineId) ?? []).filter(
+        (at) => now - at <= INPUT_FLAP_WINDOW_MS,
+      );
+      if (recentDisconnects.length > 0)
+        disconnectsAt.set(pipelineId, recentDisconnects);
+      else disconnectsAt.delete(pipelineId);
+      if (recentDisconnects.length >= INPUT_FLAP_DISCONNECTS) {
+        alerts.push({
+          severity: "warning",
+          code: "input-flapping",
+          message: `Input disconnected ${recentDisconnects.length} times in the last 5 minutes.`,
+          sinceMs: recentDisconnects[0],
+        });
+      }
+      const changedAt = publisherChangedAt.get(pipelineId);
+      if (changedAt && now - changedAt <= PUBLISHER_RECONNECTED_ALERT_MS) {
+        alerts.push({
+          severity: "warning",
+          code: "publisher-reconnected",
+          message: "SRT publisher reconnected; input timing may be recovering.",
+          sinceMs: changedAt,
+        });
+      } else if (changedAt) {
+        publisherChangedAt.delete(pipelineId);
+      }
+      return alerts;
+    },
 
-        // Called with every successful probe. A format that differs from the previous
-        // publisher's restarts the outputs that were already running (never on a failed
-        // probe, which proves nothing about the format).
-        noteProbe(pipelineId: number, result: ProbeResult): void {
-            const format = inputFormatOf(result);
-            const previous = formats.get(pipelineId);
-            formats.set(pipelineId, format);
-            if (previous === undefined || previous === format) return;
-            const now = Date.now();
-            // Outputs that started after the new publisher connected already read the
-            // new format.
-            const publisherStartedAt = Math.max(
-                publisherChangedAt.get(pipelineId) ?? 0,
-                liveStartMs.get(pipelineId) ?? 0,
-            );
-            const sinceLastRestartMs = now - (lastFormatRestartAt.get(pipelineId) ?? -Infinity);
-            const suppressed = sinceLastRestartMs < INPUT_FORMAT_RESTART_COOLDOWN_MS;
-            const why = `input format changed from ${previous} to ${format}`;
-            let restarted = 0;
-            if (suppressed && publisherStartedAt > 0) {
-                heldFormatRestart.set(pipelineId, { why, startedBeforeMs: publisherStartedAt });
-            } else if (publisherStartedAt > 0) {
-                heldFormatRestart.delete(pipelineId);
-                lastFormatRestartAt.set(pipelineId, now);
-                restarted = outputService.restartRunningOutputs(
-                    pipelineId,
-                    why,
-                    publisherStartedAt,
-                );
-            }
-            diagnostics?.event('input-format-changed', {
-                pipelineId,
-                from: previous,
-                to: format,
-                outputsRestarted: restarted,
-                suppressed,
-                cooldownMs: INPUT_FORMAT_RESTART_COOLDOWN_MS,
-            });
-            appendPipelineLogSafe(
-                db,
-                pipelineId,
-                'format_changed',
-                suppressed
-                    ? `Input format changed from ${previous} to ${format}; outputs restart when the ${INPUT_FORMAT_RESTART_COOLDOWN_MS / 1000} s since the last format restart are over`
-                    : `Input format changed from ${previous} to ${format}; restarting ${restarted} running ${restarted === 1 ? 'output' : 'outputs'}`,
-            );
-        },
+    // Called with every successful probe. A format that differs from the previous
+    // publisher's restarts the outputs that were already running (never on a failed
+    // probe, which proves nothing about the format).
+    noteProbe(pipelineId: number, result: ProbeResult): void {
+      const format = inputFormatOf(result);
+      const previous = formats.get(pipelineId);
+      formats.set(pipelineId, format);
+      if (previous === undefined || previous === format) return;
+      const now = Date.now();
+      // Outputs that started after the new publisher connected already read the
+      // new format.
+      const publisherStartedAt = Math.max(
+        publisherChangedAt.get(pipelineId) ?? 0,
+        liveStartMs.get(pipelineId) ?? 0,
+      );
+      const sinceLastRestartMs =
+        now - (lastFormatRestartAt.get(pipelineId) ?? -Infinity);
+      const suppressed = sinceLastRestartMs < INPUT_FORMAT_RESTART_COOLDOWN_MS;
+      const why = `input format changed from ${previous} to ${format}`;
+      let restarted = 0;
+      if (suppressed && publisherStartedAt > 0) {
+        heldFormatRestart.set(pipelineId, {
+          why,
+          startedBeforeMs: publisherStartedAt,
+        });
+      } else if (publisherStartedAt > 0) {
+        heldFormatRestart.delete(pipelineId);
+        lastFormatRestartAt.set(pipelineId, now);
+        restarted = outputService.restartRunningOutputs(
+          pipelineId,
+          why,
+          publisherStartedAt,
+        );
+      }
+      diagnostics?.event("input-format-changed", {
+        pipelineId,
+        from: previous,
+        to: format,
+        outputsRestarted: restarted,
+        suppressed,
+        cooldownMs: INPUT_FORMAT_RESTART_COOLDOWN_MS,
+      });
+      appendPipelineLogSafe(
+        db,
+        pipelineId,
+        "format_changed",
+        suppressed
+          ? `Input format changed from ${previous} to ${format}; outputs restart when the ${INPUT_FORMAT_RESTART_COOLDOWN_MS / 1000} s since the last format restart are over`
+          : `Input format changed from ${previous} to ${format}; restarting ${restarted} running ${restarted === 1 ? "output" : "outputs"}`,
+      );
+    },
 
-        // How long the pipeline's input has been live; 0 when it is not known to be.
-        uptimeMs(pipelineId: number): number {
-            return Date.now() - (liveStartMs.get(pipelineId) ?? Date.now());
-        },
+    // How long the pipeline's input has been live; 0 when it is not known to be.
+    uptimeMs(pipelineId: number): number {
+      return Date.now() - (liveStartMs.get(pipelineId) ?? Date.now());
+    },
 
-        keepOnly: pipelineMaps.keepOnly,
-    };
+    keepOnly: pipelineMaps.keepOnly,
+  };
 }
 
 export type InputLifecycle = ReturnType<typeof createInputLifecycle>;

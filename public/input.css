@@ -1,890 +1,894 @@
-@import 'tailwindcss';
+@import "tailwindcss";
 
 /* Design tokens in the style of Linear: a near-black canvas and charcoal panels (a white
    canvas and white panels by day), hairline borders instead of shadows, one lavender accent.
    Each token is a light-dark() pair, so the navbar toggle only has to pin color-scheme
    (data-theme on <html>; the pages start on dark). Status colours are for status only. */
 :root {
-    color-scheme: light dark;
-    --page: light-dark(#f6f7f8, #010102);
-    --panel: light-dark(#ffffff, #0f1011);
-    --field: light-dark(#f3f4f6, #141516);
-    --ink: light-dark(#1b1c1e, #f7f8f8);
-    --muted: light-dark(#62666d, #8a8f98);
-    --line: light-dark(rgb(0 0 0 / 0.09), #23252a);
-    --chip: light-dark(rgb(0 0 0 / 0.05), rgb(255 255 255 / 0.06));
-    --accent: light-dark(#5e6ad2, #6a76e8);
-    --on-accent: #ffffff;
-    --ok: light-dark(#1a7f37, #4cb782);
-    --warn: light-dark(#946200, #f2c94c);
-    --bad: light-dark(#d1242f, #f06565);
-    --on-status: light-dark(#ffffff, #000000);
-    /* Brighter than the text colours above: status dots, split dots and card tints. */
-    --dot-ok: light-dark(#27a644, #4cb782);
-    --dot-warn: light-dark(#e5a50a, #f2c94c);
-    --dot-bad: light-dark(#e5484d, #eb5757);
-    --dot-off: light-dark(#b4b8bf, #62666d);
-    /* The charts' dashed grid: --line vanishes into the dark panel, so dark gets its own. */
-    --chart-grid: light-dark(rgb(0 0 0 / 0.09), rgb(255 255 255 / 0.18));
-    --chart-cpu: light-dark(#5e6ad2, #7a85ea);
-    --chart-ram: light-dark(#af52de, #bf5af2);
-    --chart-rx: light-dark(#27a644, #4cb782);
-    --chart-tx: light-dark(#e08a00, #f2994a);
-    --tip: light-dark(#1b1c1e, #23252a);
-    --on-tip: #f7f8f8;
-    --backdrop: light-dark(rgb(0 0 0 / 0.32), rgb(0 0 0 / 0.7));
-    --radius-card: 12px;
-    --radius-control: 8px;
+  color-scheme: light dark;
+  --page: light-dark(#f6f7f8, #010102);
+  --panel: light-dark(#ffffff, #0f1011);
+  --field: light-dark(#f3f4f6, #141516);
+  --ink: light-dark(#1b1c1e, #f7f8f8);
+  --muted: light-dark(#62666d, #8a8f98);
+  --line: light-dark(rgb(0 0 0 / 0.09), #23252a);
+  --chip: light-dark(rgb(0 0 0 / 0.05), rgb(255 255 255 / 0.06));
+  --accent: light-dark(#5e6ad2, #6a76e8);
+  --on-accent: #ffffff;
+  --ok: light-dark(#1a7f37, #4cb782);
+  --warn: light-dark(#946200, #f2c94c);
+  --bad: light-dark(#d1242f, #f06565);
+  --on-status: light-dark(#ffffff, #000000);
+  /* Brighter than the text colours above: status dots, split dots and card tints. */
+  --dot-ok: light-dark(#27a644, #4cb782);
+  --dot-warn: light-dark(#e5a50a, #f2c94c);
+  --dot-bad: light-dark(#e5484d, #eb5757);
+  --dot-off: light-dark(#b4b8bf, #62666d);
+  /* The charts' dashed grid: --line vanishes into the dark panel, so dark gets its own. */
+  --chart-grid: light-dark(rgb(0 0 0 / 0.09), rgb(255 255 255 / 0.18));
+  --chart-cpu: light-dark(#5e6ad2, #7a85ea);
+  --chart-ram: light-dark(#af52de, #bf5af2);
+  --chart-rx: light-dark(#27a644, #4cb782);
+  --chart-tx: light-dark(#e08a00, #f2994a);
+  --tip: light-dark(#1b1c1e, #23252a);
+  --on-tip: #f7f8f8;
+  --backdrop: light-dark(rgb(0 0 0 / 0.32), rgb(0 0 0 / 0.7));
+  --radius-card: 12px;
+  --radius-control: 8px;
 }
 
-:root[data-theme='light'] {
-    color-scheme: light;
+:root[data-theme="light"] {
+  color-scheme: light;
 }
 
-:root[data-theme='dark'] {
-    color-scheme: dark;
+:root[data-theme="dark"] {
+  color-scheme: dark;
 }
 
 /* The daisyUI colour names the markup still uses, mapped onto the tokens above. */
 @theme inline {
-    --color-base-100: var(--page);
-    --color-base-200: var(--panel);
-    --color-base-300: var(--panel);
-    --color-base-content: var(--ink);
-    --color-primary: var(--accent);
-    --color-primary-content: var(--on-accent);
-    --color-secondary: var(--accent);
-    --color-accent: var(--accent);
-    --color-accent-content: var(--on-accent);
-    --color-neutral: var(--tip);
-    --color-neutral-content: var(--on-tip);
-    --color-info: var(--accent);
-    --color-success: var(--ok);
-    --color-success-content: var(--on-status);
-    --color-warning: var(--warn);
-    --color-warning-content: var(--on-status);
-    --color-error: var(--bad);
-    --color-error-content: var(--on-status);
-    --radius-box: var(--radius-card);
-    --radius-field: var(--radius-control);
-    --font-sans:
-        'Inter', -apple-system, BlinkMacSystemFont, 'SF Pro Text', system-ui, 'Segoe UI', Roboto,
-        sans-serif;
-    --font-mono:
-        ui-monospace, 'SF Mono', SFMono-Regular, Menlo, Consolas, 'Liberation Mono', monospace;
+  --color-base-100: var(--page);
+  --color-base-200: var(--panel);
+  --color-base-300: var(--panel);
+  --color-base-content: var(--ink);
+  --color-primary: var(--accent);
+  --color-primary-content: var(--on-accent);
+  --color-secondary: var(--accent);
+  --color-accent: var(--accent);
+  --color-accent-content: var(--on-accent);
+  --color-neutral: var(--tip);
+  --color-neutral-content: var(--on-tip);
+  --color-info: var(--accent);
+  --color-success: var(--ok);
+  --color-success-content: var(--on-status);
+  --color-warning: var(--warn);
+  --color-warning-content: var(--on-status);
+  --color-error: var(--bad);
+  --color-error-content: var(--on-status);
+  --radius-box: var(--radius-card);
+  --radius-field: var(--radius-control);
+  --font-sans:
+    "Inter", -apple-system, BlinkMacSystemFont, "SF Pro Text", system-ui,
+    "Segoe UI", Roboto, sans-serif;
+  --font-mono:
+    ui-monospace, "SF Mono", SFMono-Regular, Menlo, Consolas, "Liberation Mono",
+    monospace;
 }
 
 @layer base {
-    body {
-        background: var(--page);
-        color: var(--ink);
-        font-family: var(--font-sans);
-        font-size: 14px;
-        line-height: 1.5;
-        letter-spacing: -0.006em;
-        -webkit-font-smoothing: antialiased;
-    }
+  body {
+    background: var(--page);
+    color: var(--ink);
+    font-family: var(--font-sans);
+    font-size: 14px;
+    line-height: 1.5;
+    letter-spacing: -0.006em;
+    -webkit-font-smoothing: antialiased;
+  }
 
-    :focus-visible {
-        outline: 2px solid color-mix(in oklab, var(--accent) 60%, transparent);
-        outline-offset: 2px;
-    }
+  :focus-visible {
+    outline: 2px solid color-mix(in oklab, var(--accent) 60%, transparent);
+    outline-offset: 2px;
+  }
 
-    * {
-        scrollbar-width: thin;
-        scrollbar-color: color-mix(in oklab, var(--ink) 25%, transparent) transparent;
-    }
+  * {
+    scrollbar-width: thin;
+    scrollbar-color: color-mix(in oklab, var(--ink) 25%, transparent)
+      transparent;
+  }
 
-    ::selection {
-        background: color-mix(in oklab, var(--accent) 30%, transparent);
-    }
+  ::selection {
+    background: color-mix(in oklab, var(--accent) 30%, transparent);
+  }
 }
 
 @layer components {
-    /* Surfaces: the working columns are panels one step above the canvas, with a hairline
+  /* Surfaces: the working columns are panels one step above the canvas, with a hairline
        and a faint lit top edge. */
-    .panel {
-        background: var(--panel);
-        border: 1px solid var(--line);
-        border-radius: var(--radius-card);
-        box-shadow: inset 0 1px 0 light-dark(rgb(255 255 255 / 0.8), rgb(255 255 255 / 0.04));
-    }
+  .panel {
+    background: var(--panel);
+    border: 1px solid var(--line);
+    border-radius: var(--radius-card);
+    box-shadow: inset 0 1px 0
+      light-dark(rgb(255 255 255 / 0.8), rgb(255 255 255 / 0.04));
+  }
 
-    /* Secondary text (labels, units, timestamps). Dimmed far enough to recede but not
+  /* Secondary text (labels, units, timestamps). Dimmed far enough to recede but not
        below the WCAG AA contrast of 4.5:1 on the panels. Deliberate "inactive" dimming
        (a quiet SRT figure, a disabled button) stays on the opacity utilities. */
-    .text-muted {
-        color: var(--muted);
-        opacity: 1;
-    }
+  .text-muted {
+    color: var(--muted);
+    opacity: 1;
+  }
 
-    @keyframes spin {
-        to {
-            transform: rotate(360deg);
-        }
+  @keyframes spin {
+    to {
+      transform: rotate(360deg);
     }
+  }
 
-    /* ── Buttons ───────────────────────────────────────────── */
-    .btn {
-        --h: 2rem;
-        display: inline-flex;
-        align-items: center;
-        justify-content: center;
-        gap: 0.4rem;
-        height: var(--h);
-        padding: 0 0.9rem;
-        border: 1px solid transparent;
-        border-radius: var(--radius-control);
-        background: var(--chip);
-        color: var(--ink);
-        font-size: 0.8125rem;
-        font-weight: 500;
-        line-height: 1;
-        white-space: nowrap;
-        cursor: pointer;
-        user-select: none;
-        transition:
-            background-color 0.15s,
-            color 0.15s,
-            transform 0.1s,
-            opacity 0.15s;
-    }
+  /* ── Buttons ───────────────────────────────────────────── */
+  .btn {
+    --h: 2rem;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 0.4rem;
+    height: var(--h);
+    padding: 0 0.9rem;
+    border: 1px solid transparent;
+    border-radius: var(--radius-control);
+    background: var(--chip);
+    color: var(--ink);
+    font-size: 0.8125rem;
+    font-weight: 500;
+    line-height: 1;
+    white-space: nowrap;
+    cursor: pointer;
+    user-select: none;
+    transition:
+      background-color 0.15s,
+      color 0.15s,
+      transform 0.1s,
+      opacity 0.15s;
+  }
 
-    .btn:hover {
-        background: color-mix(in oklab, var(--ink) 10%, transparent);
-    }
+  .btn:hover {
+    background: color-mix(in oklab, var(--ink) 10%, transparent);
+  }
 
-    .btn:active {
-        transform: scale(0.98);
-    }
+  .btn:active {
+    transform: scale(0.98);
+  }
 
-    .btn-sm {
-        --h: 1.75rem;
-        padding: 0 0.75rem;
-        font-size: 0.8125rem;
-    }
+  .btn-sm {
+    --h: 1.75rem;
+    padding: 0 0.75rem;
+    font-size: 0.8125rem;
+  }
 
-    .btn-xs {
-        --h: 1.5rem;
-        padding: 0 0.6rem;
-        font-size: 0.75rem;
-    }
+  .btn-xs {
+    --h: 1.5rem;
+    padding: 0 0.6rem;
+    font-size: 0.75rem;
+  }
 
-    .btn-square,
-    .btn-circle {
-        width: var(--h);
-        padding: 0;
-    }
+  .btn-square,
+  .btn-circle {
+    width: var(--h);
+    padding: 0;
+  }
 
-    .btn-ghost {
-        background: transparent;
-    }
+  .btn-ghost {
+    background: transparent;
+  }
 
-    .btn-outline {
-        background: transparent;
-        border-color: var(--line);
-    }
+  .btn-outline {
+    background: transparent;
+    border-color: var(--line);
+  }
 
-    .btn-active {
-        background: color-mix(in oklab, var(--ink) 12%, transparent);
-    }
+  .btn-active {
+    background: color-mix(in oklab, var(--ink) 12%, transparent);
+  }
 
-    /* An output's Stop button: hollow and neutral while the output runs (the tinted Start button
+  /* An output's Stop button: hollow and neutral while the output runs (the tinted Start button
        marks a stopped one), red only under the pointer, where the click would stop a live feed. */
-    .btn-stop:hover,
-    .btn-stop:focus-visible {
-        color: var(--bad);
-        border-color: var(--bad);
-        background: color-mix(in oklab, var(--bad) 14%, transparent);
-    }
+  .btn-stop:hover,
+  .btn-stop:focus-visible {
+    color: var(--bad);
+    border-color: var(--bad);
+    background: color-mix(in oklab, var(--bad) 14%, transparent);
+  }
 
-    .btn-accent,
-    .btn-primary {
-        background: var(--accent);
-        color: var(--on-accent);
-    }
+  .btn-accent,
+  .btn-primary {
+    background: var(--accent);
+    color: var(--on-accent);
+  }
 
-    .btn-accent:hover,
-    .btn-primary:hover {
-        background: color-mix(in oklab, var(--accent) 82%, white);
-    }
+  .btn-accent:hover,
+  .btn-primary:hover {
+    background: color-mix(in oklab, var(--accent) 82%, white);
+  }
 
-    /* Warning and destructive actions are tinted, not solid: colour is for status only. */
-    .btn-error,
-    .btn-warning,
-    .btn-soft {
-        --c: var(--ink);
-        background: color-mix(in oklab, var(--c) 14%, transparent);
-        color: var(--c);
-    }
+  /* Warning and destructive actions are tinted, not solid: colour is for status only. */
+  .btn-error,
+  .btn-warning,
+  .btn-soft {
+    --c: var(--ink);
+    background: color-mix(in oklab, var(--c) 14%, transparent);
+    color: var(--c);
+  }
 
-    .btn-error {
-        --c: var(--bad);
-    }
+  .btn-error {
+    --c: var(--bad);
+  }
 
-    .btn-warning {
-        --c: var(--warn);
-    }
+  .btn-warning {
+    --c: var(--warn);
+  }
 
-    .btn-accent.btn-soft {
-        --c: var(--accent);
-        background: color-mix(in oklab, var(--c) 14%, transparent);
-        color: var(--c);
-    }
+  .btn-accent.btn-soft {
+    --c: var(--accent);
+    background: color-mix(in oklab, var(--c) 14%, transparent);
+    color: var(--c);
+  }
 
-    .btn-error:hover,
-    .btn-warning:hover,
-    .btn-soft:hover {
-        background: color-mix(in oklab, var(--c) 22%, transparent);
-    }
+  .btn-error:hover,
+  .btn-warning:hover,
+  .btn-soft:hover {
+    background: color-mix(in oklab, var(--c) 22%, transparent);
+  }
 
-    .btn:disabled,
-    .btn-disabled {
-        opacity: 0.4;
-        pointer-events: none;
-    }
+  .btn:disabled,
+  .btn-disabled {
+    opacity: 0.4;
+    pointer-events: none;
+  }
 
-    /* Segmented control (the Publish card's modes). */
-    .join {
-        display: inline-flex;
-        gap: 2px;
-        padding: 2px;
-        border-radius: var(--radius-control);
-        background: var(--chip);
-    }
+  /* Segmented control (the Publish card's modes). */
+  .join {
+    display: inline-flex;
+    gap: 2px;
+    padding: 2px;
+    border-radius: var(--radius-control);
+    background: var(--chip);
+  }
 
-    .join .join-item {
-        background: transparent;
-    }
+  .join .join-item {
+    background: transparent;
+  }
 
-    /* The selected segment is a soft accent tint with accent text, a step stronger than a lone
+  /* The selected segment is a soft accent tint with accent text, a step stronger than a lone
        soft button so it stands out from the track (a panel-coloured one merged with the card). */
-    .join .join-item.btn-accent.btn-soft {
-        background: color-mix(in oklab, var(--accent) 22%, transparent);
-        color: var(--accent);
-        font-weight: 600;
-    }
+  .join .join-item.btn-accent.btn-soft {
+    background: color-mix(in oklab, var(--accent) 22%, transparent);
+    color: var(--accent);
+    font-weight: 600;
+  }
 
-    .join .join-item.btn-accent.btn-soft:hover {
-        background: color-mix(in oklab, var(--accent) 28%, transparent);
-    }
+  .join .join-item.btn-accent.btn-soft:hover {
+    background: color-mix(in oklab, var(--accent) 28%, transparent);
+  }
 
-    /* ── Badges ────────────────────────────────────────────── */
-    .badge {
-        --c: var(--ink);
-        display: inline-flex;
-        align-items: center;
-        justify-content: center;
-        gap: 0.25rem;
-        height: 1.5rem;
-        padding: 0 0.6rem;
-        border: 1px solid transparent;
-        border-radius: 9999px;
-        background: var(--chip);
-        color: var(--ink);
-        font-size: 0.8125rem;
-        font-variant-numeric: tabular-nums;
-        line-height: 1;
-        white-space: nowrap;
-    }
+  /* ── Badges ────────────────────────────────────────────── */
+  .badge {
+    --c: var(--ink);
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 0.25rem;
+    height: 1.5rem;
+    padding: 0 0.6rem;
+    border: 1px solid transparent;
+    border-radius: 9999px;
+    background: var(--chip);
+    color: var(--ink);
+    font-size: 0.8125rem;
+    font-variant-numeric: tabular-nums;
+    line-height: 1;
+    white-space: nowrap;
+  }
 
-    .badge-sm {
-        height: 1.25rem;
-        padding: 0 0.5rem;
-        font-size: 0.75rem;
-    }
+  .badge-sm {
+    height: 1.25rem;
+    padding: 0 0.5rem;
+    font-size: 0.75rem;
+  }
 
-    .badge-xs {
-        height: 1rem;
-        padding: 0 0.4rem;
-        font-size: 0.6875rem;
-    }
+  .badge-xs {
+    height: 1rem;
+    padding: 0 0.4rem;
+    font-size: 0.6875rem;
+  }
 
-    .badge-success,
-    .badge-warning,
-    .badge-error,
-    .badge-info,
-    .badge-accent {
-        background: color-mix(in oklab, var(--c) 18%, transparent);
-        border-color: color-mix(in oklab, var(--c) 35%, transparent);
-        color: var(--c);
-    }
+  .badge-success,
+  .badge-warning,
+  .badge-error,
+  .badge-info,
+  .badge-accent {
+    background: color-mix(in oklab, var(--c) 18%, transparent);
+    border-color: color-mix(in oklab, var(--c) 35%, transparent);
+    color: var(--c);
+  }
 
-    .badge-success {
-        --c: var(--ok);
-    }
+  .badge-success {
+    --c: var(--ok);
+  }
 
-    .badge-warning {
-        --c: var(--warn);
-    }
+  .badge-warning {
+    --c: var(--warn);
+  }
 
-    .badge-error {
-        --c: var(--bad);
-    }
+  .badge-error {
+    --c: var(--bad);
+  }
 
-    .badge-info,
-    .badge-accent {
-        --c: var(--accent);
-    }
+  .badge-info,
+  .badge-accent {
+    --c: var(--accent);
+  }
 
-    .badge-neutral,
-    .badge-ghost {
-        color: var(--muted);
-    }
+  .badge-neutral,
+  .badge-ghost {
+    color: var(--muted);
+  }
 
-    .badge-outline {
-        background: transparent;
-        border-color: var(--line);
-        color: var(--muted);
-    }
+  .badge-outline {
+    background: transparent;
+    border-color: var(--line);
+    color: var(--muted);
+  }
 
-    /* ── Form controls ─────────────────────────────────────── */
-    /* A text box that shows dots, for a secret that is not a login: Chrome would fill a
+  /* ── Form controls ─────────────────────────────────────── */
+  /* A text box that shows dots, for a secret that is not a login: Chrome would fill a
        password field with a saved password whatever autocomplete says. */
-    .secret-mask {
-        -webkit-text-security: disc;
-    }
+  .secret-mask {
+    -webkit-text-security: disc;
+  }
 
-    .input,
-    .select,
-    .textarea {
-        height: 2rem;
-        padding: 0 0.75rem;
-        border: 1px solid var(--line);
-        border-radius: var(--radius-control);
-        background: var(--field);
-        color: var(--ink);
-        font: inherit;
-        font-size: 0.875rem;
-        letter-spacing: inherit;
-        transition:
-            border-color 0.15s,
-            box-shadow 0.15s;
-    }
+  .input,
+  .select,
+  .textarea {
+    height: 2rem;
+    padding: 0 0.75rem;
+    border: 1px solid var(--line);
+    border-radius: var(--radius-control);
+    background: var(--field);
+    color: var(--ink);
+    font: inherit;
+    font-size: 0.875rem;
+    letter-spacing: inherit;
+    transition:
+      border-color 0.15s,
+      box-shadow 0.15s;
+  }
 
-    .input::placeholder,
-    .textarea::placeholder {
-        color: var(--muted);
-        opacity: 0.8;
-    }
+  .input::placeholder,
+  .textarea::placeholder {
+    color: var(--muted);
+    opacity: 0.8;
+  }
 
-    .input:hover,
-    .select:hover,
-    .textarea:hover {
-        border-color: light-dark(rgb(0 0 0 / 0.18), #34343a);
-    }
+  .input:hover,
+  .select:hover,
+  .textarea:hover {
+    border-color: light-dark(rgb(0 0 0 / 0.18), #34343a);
+  }
 
-    .input:focus,
-    .select:focus,
-    .textarea:focus {
-        outline: none;
-        border-color: var(--accent);
-        box-shadow: 0 0 0 2px color-mix(in oklab, var(--accent) 35%, transparent);
-    }
+  .input:focus,
+  .select:focus,
+  .textarea:focus {
+    outline: none;
+    border-color: var(--accent);
+    box-shadow: 0 0 0 2px color-mix(in oklab, var(--accent) 35%, transparent);
+  }
 
-    .input:disabled,
-    .select:disabled,
-    .textarea:disabled {
-        opacity: 0.5;
-        cursor: not-allowed;
-    }
+  .input:disabled,
+  .select:disabled,
+  .textarea:disabled {
+    opacity: 0.5;
+    cursor: not-allowed;
+  }
 
-    .textarea {
-        height: auto;
-        padding: 0.5rem 0.75rem;
-    }
+  .textarea {
+    height: auto;
+    padding: 0.5rem 0.75rem;
+  }
 
-    .input-sm,
-    .select-sm {
-        height: 1.75rem;
-        padding-inline: 0.6rem;
-        font-size: 0.8125rem;
-    }
+  .input-sm,
+  .select-sm {
+    height: 1.75rem;
+    padding-inline: 0.6rem;
+    font-size: 0.8125rem;
+  }
 
-    .input-xs,
-    .select-xs {
-        height: 1.5rem;
-        padding-inline: 0.5rem;
-        font-size: 0.75rem;
-    }
+  .input-xs,
+  .select-xs {
+    height: 1.5rem;
+    padding-inline: 0.5rem;
+    font-size: 0.75rem;
+  }
 
-    /* A field that was edited and breaks its own constraint (port range, latency, URL
+  /* A field that was edited and breaks its own constraint (port range, latency, URL
        scheme, passphrase length) turns red without waiting for Save. */
-    .input-error,
-    .select-error,
-    .input:user-invalid {
-        border-color: var(--bad);
-    }
+  .input-error,
+  .select-error,
+  .input:user-invalid {
+    border-color: var(--bad);
+  }
 
-    .input-error:focus,
-    .select-error:focus,
-    .input:user-invalid:focus {
-        border-color: var(--bad);
-        box-shadow: 0 0 0 3px color-mix(in oklab, var(--bad) 28%, transparent);
-    }
+  .input-error:focus,
+  .select-error:focus,
+  .input:user-invalid:focus {
+    border-color: var(--bad);
+    box-shadow: 0 0 0 3px color-mix(in oklab, var(--bad) 28%, transparent);
+  }
 
-    .select {
-        appearance: none;
-        padding-right: 2rem;
-        background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 24 24' fill='none' stroke='%238e8e93' stroke-width='2.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E");
-        background-repeat: no-repeat;
-        background-position: right 0.6rem center;
-    }
+  .select {
+    appearance: none;
+    padding-right: 2rem;
+    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 24 24' fill='none' stroke='%238e8e93' stroke-width='2.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E");
+    background-repeat: no-repeat;
+    background-position: right 0.6rem center;
+  }
 
-    .select-sm {
-        padding-right: 1.75rem;
-    }
+  .select-sm {
+    padding-right: 1.75rem;
+  }
 
-    .select-xs {
-        padding-right: 1.5rem;
-    }
+  .select-xs {
+    padding-right: 1.5rem;
+  }
 
-    .fieldset {
-        display: grid;
-        gap: 0.35rem;
-        align-content: start;
-    }
+  .fieldset {
+    display: grid;
+    gap: 0.35rem;
+    align-content: start;
+  }
 
-    .fieldset-legend {
-        color: var(--muted);
-        font-size: 0.75rem;
-        font-weight: 600;
-    }
+  .fieldset-legend {
+    color: var(--muted);
+    font-size: 0.75rem;
+    font-weight: 600;
+  }
 
-    .range {
-        appearance: none;
-        height: 1rem;
-        background: transparent;
-        cursor: pointer;
-    }
+  .range {
+    appearance: none;
+    height: 1rem;
+    background: transparent;
+    cursor: pointer;
+  }
 
-    .range::-webkit-slider-runnable-track {
-        height: 4px;
-        border-radius: 9999px;
-        background: var(--chip);
-    }
+  .range::-webkit-slider-runnable-track {
+    height: 4px;
+    border-radius: 9999px;
+    background: var(--chip);
+  }
 
-    .range::-moz-range-track {
-        height: 4px;
-        border-radius: 9999px;
-        background: var(--chip);
-    }
+  .range::-moz-range-track {
+    height: 4px;
+    border-radius: 9999px;
+    background: var(--chip);
+  }
 
-    .range::-webkit-slider-thumb {
-        appearance: none;
-        width: 14px;
-        height: 14px;
-        margin-top: -5px;
-        border-radius: 50%;
-        border: 0;
-        background: var(--accent);
-    }
+  .range::-webkit-slider-thumb {
+    appearance: none;
+    width: 14px;
+    height: 14px;
+    margin-top: -5px;
+    border-radius: 50%;
+    border: 0;
+    background: var(--accent);
+  }
 
-    .range::-moz-range-thumb {
-        width: 14px;
-        height: 14px;
-        border-radius: 50%;
-        border: 0;
-        background: var(--accent);
-    }
+  .range::-moz-range-thumb {
+    width: 14px;
+    height: 14px;
+    border-radius: 50%;
+    border: 0;
+    background: var(--accent);
+  }
 
-    .link {
-        color: var(--accent);
-        text-decoration: underline;
-        text-underline-offset: 2px;
-        cursor: pointer;
-    }
+  .link {
+    color: var(--accent);
+    text-decoration: underline;
+    text-underline-offset: 2px;
+    cursor: pointer;
+  }
 
-    /* The two-half status dot of a pipeline, the SRT Relay and a shared encode: a circle
+  /* The two-half status dot of a pipeline, the SRT Relay and a shared encode: a circle
        whose background-image is splitDotGradient. The gradient is painted once over the whole
        box: the default repeat tiles it into the 1px border, which then shows the other half's
        colour at the edge (a sliver of the right half's yellow on the left). */
-    .split-dot {
-        width: 1.25rem;
-        height: 1.25rem;
-        flex-shrink: 0;
-        overflow: hidden;
-        border-radius: 9999px;
-        border: 1px solid color-mix(in oklab, var(--color-base-content) 15%, transparent);
-        background-repeat: no-repeat;
-        background-origin: border-box;
-    }
+  .split-dot {
+    width: 1.25rem;
+    height: 1.25rem;
+    flex-shrink: 0;
+    overflow: hidden;
+    border-radius: 9999px;
+    border: 1px solid
+      color-mix(in oklab, var(--color-base-content) 15%, transparent);
+    background-repeat: no-repeat;
+    background-origin: border-box;
+  }
 
-    .loading {
-        display: inline-block;
-        width: 1.25rem;
-        height: 1.25rem;
-        border: 2px solid currentColor;
-        border-right-color: transparent;
-        border-radius: 50%;
-        opacity: 0.7;
-        animation: spin 0.7s linear infinite;
-    }
+  .loading {
+    display: inline-block;
+    width: 1.25rem;
+    height: 1.25rem;
+    border: 2px solid currentColor;
+    border-right-color: transparent;
+    border-radius: 50%;
+    opacity: 0.7;
+    animation: spin 0.7s linear infinite;
+  }
 
-    .loading-xs {
-        width: 0.75rem;
-        height: 0.75rem;
-        border-width: 1.5px;
-    }
+  .loading-xs {
+    width: 0.75rem;
+    height: 0.75rem;
+    border-width: 1.5px;
+  }
 
-    /* ── Tabs: a segmented control ─────────────────────────── */
-    .tabs {
-        display: inline-flex;
-        gap: 2px;
-        padding: 2px;
-        border-radius: var(--radius-control);
-        background: var(--chip);
-    }
+  /* ── Tabs: a segmented control ─────────────────────────── */
+  .tabs {
+    display: inline-flex;
+    gap: 2px;
+    padding: 2px;
+    border-radius: var(--radius-control);
+    background: var(--chip);
+  }
 
-    .tab {
-        display: inline-flex;
-        align-items: center;
-        justify-content: center;
-        height: 1.75rem;
-        padding: 0 0.85rem;
-        border-radius: 6px;
-        color: var(--muted);
-        font-size: 0.8125rem;
-        font-weight: 500;
-        cursor: pointer;
-        user-select: none;
-        transition:
-            background-color 0.15s,
-            color 0.15s;
-    }
+  .tab {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    height: 1.75rem;
+    padding: 0 0.85rem;
+    border-radius: 6px;
+    color: var(--muted);
+    font-size: 0.8125rem;
+    font-weight: 500;
+    cursor: pointer;
+    user-select: none;
+    transition:
+      background-color 0.15s,
+      color 0.15s;
+  }
 
-    .tab:hover {
-        color: var(--ink);
-    }
+  .tab:hover {
+    color: var(--ink);
+  }
 
-    .tab-active {
-        background: light-dark(var(--panel), #1c1d1f);
-        box-shadow: 0 0 0 1px var(--line);
-        color: var(--ink);
-        font-weight: 500;
-    }
+  .tab-active {
+    background: light-dark(var(--panel), #1c1d1f);
+    box-shadow: 0 0 0 1px var(--line);
+    color: var(--ink);
+    font-weight: 500;
+  }
 
-    /* ── Tables ────────────────────────────────────────────── */
-    .table {
-        width: 100%;
-        border-collapse: collapse;
-        font-size: 0.875rem;
-    }
+  /* ── Tables ────────────────────────────────────────────── */
+  .table {
+    width: 100%;
+    border-collapse: collapse;
+    font-size: 0.875rem;
+  }
 
-    .table :where(th, td) {
-        padding: 0.6rem 0.75rem;
-        text-align: left;
-        vertical-align: middle;
-    }
+  .table :where(th, td) {
+    padding: 0.6rem 0.75rem;
+    text-align: left;
+    vertical-align: middle;
+  }
 
-    .table :where(thead th, tfoot th) {
-        color: var(--muted);
-        font-size: 0.75rem;
-        font-weight: 600;
-    }
+  .table :where(thead th, tfoot th) {
+    color: var(--muted);
+    font-size: 0.75rem;
+    font-weight: 600;
+  }
 
-    .table :where(tbody tr, thead tr) {
-        border-bottom: 1px solid var(--line);
-    }
+  .table :where(tbody tr, thead tr) {
+    border-bottom: 1px solid var(--line);
+  }
 
-    .table :where(tbody tr:last-child) {
-        border-bottom: 0;
-    }
+  .table :where(tbody tr:last-child) {
+    border-bottom: 0;
+  }
 
-    .table-sm :where(th, td) {
-        padding: 0.4rem 0.6rem;
-        font-size: 0.8125rem;
-    }
+  .table-sm :where(th, td) {
+    padding: 0.4rem 0.6rem;
+    font-size: 0.8125rem;
+  }
 
-    .table-xs :where(th, td) {
-        padding: 0.25rem 0.5rem;
-        font-size: 0.75rem;
-    }
+  .table-xs :where(th, td) {
+    padding: 0.25rem 0.5rem;
+    font-size: 0.75rem;
+  }
 
-    /* ── Menu: the pipeline list ───────────────────────────── */
-    .menu {
-        display: flex;
-        flex-direction: column;
-        flex-wrap: nowrap;
-        gap: 2px;
-        padding: 0.5rem;
-    }
+  /* ── Menu: the pipeline list ───────────────────────────── */
+  .menu {
+    display: flex;
+    flex-direction: column;
+    flex-wrap: nowrap;
+    gap: 2px;
+    padding: 0.5rem;
+  }
 
-    .menu > li {
-        display: block;
-    }
+  .menu > li {
+    display: block;
+  }
 
-    .menu > li > * {
-        padding: 0.375rem 0.65rem;
-        border-radius: var(--radius-control);
-    }
+  .menu > li > * {
+    padding: 0.375rem 0.65rem;
+    border-radius: var(--radius-control);
+  }
 
-    .menu > li > *:hover {
-        background: var(--chip);
-    }
+  .menu > li > *:hover {
+    background: var(--chip);
+  }
 
-    /* ── Dialogs ───────────────────────────────────────────── */
-    .modal {
-        display: none;
-        place-items: center;
-        position: fixed;
-        inset: 0;
-        width: 100%;
-        height: 100%;
-        max-width: none;
-        max-height: none;
-        margin: 0;
-        padding: 0;
-        border: 0;
-        background: transparent;
-        color: inherit;
-        overflow: hidden;
-    }
+  /* ── Dialogs ───────────────────────────────────────────── */
+  .modal {
+    display: none;
+    place-items: center;
+    position: fixed;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    max-width: none;
+    max-height: none;
+    margin: 0;
+    padding: 0;
+    border: 0;
+    background: transparent;
+    color: inherit;
+    overflow: hidden;
+  }
 
-    .modal[open] {
-        display: grid;
-    }
+  .modal[open] {
+    display: grid;
+  }
 
-    .modal::backdrop {
-        background: var(--backdrop);
-        backdrop-filter: blur(6px);
-    }
+  .modal::backdrop {
+    background: var(--backdrop);
+    backdrop-filter: blur(6px);
+  }
 
-    .modal-box {
-        grid-area: 1 / 1;
-        max-height: calc(100dvh - 2rem);
-        overflow-y: auto;
-        padding: 1.5rem;
-        border: 1px solid var(--line);
-        border-radius: var(--radius-card);
-        background: var(--panel);
-        color: var(--ink);
-    }
+  .modal-box {
+    grid-area: 1 / 1;
+    max-height: calc(100dvh - 2rem);
+    overflow-y: auto;
+    padding: 1.5rem;
+    border: 1px solid var(--line);
+    border-radius: var(--radius-card);
+    background: var(--panel);
+    color: var(--ink);
+  }
 
-    .modal-action {
-        display: flex;
-        justify-content: flex-end;
-        gap: 0.5rem;
-        margin-top: 1.5rem;
-    }
+  .modal-action {
+    display: flex;
+    justify-content: flex-end;
+    gap: 0.5rem;
+    margin-top: 1.5rem;
+  }
 
-    .modal-backdrop {
-        grid-area: 1 / 1;
-        z-index: -1;
-    }
+  .modal-backdrop {
+    grid-area: 1 / 1;
+    z-index: -1;
+  }
 
-    .modal-backdrop button {
-        width: 100%;
-        height: 100%;
-        border: 0;
-        background: transparent;
-        color: transparent;
-        cursor: default;
-    }
+  .modal-backdrop button {
+    width: 100%;
+    height: 100%;
+    border: 0;
+    background: transparent;
+    color: transparent;
+    cursor: default;
+  }
 
-    /* ── Navbar and banners ────────────────────────────────── */
-    .brand-text {
-        color: var(--ink);
-    }
+  /* ── Navbar and banners ────────────────────────────────── */
+  .brand-text {
+    color: var(--ink);
+  }
 
+  .navbar {
+    position: relative;
+    isolation: isolate;
+    display: flex;
+    align-items: center;
+    min-height: 3.25rem;
+    padding: 0.25rem 1rem;
+    border-image: none;
+    border-color: var(--line);
+  }
+
+  /* Below lg the navbar sticks to the top, so it needs a body to read over. */
+  @media (max-width: 1023px) {
     .navbar {
-        position: relative;
-        isolation: isolate;
-        display: flex;
-        align-items: center;
-        min-height: 3.25rem;
-        padding: 0.25rem 1rem;
-        border-image: none;
-        border-color: var(--line);
+      background: color-mix(in oklab, var(--page) 85%, transparent);
+      backdrop-filter: saturate(180%) blur(20px);
     }
+  }
 
-    /* Below lg the navbar sticks to the top, so it needs a body to read over. */
-    @media (max-width: 1023px) {
-        .navbar {
-            background: color-mix(in oklab, var(--page) 85%, transparent);
-            backdrop-filter: saturate(180%) blur(20px);
-        }
-    }
+  /* A full-width notice: tinted, not solid, so a standing warning does not shout. */
+  .banner {
+    --c: var(--warn);
+    background: color-mix(in oklab, var(--c) 13%, var(--page));
+    border-bottom: 1px solid color-mix(in oklab, var(--c) 25%, transparent);
+    color: var(--c);
+  }
 
-    /* A full-width notice: tinted, not solid, so a standing warning does not shout. */
-    .banner {
-        --c: var(--warn);
-        background: color-mix(in oklab, var(--c) 13%, var(--page));
-        border-bottom: 1px solid color-mix(in oklab, var(--c) 25%, transparent);
-        color: var(--c);
-    }
+  .banner-bad {
+    --c: var(--bad);
+  }
 
-    .banner-bad {
-        --c: var(--bad);
-    }
+  .banner .link {
+    color: inherit;
+  }
 
-    .banner .link {
-        color: inherit;
-    }
+  /* ── Toasts and the status dot ─────────────────────────── */
+  .alert {
+    display: flex;
+    align-items: center;
+    gap: 0.6rem;
+    padding: 0.6rem 1rem;
+    border-radius: var(--radius-control);
+    background: var(--tip);
+    color: var(--on-tip);
+    font-size: 0.875rem;
+  }
 
-    /* ── Toasts and the status dot ─────────────────────────── */
-    .alert {
-        display: flex;
-        align-items: center;
-        gap: 0.6rem;
-        padding: 0.6rem 1rem;
-        border-radius: var(--radius-control);
-        background: var(--tip);
-        color: var(--on-tip);
-        font-size: 0.875rem;
-    }
+  .alert-error {
+    background: var(--bad);
+    color: var(--on-status);
+  }
 
-    .alert-error {
-        background: var(--bad);
-        color: var(--on-status);
-    }
-
-    /* The bottom toast: a half-transparent tint of the status colour, blurred behind like the
+  /* The bottom toast: a half-transparent tint of the status colour, blurred behind like the
        navbar, so it reads over the content under it. Green for success, yellow for a warning. */
-    .alert-success,
-    .alert-warning {
-        background: color-mix(in oklab, var(--c) 22%, transparent);
-        border: 1px solid color-mix(in oklab, var(--c) 40%, transparent);
-        color: var(--ink);
-        backdrop-filter: saturate(180%) blur(20px);
-    }
+  .alert-success,
+  .alert-warning {
+    background: color-mix(in oklab, var(--c) 22%, transparent);
+    border: 1px solid color-mix(in oklab, var(--c) 40%, transparent);
+    color: var(--ink);
+    backdrop-filter: saturate(180%) blur(20px);
+  }
 
-    .alert-success {
-        --c: var(--dot-ok);
-    }
+  .alert-success {
+    --c: var(--dot-ok);
+  }
 
-    .alert-warning {
-        --c: var(--dot-warn);
-    }
+  .alert-warning {
+    --c: var(--dot-warn);
+  }
 
-    .status {
-        display: inline-block;
-        width: 0.5rem;
-        height: 0.5rem;
-        border-radius: 50%;
-    }
+  .status {
+    display: inline-block;
+    width: 0.5rem;
+    height: 0.5rem;
+    border-radius: 50%;
+  }
 
-    .status-lg {
-        width: 0.75rem;
-        height: 0.75rem;
-    }
+  .status-lg {
+    width: 0.75rem;
+    height: 0.75rem;
+  }
 }
 
 /* ── Dashboard-specific ────────────────────────────────── */
 
 #overview-col .overview-name-col {
-    min-width: 11rem;
+  min-width: 11rem;
 }
 
 .input-meta-row {
-    display: flex;
-    flex-wrap: wrap;
-    row-gap: 0.35rem;
-    column-gap: 0;
-    align-items: stretch;
+  display: flex;
+  flex-wrap: wrap;
+  row-gap: 0.35rem;
+  column-gap: 0;
+  align-items: stretch;
 }
 
 .input-meta-item {
-    display: inline-flex;
-    flex-direction: column;
-    justify-content: center;
-    align-items: center;
-    gap: 0.15rem;
-    width: fit-content;
-    min-width: max-content;
-    max-width: 100%;
-    position: relative;
-    padding-left: 0.18rem;
-    padding-right: 0.18rem;
-    text-align: center;
+  display: inline-flex;
+  flex-direction: column;
+  justify-content: center;
+  align-items: center;
+  gap: 0.15rem;
+  width: fit-content;
+  min-width: max-content;
+  max-width: 100%;
+  position: relative;
+  padding-left: 0.18rem;
+  padding-right: 0.18rem;
+  text-align: center;
 }
 
 .input-meta-item + .input-meta-item {
-    margin-left: 0.72rem;
+  margin-left: 0.72rem;
 }
 
 .input-meta-item + .input-meta-item::before {
-    content: '|';
-    position: absolute;
-    left: -0.4rem;
-    top: 50%;
-    transform: translateY(-50%);
-    opacity: 0.3;
+  content: "|";
+  position: absolute;
+  left: -0.4rem;
+  top: 50%;
+  transform: translateY(-50%);
+  opacity: 0.3;
 }
 
 .srt-stat-grid {
-    display: grid;
-    width: fit-content;
-    max-width: 100%;
-    justify-content: center;
-    align-items: start;
-    gap: 0.5rem;
+  display: grid;
+  width: fit-content;
+  max-width: 100%;
+  justify-content: center;
+  align-items: start;
+  gap: 0.5rem;
 }
 
 #logs-modal.srt-details-modal > .modal-box {
-    width: fit-content;
-    max-width: 96vw;
+  width: fit-content;
+  max-width: 96vw;
 }
 
 .input-meta-label {
-    opacity: 0.82;
-    font-size: 0.7rem;
-    text-transform: uppercase;
-    letter-spacing: 0.04em;
-    line-height: 1.1;
+  opacity: 0.82;
+  font-size: 0.7rem;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  line-height: 1.1;
 }
 
 .input-meta-value {
-    font-weight: 600;
-    font-size: 0.9rem;
-    line-height: 1.2;
+  font-weight: 600;
+  font-size: 0.9rem;
+  line-height: 1.2;
 }
 
 .input-meta-row-sm {
-    row-gap: 0.2rem;
-    column-gap: 0;
+  row-gap: 0.2rem;
+  column-gap: 0;
 }
 
 .input-meta-row-sm .input-meta-item {
-    padding-left: 0.14rem;
-    padding-right: 0.14rem;
+  padding-left: 0.14rem;
+  padding-right: 0.14rem;
 }
 
 .input-meta-row-sm .input-meta-item + .input-meta-item {
-    margin-left: 0.6rem;
+  margin-left: 0.6rem;
 }
 
 .input-meta-row-sm .input-meta-item + .input-meta-item::before {
-    left: -0.34rem;
+  left: -0.34rem;
 }
 
 .input-meta-row-sm .input-meta-label {
-    font-size: 0.63rem;
+  font-size: 0.63rem;
 }
 
 .input-meta-row-sm .input-meta-value {
-    font-size: 0.8rem;
+  font-size: 0.8rem;
 }
 
 /* The hover tooltip follows the theme like a panel, with a hairline border to lift it off
    the page; its text colours are the normal ones. */
 #hover-tooltip {
-    background: var(--panel);
-    color: var(--ink);
-    border: 1px solid var(--line);
+  background: var(--panel);
+  color: var(--ink);
+  border: 1px solid var(--line);
 }
 
 /* Login page only: layered swells along the bottom edge, drawn in the accent. The SVG is a
    luminance mask (white shows, black hides), so both themes use the same file. It is as wide as
    the screen, at least 1000px, so a phone sees the left part. */
 .login-crest {
-    position: fixed;
-    inset: 0;
-    pointer-events: none;
-    background: color-mix(in srgb, var(--accent) 50%, transparent);
-    mask-image: url('login-waves.svg');
-    mask-mode: luminance;
-    mask-repeat: no-repeat;
-    mask-position: left bottom;
-    mask-size: max(100vw, 1000px) auto;
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+  background: color-mix(in srgb, var(--accent) 50%, transparent);
+  mask-image: url("login-waves.svg");
+  mask-mode: luminance;
+  mask-repeat: no-repeat;
+  mask-position: left bottom;
+  mask-size: max(100vw, 1000px) auto;
 }

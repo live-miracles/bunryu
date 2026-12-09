@@ -1,404 +1,431 @@
-import { after, describe, test, beforeEach, afterEach } from 'node:test';
-import type { TestContext } from 'node:test';
-import assert from 'node:assert/strict';
-import { EventEmitter } from 'node:events';
-import { PassThrough } from 'node:stream';
-import childProcess from 'node:child_process';
-import fs from 'node:fs';
-import os from 'node:os';
-import path from 'node:path';
+import { after, describe, test, beforeEach, afterEach } from "node:test";
+import type { TestContext } from "node:test";
+import assert from "node:assert/strict";
+import { EventEmitter } from "node:events";
+import { PassThrough } from "node:stream";
+import childProcess from "node:child_process";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
 
-import type { Db } from '../src/types.ts';
-import type { InputState } from '../src/services/inputState.ts';
-import type { PreviewService } from '../src/services/preview.ts';
-import { freshImport } from './helpers/freshImport.ts';
+import type { Db } from "../src/types.ts";
+import type { InputState } from "../src/services/inputState.ts";
+import type { PreviewService } from "../src/services/preview.ts";
+import { freshImport } from "./helpers/freshImport.ts";
 
-const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), 'bunryu-preview-'));
+const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), "bunryu-preview-"));
 const originalCwd = process.cwd();
 
 after(() => {
-    process.chdir(originalCwd);
-    fs.rmSync(tempDir, { recursive: true, force: true });
+  process.chdir(originalCwd);
+  fs.rmSync(tempDir, { recursive: true, force: true });
 });
 
 class FakeFfmpeg extends EventEmitter {
-    pid: number | undefined;
-    stderr: PassThrough;
-    killSignals: (NodeJS.Signals | number | undefined)[];
-    // A hung ffmpeg: SIGTERM is recorded but the process does not exit.
-    ignoreSigterm = false;
+  pid: number | undefined;
+  stderr: PassThrough;
+  killSignals: (NodeJS.Signals | number | undefined)[];
+  // A hung ffmpeg: SIGTERM is recorded but the process does not exit.
+  ignoreSigterm = false;
 
-    constructor(pid: number | undefined = 4321) {
-        super();
-        this.pid = pid;
-        this.stderr = new PassThrough();
-        this.killSignals = [];
-    }
+  constructor(pid: number | undefined = 4321) {
+    super();
+    this.pid = pid;
+    this.stderr = new PassThrough();
+    this.killSignals = [];
+  }
 
-    kill(signal?: NodeJS.Signals | number) {
-        this.killSignals.push(signal);
-        if (signal === 'SIGTERM' && this.ignoreSigterm) return true;
-        queueMicrotask(() => {
-            this.emit('exit', null, signal);
-            this.emit('close', null, signal);
-        });
-        return true;
-    }
+  kill(signal?: NodeJS.Signals | number) {
+    this.killSignals.push(signal);
+    if (signal === "SIGTERM" && this.ignoreSigterm) return true;
+    queueMicrotask(() => {
+      this.emit("exit", null, signal);
+      this.emit("close", null, signal);
+    });
+    return true;
+  }
 }
 
 function sleep(ms: number) {
-    return new Promise((resolve) => setTimeout(resolve, ms));
+  return new Promise((resolve) => setTimeout(resolve, ms));
 }
 
 interface PipelineRow {
-    id: number;
-    name: string;
-    streamKey: string;
-    streamKeyId: number;
+  id: number;
+  name: string;
+  streamKey: string;
+  streamKeyId: number;
 }
 
 // The preview service only reads pipelines, so the fake database has only getPipeline.
 const dbWith = (getPipeline: (id: number) => PipelineRow | undefined): Db =>
-    ({ getPipeline }) as unknown as Db;
+  ({ getPipeline }) as unknown as Db;
 
 function makeDb() {
-    return dbWith((id) =>
-        id === 1 ? { id: 1, name: 'Live', streamKey: 'stream-key', streamKeyId: 1 } : undefined,
-    );
+  return dbWith((id) =>
+    id === 1
+      ? { id: 1, name: "Live", streamKey: "stream-key", streamKeyId: 1 }
+      : undefined,
+  );
 }
 
 // The preview service reads only the protocol and the pull URL.
 function makeInputState(): InputState {
-    return {
-        getProtocol() {
-            return 'rtmp';
-        },
-        pullUrl(_pipelineId: number, streamKey: string) {
-            return `rtmp://127.0.0.1:1935/live/${streamKey}`;
-        },
-    } as unknown as InputState;
+  return {
+    getProtocol() {
+      return "rtmp";
+    },
+    pullUrl(_pipelineId: number, streamKey: string) {
+      return `rtmp://127.0.0.1:1935/live/${streamKey}`;
+    },
+  } as unknown as InputState;
 }
 
 async function loadPreviewService(
-    t: TestContext,
-    spawnImpl: (command: string, args: string[]) => FakeFfmpeg,
+  t: TestContext,
+  spawnImpl: (command: string, args: string[]) => FakeFfmpeg,
 ) {
-    fs.writeFileSync(
-        path.join(tempDir, 'bunryu.json'),
-        JSON.stringify(
-            {
-                port: 8080,
-                database_path: './db.sqlite',
-                srs_config_path: './srs.conf',
-                ffmpeg_path: 'ffmpeg',
-                ffprobe_path: 'ffprobe',
-            },
-            null,
-            4,
-        ),
-        'utf8',
-    );
+  fs.writeFileSync(
+    path.join(tempDir, "bunryu.json"),
+    JSON.stringify(
+      {
+        port: 8080,
+        database_path: "./db.sqlite",
+        srs_config_path: "./srs.conf",
+        ffmpeg_path: "ffmpeg",
+        ffprobe_path: "ffprobe",
+      },
+      null,
+      4,
+    ),
+    "utf8",
+  );
 
-    t.mock.method(childProcess, 'spawn', spawnImpl as unknown as typeof childProcess.spawn);
-    return (
-        await freshImport<typeof import('../src/services/preview.ts')>(
-            '../src/services/preview.ts',
-            import.meta.url,
-        )
-    ).createPreviewService;
+  t.mock.method(
+    childProcess,
+    "spawn",
+    spawnImpl as unknown as typeof childProcess.spawn,
+  );
+  return (
+    await freshImport<typeof import("../src/services/preview.ts")>(
+      "../src/services/preview.ts",
+      import.meta.url,
+    )
+  ).createPreviewService;
 }
 
 // start() resolves only once the playlist exists with a segment reference, so
 // write it shortly after the (mocked) ffmpeg is spawned.
 async function startWithPlaylist(
-    service: PreviewService,
-    pipelineId: number,
-    audioTrackCount: number,
+  service: PreviewService,
+  pipelineId: number,
+  audioTrackCount: number,
 ) {
-    const startPromise = service.start(pipelineId, audioTrackCount);
-    const playlist =
-        audioTrackCount > 1
-            ? path.join(tempDir, 'hls', String(pipelineId), 'v0.m3u8')
-            : path.join(tempDir, 'hls', String(pipelineId), 'index.m3u8');
-    await sleep(20);
-    fs.writeFileSync(playlist, '#EXTM3U\nseg0.ts\n', 'utf8');
-    return startPromise;
+  const startPromise = service.start(pipelineId, audioTrackCount);
+  const playlist =
+    audioTrackCount > 1
+      ? path.join(tempDir, "hls", String(pipelineId), "v0.m3u8")
+      : path.join(tempDir, "hls", String(pipelineId), "index.m3u8");
+  await sleep(20);
+  fs.writeFileSync(playlist, "#EXTM3U\nseg0.ts\n", "utf8");
+  return startPromise;
 }
 
-describe('preview lifecycle', () => {
-    beforeEach(() => {
-        process.chdir(tempDir);
+describe("preview lifecycle", () => {
+  beforeEach(() => {
+    process.chdir(tempDir);
+  });
+
+  afterEach(async () => {
+    // Drain the async fs.rm cleanup triggered by process-exit handlers so
+    // it cannot delete the HLS dir the next test just created.
+    await sleep(30);
+    process.chdir(originalCwd);
+  });
+
+  test("passes -rw_timeout to the preview ffmpeg input", async (t) => {
+    const proc = new FakeFfmpeg();
+    let spawnArgs = null as string[] | null;
+    const createPreviewService = await loadPreviewService(t, (_cmd, args) => {
+      spawnArgs = args;
+      return proc;
+    });
+    const service = createPreviewService(makeDb(), makeInputState());
+
+    const { hlsUrl } = await startWithPlaylist(service, 1, 1);
+
+    assert.equal(hlsUrl, "/hls/1/index.m3u8");
+    assert.ok(spawnArgs);
+    const rwIdx = spawnArgs.indexOf("-rw_timeout");
+    const inIdx = spawnArgs.indexOf("-i");
+    assert.notEqual(rwIdx, -1, "ffmpeg args should include -rw_timeout");
+    assert.ok(
+      rwIdx < inIdx,
+      "-rw_timeout must precede -i to apply to the input",
+    );
+
+    service.shutdown();
+  });
+
+  // Re-encoding video took ~80% of a core per open preview (1080p input),
+  // which saturates a 2 vCPU server. Video is copied; only audio is encoded.
+  test("copies video and encodes only audio", async (t) => {
+    const proc = new FakeFfmpeg();
+    let spawnArgs = null as string[] | null;
+    const createPreviewService = await loadPreviewService(t, (_cmd, args) => {
+      spawnArgs = args;
+      return proc;
+    });
+    const service = createPreviewService(makeDb(), makeInputState());
+
+    await startWithPlaylist(service, 1, 1);
+
+    assert.ok(spawnArgs);
+    const cv = spawnArgs.indexOf("-c:v");
+    assert.notEqual(cv, -1, "ffmpeg args should set -c:v");
+    assert.equal(spawnArgs[cv + 1], "copy");
+    assert.ok(!spawnArgs.includes("libx264"), "video must not be re-encoded");
+    assert.ok(!spawnArgs.includes("-vf"), "video must not be filtered");
+    const ca = spawnArgs.indexOf("-c:a");
+    assert.equal(spawnArgs[ca + 1], "aac");
+
+    service.shutdown();
+  });
+
+  test("copies video for a multi-track preview too", async (t) => {
+    const proc = new FakeFfmpeg();
+    let spawnArgs = null as string[] | null;
+    const createPreviewService = await loadPreviewService(t, (_cmd, args) => {
+      spawnArgs = args;
+      return proc;
+    });
+    const service = createPreviewService(makeDb(), makeInputState());
+
+    const { hlsUrl } = await startWithPlaylist(service, 1, 2);
+
+    assert.equal(hlsUrl, "/hls/1/master.m3u8");
+    assert.ok(spawnArgs);
+    assert.equal(spawnArgs[spawnArgs.indexOf("-c:v") + 1], "copy");
+    assert.ok(!spawnArgs.includes("libx264"), "video must not be re-encoded");
+    assert.deepEqual(
+      spawnArgs.filter((a) => a.startsWith("0:a:")),
+      ["0:a:0", "0:a:1"],
+    );
+
+    service.shutdown();
+  });
+
+  // TTL values must exceed start()'s playlist-poll cadence (200ms) so the
+  // preview is fully started before the reaper is allowed to consider it.
+  test("reaps a preview that receives no keepalive within the TTL", async (t) => {
+    const proc = new FakeFfmpeg();
+    const createPreviewService = await loadPreviewService(t, () => proc);
+    const service = createPreviewService(makeDb(), makeInputState(), {
+      ttlMs: 400,
+      reapIntervalMs: 50,
     });
 
-    afterEach(async () => {
-        // Drain the async fs.rm cleanup triggered by process-exit handlers so
-        // it cannot delete the HLS dir the next test just created.
-        await sleep(30);
-        process.chdir(originalCwd);
+    await startWithPlaylist(service, 1, 1);
+    assert.equal(service.keepalive(1), true);
+
+    await sleep(700);
+
+    assert.deepEqual(proc.killSignals, ["SIGTERM"]);
+    assert.equal(service.keepalive(1), false);
+
+    service.shutdown();
+  });
+
+  test("a stopped preview whose ffmpeg ignores SIGTERM is SIGKILLed after the delay", async (t) => {
+    const proc = new FakeFfmpeg();
+    proc.ignoreSigterm = true;
+    const createPreviewService = await loadPreviewService(t, () => proc);
+    const service = createPreviewService(makeDb(), makeInputState(), {
+      killDelayMs: 100,
     });
 
-    test('passes -rw_timeout to the preview ffmpeg input', async (t) => {
-        const proc = new FakeFfmpeg();
-        let spawnArgs = null as string[] | null;
-        const createPreviewService = await loadPreviewService(t, (_cmd, args) => {
-            spawnArgs = args;
-            return proc;
-        });
-        const service = createPreviewService(makeDb(), makeInputState());
+    await startWithPlaylist(service, 1, 1);
+    service.stop(1);
+    assert.deepEqual(proc.killSignals, ["SIGTERM"]);
 
-        const { hlsUrl } = await startWithPlaylist(service, 1, 1);
+    await sleep(200);
+    assert.deepEqual(proc.killSignals, ["SIGTERM", "SIGKILL"]);
 
-        assert.equal(hlsUrl, '/hls/1/index.m3u8');
-        assert.ok(spawnArgs);
-        const rwIdx = spawnArgs.indexOf('-rw_timeout');
-        const inIdx = spawnArgs.indexOf('-i');
-        assert.notEqual(rwIdx, -1, 'ffmpeg args should include -rw_timeout');
-        assert.ok(rwIdx < inIdx, '-rw_timeout must precede -i to apply to the input');
+    service.shutdown();
+  });
 
-        service.shutdown();
+  test("keepalives keep a preview running past the TTL", async (t) => {
+    const proc = new FakeFfmpeg();
+    const createPreviewService = await loadPreviewService(t, () => proc);
+    const service = createPreviewService(makeDb(), makeInputState(), {
+      ttlMs: 400,
+      reapIntervalMs: 50,
     });
 
-    // Re-encoding video took ~80% of a core per open preview (1080p input),
-    // which saturates a 2 vCPU server. Video is copied; only audio is encoded.
-    test('copies video and encodes only audio', async (t) => {
-        const proc = new FakeFfmpeg();
-        let spawnArgs = null as string[] | null;
-        const createPreviewService = await loadPreviewService(t, (_cmd, args) => {
-            spawnArgs = args;
-            return proc;
-        });
-        const service = createPreviewService(makeDb(), makeInputState());
-
-        await startWithPlaylist(service, 1, 1);
-
-        assert.ok(spawnArgs);
-        const cv = spawnArgs.indexOf('-c:v');
-        assert.notEqual(cv, -1, 'ffmpeg args should set -c:v');
-        assert.equal(spawnArgs[cv + 1], 'copy');
-        assert.ok(!spawnArgs.includes('libx264'), 'video must not be re-encoded');
-        assert.ok(!spawnArgs.includes('-vf'), 'video must not be filtered');
-        const ca = spawnArgs.indexOf('-c:a');
-        assert.equal(spawnArgs[ca + 1], 'aac');
-
-        service.shutdown();
-    });
-
-    test('copies video for a multi-track preview too', async (t) => {
-        const proc = new FakeFfmpeg();
-        let spawnArgs = null as string[] | null;
-        const createPreviewService = await loadPreviewService(t, (_cmd, args) => {
-            spawnArgs = args;
-            return proc;
-        });
-        const service = createPreviewService(makeDb(), makeInputState());
-
-        const { hlsUrl } = await startWithPlaylist(service, 1, 2);
-
-        assert.equal(hlsUrl, '/hls/1/master.m3u8');
-        assert.ok(spawnArgs);
-        assert.equal(spawnArgs[spawnArgs.indexOf('-c:v') + 1], 'copy');
-        assert.ok(!spawnArgs.includes('libx264'), 'video must not be re-encoded');
-        assert.deepEqual(
-            spawnArgs.filter((a) => a.startsWith('0:a:')),
-            ['0:a:0', '0:a:1'],
-        );
-
-        service.shutdown();
-    });
-
-    // TTL values must exceed start()'s playlist-poll cadence (200ms) so the
-    // preview is fully started before the reaper is allowed to consider it.
-    test('reaps a preview that receives no keepalive within the TTL', async (t) => {
-        const proc = new FakeFfmpeg();
-        const createPreviewService = await loadPreviewService(t, () => proc);
-        const service = createPreviewService(makeDb(), makeInputState(), {
-            ttlMs: 400,
-            reapIntervalMs: 50,
-        });
-
-        await startWithPlaylist(service, 1, 1);
-        assert.equal(service.keepalive(1), true);
-
-        await sleep(700);
-
-        assert.deepEqual(proc.killSignals, ['SIGTERM']);
-        assert.equal(service.keepalive(1), false);
-
-        service.shutdown();
-    });
-
-    test('a stopped preview whose ffmpeg ignores SIGTERM is SIGKILLed after the delay', async (t) => {
-        const proc = new FakeFfmpeg();
-        proc.ignoreSigterm = true;
-        const createPreviewService = await loadPreviewService(t, () => proc);
-        const service = createPreviewService(makeDb(), makeInputState(), { killDelayMs: 100 });
-
-        await startWithPlaylist(service, 1, 1);
-        service.stop(1);
-        assert.deepEqual(proc.killSignals, ['SIGTERM']);
-
-        await sleep(200);
-        assert.deepEqual(proc.killSignals, ['SIGTERM', 'SIGKILL']);
-
-        service.shutdown();
-    });
-
-    test('keepalives keep a preview running past the TTL', async (t) => {
-        const proc = new FakeFfmpeg();
-        const createPreviewService = await loadPreviewService(t, () => proc);
-        const service = createPreviewService(makeDb(), makeInputState(), {
-            ttlMs: 400,
-            reapIntervalMs: 50,
-        });
-
-        await startWithPlaylist(service, 1, 1);
-        for (let i = 0; i < 8; i++) {
-            await sleep(100);
-            assert.equal(service.keepalive(1), true);
-        }
-
-        assert.deepEqual(proc.killSignals, []);
-
-        service.shutdown();
-    });
-
-    test('second start returns the running preview URL, not a recomputed one', async (t) => {
-        const proc = new FakeFfmpeg();
-        let spawnCount = 0;
-        const createPreviewService = await loadPreviewService(t, () => {
-            spawnCount++;
-            return proc;
-        });
-        const service = createPreviewService(makeDb(), makeInputState());
-
-        const first = await startWithPlaylist(service, 1, 1);
-        assert.equal(first.hlsUrl, '/hls/1/index.m3u8');
-
-        // A second client asks for a multi-track preview while the single-track
-        // one is still running: it must get the playlist the running ffmpeg
-        // actually writes, and no second process may be spawned.
-        const second = await service.start(1, 3);
-        assert.equal(second.hlsUrl, '/hls/1/index.m3u8');
-        assert.equal(spawnCount, 1);
-
-        service.shutdown();
-    });
-
-    test('start() rejects for a pipeline that does not exist and never spawns', async (t) => {
-        let spawnCount = 0;
-        const createPreviewService = await loadPreviewService(t, () => {
-            spawnCount++;
-            return new FakeFfmpeg();
-        });
-        const service = createPreviewService(makeDb(), makeInputState());
-
-        await assert.rejects(() => service.start(9999), /Pipeline not found/);
-        assert.equal(spawnCount, 0);
-
-        service.shutdown();
-    });
-
-    test('shutdown SIGKILLs an active preview process and clears its state', async (t) => {
-        const proc = new FakeFfmpeg();
-        const createPreviewService = await loadPreviewService(t, () => proc);
-        const service = createPreviewService(makeDb(), makeInputState());
-
-        await startWithPlaylist(service, 1, 1);
-        service.shutdown();
-
-        assert.deepEqual(proc.killSignals, ['SIGKILL']);
-        // A subsequent start on the same pipeline must not think one is
-        // still running (shutdown cleared the in-memory preview map).
-        assert.equal(service.keepalive(1), false);
-    });
-
-    test('an ffmpeg crash (not a deliberate stop) still removes it from the running map and cleans up its HLS dir', async (t) => {
-        const proc = new FakeFfmpeg();
-        const createPreviewService = await loadPreviewService(t, () => proc);
-        const service = createPreviewService(makeDb(), makeInputState());
-
-        await startWithPlaylist(service, 1, 1);
-        const outDir = path.join(tempDir, 'hls', '1');
-        assert.ok(fs.existsSync(outDir));
-
-        // Simulate ffmpeg dying on its own (nonzero exit, no signal) rather
-        // than being killed via stop()/shutdown().
-        proc.emit('exit', 1, null);
-        proc.emit('close', 1, null);
-        await sleep(30);
-
-        assert.equal(service.keepalive(1), false);
-        assert.equal(fs.existsSync(outDir), false, 'the crashed preview HLS dir should be swept');
-
-        service.shutdown();
-    });
-
-    test('starting a second pipeline after one crashes does not disturb the first outDir cleanup', async (t) => {
-        const procs: FakeFfmpeg[] = [];
-        const createPreviewService = await loadPreviewService(t, () => {
-            const p = new FakeFfmpeg(9000 + procs.length);
-            procs.push(p);
-            return p;
-        });
-        const db = dbWith((id) => {
-            if (id === 1) return { id: 1, name: 'A', streamKey: 'key1', streamKeyId: 1 };
-            if (id === 2) return { id: 2, name: 'B', streamKey: 'key2', streamKeyId: 2 };
-            return undefined;
-        });
-        const service = createPreviewService(db, makeInputState());
-
-        await startWithPlaylist(service, 1, 1);
-        await startWithPlaylist(service, 2, 1);
-        assert.equal(procs.length, 2);
-
-        procs[0].emit('exit', 1, null);
-        procs[0].emit('close', 1, null);
-        await sleep(30);
-
-        assert.equal(service.keepalive(1), false);
-        assert.equal(service.keepalive(2), true);
-        assert.equal(fs.existsSync(path.join(tempDir, 'hls', '2')), true);
-
-        service.shutdown();
-    });
-});
-
-describe('preview spawn failure', () => {
-    beforeEach(() => {
-        process.chdir(tempDir);
-    });
-
-    afterEach(async () => {
-        await sleep(30);
-        process.chdir(originalCwd);
-    });
-
-    // A failed spawn (ENOENT, EAGAIN) emits 'error' and 'close' but never 'exit'.
-    function failingSpawn(spawned: FakeFfmpeg[]) {
-        return () => {
-            const proc = new FakeFfmpeg();
-            proc.pid = undefined;
-            spawned.push(proc);
-            queueMicrotask(() => {
-                proc.emit('error', new Error('spawn ffmpeg EAGAIN'));
-                proc.emit('close', -11, null);
-            });
-            return proc;
-        };
+    await startWithPlaylist(service, 1, 1);
+    for (let i = 0; i < 8; i++) {
+      await sleep(100);
+      assert.equal(service.keepalive(1), true);
     }
 
-    test('a failed spawn rejects start promptly and leaves no stuck preview', async (t) => {
-        const spawned: FakeFfmpeg[] = [];
-        const createPreviewService = await loadPreviewService(t, failingSpawn(spawned));
-        const service = createPreviewService(makeDb(), makeInputState());
+    assert.deepEqual(proc.killSignals, []);
 
-        const startedAt = Date.now();
-        await assert.rejects(service.start(1, 1), /EAGAIN/);
-        assert.ok(Date.now() - startedAt < 2000, 'must not wait for the playlist timeout');
-        assert.equal(service.keepalive(1), false, 'no preview entry may be left behind');
+    service.shutdown();
+  });
 
-        await assert.rejects(service.start(1, 1), /EAGAIN/);
-        assert.equal(spawned.length, 2, 'a retry must spawn again');
-        service.shutdown();
+  test("second start returns the running preview URL, not a recomputed one", async (t) => {
+    const proc = new FakeFfmpeg();
+    let spawnCount = 0;
+    const createPreviewService = await loadPreviewService(t, () => {
+      spawnCount++;
+      return proc;
     });
+    const service = createPreviewService(makeDb(), makeInputState());
+
+    const first = await startWithPlaylist(service, 1, 1);
+    assert.equal(first.hlsUrl, "/hls/1/index.m3u8");
+
+    // A second client asks for a multi-track preview while the single-track
+    // one is still running: it must get the playlist the running ffmpeg
+    // actually writes, and no second process may be spawned.
+    const second = await service.start(1, 3);
+    assert.equal(second.hlsUrl, "/hls/1/index.m3u8");
+    assert.equal(spawnCount, 1);
+
+    service.shutdown();
+  });
+
+  test("start() rejects for a pipeline that does not exist and never spawns", async (t) => {
+    let spawnCount = 0;
+    const createPreviewService = await loadPreviewService(t, () => {
+      spawnCount++;
+      return new FakeFfmpeg();
+    });
+    const service = createPreviewService(makeDb(), makeInputState());
+
+    await assert.rejects(() => service.start(9999), /Pipeline not found/);
+    assert.equal(spawnCount, 0);
+
+    service.shutdown();
+  });
+
+  test("shutdown SIGKILLs an active preview process and clears its state", async (t) => {
+    const proc = new FakeFfmpeg();
+    const createPreviewService = await loadPreviewService(t, () => proc);
+    const service = createPreviewService(makeDb(), makeInputState());
+
+    await startWithPlaylist(service, 1, 1);
+    service.shutdown();
+
+    assert.deepEqual(proc.killSignals, ["SIGKILL"]);
+    // A subsequent start on the same pipeline must not think one is
+    // still running (shutdown cleared the in-memory preview map).
+    assert.equal(service.keepalive(1), false);
+  });
+
+  test("an ffmpeg crash (not a deliberate stop) still removes it from the running map and cleans up its HLS dir", async (t) => {
+    const proc = new FakeFfmpeg();
+    const createPreviewService = await loadPreviewService(t, () => proc);
+    const service = createPreviewService(makeDb(), makeInputState());
+
+    await startWithPlaylist(service, 1, 1);
+    const outDir = path.join(tempDir, "hls", "1");
+    assert.ok(fs.existsSync(outDir));
+
+    // Simulate ffmpeg dying on its own (nonzero exit, no signal) rather
+    // than being killed via stop()/shutdown().
+    proc.emit("exit", 1, null);
+    proc.emit("close", 1, null);
+    await sleep(30);
+
+    assert.equal(service.keepalive(1), false);
+    assert.equal(
+      fs.existsSync(outDir),
+      false,
+      "the crashed preview HLS dir should be swept",
+    );
+
+    service.shutdown();
+  });
+
+  test("starting a second pipeline after one crashes does not disturb the first outDir cleanup", async (t) => {
+    const procs: FakeFfmpeg[] = [];
+    const createPreviewService = await loadPreviewService(t, () => {
+      const p = new FakeFfmpeg(9000 + procs.length);
+      procs.push(p);
+      return p;
+    });
+    const db = dbWith((id) => {
+      if (id === 1)
+        return { id: 1, name: "A", streamKey: "key1", streamKeyId: 1 };
+      if (id === 2)
+        return { id: 2, name: "B", streamKey: "key2", streamKeyId: 2 };
+      return undefined;
+    });
+    const service = createPreviewService(db, makeInputState());
+
+    await startWithPlaylist(service, 1, 1);
+    await startWithPlaylist(service, 2, 1);
+    assert.equal(procs.length, 2);
+
+    procs[0].emit("exit", 1, null);
+    procs[0].emit("close", 1, null);
+    await sleep(30);
+
+    assert.equal(service.keepalive(1), false);
+    assert.equal(service.keepalive(2), true);
+    assert.equal(fs.existsSync(path.join(tempDir, "hls", "2")), true);
+
+    service.shutdown();
+  });
+});
+
+describe("preview spawn failure", () => {
+  beforeEach(() => {
+    process.chdir(tempDir);
+  });
+
+  afterEach(async () => {
+    await sleep(30);
+    process.chdir(originalCwd);
+  });
+
+  // A failed spawn (ENOENT, EAGAIN) emits 'error' and 'close' but never 'exit'.
+  function failingSpawn(spawned: FakeFfmpeg[]) {
+    return () => {
+      const proc = new FakeFfmpeg();
+      proc.pid = undefined;
+      spawned.push(proc);
+      queueMicrotask(() => {
+        proc.emit("error", new Error("spawn ffmpeg EAGAIN"));
+        proc.emit("close", -11, null);
+      });
+      return proc;
+    };
+  }
+
+  test("a failed spawn rejects start promptly and leaves no stuck preview", async (t) => {
+    const spawned: FakeFfmpeg[] = [];
+    const createPreviewService = await loadPreviewService(
+      t,
+      failingSpawn(spawned),
+    );
+    const service = createPreviewService(makeDb(), makeInputState());
+
+    const startedAt = Date.now();
+    await assert.rejects(service.start(1, 1), /EAGAIN/);
+    assert.ok(
+      Date.now() - startedAt < 2000,
+      "must not wait for the playlist timeout",
+    );
+    assert.equal(
+      service.keepalive(1),
+      false,
+      "no preview entry may be left behind",
+    );
+
+    await assert.rejects(service.start(1, 1), /EAGAIN/);
+    assert.equal(spawned.length, 2, "a retry must spawn again");
+    service.shutdown();
+  });
 });

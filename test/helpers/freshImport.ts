@@ -1,4 +1,4 @@
-import { registerHooks } from 'node:module';
+import { registerHooks } from "node:module";
 
 // Loads a module again, together with every relative module it imports, so module-level state
 // (config read at load, caches) is built from the environment the test has just set up. ESM has
@@ -9,27 +9,30 @@ let counter = 0;
 let hooked = false;
 
 function hookOnce(): void {
-    if (hooked) return;
-    hooked = true;
-    registerHooks({
-        resolve(specifier, context, nextResolve) {
-            const resolved = nextResolve(specifier, context);
-            const tag = context.parentURL ? new URL(context.parentURL).search : '';
-            if (
-                tag.startsWith('?fresh=') &&
-                resolved.url.startsWith('file:') &&
-                !resolved.url.includes('/node_modules/')
-            ) {
-                return { ...resolved, url: resolved.url + tag };
-            }
-            return resolved;
-        },
-    });
+  if (hooked) return;
+  hooked = true;
+  registerHooks({
+    resolve(specifier, context, nextResolve) {
+      const resolved = nextResolve(specifier, context);
+      const tag = context.parentURL ? new URL(context.parentURL).search : "";
+      if (
+        tag.startsWith("?fresh=") &&
+        resolved.url.startsWith("file:") &&
+        !resolved.url.includes("/node_modules/")
+      ) {
+        return { ...resolved, url: resolved.url + tag };
+      }
+      return resolved;
+    },
+  });
 }
 
-export async function freshImport<T>(specifier: string, importerUrl: string): Promise<T> {
-    hookOnce();
-    const url = new URL(specifier, importerUrl);
-    url.search = `?fresh=${++counter}`;
-    return (await import(url.href)) as T;
+export async function freshImport<T>(
+  specifier: string,
+  importerUrl: string,
+): Promise<T> {
+  hookOnce();
+  const url = new URL(specifier, importerUrl);
+  url.search = `?fresh=${++counter}`;
+  return (await import(url.href)) as T;
 }

@@ -1735,26 +1735,28 @@ reaches production that a rule would have caught.
 
 **Decision:** `npm run format` runs Biome on TypeScript, JavaScript, JSON, CSS, HTML and
 YAML, with its `useTailwindSortedClasses` rule for the order of Tailwind classes, and
-shfmt on the shell scripts (`scripts/format-sh.ts`, `-i 4 -sr`). It replaced Prettier and
+shfmt on the shell scripts (`scripts/format-sh.ts`, `-i 2 -sr`). It replaced Prettier and
 its shell and Tailwind plugins in December 2026. ESLint stays the linter.
 
 **Why:**
 - **Speed.** A full check takes 0.13 s with Biome against 7.7 s with Prettier, so the
   pre-commit hook and `format:check` cost nothing.
-- **The same formatter as the org's other repositories** (Live Gallery uses Biome).
+- **The same style as Live Gallery and Sandcastle.** Their `biome.json` is Biome's
+  defaults written out: 2-space indent, 80 columns, double quotes. Bunryu had kept its
+  Prettier style (4 spaces, 100 columns, single quotes); it moved to theirs in one
+  reformat commit (listed in `.git-blame-ignore-revs`), and shell scripts follow at 2
+  spaces.
 - **shfmt was already the shell formatter.** `prettier-plugin-sh` runs shfmt's parser
   (mvdan/sh) compiled to WebAssembly by `sh-syntax`; the script calls that package
   directly. Pinned by npm, every machine and CI formats with the same version without a
   Go install; two shfmt versions format some constructs differently.
-- **Little churn.** With settings matching the Prettier config the switch changed 4
-  files by a few lines.
 
 **Not adopted:** Biome's linter beyond the Tailwind rule, and oxlint in place of ESLint.
 The type-aware rules above (unhandled promises, exhaustive `switch`) are what matter here.
 
 **Trade-offs:** the Dockerfile is no longer formatted (Biome has no Dockerfile support).
 `useTailwindSortedClasses` is a nursery rule and may change between Biome versions,
-which are pinned for that reason. Markdown and `.yml` stay unformatted, as before.
+which are pinned for that reason. Markdown stays unformatted.
 
 **Revisit when:** Biome formats shell scripts itself, or the Tailwind rule leaves the
 nursery with a different order.

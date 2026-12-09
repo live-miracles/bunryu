@@ -12,41 +12,45 @@
 export const RELAY_PEER_WAIT_MS = 15_000;
 
 export interface PublisherLogState {
-    /** SRS client id of the publisher this state belongs to. */
-    cid: string;
-    firstSeenMs: number;
-    done: boolean;
+  /** SRS client id of the publisher this state belongs to. */
+  cid: string;
+  firstSeenMs: number;
+  done: boolean;
 }
 
 export interface RelayInputView {
-    active: boolean;
-    bonded: boolean;
-    peer: { ip: string; port: number } | null;
+  active: boolean;
+  bonded: boolean;
+  peer: { ip: string; port: number } | null;
 }
 
 export interface PublisherSource {
-    /** What to log, or null when there is nothing to say. */
-    line: string | null;
-    /** True while the relay may still report the peer; ask again on the next poll. */
-    wait: boolean;
+  /** What to log, or null when there is nothing to say. */
+  line: string | null;
+  /** True while the relay may still report the peer; ask again on the next poll. */
+  wait: boolean;
 }
 
 export function describePublisherSource(params: {
-    protocol: 'rtmp' | 'srt';
-    ip: string | null;
-    loopback: boolean;
-    relay: RelayInputView;
-    waitedMs: number;
+  protocol: "rtmp" | "srt";
+  ip: string | null;
+  loopback: boolean;
+  relay: RelayInputView;
+  waitedMs: number;
 }): PublisherSource {
-    const { protocol, ip, loopback, relay, waitedMs } = params;
-    if (!ip) return { line: null, wait: false };
-    if (protocol === 'rtmp' || !loopback) return { line: `${protocol} from ${ip}`, wait: false };
-    if (relay.active && relay.bonded) return { line: null, wait: false };
-    if (relay.active && relay.peer) {
-        return { line: `srt via relay from ${relay.peer.ip}:${relay.peer.port}`, wait: false };
-    }
-    if (waitedMs < RELAY_PEER_WAIT_MS) return { line: null, wait: true };
-    return { line: `srt from ${ip}`, wait: false };
+  const { protocol, ip, loopback, relay, waitedMs } = params;
+  if (!ip) return { line: null, wait: false };
+  if (protocol === "rtmp" || !loopback)
+    return { line: `${protocol} from ${ip}`, wait: false };
+  if (relay.active && relay.bonded) return { line: null, wait: false };
+  if (relay.active && relay.peer) {
+    return {
+      line: `srt via relay from ${relay.peer.ip}:${relay.peer.port}`,
+      wait: false,
+    };
+  }
+  if (waitedMs < RELAY_PEER_WAIT_MS) return { line: null, wait: true };
+  return { line: `srt from ${ip}`, wait: false };
 }
 
 /**
@@ -54,15 +58,16 @@ export function describePublisherSource(params: {
  * line to log (once per SRS client id). `cid` is null when nothing is publishing.
  */
 export function nextPublisherLog(
-    state: PublisherLogState | undefined,
-    cid: string | null,
-    now: number,
-    source: (waitedMs: number) => PublisherSource,
+  state: PublisherLogState | undefined,
+  cid: string | null,
+  now: number,
+  source: (waitedMs: number) => PublisherSource,
 ): { state: PublisherLogState | undefined; line: string | null } {
-    if (!cid) return { state: undefined, line: null };
-    const current = state?.cid === cid ? state : { cid, firstSeenMs: now, done: false };
-    if (current.done) return { state: current, line: null };
-    const found = source(now - current.firstSeenMs);
-    if (found.wait) return { state: current, line: null };
-    return { state: { ...current, done: true }, line: found.line };
+  if (!cid) return { state: undefined, line: null };
+  const current =
+    state?.cid === cid ? state : { cid, firstSeenMs: now, done: false };
+  if (current.done) return { state: current, line: null };
+  const found = source(now - current.firstSeenMs);
+  if (found.wait) return { state: current, line: null };
+  return { state: { ...current, done: true }, line: found.line };
 }

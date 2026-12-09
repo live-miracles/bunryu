@@ -10,7 +10,7 @@ on:
     branches:
       - master
     tags:
-      - 'v*'
+      - "v*"
   pull_request:
 
 permissions:
@@ -68,5 +68,5 @@ jobs:
           username: ${{ secrets.DOCKERHUB_USERNAME }}
           password: ${{ secrets.DOCKERHUB_TOKEN }}
           repository: ${{ env.DOCKERHUB_IMAGE }}
-          short-description: 'Self-hosted RTMP/SRT restreaming server: one live stream, many destinations'
+          short-description: "Self-hosted RTMP/SRT restreaming server: one live stream, many destinations"
           readme-filepath: docker/README.dockerhub.md

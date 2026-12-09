@@ -10,16 +10,16 @@ export type PendingOutputs = Set<string>;
 // `onEnd` draws the list again once the output is no longer pending. An error from
 // `operation` is not swallowed: it is rethrown after the output is released.
 export async function whilePending(
-    pending: PendingOutputs,
-    outputId: string,
-    operation: () => Promise<unknown>,
-    onEnd: () => void,
+  pending: PendingOutputs,
+  outputId: string,
+  operation: () => Promise<unknown>,
+  onEnd: () => void,
 ): Promise<void> {
-    pending.add(outputId);
-    try {
-        await operation();
-    } finally {
-        pending.delete(outputId);
-        onEnd();
-    }
+  pending.add(outputId);
+  try {
+    await operation();
+  } finally {
+    pending.delete(outputId);
+    onEnd();
+  }
 }

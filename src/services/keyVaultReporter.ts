@@ -1,19 +1,19 @@
-import type { KeyVaultConfig } from '../utils/keyVaultConfig.ts';
+import type { KeyVaultConfig } from "../utils/keyVaultConfig.ts";
 import {
-    BUILD_FAILURE_PROBLEM,
-    describeReportFailure,
-    type KeyVaultStatus,
-} from '../utils/keyVaultStatus.ts';
-import type { DiagnosticsLogger } from '../utils/diagnostics.ts';
-import type { HealthSnapshot } from './health.ts';
-import type { Db } from '../types.ts';
+  BUILD_FAILURE_PROBLEM,
+  describeReportFailure,
+  type KeyVaultStatus,
+} from "../utils/keyVaultStatus.ts";
+import type { DiagnosticsLogger } from "../utils/diagnostics.ts";
+import type { HealthSnapshot } from "./health.ts";
+import type { Db } from "../types.ts";
 import {
-    buildPayload,
-    createSinceTracker,
-    hashDestination,
-    payloadSignature,
-    type KeyVaultPayload,
-} from '../utils/keyVaultPayload.ts';
+  buildPayload,
+  createSinceTracker,
+  hashDestination,
+  payloadSignature,
+  type KeyVaultPayload,
+} from "../utils/keyVaultPayload.ts";
 
 // Pushes the status of every configured output to Key Vault: one report a minute,
 // and one at once when a status changes (at most one per 10 s). The reporter is a
@@ -24,47 +24,47 @@ import {
 // the server runs, so nothing here needs a restart and nothing can stop the server starting.
 
 export interface KeyVaultReporterOptions {
-    // A report is sent at least this often, so Key Vault can tell bunryu is alive.
-    heartbeatMs: number;
-    // After a send, a status change waits until this much time has passed.
-    minChangeIntervalMs: number;
-    // One request; a report that takes longer is given up.
-    timeoutMs: number;
+  // A report is sent at least this often, so Key Vault can tell bunryu is alive.
+  heartbeatMs: number;
+  // After a send, a status change waits until this much time has passed.
+  minChangeIntervalMs: number;
+  // One request; a report that takes longer is given up.
+  timeoutMs: number;
 }
 
 export const DEFAULT_REPORTER_OPTIONS: KeyVaultReporterOptions = {
-    heartbeatMs: 60_000,
-    minChangeIntervalMs: 10_000,
-    timeoutMs: 10_000,
+  heartbeatMs: 60_000,
+  minChangeIntervalMs: 10_000,
+  timeoutMs: 10_000,
 };
 
 export interface KeyVaultReporterDeps {
-    // The saved settings; null means off. It may throw when the stored value cannot be
-    // used: that is logged and the reporter stays off. Read at start() and reconfigure().
-    getConfig: () => KeyVaultConfig | null;
-    // The name this server reports under: the server name from Settings, read for every
-    // report so that a rename needs no new settings.
-    getInstance: () => string;
-    db: Pick<Db, 'listPipelines' | 'listOutputs' | 'getOutputErrorHistory'>;
-    health: {
-        onSnapshot(listener: (snapshot: HealthSnapshot) => void): void;
-        getSnapshot(): HealthSnapshot;
-    };
-    diagnostics?: DiagnosticsLogger;
-    options?: Partial<KeyVaultReporterOptions>;
-    // For tests.
-    fetchFn?: typeof fetch;
-    now?: () => number;
+  // The saved settings; null means off. It may throw when the stored value cannot be
+  // used: that is logged and the reporter stays off. Read at start() and reconfigure().
+  getConfig: () => KeyVaultConfig | null;
+  // The name this server reports under: the server name from Settings, read for every
+  // report so that a rename needs no new settings.
+  getInstance: () => string;
+  db: Pick<Db, "listPipelines" | "listOutputs" | "getOutputErrorHistory">;
+  health: {
+    onSnapshot(listener: (snapshot: HealthSnapshot) => void): void;
+    getSnapshot(): HealthSnapshot;
+  };
+  diagnostics?: DiagnosticsLogger;
+  options?: Partial<KeyVaultReporterOptions>;
+  // For tests.
+  fetchFn?: typeof fetch;
+  now?: () => number;
 }
 
-type SendReason = 'heartbeat' | 'change';
+type SendReason = "heartbeat" | "change";
 
 class ReportError extends Error {
-    readonly status: number | null;
-    constructor(message: string, status: number | null) {
-        super(message);
-        this.status = status;
-    }
+  readonly status: number | null;
+  constructor(message: string, status: number | null) {
+    super(message);
+    this.status = status;
+  }
 }
 
 const MAX_HASH_CACHE = 5000;
@@ -72,415 +72,433 @@ const MAX_HASH_CACHE = 5000;
 const MAX_ANSWER_BYTES = 4096;
 
 function errorText(err: unknown): string {
-    if (err instanceof Error) {
-        const cause = err.cause instanceof Error ? ` (${err.cause.message})` : '';
-        return `${err.message}${cause}`;
-    }
-    return String(err);
+  if (err instanceof Error) {
+    const cause = err.cause instanceof Error ? ` (${err.cause.message})` : "";
+    return `${err.message}${cause}`;
+  }
+  return String(err);
 }
 
 export function createKeyVaultReporter(deps: KeyVaultReporterDeps) {
-    const { db, health, diagnostics } = deps;
-    const options = { ...DEFAULT_REPORTER_OPTIONS, ...deps.options };
-    const fetchFn = deps.fetchFn ?? fetch;
-    const now = deps.now ?? Date.now;
+  const { db, health, diagnostics } = deps;
+  const options = { ...DEFAULT_REPORTER_OPTIONS, ...deps.options };
+  const fetchFn = deps.fetchFn ?? fetch;
+  const now = deps.now ?? Date.now;
 
-    const since = createSinceTracker();
-    const hashCache = new Map<string, string>();
-    const shutdownController = new AbortController();
-    // Ends the report on its way when the settings change, so the old token and URL are
-    // not used again and the new settings are reported at once.
-    let settingsAbort = new AbortController();
+  const since = createSinceTracker();
+  const hashCache = new Map<string, string>();
+  const shutdownController = new AbortController();
+  // Ends the report on its way when the settings change, so the old token and URL are
+  // not used again and the new settings are reported at once.
+  let settingsAbort = new AbortController();
 
-    let started = false;
-    let stopped = false;
-    let snapshotSeen = false;
-    let inFlight = false;
-    let resendRequested = false;
-    let lastAttemptAtMs: number | null = null;
-    let lastSignature: string | null = null;
-    let heartbeatTimer: NodeJS.Timeout | null = null;
-    let changeTimer: NodeJS.Timeout | null = null;
-    // A failure episode starts with the first failed report and ends with the next
-    // good one; it is logged once at each end, however many reports fail in between.
-    let episode: { sinceMs: number; failedReports: number } | null = null;
-    // A failure to build the report (a database error) has its own episode.
-    let buildFailing = false;
-    // What Settings shows (status()): when Key Vault last accepted a report, and the problem
-    // since the first report that did not go through.
-    let lastReportAtMs: number | null = null;
-    let problem: { text: string; sinceMs: number } | null = null;
-    let skipped: number | null = null;
+  let started = false;
+  let stopped = false;
+  let snapshotSeen = false;
+  let inFlight = false;
+  let resendRequested = false;
+  let lastAttemptAtMs: number | null = null;
+  let lastSignature: string | null = null;
+  let heartbeatTimer: NodeJS.Timeout | null = null;
+  let changeTimer: NodeJS.Timeout | null = null;
+  // A failure episode starts with the first failed report and ends with the next
+  // good one; it is logged once at each end, however many reports fail in between.
+  let episode: { sinceMs: number; failedReports: number } | null = null;
+  // A failure to build the report (a database error) has its own episode.
+  let buildFailing = false;
+  // What Settings shows (status()): when Key Vault last accepted a report, and the problem
+  // since the first report that did not go through.
+  let lastReportAtMs: number | null = null;
+  let problem: { text: string; sinceMs: number } | null = null;
+  let skipped: number | null = null;
 
-    let config: KeyVaultConfig | null = null;
-    // The endpoint without its query: where the reports go, for the log.
-    let endpoint = '';
+  let config: KeyVaultConfig | null = null;
+  // The endpoint without its query: where the reports go, for the log.
+  let endpoint = "";
 
-    function endpointOf(c: KeyVaultConfig | null): string {
-        if (!c) return '';
-        const target = new URL(c.url);
-        return `${target.origin}${target.pathname}`;
+  function endpointOf(c: KeyVaultConfig | null): string {
+    if (!c) return "";
+    const target = new URL(c.url);
+    return `${target.origin}${target.pathname}`;
+  }
+
+  function settingsKey(c: KeyVaultConfig | null): string {
+    return c ? JSON.stringify(c) : "";
+  }
+
+  // Reads the saved settings. A stored value that cannot be used turns the reporter off
+  // and says so, once per read.
+  function loadConfig(): void {
+    try {
+      config = deps.getConfig();
+    } catch (err) {
+      config = null;
+      const error = errorText(err);
+      console.error(
+        `[key-vault] saved settings are not usable, reporting is off: ${error}`,
+      );
+      diagnostics?.event("key-vault-settings-invalid", { error });
     }
+    endpoint = endpointOf(config);
+  }
 
-    function settingsKey(c: KeyVaultConfig | null): string {
-        return c ? JSON.stringify(c) : '';
+  // For logs and diagnostics only: a failing read of the name must not break the
+  // failure path that is reporting something else. (build() reads it unguarded; its
+  // failure is reported as a build failure.)
+  function instanceForLog(): string {
+    try {
+      return deps.getInstance();
+    } catch {
+      return "(unknown)";
     }
+  }
 
-    // Reads the saved settings. A stored value that cannot be used turns the reporter off
-    // and says so, once per read.
-    function loadConfig(): void {
-        try {
-            config = deps.getConfig();
-        } catch (err) {
-            config = null;
-            const error = errorText(err);
-            console.error(`[key-vault] saved settings are not usable, reporting is off: ${error}`);
-            diagnostics?.event('key-vault-settings-invalid', { error });
+  function hashOf(url: string): string {
+    let hash = hashCache.get(url);
+    if (hash === undefined) {
+      if (hashCache.size >= MAX_HASH_CACHE) hashCache.clear();
+      hash = hashDestination(config!.hashSecret, url);
+      hashCache.set(url, hash);
+    }
+    return hash;
+  }
+
+  function failedAttemptsOf(outputId: string): number {
+    const stop = db
+      .getOutputErrorHistory(outputId)
+      .filter((record) => record.kind === "stopped" && record.failedAttempts)
+      .at(-1);
+    return stop?.failedAttempts ?? 0;
+  }
+
+  function build(): KeyVaultPayload {
+    return buildPayload({
+      instance: deps.getInstance(),
+      hashSecret: config!.hashSecret,
+      pipelines: db.listPipelines(),
+      outputs: db.listOutputs(),
+      health: health.getSnapshot().pipelines,
+      failedAttemptsOf,
+      since,
+      nowMs: now(),
+      hashOf,
+    });
+  }
+
+  // The number of entries Key Vault left out, from its answer; null when it does not say.
+  // Reading it must never turn an accepted report into a failure.
+  async function readSkipped(response: Response): Promise<number | null> {
+    const reader = response.body?.getReader();
+    if (!reader) return null;
+    try {
+      const chunks: Uint8Array[] = [];
+      let received = 0;
+      while (received < MAX_ANSWER_BYTES) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        chunks.push(value);
+        received += value.byteLength;
+      }
+      const text = Buffer.concat(chunks).toString("utf8");
+      const count = (JSON.parse(text) as { skipped?: unknown }).skipped;
+      return typeof count === "number" && Number.isInteger(count) && count >= 0
+        ? count
+        : null;
+    } catch {
+      return null;
+    } finally {
+      await reader.cancel().catch(() => {});
+    }
+  }
+
+  async function post(
+    cfg: KeyVaultConfig,
+    body: string,
+    cancel: AbortSignal,
+  ): Promise<number | null> {
+    let response: Response;
+    try {
+      response = await fetchFn(cfg.url, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: `Bearer ${cfg.token}`,
+        },
+        body,
+        // A redirect would send the token somewhere else, or turn the POST into a GET.
+        redirect: "error",
+        signal: AbortSignal.any([
+          AbortSignal.timeout(options.timeoutMs),
+          cancel,
+        ]),
+      });
+    } catch (err) {
+      const timedOut = err instanceof Error && err.name === "TimeoutError";
+      throw new ReportError(
+        timedOut ? `timed out after ${options.timeoutMs} ms` : errorText(err),
+        null,
+      );
+    }
+    if (response.ok) return readSkipped(response);
+    // Only the status matters; free the connection.
+    try {
+      await response.body?.cancel();
+    } catch {
+      // Already closed.
+    }
+    throw new ReportError(`HTTP ${response.status}`, response.status);
+  }
+
+  // The problem Settings shows. It keeps its start through a run of failures and takes the
+  // latest wording.
+  function noteProblem(text: string): void {
+    problem = { text, sinceMs: problem?.sinceMs ?? now() };
+  }
+
+  function recordFailure(err: unknown, reason: SendReason): void {
+    const error = errorText(err);
+    noteProblem(
+      describeReportFailure(
+        err instanceof ReportError ? err.status : null,
+        error,
+      ),
+    );
+    if (episode) {
+      episode.failedReports += 1;
+      return;
+    }
+    episode = { sinceMs: now(), failedReports: 1 };
+    console.error(
+      `[key-vault] report to ${endpoint} failed: ${error} (further failures are not logged until it recovers)`,
+    );
+    diagnostics?.event("key-vault-report-failed", {
+      instance: instanceForLog(),
+      endpoint,
+      reason,
+      error,
+      status: err instanceof ReportError ? err.status : null,
+    });
+  }
+
+  function recordSuccess(outputs: number, skippedEntries: number | null): void {
+    lastReportAtMs = now();
+    problem = null;
+    skipped = skippedEntries;
+    if (!episode) return;
+    const { failedReports, sinceMs } = episode;
+    episode = null;
+    console.log(
+      `[key-vault] reporting to ${endpoint} recovered after ${failedReports} failed report(s)`,
+    );
+    diagnostics?.event("key-vault-report-recovered", {
+      instance: instanceForLog(),
+      endpoint,
+      failedReports,
+      downMs: now() - sinceMs,
+      outputs,
+    });
+  }
+
+  function scheduleHeartbeat(): void {
+    if (heartbeatTimer) clearTimeout(heartbeatTimer);
+    heartbeatTimer = null;
+    if (stopped || !config) return;
+    heartbeatTimer = setTimeout(
+      () => void send("heartbeat"),
+      options.heartbeatMs,
+    );
+    heartbeatTimer.unref();
+  }
+
+  // Sends a report; never throws, and never starts a second one while one is on its way.
+  async function send(reason: SendReason): Promise<void> {
+    if (stopped || !config) return;
+    // Nothing true to say before the first health poll; the poll itself triggers the first report.
+    if (!snapshotSeen) {
+      scheduleHeartbeat();
+      return;
+    }
+    if (inFlight) {
+      resendRequested = true;
+      return;
+    }
+    const cfg = config;
+    const cancel = AbortSignal.any([
+      shutdownController.signal,
+      settingsAbort.signal,
+    ]);
+    inFlight = true;
+    lastAttemptAtMs = now();
+    if (changeTimer) clearTimeout(changeTimer);
+    changeTimer = null;
+    try {
+      let payload: KeyVaultPayload;
+      try {
+        payload = build();
+        if (buildFailing) {
+          buildFailing = false;
+          diagnostics?.event("key-vault-report-build-recovered", {});
         }
-        endpoint = endpointOf(config);
+      } catch (err) {
+        reportBuildFailure(err);
+        return;
+      }
+      // Whatever happens next, an unchanged status waits for the next heartbeat.
+      lastSignature = payloadSignature(payload);
+      try {
+        const skippedEntries = await post(cfg, JSON.stringify(payload), cancel);
+        if (cancel.aborted) return;
+        recordSuccess(payload.outputs.length, skippedEntries);
+      } catch (err) {
+        // Shut down, or the settings changed: this report is of no interest any more.
+        if (cancel.aborted) return;
+        recordFailure(err, reason);
+      }
+    } catch (err) {
+      // Nothing above should throw; this is the last guard before the control plane.
+      reportBuildFailure(err);
+    } finally {
+      inFlight = false;
+      scheduleHeartbeat();
+      if (resendRequested) {
+        resendRequested = false;
+        requestChangeSend();
+      }
     }
+  }
 
-    // For logs and diagnostics only: a failing read of the name must not break the
-    // failure path that is reporting something else. (build() reads it unguarded; its
-    // failure is reported as a build failure.)
-    function instanceForLog(): string {
-        try {
-            return deps.getInstance();
-        } catch {
-            return '(unknown)';
-        }
+  function reportBuildFailure(err: unknown): void {
+    noteProblem(BUILD_FAILURE_PROBLEM);
+    if (buildFailing) return;
+    buildFailing = true;
+    const error = errorText(err);
+    console.error(
+      `[key-vault] could not build the report (will retry): ${error}`,
+    );
+    diagnostics?.event("key-vault-report-build-failed", { error });
+  }
+
+  // A change is sent at once unless a report went out less than minChangeIntervalMs
+  // ago; then one is sent when that time is up.
+  function requestChangeSend(): void {
+    if (stopped || !config || changeTimer) return;
+    const waitMs =
+      lastAttemptAtMs === null
+        ? 0
+        : Math.max(0, lastAttemptAtMs + options.minChangeIntervalMs - now());
+    if (waitMs === 0) {
+      void send("change");
+      return;
     }
+    changeTimer = setTimeout(() => {
+      changeTimer = null;
+      void send("change");
+    }, waitMs);
+    changeTimer.unref();
+  }
 
-    function hashOf(url: string): string {
-        let hash = hashCache.get(url);
-        if (hash === undefined) {
-            if (hashCache.size >= MAX_HASH_CACHE) hashCache.clear();
-            hash = hashDestination(config!.hashSecret, url);
-            hashCache.set(url, hash);
-        }
-        return hash;
+  function onSnapshot(): void {
+    if (stopped) return;
+    snapshotSeen = true;
+    if (!config) return;
+    try {
+      if (inFlight) return;
+      const signature = payloadSignature(build());
+      if (signature !== lastSignature) requestChangeSend();
+    } catch (err) {
+      reportBuildFailure(err);
     }
+  }
 
-    function failedAttemptsOf(outputId: string): number {
-        const stop = db
-            .getOutputErrorHistory(outputId)
-            .filter((record) => record.kind === 'stopped' && record.failedAttempts)
-            .at(-1);
-        return stop?.failedAttempts ?? 0;
+  function logStarted(): void {
+    if (!config) return;
+    const instance = instanceForLog();
+    console.log(`[key-vault] reporting to ${endpoint} as "${instance}"`);
+    diagnostics?.event("key-vault-reporter-started", {
+      instance,
+      endpoint,
+      heartbeatMs: options.heartbeatMs,
+      minChangeIntervalMs: options.minChangeIntervalMs,
+      timeoutMs: options.timeoutMs,
+    });
+  }
+
+  // Registered whether or not Key Vault is set up, so that setting it up in Settings
+  // needs no restart; while it is off a poll costs one check.
+  function start(): void {
+    if (started) return;
+    started = true;
+    loadConfig();
+    logStarted();
+    health.onSnapshot(onSnapshot);
+    scheduleHeartbeat();
+  }
+
+  // Applies the settings as they are now. Called after the operator saves them.
+  function reconfigure(): void {
+    if (!started || stopped) return;
+    const before = settingsKey(config);
+    loadConfig();
+    if (settingsKey(config) === before) return;
+
+    // Everything that belonged to the old settings goes: the report on its way, the
+    // waiting timers, the hashes (they are keyed by the old secret), the failure episode.
+    settingsAbort.abort();
+    settingsAbort = new AbortController();
+    if (heartbeatTimer) clearTimeout(heartbeatTimer);
+    if (changeTimer) clearTimeout(changeTimer);
+    heartbeatTimer = null;
+    changeTimer = null;
+    hashCache.clear();
+    lastSignature = null;
+    lastAttemptAtMs = null;
+    episode = null;
+    lastReportAtMs = null;
+    problem = null;
+    skipped = null;
+    diagnostics?.event("key-vault-settings-changed", {
+      enabled: config !== null,
+      instance: config ? instanceForLog() : null,
+      endpoint,
+    });
+    if (!config) {
+      console.log("[key-vault] reporting is off");
+      return;
     }
+    logStarted();
+    scheduleHeartbeat();
+    // The report on its way ends in finally, which then sends the new one at once.
+    if (inFlight) resendRequested = true;
+    else requestChangeSend();
+  }
 
-    function build(): KeyVaultPayload {
-        return buildPayload({
-            instance: deps.getInstance(),
-            hashSecret: config!.hashSecret,
-            pipelines: db.listPipelines(),
-            outputs: db.listOutputs(),
-            health: health.getSnapshot().pipelines,
-            failedAttemptsOf,
-            since,
-            nowMs: now(),
-            hashOf,
-        });
-    }
+  function shutdown(): void {
+    stopped = true;
+    if (heartbeatTimer) clearTimeout(heartbeatTimer);
+    if (changeTimer) clearTimeout(changeTimer);
+    heartbeatTimer = null;
+    changeTimer = null;
+    shutdownController.abort();
+  }
 
-    // The number of entries Key Vault left out, from its answer; null when it does not say.
-    // Reading it must never turn an accepted report into a failure.
-    async function readSkipped(response: Response): Promise<number | null> {
-        const reader = response.body?.getReader();
-        if (!reader) return null;
-        try {
-            const chunks: Uint8Array[] = [];
-            let received = 0;
-            while (received < MAX_ANSWER_BYTES) {
-                const { done, value } = await reader.read();
-                if (done) break;
-                chunks.push(value);
-                received += value.byteLength;
-            }
-            const text = Buffer.concat(chunks).toString('utf8');
-            const count = (JSON.parse(text) as { skipped?: unknown }).skipped;
-            return typeof count === 'number' && Number.isInteger(count) && count >= 0
-                ? count
-                : null;
-        } catch {
-            return null;
-        } finally {
-            await reader.cancel().catch(() => {});
-        }
-    }
-
-    async function post(
-        cfg: KeyVaultConfig,
-        body: string,
-        cancel: AbortSignal,
-    ): Promise<number | null> {
-        let response: Response;
-        try {
-            response = await fetchFn(cfg.url, {
-                method: 'POST',
-                headers: {
-                    'Content-Type': 'application/json',
-                    Authorization: `Bearer ${cfg.token}`,
-                },
-                body,
-                // A redirect would send the token somewhere else, or turn the POST into a GET.
-                redirect: 'error',
-                signal: AbortSignal.any([AbortSignal.timeout(options.timeoutMs), cancel]),
-            });
-        } catch (err) {
-            const timedOut = err instanceof Error && err.name === 'TimeoutError';
-            throw new ReportError(
-                timedOut ? `timed out after ${options.timeoutMs} ms` : errorText(err),
-                null,
-            );
-        }
-        if (response.ok) return readSkipped(response);
-        // Only the status matters; free the connection.
-        try {
-            await response.body?.cancel();
-        } catch {
-            // Already closed.
-        }
-        throw new ReportError(`HTTP ${response.status}`, response.status);
-    }
-
-    // The problem Settings shows. It keeps its start through a run of failures and takes the
-    // latest wording.
-    function noteProblem(text: string): void {
-        problem = { text, sinceMs: problem?.sinceMs ?? now() };
-    }
-
-    function recordFailure(err: unknown, reason: SendReason): void {
-        const error = errorText(err);
-        noteProblem(describeReportFailure(err instanceof ReportError ? err.status : null, error));
-        if (episode) {
-            episode.failedReports += 1;
-            return;
-        }
-        episode = { sinceMs: now(), failedReports: 1 };
-        console.error(
-            `[key-vault] report to ${endpoint} failed: ${error} (further failures are not logged until it recovers)`,
-        );
-        diagnostics?.event('key-vault-report-failed', {
-            instance: instanceForLog(),
-            endpoint,
-            reason,
-            error,
-            status: err instanceof ReportError ? err.status : null,
-        });
-    }
-
-    function recordSuccess(outputs: number, skippedEntries: number | null): void {
-        lastReportAtMs = now();
-        problem = null;
-        skipped = skippedEntries;
-        if (!episode) return;
-        const { failedReports, sinceMs } = episode;
-        episode = null;
-        console.log(
-            `[key-vault] reporting to ${endpoint} recovered after ${failedReports} failed report(s)`,
-        );
-        diagnostics?.event('key-vault-report-recovered', {
-            instance: instanceForLog(),
-            endpoint,
-            failedReports,
-            downMs: now() - sinceMs,
-            outputs,
-        });
-    }
-
-    function scheduleHeartbeat(): void {
-        if (heartbeatTimer) clearTimeout(heartbeatTimer);
-        heartbeatTimer = null;
-        if (stopped || !config) return;
-        heartbeatTimer = setTimeout(() => void send('heartbeat'), options.heartbeatMs);
-        heartbeatTimer.unref();
-    }
-
-    // Sends a report; never throws, and never starts a second one while one is on its way.
-    async function send(reason: SendReason): Promise<void> {
-        if (stopped || !config) return;
-        // Nothing true to say before the first health poll; the poll itself triggers the first report.
-        if (!snapshotSeen) {
-            scheduleHeartbeat();
-            return;
-        }
-        if (inFlight) {
-            resendRequested = true;
-            return;
-        }
-        const cfg = config;
-        const cancel = AbortSignal.any([shutdownController.signal, settingsAbort.signal]);
-        inFlight = true;
-        lastAttemptAtMs = now();
-        if (changeTimer) clearTimeout(changeTimer);
-        changeTimer = null;
-        try {
-            let payload: KeyVaultPayload;
-            try {
-                payload = build();
-                if (buildFailing) {
-                    buildFailing = false;
-                    diagnostics?.event('key-vault-report-build-recovered', {});
-                }
-            } catch (err) {
-                reportBuildFailure(err);
-                return;
-            }
-            // Whatever happens next, an unchanged status waits for the next heartbeat.
-            lastSignature = payloadSignature(payload);
-            try {
-                const skippedEntries = await post(cfg, JSON.stringify(payload), cancel);
-                if (cancel.aborted) return;
-                recordSuccess(payload.outputs.length, skippedEntries);
-            } catch (err) {
-                // Shut down, or the settings changed: this report is of no interest any more.
-                if (cancel.aborted) return;
-                recordFailure(err, reason);
-            }
-        } catch (err) {
-            // Nothing above should throw; this is the last guard before the control plane.
-            reportBuildFailure(err);
-        } finally {
-            inFlight = false;
-            scheduleHeartbeat();
-            if (resendRequested) {
-                resendRequested = false;
-                requestChangeSend();
-            }
-        }
-    }
-
-    function reportBuildFailure(err: unknown): void {
-        noteProblem(BUILD_FAILURE_PROBLEM);
-        if (buildFailing) return;
-        buildFailing = true;
-        const error = errorText(err);
-        console.error(`[key-vault] could not build the report (will retry): ${error}`);
-        diagnostics?.event('key-vault-report-build-failed', { error });
-    }
-
-    // A change is sent at once unless a report went out less than minChangeIntervalMs
-    // ago; then one is sent when that time is up.
-    function requestChangeSend(): void {
-        if (stopped || !config || changeTimer) return;
-        const waitMs =
-            lastAttemptAtMs === null
-                ? 0
-                : Math.max(0, lastAttemptAtMs + options.minChangeIntervalMs - now());
-        if (waitMs === 0) {
-            void send('change');
-            return;
-        }
-        changeTimer = setTimeout(() => {
-            changeTimer = null;
-            void send('change');
-        }, waitMs);
-        changeTimer.unref();
-    }
-
-    function onSnapshot(): void {
-        if (stopped) return;
-        snapshotSeen = true;
-        if (!config) return;
-        try {
-            if (inFlight) return;
-            const signature = payloadSignature(build());
-            if (signature !== lastSignature) requestChangeSend();
-        } catch (err) {
-            reportBuildFailure(err);
-        }
-    }
-
-    function logStarted(): void {
-        if (!config) return;
-        const instance = instanceForLog();
-        console.log(`[key-vault] reporting to ${endpoint} as "${instance}"`);
-        diagnostics?.event('key-vault-reporter-started', {
-            instance,
-            endpoint,
-            heartbeatMs: options.heartbeatMs,
-            minChangeIntervalMs: options.minChangeIntervalMs,
-            timeoutMs: options.timeoutMs,
-        });
-    }
-
-    // Registered whether or not Key Vault is set up, so that setting it up in Settings
-    // needs no restart; while it is off a poll costs one check.
-    function start(): void {
-        if (started) return;
-        started = true;
-        loadConfig();
-        logStarted();
-        health.onSnapshot(onSnapshot);
-        scheduleHeartbeat();
-    }
-
-    // Applies the settings as they are now. Called after the operator saves them.
-    function reconfigure(): void {
-        if (!started || stopped) return;
-        const before = settingsKey(config);
-        loadConfig();
-        if (settingsKey(config) === before) return;
-
-        // Everything that belonged to the old settings goes: the report on its way, the
-        // waiting timers, the hashes (they are keyed by the old secret), the failure episode.
-        settingsAbort.abort();
-        settingsAbort = new AbortController();
-        if (heartbeatTimer) clearTimeout(heartbeatTimer);
-        if (changeTimer) clearTimeout(changeTimer);
-        heartbeatTimer = null;
-        changeTimer = null;
-        hashCache.clear();
-        lastSignature = null;
-        lastAttemptAtMs = null;
-        episode = null;
-        lastReportAtMs = null;
-        problem = null;
-        skipped = null;
-        diagnostics?.event('key-vault-settings-changed', {
-            enabled: config !== null,
-            instance: config ? instanceForLog() : null,
-            endpoint,
-        });
-        if (!config) {
-            console.log('[key-vault] reporting is off');
-            return;
-        }
-        logStarted();
-        scheduleHeartbeat();
-        // The report on its way ends in finally, which then sends the new one at once.
-        if (inFlight) resendRequested = true;
-        else requestChangeSend();
-    }
-
-    function shutdown(): void {
-        stopped = true;
-        if (heartbeatTimer) clearTimeout(heartbeatTimer);
-        if (changeTimer) clearTimeout(changeTimer);
-        heartbeatTimer = null;
-        changeTimer = null;
-        shutdownController.abort();
-    }
-
-    // The state of the connection for Settings; null while the reports are off.
-    function status(): KeyVaultStatus | null {
-        if (!config) return null;
-        return {
-            state: problem ? 'failing' : lastReportAtMs === null ? 'waiting' : 'ok',
-            lastReportAtMs,
-            problem: problem?.text ?? null,
-            failingSinceMs: problem?.sinceMs ?? null,
-            skipped,
-        };
-    }
-
+  // The state of the connection for Settings; null while the reports are off.
+  function status(): KeyVaultStatus | null {
+    if (!config) return null;
     return {
-        start,
-        reconfigure,
-        shutdown,
-        status,
+      state: problem ? "failing" : lastReportAtMs === null ? "waiting" : "ok",
+      lastReportAtMs,
+      problem: problem?.text ?? null,
+      failingSinceMs: problem?.sinceMs ?? null,
+      skipped,
     };
+  }
+
+  return {
+    start,
+    reconfigure,
+    shutdown,
+    status,
+  };
 }
 
 export type KeyVaultReporter = ReturnType<typeof createKeyVaultReporter>;

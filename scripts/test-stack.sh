@@ -11,28 +11,28 @@ B=http://127.0.0.1:$APP_PORT
 # start overwrites bunryu.json/srs.conf/goryu.json and deletes db.sqlite* in $WORK, so it
 # must never point at the repo (that would wipe a developer's real config and DB).
 case "$(realpath -m "$WORK")" in
-    "$REPO" | "$REPO"/*)
-        echo "WORK must be outside the repo ($REPO)"
-        exit 1
-        ;;
+  "$REPO" | "$REPO"/*)
+    echo "WORK must be outside the repo ($REPO)"
+    exit 1
+    ;;
 esac
 mkdir -p "$WORK/objs"
 
 # Launch detached with stdout/stderr/stdin fully redirected, so callers that pipe
 # this script's output (| tail) are not kept waiting by the background process.
 bg() {
-    local log=$1
-    shift
-    (
-        cd "$WORK"
-        exec nohup "$@"
-    ) > "$log" 2>&1 < /dev/null &
+  local log=$1
+  shift
+  (
+    cd "$WORK"
+    exec nohup "$@"
+  ) > "$log" 2>&1 < /dev/null &
 }
 
 listener() { lsof -ti:"$1" -sTCP:LISTEN 2> /dev/null || true; }
 
 health() {
-    curl -s -m 5 -b "$WORK/cj" "$B/api/health" | python3 -c "
+  curl -s -m 5 -b "$WORK/cj" "$B/api/health" | python3 -c "
 import sys,json
 d=json.load(sys.stdin)
 for pid,p in d['pipelines'].items():
@@ -44,53 +44,53 @@ for pid,p in d['pipelines'].items():
 }
 
 case "${1:-}" in
-    start)
-        for port in $APP_PORT $HOOK_PORT $RTMP_PORT $API_PORT $SRT_PORT $CDP_PORT; do
-            [ -z "$(listener "$port")" ] || {
-                echo "port $port already in use - run 'stop' first"
-                exit 1
-            }
-        done
-        avail=$(awk '/MemAvailable/ {print int($2/1024)}' /proc/meminfo)
-        [ "$avail" -ge 1500 ] || [ -n "${FORCE:-}" ] || {
-            echo "only ${avail}MB available; the stack needs ~1GB (FORCE=1 to override)"
-            exit 1
-        }
-        (cd "$REPO" && npx tsc -p tsconfig.json) # public/js is gitignored build output
-        # FAST_WATCHDOG=1 shortens the stall watchdog (20 s warm-up, 15 s stall) so the
-        # fault scenarios of test-faults.mjs finish in minutes, not tens of minutes.
-        if [ -n "${FAST_WATCHDOG:-}" ]; then
-            WATCHDOG='"warmup_ms": 20000, "stall_ms": 15000, "interval_ms": 2000'
-        else
-            WATCHDOG='"warmup_ms": 90000, "stall_ms": 45000, "interval_ms": 5000'
-        fi
-        cat > "$WORK/bunryu.json" << JSON
+  start)
+    for port in $APP_PORT $HOOK_PORT $RTMP_PORT $API_PORT $SRT_PORT $CDP_PORT; do
+      [ -z "$(listener "$port")" ] || {
+        echo "port $port already in use - run 'stop' first"
+        exit 1
+      }
+    done
+    avail=$(awk '/MemAvailable/ {print int($2/1024)}' /proc/meminfo)
+    [ "$avail" -ge 1500 ] || [ -n "${FORCE:-}" ] || {
+      echo "only ${avail}MB available; the stack needs ~1GB (FORCE=1 to override)"
+      exit 1
+    }
+    (cd "$REPO" && npx tsc -p tsconfig.json) # public/js is gitignored build output
+    # FAST_WATCHDOG=1 shortens the stall watchdog (20 s warm-up, 15 s stall) so the
+    # fault scenarios of test-faults.mjs finish in minutes, not tens of minutes.
+    if [ -n "${FAST_WATCHDOG:-}" ]; then
+      WATCHDOG='"warmup_ms": 20000, "stall_ms": 15000, "interval_ms": 2000'
+    else
+      WATCHDOG='"warmup_ms": 90000, "stall_ms": 45000, "interval_ms": 5000'
+    fi
+    cat > "$WORK/bunryu.json" << JSON
 { "port": $APP_PORT, "hook_port": $HOOK_PORT, "database_path": "./db.sqlite", "srs_config_path": "./srs.conf",
   "ffmpeg_path": "$WORK/ffmpeg-shim.sh", "ffprobe_path": "$REPO/objs/ffprobe",
   "output_watchdog": { $WATCHDOG,
                        "socket_warmup_ms": 3600000, "socket_grace_ms": 3600000 } }
 JSON
-        sed -e "s/listen              21935;/listen              $RTMP_PORT;/" \
-            -e "s/listen          127.0.0.1:1985;/listen          127.0.0.1:$API_PORT;/" \
-            -e "s/listen          10080;/listen          $SRT_PORT;/" \
-            -e "s#127.0.0.1:8082#127.0.0.1:$HOOK_PORT#g" "$REPO/srs.conf" > "$WORK/srs.conf"
-        # The app refuses to start without goryu.json beside srs.conf (no relay runs here).
-        cp "$REPO/goryu.json" "$WORK/goryu.json"
-        # Fake output ffmpeg: destination URL as last arg => healthy copy output
-        # (progress on stdout, discontinuity flood on stderr while $WORK/flood exists);
-        # anything else (preview) runs the real ffmpeg. Shared encodes are real too:
-        # - a shared encode publishes to the internal app, so it runs the real ffmpeg;
-        # - an output that reads one (its input is an internal stream) runs the real
-        #   ffmpeg with the destination replaced by /dev/null, so it really reads the
-        #   shared encode from SRS (readers, fan-out, restarts are real);
-        # - while $WORK/real-outputs exists every output does that (CPU comparisons);
-        # - an output to rtmp://192.0.2.<N>/<name> with $WORK/dest-<N>.port present really
-        #   pushes to rtmp://127.0.0.1:<port>/dest/<name> (a destination that
-        #   scripts/test-faults.mjs can freeze or black-hole); an srt://192.0.2.<N>:<p>?...
-        #   output is redirected the same way to srt://127.0.0.1:<port>?... .
-        # Real runs use `exec -a` so argv[0] stays the configured ffmpeg_path, which is
-        # how the app's startup sweep recognises orphaned ffmpeg processes.
-        cat > "$WORK/ffmpeg-shim.sh" << SHIM
+    sed -e "s/listen              21935;/listen              $RTMP_PORT;/" \
+      -e "s/listen          127.0.0.1:1985;/listen          127.0.0.1:$API_PORT;/" \
+      -e "s/listen          10080;/listen          $SRT_PORT;/" \
+      -e "s#127.0.0.1:8082#127.0.0.1:$HOOK_PORT#g" "$REPO/srs.conf" > "$WORK/srs.conf"
+    # The app refuses to start without goryu.json beside srs.conf (no relay runs here).
+    cp "$REPO/goryu.json" "$WORK/goryu.json"
+    # Fake output ffmpeg: destination URL as last arg => healthy copy output
+    # (progress on stdout, discontinuity flood on stderr while $WORK/flood exists);
+    # anything else (preview) runs the real ffmpeg. Shared encodes are real too:
+    # - a shared encode publishes to the internal app, so it runs the real ffmpeg;
+    # - an output that reads one (its input is an internal stream) runs the real
+    #   ffmpeg with the destination replaced by /dev/null, so it really reads the
+    #   shared encode from SRS (readers, fan-out, restarts are real);
+    # - while $WORK/real-outputs exists every output does that (CPU comparisons);
+    # - an output to rtmp://192.0.2.<N>/<name> with $WORK/dest-<N>.port present really
+    #   pushes to rtmp://127.0.0.1:<port>/dest/<name> (a destination that
+    #   scripts/test-faults.mjs can freeze or black-hole); an srt://192.0.2.<N>:<p>?...
+    #   output is redirected the same way to srt://127.0.0.1:<port>?... .
+    # Real runs use `exec -a` so argv[0] stays the configured ffmpeg_path, which is
+    # how the app's startup sweep recognises orphaned ffmpeg processes.
+    cat > "$WORK/ffmpeg-shim.sh" << SHIM
 #!/bin/bash
 last="\${@: -1}"
 case "\$last" in
@@ -145,63 +145,63 @@ while true; do
   read -t 1 -u 9 || true
 done
 SHIM
-        chmod +x "$WORK/ffmpeg-shim.sh"
-        rm -f "$WORK/flood" "$WORK/real-outputs" "$WORK/db.sqlite"*
-        PORT=$APP_PORT DATABASE_PATH="$WORK/db.sqlite" BUNRYU_DASHBOARD_PASSWORD=admin bg "$WORK/app.log" node "$REPO/src/index.ts"
-        bg "$WORK/srs.out" "$REPO/objs/srs" -c "$WORK/srs.conf"
-        for _ in $(seq 40); do
-            curl -sf "$B/login.html" > /dev/null && break
-            sleep 1
-        done
-        curl -s -c "$WORK/cj" -H 'content-type: application/json' -d '{"password":"admin"}' "$B/api/auth/login"
-        echo
-        curl -s -b "$WORK/cj" -X POST "$B/api/pipelines" > "$WORK/pipe.json"
-        KEY=$(python3 -c "import json;print(json.load(open('$WORK/pipe.json'))['streamKey'])")
-        curl -s -b "$WORK/cj" -H 'content-type: application/json' -d '{"name":"Test_Live"}' "$B/api/pipelines/1" > /dev/null
-        for n in A_YT B_YT A_FB B_FB; do
-            curl -s -b "$WORK/cj" -H 'content-type: application/json' \
-                -d "{\"name\":\"$n\",\"url\":\"rtmp://192.0.2.10/live/test\"}" "$B/api/pipelines/1/outputs" > /dev/null
-        done
-        bg "$WORK/pub.log" "$REPO/objs/ffmpeg" -re -f lavfi -i testsrc=size=640x360:rate=25 -f lavfi -i sine=frequency=440 \
-            -c:v libx264 -preset ultrafast -tune zerolatency -b:v 800k -g 50 -c:a aac -b:a 64k -f flv \
-            "rtmp://127.0.0.1:$RTMP_PORT/live/$KEY"
-        echo $! > "$WORK/pub.pid"
-        sleep 6
-        curl -s -b "$WORK/cj" -X POST "$B/api/pipelines/1/outputs/start-all"
-        echo
-        sleep 8
-        health
-        ;;
-    status) health ;;
-    flood)
-        if [ "${2:-}" = on ]; then touch "$WORK/flood"; else rm -f "$WORK/flood"; fi
-        echo "flood ${2:-off}"
-        ;;
-    shot)
-        out=${2:?png path}
-        if [ -z "$(listener $CDP_PORT)" ]; then
-            bg "$WORK/chrome.log" google-chrome --headless=new --no-sandbox --disable-gpu --remote-debugging-port=$CDP_PORT \
-                --user-data-dir="$WORK/chrome-profile" --window-size=1500,1000 about:blank
-            sleep 3
-        fi
-        node "$HERE/test-stack-cdp.ts" "$out" "${3:-}" "${4:-3000}"
-        ;;
-    stop)
-        rm -f "$WORK/flood" "$WORK/real-outputs"
-        for port in $APP_PORT $API_PORT $CDP_PORT; do
-            pids=$(listener "$port")
-            # shellcheck disable=SC2086 # one PID per word
-            [ -z "$pids" ] || kill $pids
-        done
-        [ ! -f "$WORK/pub.pid" ] || {
-            kill "$(cat "$WORK/pub.pid")" 2> /dev/null || true
-            rm -f "$WORK/pub.pid"
-        }
-        sleep 4
-        ss -ltn | grep -E ":($APP_PORT|$RTMP_PORT|$API_PORT|$SRT_PORT|$CDP_PORT)\b" || echo "all test ports closed"
-        ;;
-    *)
-        echo "usage: $0 start|status|flood on|off|shot <png> [js] [waitMs]|stop"
-        exit 2
-        ;;
+    chmod +x "$WORK/ffmpeg-shim.sh"
+    rm -f "$WORK/flood" "$WORK/real-outputs" "$WORK/db.sqlite"*
+    PORT=$APP_PORT DATABASE_PATH="$WORK/db.sqlite" BUNRYU_DASHBOARD_PASSWORD=admin bg "$WORK/app.log" node "$REPO/src/index.ts"
+    bg "$WORK/srs.out" "$REPO/objs/srs" -c "$WORK/srs.conf"
+    for _ in $(seq 40); do
+      curl -sf "$B/login.html" > /dev/null && break
+      sleep 1
+    done
+    curl -s -c "$WORK/cj" -H 'content-type: application/json' -d '{"password":"admin"}' "$B/api/auth/login"
+    echo
+    curl -s -b "$WORK/cj" -X POST "$B/api/pipelines" > "$WORK/pipe.json"
+    KEY=$(python3 -c "import json;print(json.load(open('$WORK/pipe.json'))['streamKey'])")
+    curl -s -b "$WORK/cj" -H 'content-type: application/json' -d '{"name":"Test_Live"}' "$B/api/pipelines/1" > /dev/null
+    for n in A_YT B_YT A_FB B_FB; do
+      curl -s -b "$WORK/cj" -H 'content-type: application/json' \
+        -d "{\"name\":\"$n\",\"url\":\"rtmp://192.0.2.10/live/test\"}" "$B/api/pipelines/1/outputs" > /dev/null
+    done
+    bg "$WORK/pub.log" "$REPO/objs/ffmpeg" -re -f lavfi -i testsrc=size=640x360:rate=25 -f lavfi -i sine=frequency=440 \
+      -c:v libx264 -preset ultrafast -tune zerolatency -b:v 800k -g 50 -c:a aac -b:a 64k -f flv \
+      "rtmp://127.0.0.1:$RTMP_PORT/live/$KEY"
+    echo $! > "$WORK/pub.pid"
+    sleep 6
+    curl -s -b "$WORK/cj" -X POST "$B/api/pipelines/1/outputs/start-all"
+    echo
+    sleep 8
+    health
+    ;;
+  status) health ;;
+  flood)
+    if [ "${2:-}" = on ]; then touch "$WORK/flood"; else rm -f "$WORK/flood"; fi
+    echo "flood ${2:-off}"
+    ;;
+  shot)
+    out=${2:?png path}
+    if [ -z "$(listener $CDP_PORT)" ]; then
+      bg "$WORK/chrome.log" google-chrome --headless=new --no-sandbox --disable-gpu --remote-debugging-port=$CDP_PORT \
+        --user-data-dir="$WORK/chrome-profile" --window-size=1500,1000 about:blank
+      sleep 3
+    fi
+    node "$HERE/test-stack-cdp.ts" "$out" "${3:-}" "${4:-3000}"
+    ;;
+  stop)
+    rm -f "$WORK/flood" "$WORK/real-outputs"
+    for port in $APP_PORT $API_PORT $CDP_PORT; do
+      pids=$(listener "$port")
+      # shellcheck disable=SC2086 # one PID per word
+      [ -z "$pids" ] || kill $pids
+    done
+    [ ! -f "$WORK/pub.pid" ] || {
+      kill "$(cat "$WORK/pub.pid")" 2> /dev/null || true
+      rm -f "$WORK/pub.pid"
+    }
+    sleep 4
+    ss -ltn | grep -E ":($APP_PORT|$RTMP_PORT|$API_PORT|$SRT_PORT|$CDP_PORT)\b" || echo "all test ports closed"
+    ;;
+  *)
+    echo "usage: $0 start|status|flood on|off|shot <png> [js] [waitMs]|stop"
+    exit 2
+    ;;
 esac

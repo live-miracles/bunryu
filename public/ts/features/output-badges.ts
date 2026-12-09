@@ -1,5 +1,10 @@
-import { formatBitrate, formatBytes, formatCpuPercent, LOW_BITRATE_KBPS } from '../core/utils.ts';
-import type { InputHealth, OutputView } from '../types.ts';
+import {
+  formatBitrate,
+  formatBytes,
+  formatCpuPercent,
+  LOW_BITRATE_KBPS,
+} from "../core/utils.ts";
+import type { InputHealth, OutputView } from "../types.ts";
 
 // Pieces shared by the output card and the Shared encodes card, kept in a leaf
 // module so the two can use each other's building blocks without importing in a
@@ -34,13 +39,13 @@ export const ICON_RESTART = `<svg xmlns="http://www.w3.org/2000/svg" width="14" 
 export const ICON_ITERATION_CW = `<svg xmlns="http://www.w3.org/2000/svg" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a9 9 0 1 1-9-9c2.52 0 4.93 1 6.74 2.74L21 8"/><path d="M21 3v5h-5"/></svg>`;
 
 function outputMemoryPercent(output: OutputView): number | null {
-    if (output.memoryUsageBytes == null || !output.memoryLimitBytes) return null;
-    return (output.memoryUsageBytes / output.memoryLimitBytes) * 100;
+  if (output.memoryUsageBytes == null || !output.memoryLimitBytes) return null;
+  return (output.memoryUsageBytes / output.memoryLimitBytes) * 100;
 }
 
 function formatOutputMemory(output: OutputView): string | null {
-    if (output.memoryUsageBytes == null) return null;
-    return formatBytes(output.memoryUsageBytes);
+  if (output.memoryUsageBytes == null) return null;
+  return formatBytes(output.memoryUsageBytes);
 }
 
 // The badges of a running output: one per figure that is off, so a healthy output has
@@ -51,72 +56,84 @@ function formatOutputMemory(output: OutputView): string | null {
 // CPU_BADGE_PERCENT; the memory from the warning
 // level; the speed when off realtime. A shared encode is judged the same way. Empty when
 // nothing is shown.
-export function outputMetricsBadge(output: OutputView, input?: InputHealth): string {
-    if (
-        output.status !== 'running' ||
-        (output.bitrateKbps === null &&
-            output.cpuPercent === null &&
-            output.memoryUsageBytes === null)
-    ) {
-        return '';
-    }
-    const memPercent = outputMemoryPercent(output);
-    const memCls =
-        memPercent !== null && memPercent >= METRIC_ERROR_PERCENT
-            ? 'badge-error'
-            : memPercent !== null && memPercent >= METRIC_WARN_PERCENT
-              ? 'badge-warning'
-              : '';
-    const speed = output.speed ?? null;
-    const slow = speed !== null && speed < SPEED_BADGE_LOW;
-    const offRealtime = speed !== null && (slow || speed > SPEED_BADGE_HIGH);
-    const copiesVideo = output.videoEncoding === 'copy';
-    const expected =
-        copiesVideo && input?.live && input.recvBitrateKbps ? input.recvBitrateKbps : null;
-    const bitrateAsExpected =
-        output.bitrateKbps !== null &&
-        expected !== null &&
-        output.bitrateKbps >= LOW_BITRATE_KBPS &&
-        output.bitrateKbps >= expected * BITRATE_BADGE_LOW &&
-        output.bitrateKbps <= expected * BITRATE_BADGE_HIGH;
-    const bitrateLow = output.bitrateKbps !== null && output.bitrateKbps < LOW_BITRATE_KBPS;
-    const bitrateOff =
-        output.bitrateKbps !== null && (bitrateLow || (expected !== null && !bitrateAsExpected));
-    // Says why it is shown, in the colour of the status dot's own bitrate warning.
-    const bitrateLabel = bitrateLow
-        ? `bitrate: below ${LOW_BITRATE_KBPS} kbps`
-        : `bitrate: input is ${formatBitrate(expected)}`;
-    const cpuShown =
-        output.cpuPercent !== null && (!copiesVideo || output.cpuPercent >= CPU_BADGE_PERCENT);
-    const memoryOff =
-        output.memoryUsageBytes !== null &&
-        memPercent !== null &&
-        memPercent >= METRIC_WARN_PERCENT;
-    const shown: Array<{ text: string | null; label: string; cls: string }> = [
-        {
-            text: bitrateOff ? formatBitrate(output.bitrateKbps as number) : null,
-            label: bitrateLabel,
-            cls: 'badge-warning',
-        },
-        {
-            text: cpuShown ? formatCpuPercent(output.cpuPercent as number) : null,
-            label: 'CPU (% of a core)',
-            cls: '',
-        },
-        { text: memoryOff ? formatOutputMemory(output) : null, label: 'memory', cls: memCls },
-        {
-            text: offRealtime ? `${speed.toFixed(2)}x` : null,
-            label: 'speed (x realtime)',
-            cls: slow ? 'badge-warning' : '',
-        },
-    ];
-    const present = shown.filter((part) => part.text !== null);
-    if (present.length === 0) return '';
-    // One badge per figure, each with its own colour and tooltip.
-    return present
-        .map(
-            (part) =>
-                `<span class="badge badge-sm whitespace-nowrap ${part.cls}" title="${part.label}">${part.text}</span>`,
-        )
-        .join('');
+export function outputMetricsBadge(
+  output: OutputView,
+  input?: InputHealth,
+): string {
+  if (
+    output.status !== "running" ||
+    (output.bitrateKbps === null &&
+      output.cpuPercent === null &&
+      output.memoryUsageBytes === null)
+  ) {
+    return "";
+  }
+  const memPercent = outputMemoryPercent(output);
+  const memCls =
+    memPercent !== null && memPercent >= METRIC_ERROR_PERCENT
+      ? "badge-error"
+      : memPercent !== null && memPercent >= METRIC_WARN_PERCENT
+        ? "badge-warning"
+        : "";
+  const speed = output.speed ?? null;
+  const slow = speed !== null && speed < SPEED_BADGE_LOW;
+  const offRealtime = speed !== null && (slow || speed > SPEED_BADGE_HIGH);
+  const copiesVideo = output.videoEncoding === "copy";
+  const expected =
+    copiesVideo && input?.live && input.recvBitrateKbps
+      ? input.recvBitrateKbps
+      : null;
+  const bitrateAsExpected =
+    output.bitrateKbps !== null &&
+    expected !== null &&
+    output.bitrateKbps >= LOW_BITRATE_KBPS &&
+    output.bitrateKbps >= expected * BITRATE_BADGE_LOW &&
+    output.bitrateKbps <= expected * BITRATE_BADGE_HIGH;
+  const bitrateLow =
+    output.bitrateKbps !== null && output.bitrateKbps < LOW_BITRATE_KBPS;
+  const bitrateOff =
+    output.bitrateKbps !== null &&
+    (bitrateLow || (expected !== null && !bitrateAsExpected));
+  // Says why it is shown, in the colour of the status dot's own bitrate warning.
+  const bitrateLabel = bitrateLow
+    ? `bitrate: below ${LOW_BITRATE_KBPS} kbps`
+    : `bitrate: input is ${formatBitrate(expected)}`;
+  const cpuShown =
+    output.cpuPercent !== null &&
+    (!copiesVideo || output.cpuPercent >= CPU_BADGE_PERCENT);
+  const memoryOff =
+    output.memoryUsageBytes !== null &&
+    memPercent !== null &&
+    memPercent >= METRIC_WARN_PERCENT;
+  const shown: Array<{ text: string | null; label: string; cls: string }> = [
+    {
+      text: bitrateOff ? formatBitrate(output.bitrateKbps as number) : null,
+      label: bitrateLabel,
+      cls: "badge-warning",
+    },
+    {
+      text: cpuShown ? formatCpuPercent(output.cpuPercent as number) : null,
+      label: "CPU (% of a core)",
+      cls: "",
+    },
+    {
+      text: memoryOff ? formatOutputMemory(output) : null,
+      label: "memory",
+      cls: memCls,
+    },
+    {
+      text: offRealtime ? `${speed.toFixed(2)}x` : null,
+      label: "speed (x realtime)",
+      cls: slow ? "badge-warning" : "",
+    },
+  ];
+  const present = shown.filter((part) => part.text !== null);
+  if (present.length === 0) return "";
+  // One badge per figure, each with its own colour and tooltip.
+  return present
+    .map(
+      (part) =>
+        `<span class="badge badge-sm whitespace-nowrap ${part.cls}" title="${part.label}">${part.text}</span>`,
+    )
+    .join("");
 }

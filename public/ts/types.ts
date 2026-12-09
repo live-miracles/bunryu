@@ -1,45 +1,45 @@
-import type { StatusIssue } from './core/status.ts';
+import type { StatusIssue } from "./core/status.ts";
 
 export interface StreamKey {
-    id: number;
-    slot: number;
-    key: string;
+  id: number;
+  slot: number;
+  key: string;
 }
 
 export interface Pipeline {
-    id: string;
-    name: string;
-    streamKey: string;
-    streamKeyId: number;
-    groupId: number | null;
-    rtmpPublishUrl: string;
-    srtPublishUrl: string;
-    rtmpPublishUrlLocal: string;
-    srtPublishUrlLocal: string;
+  id: string;
+  name: string;
+  streamKey: string;
+  streamKeyId: number;
+  groupId: number | null;
+  rtmpPublishUrl: string;
+  srtPublishUrl: string;
+  rtmpPublishUrlLocal: string;
+  srtPublishUrlLocal: string;
 }
 
 // A collapsible section pipelines can be assigned to (see the pipeline edit
 // form). Ordered by `position`; managed as a whole in Settings — see
 // registerSettingsApi's normalizePipelineGroups for the write-side contract.
 export interface PipelineGroup {
-    id: number;
-    name: string;
-    position: number;
+  id: number;
+  name: string;
+  position: number;
 }
 
 export interface Output {
-    id: string;
-    pipelineId: string;
-    seq: number;
-    name: string;
-    desiredState: 'running' | 'stopped';
-    videoEncoding: string;
-    url: string;
-    audioEncoding: string;
-    // Where viewers watch what the output sends; '' when none.
-    watchUrl: string;
-    lastError: string | null;
-    hasErrorHistory: boolean;
+  id: string;
+  pipelineId: string;
+  seq: number;
+  name: string;
+  desiredState: "running" | "stopped";
+  videoEncoding: string;
+  url: string;
+  audioEncoding: string;
+  // Where viewers watch what the output sends; '' when none.
+  watchUrl: string;
+  lastError: string | null;
+  hasErrorHistory: boolean;
 }
 
 // Custom pipeline/output display order, verbatim from the server — see
@@ -47,331 +47,331 @@ export interface Output {
 // The backend never reorders anything itself; parsePipelines() reconciles
 // this against the actual pipeline/output lists to produce display order.
 export interface LayoutOrderEntry {
-    id: number;
-    outs: string[];
+  id: number;
+  outs: string[];
 }
 
 export interface OutputPayload {
-    name: string;
-    videoEncoding: string;
-    url: string;
-    audioEncoding: string;
-    watchUrl: string;
+  name: string;
+  videoEncoding: string;
+  url: string;
+  audioEncoding: string;
+  watchUrl: string;
 }
 
 export interface VideoInfo {
-    codec: string;
-    profile: string;
-    level: string;
-    width: number;
-    height: number;
-    fps?: number | null;
-    fieldOrder?: string | null;
+  codec: string;
+  profile: string;
+  level: string;
+  width: number;
+  height: number;
+  fps?: number | null;
+  fieldOrder?: string | null;
 }
 
 export interface AudioInfo {
-    codec: string;
-    sample_rate: number;
-    channel: number;
-    profile: string;
+  codec: string;
+  sample_rate: number;
+  channel: number;
+  profile: string;
 }
 
 export interface AudioTrackInfo {
-    index: number;
-    codec: string;
-    sampleRate: number;
-    channels: number;
-    profile: string;
-    language: string | null;
-    title: string | null;
-    pid: number | null;
+  index: number;
+  codec: string;
+  sampleRate: number;
+  channels: number;
+  profile: string;
+  language: string | null;
+  title: string | null;
+  pid: number | null;
 }
 
 export interface OutputStatus {
-    status: 'running' | 'stopped' | 'failed';
-    pid: number | null;
-    bitrateKbps: number | null;
-    startedAtMs: number | null;
-    failures: number;
-    // When the pending retry after a failure is due (server clock), else null.
-    nextRetryAtMs: number | null;
-    warningReason: string | null;
-    // When the warning in warningReason began (ms since epoch).
-    warningSinceMs: number | null;
-    lastError: string | null;
-    hasErrorHistory: boolean;
-    memoryUsageBytes: number | null;
-    memoryLimitBytes: number | null;
-    cpuPercent: number | null;
-    // Media seconds produced per wall second over the last 30 s window (1 is
-    // realtime), else null (not measured yet, e.g. in the first 60 s after a start).
-    speed: number | null;
-    // Shared encodes (renditions): 'rendition' for the server-managed row, the
-    // rendition a running shared output pulls, and (renditions only) whether it is
-    // writing data and how many outputs are reading it.
-    role?: 'rendition' | 'output';
-    renditionId?: string | null;
-    ready?: boolean | null;
-    readers?: number | null;
+  status: "running" | "stopped" | "failed";
+  pid: number | null;
+  bitrateKbps: number | null;
+  startedAtMs: number | null;
+  failures: number;
+  // When the pending retry after a failure is due (server clock), else null.
+  nextRetryAtMs: number | null;
+  warningReason: string | null;
+  // When the warning in warningReason began (ms since epoch).
+  warningSinceMs: number | null;
+  lastError: string | null;
+  hasErrorHistory: boolean;
+  memoryUsageBytes: number | null;
+  memoryLimitBytes: number | null;
+  cpuPercent: number | null;
+  // Media seconds produced per wall second over the last 30 s window (1 is
+  // realtime), else null (not measured yet, e.g. in the first 60 s after a start).
+  speed: number | null;
+  // Shared encodes (renditions): 'rendition' for the server-managed row, the
+  // rendition a running shared output pulls, and (renditions only) whether it is
+  // writing data and how many outputs are reading it.
+  role?: "rendition" | "output";
+  renditionId?: string | null;
+  ready?: boolean | null;
+  readers?: number | null;
 }
 
 export interface SrtRelayStatus {
-    status: 'running' | 'stopping' | 'stopped' | 'failed';
-    pid: number | null;
-    startedAtMs: number | null;
-    lastError: string | null;
-    port: number;
+  status: "running" | "stopping" | "stopped" | "failed";
+  pid: number | null;
+  startedAtMs: number | null;
+  lastError: string | null;
+  port: number;
 }
 
 // How much a link's cumulative counters grew over the last `spanMs` (up to ten
 // minutes; less right after it connected). A counter the relay does not report
 // for the link is null.
 export interface SrtRecent {
-    spanMs: number;
-    packets: number | null;
-    loss: number | null;
-    retrans: number | null;
-    drop: number | null;
+  spanMs: number;
+  packets: number | null;
+  loss: number | null;
+  retrans: number | null;
+  drop: number | null;
 }
 
-export type SrtBondingLegState = 'pending' | 'idle' | 'running' | 'unknown';
+export type SrtBondingLegState = "pending" | "idle" | "running" | "unknown";
 
 export interface SrtBondingLeg {
-    ip: string;
-    port: number;
-    state: SrtBondingLegState;
-    rttMs: number | null;
-    latencyMs: number | null;
-    recvPacketsTotal: number | null;
-    recvUniquePacketsTotal: number | null;
-    recvLossTotal: number | null;
-    recvDropTotal: number | null;
-    retransTotal: number | null;
-    bandwidthMbps: number | null;
-    recvRateMbps: number | null;
-    belatedTotal: number | null;
-    belatedAvgMs: number | null;
-    undecryptTotal: number | null;
-    reorderDistance: number | null;
-    rcvBufMs: number | null;
-    health?: 'ok' | 'warn' | 'error';
-    healthReason?: string | null;
-    recent: SrtRecent | null;
+  ip: string;
+  port: number;
+  state: SrtBondingLegState;
+  rttMs: number | null;
+  latencyMs: number | null;
+  recvPacketsTotal: number | null;
+  recvUniquePacketsTotal: number | null;
+  recvLossTotal: number | null;
+  recvDropTotal: number | null;
+  retransTotal: number | null;
+  bandwidthMbps: number | null;
+  recvRateMbps: number | null;
+  belatedTotal: number | null;
+  belatedAvgMs: number | null;
+  undecryptTotal: number | null;
+  reorderDistance: number | null;
+  rcvBufMs: number | null;
+  health?: "ok" | "warn" | "error";
+  healthReason?: string | null;
+  recent: SrtRecent | null;
 }
 
 export interface SrtBondingInputStatus {
-    // False for a plain single-link SRT input. Its encoder address is `peer`, and
-    // it is also presented as the one entry of `legs`; a bonded group has no
-    // `peer` and carries the addresses in `legs`.
-    bonded: boolean;
-    peer: { ip: string; port: number } | null;
-    recvPacketsTotal: number | null;
-    recvUniquePacketsTotal: number;
-    recvLossTotal: number | null;
-    recvDropTotal: number | null;
-    retransTotal: number | null;
-    rttMs: number | null;
-    latencyMs: number | null;
-    bandwidthMbps: number | null;
-    recvRateMbps: number | null;
-    belatedTotal: number | null;
-    belatedAvgMs: number | null;
-    undecryptTotal: number | null;
-    reorderDistance: number | null;
-    rcvBufMs: number | null;
-    legs: SrtBondingLeg[];
-    recent: SrtRecent | null;
-    // The most legs this bonded input has had since it connected. A failed leg
-    // leaves `legs`, so `expectedLegs - legs.length` is the number that are down.
-    expectedLegs: number;
+  // False for a plain single-link SRT input. Its encoder address is `peer`, and
+  // it is also presented as the one entry of `legs`; a bonded group has no
+  // `peer` and carries the addresses in `legs`.
+  bonded: boolean;
+  peer: { ip: string; port: number } | null;
+  recvPacketsTotal: number | null;
+  recvUniquePacketsTotal: number;
+  recvLossTotal: number | null;
+  recvDropTotal: number | null;
+  retransTotal: number | null;
+  rttMs: number | null;
+  latencyMs: number | null;
+  bandwidthMbps: number | null;
+  recvRateMbps: number | null;
+  belatedTotal: number | null;
+  belatedAvgMs: number | null;
+  undecryptTotal: number | null;
+  reorderDistance: number | null;
+  rcvBufMs: number | null;
+  legs: SrtBondingLeg[];
+  recent: SrtRecent | null;
+  // The most legs this bonded input has had since it connected. A failed leg
+  // leaves `legs`, so `expectedLegs - legs.length` is the number that are down.
+  expectedLegs: number;
 }
 
 export interface SrtBondingOutputStatus {
-    sentPacketsTotal: number;
-    sendLossTotal: number;
-    sendDropTotal: number;
-    retransTotal: number;
-    rttMs: number | null;
-    latencyMs: number | null;
-    bandwidthMbps: number | null;
-    sendRateMbps: number | null;
-    undecryptTotal: number | null;
-    sndBufMs: number | null;
-    recent: SrtRecent | null;
+  sentPacketsTotal: number;
+  sendLossTotal: number;
+  sendDropTotal: number;
+  retransTotal: number;
+  rttMs: number | null;
+  latencyMs: number | null;
+  bandwidthMbps: number | null;
+  sendRateMbps: number | null;
+  undecryptTotal: number | null;
+  sndBufMs: number | null;
+  recent: SrtRecent | null;
 }
 
 export interface SrtBondingStatus {
-    inputActive: boolean;
-    outputConnected: boolean;
-    acceptedBySrs: boolean;
-    publishConflict: boolean;
-    srsPublisher: {
-        id: string;
-        ip: string | null;
-        type: string | null;
-    } | null;
-    localSrtPublisherConflict: boolean;
-    retryFailures: number;
-    forwardedPackets: number;
-    forwardedBytes: number;
-    lastPacketAt: number | null;
-    lastInputPacketAt: number | null;
-    input: SrtBondingInputStatus;
-    output: SrtBondingOutputStatus;
-    lastErrorAt: number | null;
-    lastError: string | null;
+  inputActive: boolean;
+  outputConnected: boolean;
+  acceptedBySrs: boolean;
+  publishConflict: boolean;
+  srsPublisher: {
+    id: string;
+    ip: string | null;
+    type: string | null;
+  } | null;
+  localSrtPublisherConflict: boolean;
+  retryFailures: number;
+  forwardedPackets: number;
+  forwardedBytes: number;
+  lastPacketAt: number | null;
+  lastInputPacketAt: number | null;
+  input: SrtBondingInputStatus;
+  output: SrtBondingOutputStatus;
+  lastErrorAt: number | null;
+  lastError: string | null;
 }
 
 export interface SrsLogEvent {
-    ts: number;
-    source: 'srs' | 'relay' | 'host';
-    type: 'problem' | 'recovered';
-    message: string;
+  ts: number;
+  source: "srs" | "relay" | "host";
+  type: "problem" | "recovered";
+  message: string;
 }
 
 // One line of the Logs page's Events table (GET /api/events).
 export interface ActivityEvent {
-    ts: number;
-    source: 'input' | 'output' | 'server';
-    severity: 'error' | 'warning' | 'ok' | 'info';
-    pipelineId: number | null;
-    pipelineName: string | null;
-    outputName: string | null;
-    label: string;
-    message: string;
+  ts: number;
+  source: "input" | "output" | "server";
+  severity: "error" | "warning" | "ok" | "info";
+  pipelineId: number | null;
+  pipelineName: string | null;
+  outputName: string | null;
+  label: string;
+  message: string;
 }
 
 export interface ServerLogTail {
-    lines: string[];
-    source: 'journal' | 'none';
+  lines: string[];
+  source: "journal" | "none";
 }
 
 export interface SrsLogsData {
-    events: SrsLogEvent[];
-    srs: ServerLogTail;
-    dashboard: ServerLogTail;
-    relay: ServerLogTail;
+  events: SrsLogEvent[];
+  srs: ServerLogTail;
+  dashboard: ServerLogTail;
+  relay: ServerLogTail;
 }
 
 export interface PipelineLog {
-    id: number;
-    pipelineId: number;
-    ts: number;
-    event: string;
-    message: string;
-    severity: ActivityEvent['severity'];
+  id: number;
+  pipelineId: number;
+  ts: number;
+  event: string;
+  message: string;
+  severity: ActivityEvent["severity"];
 }
 
-export type OutputErrorKind = 'crash' | 'stopped' | 'warning' | 'started';
+export type OutputErrorKind = "crash" | "stopped" | "warning" | "started";
 
 export interface OutputErrorRecord {
-    ts: number;
-    message: string;
-    kind: OutputErrorKind;
-    // A crash repeated with the same signature is one record: `ts` is the first
-    // of `count` crashes, `lastTs` the latest; `recoveredTs` is when the output
-    // had run steadily again.
-    count?: number;
-    lastTs?: number;
-    recoveredTs?: number;
+  ts: number;
+  message: string;
+  kind: OutputErrorKind;
+  // A crash repeated with the same signature is one record: `ts` is the first
+  // of `count` crashes, `lastTs` the latest; `recoveredTs` is when the output
+  // had run steadily again.
+  count?: number;
+  lastTs?: number;
+  recoveredTs?: number;
 }
 
 // The keyframe check, made about a minute after the publisher connected (see mediaProbe.ts).
 export interface KeyframeStats {
-    windowSec: number;
-    spanSec: number;
-    keyframes: number;
-    meanGapSec: number | null;
-    maxGapSec: number;
-    checkedAt: number;
+  windowSec: number;
+  spanSec: number;
+  keyframes: number;
+  meanGapSec: number | null;
+  maxGapSec: number;
+  checkedAt: number;
 }
 
 export interface InputHealth {
-    connected: boolean;
-    live: boolean;
-    isSrt: boolean;
-    mediaOk: boolean | null;
-    mediaProbeStartedAt: number | null;
-    mediaCheckedAt: number | null;
-    mediaError: string | null;
-    mediaFailingSince: number | null;
-    keyframes: KeyframeStats | null;
-    recvBitrateKbps: number | null;
-    sendBitrateKbps: number | null;
-    readers: number;
-    uptimeMs: number | null;
-    publisherIp: string | null;
-    publisherType: string | null;
-    video: VideoInfo | null;
-    audio: AudioInfo | null;
-    audioTracks: AudioTrackInfo[];
-    // Alerts about the input itself (see INPUT_ALERT_CODES in core/pipeline.ts).
-    alerts?: PipelineAlert[];
+  connected: boolean;
+  live: boolean;
+  isSrt: boolean;
+  mediaOk: boolean | null;
+  mediaProbeStartedAt: number | null;
+  mediaCheckedAt: number | null;
+  mediaError: string | null;
+  mediaFailingSince: number | null;
+  keyframes: KeyframeStats | null;
+  recvBitrateKbps: number | null;
+  sendBitrateKbps: number | null;
+  readers: number;
+  uptimeMs: number | null;
+  publisherIp: string | null;
+  publisherType: string | null;
+  video: VideoInfo | null;
+  audio: AudioInfo | null;
+  audioTracks: AudioTrackInfo[];
+  // Alerts about the input itself (see INPUT_ALERT_CODES in core/pipeline.ts).
+  alerts?: PipelineAlert[];
 }
 
 export interface PipelineHealth {
-    input: InputHealth;
-    outputs: Record<string, OutputStatus>;
-    alerts: PipelineAlert[];
-    srtBonding: SrtBondingStatus;
+  input: InputHealth;
+  outputs: Record<string, OutputStatus>;
+  alerts: PipelineAlert[];
+  srtBonding: SrtBondingStatus;
 }
 
 export interface PipelineAlert {
-    severity: 'warning' | 'error';
-    code: string;
-    message: string;
-    sinceMs: number;
+  severity: "warning" | "error";
+  code: string;
+  message: string;
+  sinceMs: number;
 }
 
 export interface LegHistorySample {
-    ts: number;
-    state: string;
-    health: 'ok' | 'warn' | 'error';
-    recvRateMbps: number | null;
-    rttMs: number | null;
-    latencyMs: number | null;
-    lossPct: number | null;
-    dropPct: number | null;
-    retransmissionPct: number | null;
-    belated: number | null;
-    receivedPackets?: number | null;
-    lossPackets?: number | null;
-    dropPackets?: number | null;
-    lossTotal?: number | null;
-    dropTotal?: number | null;
-    retransmittedPackets?: number | null;
+  ts: number;
+  state: string;
+  health: "ok" | "warn" | "error";
+  recvRateMbps: number | null;
+  rttMs: number | null;
+  latencyMs: number | null;
+  lossPct: number | null;
+  dropPct: number | null;
+  retransmissionPct: number | null;
+  belated: number | null;
+  receivedPackets?: number | null;
+  lossPackets?: number | null;
+  dropPackets?: number | null;
+  lossTotal?: number | null;
+  dropTotal?: number | null;
+  retransmittedPackets?: number | null;
 }
 
 export interface LegHistorySeries {
-    ip: string;
-    port: number;
-    samples: LegHistorySample[];
+  ip: string;
+  port: number;
+  samples: LegHistorySample[];
 }
 
 export interface LegHistoryData {
-    pipelineId: number;
-    from: number;
-    to: number;
-    oldestTs: number | null;
-    intervalMs: number;
-    legs: LegHistorySeries[];
+  pipelineId: number;
+  from: number;
+  to: number;
+  oldestTs: number | null;
+  intervalMs: number;
+  legs: LegHistorySeries[];
 }
 
 // The server's verdict on an input or an output: its status and the problems behind it
 // (src/utils/healthVerdicts.ts). The dashboard shows it; it works out nothing itself.
-export type StatusLevel = 'good' | 'warn' | 'error' | 'off';
+export type StatusLevel = "good" | "warn" | "error" | "off";
 
 export interface VerdictIssue {
-    severity: 'warning' | 'error';
-    message: string;
-    // An input alert's code and start; the dashboard adds the hint for the code.
-    code?: string;
-    sinceMs?: number;
+  severity: "warning" | "error";
+  message: string;
+  // An input alert's code and start; the dashboard adds the hint for the code.
+  code?: string;
+  sinceMs?: number;
 }
 
 export interface Verdict {
-    status: StatusLevel;
-    issues: VerdictIssue[];
+  status: StatusLevel;
+  issues: VerdictIssue[];
 }
 
 // A shared encode also has `withoutInput`: its own state without "the input is not live",
@@ -379,162 +379,164 @@ export interface Verdict {
 export type OutputVerdict = Verdict & { withoutInput?: Verdict };
 
 export interface HealthVerdicts {
-    // By pipeline id.
-    inputs: Record<string, Verdict>;
-    // By output id, shared encodes included.
-    outputs: Record<string, OutputVerdict>;
+  // By pipeline id.
+  inputs: Record<string, Verdict>;
+  // By output id, shared encodes included.
+  outputs: Record<string, OutputVerdict>;
 }
 
 // A verdict as the views hold it, with the hints added to its issues (see toStatusVerdict).
 export interface StatusVerdict {
-    status: StatusLevel;
-    issues: StatusIssue[];
+  status: StatusLevel;
+  issues: StatusIssue[];
 }
 
-export type OutputStatusVerdict = StatusVerdict & { withoutInput?: StatusVerdict };
+export type OutputStatusVerdict = StatusVerdict & {
+  withoutInput?: StatusVerdict;
+};
 
 export interface HostAlert {
-    kind: 'cpu' | 'memory' | 'disk';
-    severity: 'warning' | 'error';
-    // One sentence with the latest reading.
-    message: string;
-    sinceMs: number;
+  kind: "cpu" | "memory" | "disk";
+  severity: "warning" | "error";
+  // One sentence with the latest reading.
+  message: string;
+  sinceMs: number;
 }
 
 export interface HealthData {
-    generatedAt: string;
-    srsReachable: boolean;
-    srtRelay: SrtRelayStatus;
-    // Host resource alerts open right now (the server's rules, src/services/hostMonitor.ts).
-    hostAlerts?: HostAlert[];
-    configRev: number;
-    pipelines: Record<string, PipelineHealth>;
-    verdicts: HealthVerdicts;
+  generatedAt: string;
+  srsReachable: boolean;
+  srtRelay: SrtRelayStatus;
+  // Host resource alerts open right now (the server's rules, src/services/hostMonitor.ts).
+  hostAlerts?: HostAlert[];
+  configRev: number;
+  pipelines: Record<string, PipelineHealth>;
+  verdicts: HealthVerdicts;
 }
 
 export interface RejectedPublish {
-    label: string;
-    kind: 'publish' | 'play';
-    reason: 'assigned' | 'unassigned' | 'unknown' | 'unrecognized';
-    protocol: 'rtmp' | 'srt';
-    ip: string | null;
-    attempts: number;
-    lastAttemptAgoMs: number;
-    streams: number;
-    streamsCapped: boolean;
+  label: string;
+  kind: "publish" | "play";
+  reason: "assigned" | "unassigned" | "unknown" | "unrecognized";
+  protocol: "rtmp" | "srt";
+  ip: string | null;
+  attempts: number;
+  lastAttemptAgoMs: number;
+  streams: number;
+  streamsCapped: boolean;
 }
 
 export interface RejectedPublishesData {
-    rejected: RejectedPublish[];
-    // Entries beyond the API's row cap that are not included.
-    omitted: number;
+  rejected: RejectedPublish[];
+  // Entries beyond the API's row cap that are not included.
+  omitted: number;
 }
 
 export interface ConfigData {
-    configRev: number;
-    pipelines: Pipeline[];
-    outputs: Output[];
-    groups: PipelineGroup[];
-    encodings: string[];
-    streamKeys: StreamKey[];
-    serverName: string;
-    srtPassphrase: string | null;
-    // A passphrase reset is waiting for the server or container to restart.
-    srtPassphrasePending: boolean;
-    publicHost: string;
-    // The Key Vault link without its secret; null while it is off.
-    keyVault: { url: string; secretSet: boolean } | null;
-    layoutOrder: LayoutOrderEntry[];
+  configRev: number;
+  pipelines: Pipeline[];
+  outputs: Output[];
+  groups: PipelineGroup[];
+  encodings: string[];
+  streamKeys: StreamKey[];
+  serverName: string;
+  srtPassphrase: string | null;
+  // A passphrase reset is waiting for the server or container to restart.
+  srtPassphrasePending: boolean;
+  publicHost: string;
+  // The Key Vault link without its secret; null while it is off.
+  keyVault: { url: string; secretSet: boolean } | null;
+  layoutOrder: LayoutOrderEntry[];
 }
 
 // Whether the reports reach Key Vault (GET /api/settings/key-vault/status). The server words
 // the problem; the dashboard only shows it.
 export interface KeyVaultStatus {
-    state: 'waiting' | 'ok' | 'failing';
-    lastReportAtMs: number | null;
-    problem: string | null;
-    failingSinceMs: number | null;
-    // Entries Key Vault left out of the last accepted report; null when it did not say.
-    skipped: number | null;
+  state: "waiting" | "ok" | "failing";
+  lastReportAtMs: number | null;
+  problem: string | null;
+  failingSinceMs: number | null;
+  // Entries Key Vault left out of the last accepted report; null when it did not say.
+  skipped: number | null;
 }
 
 export interface KeyVaultStatusData {
-    // null while the reports are off.
-    status: KeyVaultStatus | null;
-    // The server's clock, for "N s ago".
-    nowMs: number;
+  // null while the reports are off.
+  status: KeyVaultStatus | null;
+  // The server's clock, for "N s ago".
+  nowMs: number;
 }
 
 export interface ProcUsage {
-    cpuPercent: number | null;
-    ramBytes: number | null;
+  cpuPercent: number | null;
+  ramBytes: number | null;
 }
 
 export interface SystemMetrics {
-    cpu: { cores: number; percent: number };
-    ram: { usedBytes: number; totalBytes: number };
-    disk: { totalBytes: number; usedBytes: number } | null;
-    net: { rxBytesPerSec: number; txBytesPerSec: number };
-    uptimeSeconds?: number;
-    node: ProcUsage;
-    srs: ProcUsage;
-    relay: ProcUsage;
+  cpu: { cores: number; percent: number };
+  ram: { usedBytes: number; totalBytes: number };
+  disk: { totalBytes: number; usedBytes: number } | null;
+  net: { rxBytesPerSec: number; txBytesPerSec: number };
+  uptimeSeconds?: number;
+  node: ProcUsage;
+  srs: ProcUsage;
+  relay: ProcUsage;
 }
 
 export interface MetricSample {
-    ts: number;
-    cpu: number;
-    ramUsed: number;
-    ramTotal: number;
-    rxBps: number;
-    txBps: number;
+  ts: number;
+  cpu: number;
+  ramUsed: number;
+  ramTotal: number;
+  rxBps: number;
+  txBps: number;
 }
 
 export interface PipelineView {
-    id: string;
-    name: string;
-    streamKey: string;
-    streamKeyId: number;
-    groupId: number | null;
-    srtBonding: SrtBondingStatus;
-    rtmpPublishUrl: string;
-    srtPublishUrl: string;
-    rtmpPublishUrlLocal: string;
-    srtPublishUrlLocal: string;
-    input: InputHealth & { live: boolean; verdict: StatusVerdict };
-    alerts: PipelineAlert[];
-    // Your outputs. Shared-encode rows are kept apart in `renditions` so every
-    // count, status and list built from `outs` ignores them.
-    outs: OutputView[];
-    renditions: OutputView[];
+  id: string;
+  name: string;
+  streamKey: string;
+  streamKeyId: number;
+  groupId: number | null;
+  srtBonding: SrtBondingStatus;
+  rtmpPublishUrl: string;
+  srtPublishUrl: string;
+  rtmpPublishUrlLocal: string;
+  srtPublishUrlLocal: string;
+  input: InputHealth & { live: boolean; verdict: StatusVerdict };
+  alerts: PipelineAlert[];
+  // Your outputs. Shared-encode rows are kept apart in `renditions` so every
+  // count, status and list built from `outs` ignores them.
+  outs: OutputView[];
+  renditions: OutputView[];
 }
 
 export interface OutputView extends Output {
-    status: 'running' | 'stopped' | 'failed';
-    pid: number | null;
-    bitrateKbps: number | null;
-    startedAtMs: number | null;
-    failures: number;
-    // When the pending retry after a failure is due (server clock), else null.
-    nextRetryAtMs: number | null;
-    warningReason: string | null;
-    // When the warning in warningReason began (ms since epoch).
-    warningSinceMs: number | null;
-    lastError: string | null;
-    hasErrorHistory: boolean;
-    lastErrorAt: number | null;
-    memoryUsageBytes: number | null;
-    memoryLimitBytes: number | null;
-    cpuPercent: number | null;
-    speed: number | null;
-    // The shared encode this output is reading right now (health), else null.
-    renditionId: string | null;
-    // Renditions: whether the encode is writing data, and the outputs reading it.
-    ready: boolean | null;
-    readers: number | null;
-    dependents: { id: string; name: string }[];
-    // Your outputs: the shared encode (rendition row) this one pulls, if any.
-    sharedEncode: OutputView | null;
-    // The server's verdict on this output (the dot's colour and Issues).
-    verdict: OutputStatusVerdict;
+  status: "running" | "stopped" | "failed";
+  pid: number | null;
+  bitrateKbps: number | null;
+  startedAtMs: number | null;
+  failures: number;
+  // When the pending retry after a failure is due (server clock), else null.
+  nextRetryAtMs: number | null;
+  warningReason: string | null;
+  // When the warning in warningReason began (ms since epoch).
+  warningSinceMs: number | null;
+  lastError: string | null;
+  hasErrorHistory: boolean;
+  lastErrorAt: number | null;
+  memoryUsageBytes: number | null;
+  memoryLimitBytes: number | null;
+  cpuPercent: number | null;
+  speed: number | null;
+  // The shared encode this output is reading right now (health), else null.
+  renditionId: string | null;
+  // Renditions: whether the encode is writing data, and the outputs reading it.
+  ready: boolean | null;
+  readers: number | null;
+  dependents: { id: string; name: string }[];
+  // Your outputs: the shared encode (rendition row) this one pulls, if any.
+  sharedEncode: OutputView | null;
+  // The server's verdict on this output (the dot's colour and Issues).
+  verdict: OutputStatusVerdict;
 }

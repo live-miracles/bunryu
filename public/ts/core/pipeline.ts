@@ -1,93 +1,95 @@
 import type {
-    ConfigData,
-    HealthData,
-    InputHealth,
-    PipelineView,
-    OutputView,
-    SrtBondingStatus,
-    StatusVerdict,
-} from '../types.ts';
-import { isRenditionUrl, renditionKey, sharedRecipeKey } from './renditions.ts';
-import { toOutputStatusVerdict, toStatusVerdict } from './status.ts';
+  ConfigData,
+  HealthData,
+  InputHealth,
+  PipelineView,
+  OutputView,
+  SrtBondingStatus,
+  StatusVerdict,
+} from "../types.ts";
+import { isRenditionUrl, renditionKey, sharedRecipeKey } from "./renditions.ts";
+import { toOutputStatusVerdict, toStatusVerdict } from "./status.ts";
 
 const EMPTY_INPUT: InputHealth = {
-    connected: false,
-    live: false,
-    isSrt: false,
-    mediaOk: null,
-    mediaProbeStartedAt: null,
-    mediaCheckedAt: null,
-    mediaFailingSince: null,
-    mediaError: null,
-    keyframes: null,
-    recvBitrateKbps: null,
-    sendBitrateKbps: null,
-    readers: 0,
-    uptimeMs: null,
-    publisherIp: null,
-    publisherType: null,
-    video: null,
-    audio: null,
-    audioTracks: [],
+  connected: false,
+  live: false,
+  isSrt: false,
+  mediaOk: null,
+  mediaProbeStartedAt: null,
+  mediaCheckedAt: null,
+  mediaFailingSince: null,
+  mediaError: null,
+  keyframes: null,
+  recvBitrateKbps: null,
+  sendBitrateKbps: null,
+  readers: 0,
+  uptimeMs: null,
+  publisherIp: null,
+  publisherType: null,
+  video: null,
+  audio: null,
+  audioTracks: [],
 };
 
 const EMPTY_BONDING: SrtBondingStatus = {
-    inputActive: false,
-    outputConnected: false,
-    acceptedBySrs: false,
-    publishConflict: false,
-    srsPublisher: null,
-    localSrtPublisherConflict: false,
-    retryFailures: 0,
-    forwardedPackets: 0,
-    forwardedBytes: 0,
-    lastPacketAt: null,
-    lastInputPacketAt: null,
-    input: {
-        bonded: true,
-        peer: null,
-        recvPacketsTotal: null,
-        recvUniquePacketsTotal: 0,
-        recvLossTotal: null,
-        recvDropTotal: null,
-        retransTotal: null,
-        rttMs: null,
-        latencyMs: null,
-        bandwidthMbps: null,
-        recvRateMbps: null,
-        belatedTotal: null,
-        belatedAvgMs: null,
-        undecryptTotal: null,
-        reorderDistance: null,
-        rcvBufMs: null,
-        legs: [],
-        recent: null,
-        expectedLegs: 0,
-    },
-    output: {
-        sentPacketsTotal: 0,
-        sendLossTotal: 0,
-        sendDropTotal: 0,
-        retransTotal: 0,
-        rttMs: null,
-        latencyMs: null,
-        bandwidthMbps: null,
-        sendRateMbps: null,
-        undecryptTotal: null,
-        sndBufMs: null,
-        recent: null,
-    },
-    lastErrorAt: null,
-    lastError: null,
+  inputActive: false,
+  outputConnected: false,
+  acceptedBySrs: false,
+  publishConflict: false,
+  srsPublisher: null,
+  localSrtPublisherConflict: false,
+  retryFailures: 0,
+  forwardedPackets: 0,
+  forwardedBytes: 0,
+  lastPacketAt: null,
+  lastInputPacketAt: null,
+  input: {
+    bonded: true,
+    peer: null,
+    recvPacketsTotal: null,
+    recvUniquePacketsTotal: 0,
+    recvLossTotal: null,
+    recvDropTotal: null,
+    retransTotal: null,
+    rttMs: null,
+    latencyMs: null,
+    bandwidthMbps: null,
+    recvRateMbps: null,
+    belatedTotal: null,
+    belatedAvgMs: null,
+    undecryptTotal: null,
+    reorderDistance: null,
+    rcvBufMs: null,
+    legs: [],
+    recent: null,
+    expectedLegs: 0,
+  },
+  output: {
+    sentPacketsTotal: 0,
+    sendLossTotal: 0,
+    sendDropTotal: 0,
+    retransTotal: 0,
+    rttMs: null,
+    latencyMs: null,
+    bandwidthMbps: null,
+    sendRateMbps: null,
+    undecryptTotal: null,
+    sndBufMs: null,
+    recent: null,
+  },
+  lastErrorAt: null,
+  lastError: null,
 };
 
 // last_error is stored as "<ts_ms>\n<message>". Parse both parts.
-function parseLastError(raw: string | null): { message: string; ts: number } | null {
-    if (!raw) return null;
-    const nl = raw.indexOf('\n');
-    if (nl === -1) return { message: raw, ts: 0 };
-    const ts = parseInt(raw.slice(0, nl), 10);
-    return { message: raw.slice(nl + 1), ts: isNaN(ts) ? 0 : ts };
+function parseLastError(
+  raw: string | null,
+): { message: string; ts: number } | null {
+  if (!raw) return null;
+  const nl = raw.indexOf("\n");
+  if (nl === -1) return { message: raw, ts: 0 };
+  const ts = parseInt(raw.slice(0, nl), 10);
+  return { message: raw.slice(nl + 1), ts: isNaN(ts) ? 0 : ts };
 }
 
 // Reorders `items` to match `orderIds` (drag-and-drop order, saved server-side
@@ -96,152 +98,164 @@ function parseLastError(raw: string | null): { message: string; ts: number } | n
 // `orderIds` (never dragged, or created after the order was last saved) keep
 // their original relative order, appended after the explicitly ordered ones.
 function reconcileOrder<T>(
-    items: T[],
-    orderIds: string[] | undefined,
-    keyOf: (item: T) => string,
+  items: T[],
+  orderIds: string[] | undefined,
+  keyOf: (item: T) => string,
 ): T[] {
-    if (!orderIds || orderIds.length === 0) return items;
-    const byKey = new Map(items.map((item) => [keyOf(item), item]));
-    const remaining = new Set(byKey.keys());
-    const ordered: T[] = [];
-    for (const id of orderIds) {
-        if (!remaining.has(id)) continue;
-        ordered.push(byKey.get(id)!);
-        remaining.delete(id);
-    }
-    for (const item of items) {
-        if (remaining.has(keyOf(item))) ordered.push(item);
-    }
-    return ordered;
+  if (!orderIds || orderIds.length === 0) return items;
+  const byKey = new Map(items.map((item) => [keyOf(item), item]));
+  const remaining = new Set(byKey.keys());
+  const ordered: T[] = [];
+  for (const id of orderIds) {
+    if (!remaining.has(id)) continue;
+    ordered.push(byKey.get(id)!);
+    remaining.delete(id);
+  }
+  for (const item of items) {
+    if (remaining.has(keyOf(item))) ordered.push(item);
+  }
+  return ordered;
 }
 
 // Alerts about the input itself. They belong to the input's own status and Issues
 // (so a plain RTMP input shows them too); every other pipeline alert is about the
 // SRT relay link and is shown by the relay views.
 export const INPUT_ALERT_CODES = new Set([
-    'input-flapping',
-    'input-low-framerate',
-    'input-high-framerate',
-    'input-interlaced',
-    'input-keyframe-interval',
-    'stream-not-served',
+  "input-flapping",
+  "input-low-framerate",
+  "input-high-framerate",
+  "input-interlaced",
+  "input-keyframe-interval",
+  "stream-not-served",
 ]);
 
 export function parsePipelines(
-    config: Partial<ConfigData>,
-    health: Partial<HealthData>,
+  config: Partial<ConfigData>,
+  health: Partial<HealthData>,
 ): PipelineView[] {
-    const layoutOrder = config.layoutOrder ?? [];
-    const outsOrderByPipeline = new Map(layoutOrder.map((e) => [String(e.id), e.outs]));
-    const pipelines = reconcileOrder(
-        config.pipelines ?? [],
-        layoutOrder.map((e) => String(e.id)),
-        (p) => String(p.id),
+  const layoutOrder = config.layoutOrder ?? [];
+  const outsOrderByPipeline = new Map(
+    layoutOrder.map((e) => [String(e.id), e.outs]),
+  );
+  const pipelines = reconcileOrder(
+    config.pipelines ?? [],
+    layoutOrder.map((e) => String(e.id)),
+    (p) => String(p.id),
+  );
+  const outputs = config.outputs ?? [];
+  const pipelinesHealth = health.pipelines ?? {};
+
+  return pipelines.map((p) => {
+    const ph = pipelinesHealth[String(p.id)];
+    const input: InputHealth & { verdict: StatusVerdict } = {
+      ...(ph?.input ?? EMPTY_INPUT),
+      alerts: (ph?.alerts ?? []).filter((a) => INPUT_ALERT_CODES.has(a.code)),
+      verdict: toStatusVerdict(health.verdicts?.inputs[String(p.id)]),
+    };
+
+    const pipelineOutputs = reconcileOrder(
+      outputs.filter((o) => String(o.pipelineId) === String(p.id)),
+      outsOrderByPipeline.get(String(p.id)),
+      (o) => o.id,
     );
-    const outputs = config.outputs ?? [];
-    const pipelinesHealth = health.pipelines ?? {};
-
-    return pipelines.map((p) => {
-        const ph = pipelinesHealth[String(p.id)];
-        const input: InputHealth & { verdict: StatusVerdict } = {
-            ...(ph?.input ?? EMPTY_INPUT),
-            alerts: (ph?.alerts ?? []).filter((a) => INPUT_ALERT_CODES.has(a.code)),
-            verdict: toStatusVerdict(health.verdicts?.inputs[String(p.id)]),
-        };
-
-        const pipelineOutputs = reconcileOrder(
-            outputs.filter((o) => String(o.pipelineId) === String(p.id)),
-            outsOrderByPipeline.get(String(p.id)),
-            (o) => o.id,
-        );
-        const views: OutputView[] = pipelineOutputs.map((o) => {
-            const oh = ph?.outputs?.[o.id];
-            // Health carries the live lastError (polled every 5s); fall back to
-            // config's value only on initial load before the first health response.
-            const rawError = oh !== undefined ? oh.lastError : (o.lastError ?? null);
-            const err = parseLastError(rawError);
-            const hasErrorHistory = oh?.hasErrorHistory ?? o.hasErrorHistory ?? rawError !== null;
-            return {
-                ...o,
-                status: oh?.status ?? 'stopped',
-                pid: oh?.pid ?? null,
-                bitrateKbps: oh?.bitrateKbps ?? null,
-                startedAtMs: oh?.startedAtMs ?? null,
-                failures: oh?.failures ?? 0,
-                nextRetryAtMs: oh?.nextRetryAtMs ?? null,
-                warningReason: oh?.warningReason ?? null,
-                warningSinceMs: oh?.warningSinceMs ?? null,
-                lastError: err?.message ?? null,
-                hasErrorHistory,
-                lastErrorAt: err?.ts ?? null,
-                memoryUsageBytes: oh?.memoryUsageBytes ?? null,
-                memoryLimitBytes: oh?.memoryLimitBytes ?? null,
-                cpuPercent: oh?.cpuPercent ?? null,
-                speed: oh?.speed ?? null,
-                renditionId: oh?.renditionId ?? null,
-                ready: oh?.ready ?? null,
-                readers: oh?.readers ?? null,
-                dependents: [],
-                sharedEncode: null,
-                verdict: toOutputStatusVerdict(health.verdicts?.outputs[o.id]),
-            };
-        });
-
-        // Shared encodes are server-managed rows that sit next to the user's
-        // outputs. They are kept out of `outs` so nothing counted or listed per
-        // output (status dots, start/stop-all, copy/paste, layout order) sees them.
-        const renditions = views.filter((o) => isRenditionUrl(o.url));
-        const outs = views.filter((o) => !isRenditionUrl(o.url));
-        const encodings = config.encodings ?? [];
-        const renditionByKey = new Map(renditions.map((r) => [renditionKey(r), r]));
-        for (const o of outs) {
-            const key = sharedRecipeKey(o, encodings);
-            const rendition = key ? renditionByKey.get(key) : undefined;
-            if (!rendition) continue;
-            // An output that started while it was alone with its recipe runs direct
-            // until it next starts; it only reads the encode once health says so.
-            if (o.status === 'running' && o.renditionId !== rendition.id) continue;
-            o.sharedEncode = rendition;
-            rendition.dependents.push({ id: o.id, name: o.name });
-        }
-
-        return {
-            ...p,
-            id: String(p.id),
-            input,
-            alerts: ph?.alerts ?? [],
-            outs,
-            renditions,
-            srtBonding: ph?.srtBonding ?? EMPTY_BONDING,
-        };
+    const views: OutputView[] = pipelineOutputs.map((o) => {
+      const oh = ph?.outputs?.[o.id];
+      // Health carries the live lastError (polled every 5s); fall back to
+      // config's value only on initial load before the first health response.
+      const rawError = oh !== undefined ? oh.lastError : (o.lastError ?? null);
+      const err = parseLastError(rawError);
+      const hasErrorHistory =
+        oh?.hasErrorHistory ?? o.hasErrorHistory ?? rawError !== null;
+      return {
+        ...o,
+        status: oh?.status ?? "stopped",
+        pid: oh?.pid ?? null,
+        bitrateKbps: oh?.bitrateKbps ?? null,
+        startedAtMs: oh?.startedAtMs ?? null,
+        failures: oh?.failures ?? 0,
+        nextRetryAtMs: oh?.nextRetryAtMs ?? null,
+        warningReason: oh?.warningReason ?? null,
+        warningSinceMs: oh?.warningSinceMs ?? null,
+        lastError: err?.message ?? null,
+        hasErrorHistory,
+        lastErrorAt: err?.ts ?? null,
+        memoryUsageBytes: oh?.memoryUsageBytes ?? null,
+        memoryLimitBytes: oh?.memoryLimitBytes ?? null,
+        cpuPercent: oh?.cpuPercent ?? null,
+        speed: oh?.speed ?? null,
+        renditionId: oh?.renditionId ?? null,
+        ready: oh?.ready ?? null,
+        readers: oh?.readers ?? null,
+        dependents: [],
+        sharedEncode: null,
+        verdict: toOutputStatusVerdict(health.verdicts?.outputs[o.id]),
+      };
     });
+
+    // Shared encodes are server-managed rows that sit next to the user's
+    // outputs. They are kept out of `outs` so nothing counted or listed per
+    // output (status dots, start/stop-all, copy/paste, layout order) sees them.
+    const renditions = views.filter((o) => isRenditionUrl(o.url));
+    const outs = views.filter((o) => !isRenditionUrl(o.url));
+    const encodings = config.encodings ?? [];
+    const renditionByKey = new Map(renditions.map((r) => [renditionKey(r), r]));
+    for (const o of outs) {
+      const key = sharedRecipeKey(o, encodings);
+      const rendition = key ? renditionByKey.get(key) : undefined;
+      if (!rendition) continue;
+      // An output that started while it was alone with its recipe runs direct
+      // until it next starts; it only reads the encode once health says so.
+      if (o.status === "running" && o.renditionId !== rendition.id) continue;
+      o.sharedEncode = rendition;
+      rendition.dependents.push({ id: o.id, name: o.name });
+    }
+
+    return {
+      ...p,
+      id: String(p.id),
+      input,
+      alerts: ph?.alerts ?? [],
+      outs,
+      renditions,
+      srtBonding: ph?.srtBonding ?? EMPTY_BONDING,
+    };
+  });
 }
 
 // Why the pipeline cannot be deleted or change its key right now, or null when it can: the
 // server's rule (`pipelineBusyReason`) from the polled config, which only knows what each
 // output is wanted to do. A shared encode stops 15 s after its last output, so it keeps the
 // button disabled for that long after Stop all.
-export function pipelineBusyHint(pipeline: PipelineView, stopFirst: string): string | null {
-    if (pipeline.outs.some((o) => o.desiredState !== 'stopped')) return stopFirst;
-    if (pipeline.renditions.some((r) => r.desiredState !== 'stopped')) {
-        return 'A shared encode is still stopping (it stops 15 s after its last output)';
-    }
-    return null;
+export function pipelineBusyHint(
+  pipeline: PipelineView,
+  stopFirst: string,
+): string | null {
+  if (pipeline.outs.some((o) => o.desiredState !== "stopped")) return stopFirst;
+  if (pipeline.renditions.some((r) => r.desiredState !== "stopped")) {
+    return "A shared encode is still stopping (it stops 15 s after its last output)";
+  }
+  return null;
 }
 
 // Why the SRT passphrase cannot be reset right now, or null when it can. Mirrors the
 // server's refusal (an input live, an output not stopped) from the polled health, which
 // can be a few seconds old: the server's check stays the one that counts.
-export function srtPassphraseResetBlock(health: Partial<HealthData>): string | null {
-    const pipelines = Object.values(health.pipelines ?? {});
-    const live = pipelines.filter((p) => p.input?.live).length;
-    const active = pipelines.reduce(
-        (n, p) => n + Object.values(p.outputs ?? {}).filter((o) => o.status !== 'stopped').length,
-        0,
-    );
-    if (live === 0 && active === 0) return null;
-    const parts: string[] = [];
-    if (live > 0) parts.push(`${live} input${live === 1 ? '' : 's'} live`);
-    if (active > 0) parts.push(`${active} output${active === 1 ? '' : 's'} not stopped`);
-    return `${parts.join(', ')}. Stop them before resetting.`;
+export function srtPassphraseResetBlock(
+  health: Partial<HealthData>,
+): string | null {
+  const pipelines = Object.values(health.pipelines ?? {});
+  const live = pipelines.filter((p) => p.input?.live).length;
+  const active = pipelines.reduce(
+    (n, p) =>
+      n +
+      Object.values(p.outputs ?? {}).filter((o) => o.status !== "stopped")
+        .length,
+    0,
+  );
+  if (live === 0 && active === 0) return null;
+  const parts: string[] = [];
+  if (live > 0) parts.push(`${live} input${live === 1 ? "" : "s"} live`);
+  if (active > 0)
+    parts.push(`${active} output${active === 1 ? "" : "s"} not stopped`);
+  return `${parts.join(", ")}. Stop them before resetting.`;
 }

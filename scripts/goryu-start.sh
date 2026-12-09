@@ -15,10 +15,10 @@ BIN="$REPO_DIR/objs/goryu"
 LIB_DIR="$REPO_DIR/objs/lib"
 
 if [[ ! -x "$BIN" ]]; then
-    echo "ERROR: Goryu is not built yet (no binary at $BIN)." >&2
-    echo "Build it first with: npm run goryu:build" >&2
-    echo "(on a fresh checkout without ../goryu, run: npm run dev-install)" >&2
-    exit 1
+  echo "ERROR: Goryu is not built yet (no binary at $BIN)." >&2
+  echo "Build it first with: npm run goryu:build" >&2
+  echo "(on a fresh checkout without ../goryu, run: npm run dev-install)" >&2
+  exit 1
 fi
 
 LD_LIBRARY_PATH="$LIB_DIR${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}" "$BIN" "$CONFIG_PATH"

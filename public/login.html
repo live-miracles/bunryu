@@ -1,32 +1,54 @@
 <!doctype html>
 <html lang="en">
   <head>
-    <meta charset="UTF-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
     <title>Bunryu</title>
-    <link rel="icon" type="image/png" href="logo.png" />
-    <link rel="apple-touch-icon" href="icons/apple-touch-icon.png" />
+    <link rel="icon" type="image/png" href="logo.png">
+    <link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
     <!-- use-credentials: behind Cloudflare Access the manifest request needs the
          Access cookie, or it is redirected to the Access login and ignored. -->
-    <link rel="manifest" href="manifest.webmanifest" crossorigin="use-credentials" />
-    <meta name="theme-color" content="#f5f5f7" media="(prefers-color-scheme: light)" />
-    <meta name="theme-color" content="#000000" media="(prefers-color-scheme: dark)" />
-    <link rel="stylesheet" type="text/css" href="output.css" />
+    <link
+      rel="manifest"
+      href="manifest.webmanifest"
+      crossorigin="use-credentials"
+    >
+    <meta
+      name="theme-color"
+      content="#f5f5f7"
+      media="(prefers-color-scheme: light)"
+    >
+    <meta
+      name="theme-color"
+      content="#000000"
+      media="(prefers-color-scheme: dark)"
+    >
+    <link rel="stylesheet" type="text/css" href="output.css">
     <!-- Applies the stored theme before first paint (see features/theme.ts). -->
     <script src="js/features/theme-init.js"></script>
     <script type="module" src="js/features/login.js"></script>
   </head>
-  <body class="text-base-content flex h-screen flex-col items-center justify-center p-4">
+  <body
+    class="text-base-content flex h-screen flex-col items-center justify-center p-4"
+  >
     <div class="login-crest" aria-hidden="true"></div>
     <div class="panel relative w-full max-w-sm">
       <div class="flex flex-col gap-4 p-6">
         <div class="flex items-center gap-3">
-          <img src="logo.png" class="h-8 w-8" alt="" />
+          <img src="logo.png" class="h-8 w-8" alt="">
           <h2 class="text-xl font-bold">Bunryu</h2>
         </div>
         <fieldset class="fieldset">
           <legend class="fieldset-legend">Username</legend>
-          <input type="text" id="username-input" name="username" class="input w-full opacity-60" value="admin" autocomplete="username" readonly />
+          <input
+            type="text"
+            id="username-input"
+            name="username"
+            class="input w-full opacity-60"
+            value="admin"
+            autocomplete="username"
+            readonly
+          >
         </fieldset>
         <fieldset class="fieldset">
           <legend class="fieldset-legend">Password</legend>
@@ -37,13 +59,15 @@
               class="input w-full pr-10"
               placeholder="Enter password"
               autocomplete="current-password"
-              autofocus />
+              autofocus
+            >
             <button
               type="button"
               id="password-toggle"
               class="absolute top-1/2 right-2 -translate-y-1/2 opacity-50 hover:opacity-100"
               tabindex="-1"
-              aria-label="Toggle password visibility">
+              aria-label="Toggle password visibility"
+            >
               <svg
                 id="eye-icon"
                 xmlns="http://www.w3.org/2000/svg"
@@ -54,7 +78,8 @@
                 stroke="currentColor"
                 stroke-width="2"
                 stroke-linecap="round"
-                stroke-linejoin="round">
+                stroke-linejoin="round"
+              >
                 <path d="M2 12s3-7 10-7 10 7 10 7-3 7-10 7-10-7-10-7Z" />
                 <circle cx="12" cy="12" r="3" />
               </svg>
@@ -69,10 +94,15 @@
                 stroke-width="2"
                 stroke-linecap="round"
                 stroke-linejoin="round"
-                class="hidden">
+                class="hidden"
+              >
                 <path d="M9.88 9.88a3 3 0 1 0 4.24 4.24" />
-                <path d="M10.73 5.08A10.43 10.43 0 0 1 12 5c7 0 10 7 10 7a13.16 13.16 0 0 1-1.67 2.68" />
-                <path d="M6.61 6.61A13.526 13.526 0 0 0 2 12s3 7 10 7a9.74 9.74 0 0 0 5.39-1.61" />
+                <path
+                  d="M10.73 5.08A10.43 10.43 0 0 1 12 5c7 0 10 7 10 7a13.16 13.16 0 0 1-1.67 2.68"
+                />
+                <path
+                  d="M6.61 6.61A13.526 13.526 0 0 0 2 12s3 7 10 7a9.74 9.74 0 0 0 5.39-1.61"
+                />
                 <line x1="2" x2="22" y1="2" y2="22" />
               </svg>
             </button>

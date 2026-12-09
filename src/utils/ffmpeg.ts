@@ -1,29 +1,47 @@
-import { MAX_AUDIO_TRACKS, isCleanUrlText } from './inputLimits.ts';
+import { MAX_AUDIO_TRACKS, isCleanUrlText } from "./inputLimits.ts";
 
 interface VideoEncodingPreset {
-    args: string[];
+  args: string[];
 }
 
 export const ENCODINGS: Record<string, VideoEncodingPreset> = {
-    copy: {
-        args: ['-c:v', 'copy'],
-    },
-    '720p': {
-        args: ['-vf', 'scale=1280:720', '-c:v', 'libx264', '-preset', 'veryfast', '-b:v', '3000k'],
-    },
-    '1080p': {
-        args: ['-vf', 'scale=1920:1080', '-c:v', 'libx264', '-preset', 'veryfast', '-b:v', '5000k'],
-    },
-    vertical_rotate: {
-        args: [
-            '-vf',
-            'scale=720:-2:flags=fast_bilinear,transpose=1',
-            '-c:v',
-            'libx264',
-            '-preset',
-            'veryfast',
-        ],
-    },
+  copy: {
+    args: ["-c:v", "copy"],
+  },
+  "720p": {
+    args: [
+      "-vf",
+      "scale=1280:720",
+      "-c:v",
+      "libx264",
+      "-preset",
+      "veryfast",
+      "-b:v",
+      "3000k",
+    ],
+  },
+  "1080p": {
+    args: [
+      "-vf",
+      "scale=1920:1080",
+      "-c:v",
+      "libx264",
+      "-preset",
+      "veryfast",
+      "-b:v",
+      "5000k",
+    ],
+  },
+  vertical_rotate: {
+    args: [
+      "-vf",
+      "scale=720:-2:flags=fast_bilinear,transpose=1",
+      "-c:v",
+      "libx264",
+      "-preset",
+      "veryfast",
+    ],
+  },
 };
 
 // Any non-'copy' audioEncoding (an explicit track selection) forces a real
@@ -35,8 +53,20 @@ export const ENCODINGS: Record<string, VideoEncodingPreset> = {
 // through its jittery remux), so a transcode from an RTMP origin just
 // normalizes the codec/format with no filter.
 function encodeAudioArgs(isSrtOrigin: boolean): string[] {
-    const filterArgs = isSrtOrigin ? ['-af', 'aresample=async=1:first_pts=0'] : [];
-    return [...filterArgs, '-c:a', 'aac', '-b:a', '128k', '-ac', '2', '-ar', '48000'];
+  const filterArgs = isSrtOrigin
+    ? ["-af", "aresample=async=1:first_pts=0"]
+    : [];
+  return [
+    ...filterArgs,
+    "-c:a",
+    "aac",
+    "-b:a",
+    "128k",
+    "-ac",
+    "2",
+    "-ar",
+    "48000",
+  ];
 }
 
 // Explicit map for FLV: ffmpeg's default picks the highest-channel stream, which
@@ -48,25 +78,25 @@ function encodeAudioArgs(isSrtOrigin: boolean): string[] {
 // fewer tracks than expected), ffmpeg fails fast instead of silently shipping
 // a muted output — same as the SRT/mpegts path in buildAudioMapArgs below.
 function buildSinkMapArgs(audioTrack: string, isSrt: boolean): string[] {
-    if (isSrt) return buildAudioMapArgs(audioTrack);
-    if (audioTrack === 'copy') {
-        return ['-map', '0:v:0?', '-map', '0:a:0?'];
-    }
-    const idx = audioTrack.split(',')[0].trim();
-    return ['-map', '0:v:0?', '-map', `0:a:${idx}`];
+  if (isSrt) return buildAudioMapArgs(audioTrack);
+  if (audioTrack === "copy") {
+    return ["-map", "0:v:0?", "-map", "0:a:0?"];
+  }
+  const idx = audioTrack.split(",")[0].trim();
+  return ["-map", "0:v:0?", "-map", `0:a:${idx}`];
 }
 
 function buildAudioMapArgs(audioTrack: string): string[] {
-    if (audioTrack === 'copy') return [];
-    const indices = audioTrack
-        .split(',')
-        .map((s) => s.trim())
-        .filter(Boolean);
-    const args: string[] = ['-map', '0:v:0'];
-    for (const idx of indices) {
-        args.push('-map', `0:a:${idx}`);
-    }
-    return args;
+  if (audioTrack === "copy") return [];
+  const indices = audioTrack
+    .split(",")
+    .map((s) => s.trim())
+    .filter(Boolean);
+  const args: string[] = ["-map", "0:v:0"];
+  for (const idx of indices) {
+    args.push("-map", `0:a:${idx}`);
+  }
+  return args;
 }
 
 // The environment every FFmpeg/ffprobe child gets: only what it can use, never
@@ -75,21 +105,23 @@ function buildAudioMapArgs(audioTrack: string): string[] {
 // if TLS verification is ever turned on; LD_LIBRARY_PATH keeps a dynamically
 // linked ffmpeg working.
 const FFMPEG_ENV_KEYS = [
-    'PATH',
-    'LANG',
-    'LC_ALL',
-    'TZ',
-    'SSL_CERT_FILE',
-    'SSL_CERT_DIR',
-    'LD_LIBRARY_PATH',
+  "PATH",
+  "LANG",
+  "LC_ALL",
+  "TZ",
+  "SSL_CERT_FILE",
+  "SSL_CERT_DIR",
+  "LD_LIBRARY_PATH",
 ];
 
-export function ffmpegEnv(env: NodeJS.ProcessEnv = process.env): NodeJS.ProcessEnv {
-    const result: NodeJS.ProcessEnv = {};
-    for (const key of FFMPEG_ENV_KEYS) {
-        if (env[key] !== undefined) result[key] = env[key];
-    }
-    return result;
+export function ffmpegEnv(
+  env: NodeJS.ProcessEnv = process.env,
+): NodeJS.ProcessEnv {
+  const result: NodeJS.ProcessEnv = {};
+  for (const key of FFMPEG_ENV_KEYS) {
+    if (env[key] !== undefined) result[key] = env[key];
+  }
+  return result;
 }
 
 // Abort the pull if no input data is read for this long (microseconds, ffmpeg's
@@ -114,9 +146,9 @@ export const INPUT_TIMEOUT_US = 10 * 60 * 1_000_000; // 10 minutes
 export const OUTPUT_IO_TIMEOUT_US = 10 * 1_000_000;
 
 function outputTimeoutArgs(url: string): string[] {
-    return url.startsWith('rtmp://') || url.startsWith('rtmps://')
-        ? ['-rw_timeout', String(OUTPUT_IO_TIMEOUT_US)]
-        : [];
+  return url.startsWith("rtmp://") || url.startsWith("rtmps://")
+    ? ["-rw_timeout", String(OUTPUT_IO_TIMEOUT_US)]
+    : [];
 }
 
 // True for the command line of an FFmpeg that buildFfmpegArgs built: it always reads
@@ -124,14 +156,14 @@ function outputTimeoutArgs(url: string): string[] {
 // other FFmpeg of ours (a preview has no progress pipe) does together. Used to find
 // the ones a previous instance left behind; a test keeps the builder and this in step.
 export function isOutputFfmpegArgs(args: readonly string[]): boolean {
-    const progressIdx = args.indexOf('-progress');
-    const timeoutIdx = args.indexOf('-rw_timeout');
-    return (
-        progressIdx >= 0 &&
-        args[progressIdx + 1] === 'pipe:1' &&
-        timeoutIdx >= 0 &&
-        args[timeoutIdx + 1] === String(INPUT_TIMEOUT_US)
-    );
+  const progressIdx = args.indexOf("-progress");
+  const timeoutIdx = args.indexOf("-rw_timeout");
+  return (
+    progressIdx >= 0 &&
+    args[progressIdx + 1] === "pipe:1" &&
+    timeoutIdx >= 0 &&
+    args[timeoutIdx + 1] === String(INPUT_TIMEOUT_US)
+  );
 }
 
 // Build a single ffmpeg command that pulls the input once and pushes it to one
@@ -139,7 +171,7 @@ export function isOutputFfmpegArgs(args: readonly string[]): boolean {
 // destinations use mpegts, everything else uses flv.
 // Own keys only: `constructor` and `toString` are on every plain object but are no preset.
 export function isKnownEncoding(name: string): boolean {
-    return Object.hasOwn(ENCODINGS, name);
+  return Object.hasOwn(ENCODINGS, name);
 }
 
 // An audio transcode decodes the input's audio, so a wrong reading of it at start
@@ -148,7 +180,7 @@ export function isKnownEncoding(name: string): boolean {
 // those processes run at `info` so the stream description is on stderr; the
 // others, which copy, stay at `warning`.
 export function logsInputInfo(audioEncoding: string): boolean {
-    return audioEncoding !== 'copy';
+  return audioEncoding !== "copy";
 }
 
 // What FFmpeg printed about its input: from the first `Input #` line to the
@@ -158,113 +190,130 @@ export function logsInputInfo(audioEncoding: string): boolean {
 const INPUT_INFO_MAX_LINES = 24;
 const INPUT_INFO_MAX_LINE_CHARS = 300;
 
-export function createInputInfoCollector(): { push(line: string): string[] | null } {
-    let lines: string[] | null = null;
-    let done = false;
-    return {
-        push(raw) {
-            if (done) return null;
-            const line = raw.trimEnd();
-            if (lines === null) {
-                if (!/^Input #\d+/.test(line)) return null;
-                lines = [];
-            } else if (
-                /^(Press \[q\]|Output #\d+)/.test(line) ||
-                lines.length >= INPUT_INFO_MAX_LINES
-            ) {
-                done = true;
-                return lines;
-            }
-            lines.push(
-                line
-                    .replace(/ from '[^']*'/, " from '<input>'")
-                    .slice(0, INPUT_INFO_MAX_LINE_CHARS),
-            );
-            return null;
-        },
-    };
+export function createInputInfoCollector(): {
+  push(line: string): string[] | null;
+} {
+  let lines: string[] | null = null;
+  let done = false;
+  return {
+    push(raw) {
+      if (done) return null;
+      const line = raw.trimEnd();
+      if (lines === null) {
+        if (!/^Input #\d+/.test(line)) return null;
+        lines = [];
+      } else if (
+        /^(Press \[q\]|Output #\d+)/.test(line) ||
+        lines.length >= INPUT_INFO_MAX_LINES
+      ) {
+        done = true;
+        return lines;
+      }
+      lines.push(
+        line
+          .replace(/ from '[^']*'/, " from '<input>'")
+          .slice(0, INPUT_INFO_MAX_LINE_CHARS),
+      );
+      return null;
+    },
+  };
 }
 
 export function buildFfmpegArgs(
-    inputUrl: string,
-    url: string,
-    audioEncoding: string,
-    videoEncoding = 'copy',
+  inputUrl: string,
+  url: string,
+  audioEncoding: string,
+  videoEncoding = "copy",
 ): string[] {
-    const isSrtDestination = url.startsWith('srt://');
-    const isRtmpDestination = url.startsWith('rtmp://') || url.startsWith('rtmps://');
-    const isSrtOrigin = inputUrl.startsWith('srt://');
-    const encArgs = ENCODINGS[isKnownEncoding(videoEncoding) ? videoEncoding : 'copy'].args;
-    const args: string[] = [
-        // Keep stderr quiet: '-nostats' drops the ~2/s "frame=…bitrate=…" line and
-        // '-loglevel warning' the one-time info banner. With hundreds of outputs
-        // those stderr writes are pure GC/event-loop pressure on the parent, and we
-        // already read live bitrate from '-progress pipe:1'. Warnings/errors are
-        // still emitted so the stderr tail explains failures. An audio transcode
-        // (a handful at a time) keeps the banner, which says how FFmpeg read the
-        // input's streams; see logsInputInfo.
-        '-nostats',
-        '-loglevel',
-        logsInputInfo(audioEncoding) ? 'info' : 'warning',
-        ...(logsInputInfo(audioEncoding) ? ['-hide_banner'] : []),
-        // Emit '-progress pipe:1' every 3s instead of the default ~1s. The only
-        // consumer (live bitrate) is sampled at the 5s health-poll cadence, so a
-        // sub-5s update rate is invisible — at hundreds of outputs the extra
-        // stdout writes are pure event-loop/GC churn on the parent. 3s keeps each
-        // poll's bitrate at most ~3s stale while cutting the write rate ~3x.
-        // (Progress on stdout is also the SIGPIPE keepalive that lets ffmpeg
-        // self-exit when the parent dies; at 3s that detection is still prompt.)
-        '-stats_period',
-        '3',
-        // Drop packets the demuxer/decoder already knows are broken (bad CRC,
-        // desynced bitstream) before they reach the AAC decoder. Without this, a
-        // glitchy input can hand the decoder a corrupt frame it misparses as a
-        // bogus channel layout (seen as "Full-on remixing from 22.2" in the
-        // 2026-07-10 incident), which is what triggered the swresample memory
-        // blow-up — see fail-reports/2026-07-10-pipeline1-output-oom-cascade.md.
-        '-fflags',
-        '+discardcorrupt',
-        '-err_detect',
-        'crccheck+bitstream',
-        '-rw_timeout',
-        String(INPUT_TIMEOUT_US),
-    ];
+  const isSrtDestination = url.startsWith("srt://");
+  const isRtmpDestination =
+    url.startsWith("rtmp://") || url.startsWith("rtmps://");
+  const isSrtOrigin = inputUrl.startsWith("srt://");
+  const encArgs =
+    ENCODINGS[isKnownEncoding(videoEncoding) ? videoEncoding : "copy"].args;
+  const args: string[] = [
+    // Keep stderr quiet: '-nostats' drops the ~2/s "frame=…bitrate=…" line and
+    // '-loglevel warning' the one-time info banner. With hundreds of outputs
+    // those stderr writes are pure GC/event-loop pressure on the parent, and we
+    // already read live bitrate from '-progress pipe:1'. Warnings/errors are
+    // still emitted so the stderr tail explains failures. An audio transcode
+    // (a handful at a time) keeps the banner, which says how FFmpeg read the
+    // input's streams; see logsInputInfo.
+    "-nostats",
+    "-loglevel",
+    logsInputInfo(audioEncoding) ? "info" : "warning",
+    ...(logsInputInfo(audioEncoding) ? ["-hide_banner"] : []),
+    // Emit '-progress pipe:1' every 3s instead of the default ~1s. The only
+    // consumer (live bitrate) is sampled at the 5s health-poll cadence, so a
+    // sub-5s update rate is invisible — at hundreds of outputs the extra
+    // stdout writes are pure event-loop/GC churn on the parent. 3s keeps each
+    // poll's bitrate at most ~3s stale while cutting the write rate ~3x.
+    // (Progress on stdout is also the SIGPIPE keepalive that lets ffmpeg
+    // self-exit when the parent dies; at 3s that detection is still prompt.)
+    "-stats_period",
+    "3",
+    // Drop packets the demuxer/decoder already knows are broken (bad CRC,
+    // desynced bitstream) before they reach the AAC decoder. Without this, a
+    // glitchy input can hand the decoder a corrupt frame it misparses as a
+    // bogus channel layout (seen as "Full-on remixing from 22.2" in the
+    // 2026-07-10 incident), which is what triggered the swresample memory
+    // blow-up — see fail-reports/2026-07-10-pipeline1-output-oom-cascade.md.
+    "-fflags",
+    "+discardcorrupt",
+    "-err_detect",
+    "crccheck+bitstream",
+    "-rw_timeout",
+    String(INPUT_TIMEOUT_US),
+  ];
 
-    // Bonded SRT recovery can deliver a short burst of already-buffered
-    // MPEG-TS packets. Pace only live SRT-to-RTMP/RTMPS outputs so YouTube
-    // does not see those packets as faster-than-real-time video. SRT outputs
-    // retain their existing behavior, and RTMP-origin outputs do not need this
-    // guard.
-    if (isSrtOrigin && isRtmpDestination) args.push('-readrate', '1');
-    args.push('-i', inputUrl, '-progress', 'pipe:1');
+  // Bonded SRT recovery can deliver a short burst of already-buffered
+  // MPEG-TS packets. Pace only live SRT-to-RTMP/RTMPS outputs so YouTube
+  // does not see those packets as faster-than-real-time video. SRT outputs
+  // retain their existing behavior, and RTMP-origin outputs do not need this
+  // guard.
+  if (isSrtOrigin && isRtmpDestination) args.push("-readrate", "1");
+  args.push("-i", inputUrl, "-progress", "pipe:1");
 
-    const mapArgs = buildSinkMapArgs(audioEncoding, isSrtDestination);
-    // 'copy' always means a literal stream copy, regardless of origin/destination
-    // protocol. Anything else (an explicit track index/list) forces a real
-    // transcode — see encodeAudioArgs for when that adds a filter.
-    const audioArgs =
-        audioEncoding === 'copy' ? (['-c:a', 'copy'] as const) : encodeAudioArgs(isSrtOrigin);
-    const fmt = isSrtDestination ? ['-f', 'mpegts'] : ['-f', 'flv'];
-    args.push(...mapArgs, ...encArgs, ...audioArgs, ...fmt, ...outputTimeoutArgs(url), url);
-    return args;
+  const mapArgs = buildSinkMapArgs(audioEncoding, isSrtDestination);
+  // 'copy' always means a literal stream copy, regardless of origin/destination
+  // protocol. Anything else (an explicit track index/list) forces a real
+  // transcode — see encodeAudioArgs for when that adds a filter.
+  const audioArgs =
+    audioEncoding === "copy"
+      ? (["-c:a", "copy"] as const)
+      : encodeAudioArgs(isSrtOrigin);
+  const fmt = isSrtDestination ? ["-f", "mpegts"] : ["-f", "flv"];
+  args.push(
+    ...mapArgs,
+    ...encArgs,
+    ...audioArgs,
+    ...fmt,
+    ...outputTimeoutArgs(url),
+    url,
+  );
+  return args;
 }
 
 export function validateOutputUrl(url: string): boolean {
-    return (
-        isCleanUrlText(url) &&
-        (url.startsWith('rtmp://') || url.startsWith('rtmps://') || url.startsWith('srt://'))
-    );
+  return (
+    isCleanUrlText(url) &&
+    (url.startsWith("rtmp://") ||
+      url.startsWith("rtmps://") ||
+      url.startsWith("srt://"))
+  );
 }
 
 export function validateAudioEncoding(value: unknown): string | null {
-    // Only an absent/empty encoding defaults to 'copy' — checking truthiness
-    // instead would also catch other-typed falsy JSON values (0, false) sent
-    // by a raw API call and silently reinterpret them as 'copy' rather than
-    // rejecting them.
-    if (value === undefined || value === null || value === '' || value === 'copy') return 'copy';
-    if (typeof value !== 'string') return null;
-    const parts = value.split(',').map((s) => s.trim());
-    if (parts.length > MAX_AUDIO_TRACKS) return null;
-    if (!parts.every((p) => /^\d+$/.test(p) && Number(p) < MAX_AUDIO_TRACKS)) return null;
-    return parts.join(',');
+  // Only an absent/empty encoding defaults to 'copy' — checking truthiness
+  // instead would also catch other-typed falsy JSON values (0, false) sent
+  // by a raw API call and silently reinterpret them as 'copy' rather than
+  // rejecting them.
+  if (value === undefined || value === null || value === "" || value === "copy")
+    return "copy";
+  if (typeof value !== "string") return null;
+  const parts = value.split(",").map((s) => s.trim());
+  if (parts.length > MAX_AUDIO_TRACKS) return null;
+  if (!parts.every((p) => /^\d+$/.test(p) && Number(p) < MAX_AUDIO_TRACKS))
+    return null;
+  return parts.join(",");
 }

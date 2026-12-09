@@ -8,43 +8,47 @@
  *
  * Without files it takes every tracked *.sh and the git hooks in .husky/.
  */
-import { execFileSync } from 'node:child_process';
-import { readFileSync, writeFileSync } from 'node:fs';
-import { print } from 'sh-syntax';
+import { execFileSync } from "node:child_process";
+import { readFileSync, writeFileSync } from "node:fs";
+import { print } from "sh-syntax";
 
-// shfmt -i 4 -sr: four-space indent and a space after redirections (`> /dev/null`).
-const OPTIONS = { indent: 4, spaceRedirects: true };
+// shfmt -i 2 -sr: two-space indent (as Biome) and a space after redirections (`> /dev/null`).
+const OPTIONS = { indent: 2, spaceRedirects: true };
 
 const [mode, ...given] = process.argv.slice(2);
-if (mode !== '--check' && mode !== '--write') {
-    console.error('usage: node scripts/format-sh.ts --check|--write [file...]');
-    process.exit(2);
+if (mode !== "--check" && mode !== "--write") {
+  console.error("usage: node scripts/format-sh.ts --check|--write [file...]");
+  process.exit(2);
 }
 
 const files =
-    given.length > 0
-        ? given
-        : execFileSync('git', ['ls-files', '-z', '*.sh', '.husky/*'], { encoding: 'utf8' })
-              .split('\0')
-              .filter(Boolean);
+  given.length > 0
+    ? given
+    : execFileSync("git", ["ls-files", "-z", "*.sh", ".husky/*"], {
+        encoding: "utf8",
+      })
+        .split("\0")
+        .filter(Boolean);
 
 let failed = false;
 for (const file of files) {
-    const source = readFileSync(file, 'utf8');
-    let formatted: string;
-    try {
-        formatted = await print(source, { ...OPTIONS, filepath: file });
-    } catch (error) {
-        console.error(`${file}: ${error instanceof Error ? error.message : String(error)}`);
-        failed = true;
-        continue;
-    }
-    if (formatted === source) continue;
-    if (mode === '--write') {
-        writeFileSync(file, formatted);
-    } else {
-        console.error(`${file}: not formatted (npm run format)`);
-        failed = true;
-    }
+  const source = readFileSync(file, "utf8");
+  let formatted: string;
+  try {
+    formatted = await print(source, { ...OPTIONS, filepath: file });
+  } catch (error) {
+    console.error(
+      `${file}: ${error instanceof Error ? error.message : String(error)}`,
+    );
+    failed = true;
+    continue;
+  }
+  if (formatted === source) continue;
+  if (mode === "--write") {
+    writeFileSync(file, formatted);
+  } else {
+    console.error(`${file}: not formatted (npm run format)`);
+    failed = true;
+  }
 }
 process.exit(failed ? 1 : 0);

@@ -18,18 +18,18 @@
 set -euo pipefail
 
 if [[ $# -ne 0 ]]; then
-    echo "Usage: sudo bash scripts/server-install.sh (no arguments; see the header for the environment variables)" >&2
-    exit 2
+  echo "Usage: sudo bash scripts/server-install.sh (no arguments; see the header for the environment variables)" >&2
+  exit 2
 fi
 
 if [[ "$(id -u)" -ne 0 ]]; then
-    echo "ERROR: run as root (sudo bash scripts/server-install.sh)" >&2
-    exit 1
+  echo "ERROR: run as root (sudo bash scripts/server-install.sh)" >&2
+  exit 1
 fi
 
 if [[ "$(uname -m)" != "x86_64" ]]; then
-    echo "ERROR: this installer only supports x86_64 (got $(uname -m)); the FFmpeg/SRS builds it downloads are x86_64-only." >&2
-    exit 1
+  echo "ERROR: this installer only supports x86_64 (got $(uname -m)); the FFmpeg/SRS builds it downloads are x86_64-only." >&2
+  exit 1
 fi
 
 REPO_URL="${REPO_URL:-https://github.com/live-miracles/bunryu}"
@@ -68,27 +68,27 @@ WORK="$(mktemp -d)"
 trap 'rm -rf "$WORK"' EXIT
 
 step() {
-    echo
-    echo "=== $* ==="
+  echo
+  echo "=== $* ==="
 }
 
 # Verify a downloaded file against an expected SHA256. An empty expected hash
 # skips the check (used when a custom version/URL override makes the pin moot).
 verify_sha256() {
-    local file="$1" expected="$2"
-    if [[ -z "$expected" ]]; then
-        echo "Checksum: skipped (custom version/URL)"
-        return
-    fi
-    local actual
-    actual="$(sha256sum "$file" | awk '{print $1}')"
-    if [[ "$actual" != "$expected" ]]; then
-        echo "ERROR: checksum mismatch for $(basename "$file")" >&2
-        echo "  expected: $expected" >&2
-        echo "  actual:   $actual" >&2
-        exit 1
-    fi
-    echo "Checksum OK: $(basename "$file")"
+  local file="$1" expected="$2"
+  if [[ -z "$expected" ]]; then
+    echo "Checksum: skipped (custom version/URL)"
+    return
+  fi
+  local actual
+  actual="$(sha256sum "$file" | awk '{print $1}')"
+  if [[ "$actual" != "$expected" ]]; then
+    echo "ERROR: checksum mismatch for $(basename "$file")" >&2
+    echo "  expected: $expected" >&2
+    echo "  actual:   $actual" >&2
+    exit 1
+  fi
+  echo "Checksum OK: $(basename "$file")"
 }
 
 # Everything inside $DATA_DIR and $CONF_DIR is read and written as the service user,
@@ -98,7 +98,7 @@ verify_sha256() {
 # service user. Root only creates the two directories themselves, whose parents are
 # root-owned and cannot be swapped.
 as_service() {
-    (cd / && runuser -u "$SERVICE_USER" -- "$@")
+  (cd / && runuser -u "$SERVICE_USER" -- "$@")
 }
 
 step "1/9 System packages"
@@ -113,31 +113,31 @@ apt-get install -y -q curl tar xz-utils unzip git ca-certificates build-essentia
 # The brace group is parsed in full before git runs, so the exec is already in memory.
 SELF_SUM="$(sha256sum "$(readlink -f "$0")" 2> /dev/null | awk '{print $1}' || true)"
 {
-    if [[ ! -d "$APP_DIR/.git" ]]; then
-        git clone "$REPO_URL" "$APP_DIR"
-    else
-        echo "Repository already present at $APP_DIR, pulling latest code."
-        # Root owns the tree (the service user must not), which git requires of
-        # the user running it; older installs may still have another owner.
-        chown -R root:root "$APP_DIR"
-        git -C "$APP_DIR" fetch origin
-        git -C "$APP_DIR" reset --hard '@{u}'
-    fi
-    NEW_SELF="$APP_DIR/scripts/server-install.sh"
-    if [[ -z "${BUNRYU_INSTALL_REEXEC:-}" && "$(sha256sum "$NEW_SELF" | awk '{print $1}')" != "$SELF_SUM" ]]; then
-        echo "Restarting with the updated installer ($NEW_SELF)."
-        export BUNRYU_INSTALL_REEXEC=1
-        exec bash "$NEW_SELF" "$@"
-    fi
+  if [[ ! -d "$APP_DIR/.git" ]]; then
+    git clone "$REPO_URL" "$APP_DIR"
+  else
+    echo "Repository already present at $APP_DIR, pulling latest code."
+    # Root owns the tree (the service user must not), which git requires of
+    # the user running it; older installs may still have another owner.
+    chown -R root:root "$APP_DIR"
+    git -C "$APP_DIR" fetch origin
+    git -C "$APP_DIR" reset --hard '@{u}'
+  fi
+  NEW_SELF="$APP_DIR/scripts/server-install.sh"
+  if [[ -z "${BUNRYU_INSTALL_REEXEC:-}" && "$(sha256sum "$NEW_SELF" | awk '{print $1}')" != "$SELF_SUM" ]]; then
+    echo "Restarting with the updated installer ($NEW_SELF)."
+    export BUNRYU_INSTALL_REEXEC=1
+    exec bash "$NEW_SELF" "$@"
+  fi
 }
 
 step "2/9 Node.js 26"
 if grep -q '^v26' < <(node --version 2> /dev/null); then
-    echo "Node.js 26 already installed: $(node --version)"
+  echo "Node.js 26 already installed: $(node --version)"
 else
-    curl -fsSL https://deb.nodesource.com/setup_26.x | bash -
-    apt-get install -y nodejs
-    echo "Installed: $(node --version)"
+  curl -fsSL https://deb.nodesource.com/setup_26.x | bash -
+  apt-get install -y nodejs
+  echo "Installed: $(node --version)"
 fi
 
 # Initial dashboard password and database decision, settled before the long
@@ -155,103 +155,103 @@ unset BUNRYU_DASHBOARD_PASSWORD
 fresh_db=yes
 wipe_db=no
 if [[ -s "$DB_FILE" ]]; then
-    # The app refuses to start on another schema version (exit 78, which systemd
-    # does not restart), so a database of another version cannot be kept: say so
-    # now, before anything is changed, instead of leaving a failed service.
-    # Read as the service user (see as_service) when it exists.
-    if id "$SERVICE_USER" &> /dev/null; then
-        db_version="$(as_service bash "$APP_DIR/scripts/db-schema-version.sh" "$DB_FILE")"
-    else
-        db_version="$(bash "$APP_DIR/scripts/db-schema-version.sh" "$DB_FILE")"
+  # The app refuses to start on another schema version (exit 78, which systemd
+  # does not restart), so a database of another version cannot be kept: say so
+  # now, before anything is changed, instead of leaving a failed service.
+  # Read as the service user (see as_service) when it exists.
+  if id "$SERVICE_USER" &> /dev/null; then
+    db_version="$(as_service bash "$APP_DIR/scripts/db-schema-version.sh" "$DB_FILE")"
+  else
+    db_version="$(bash "$APP_DIR/scripts/db-schema-version.sh" "$DB_FILE")"
+  fi
+  build_version="$(bash "$APP_DIR/scripts/db-schema-version.sh" --build)"
+  if [[ "$db_version" != "$build_version" ]]; then
+    shown_version="${db_version:-unknown (not a SQLite database)}"
+    [[ "$db_version" == 0 ]] && shown_version="0 (never stamped)"
+    echo "Existing database $DB_FILE has schema version $shown_version, this build needs $build_version."
+    echo "There are no migrations, so it cannot be kept; wiping it keeps a backup copy."
+    if [[ "${WIPE_DB:-}" == y || "${WIPE_DB:-}" == Y ]]; then
+      wipe_db=yes
+    elif [[ -t 0 && "${WIPE_DB:-}" != n && "${WIPE_DB:-}" != N ]]; then
+      # Enter wipes: the only other outcome is leaving without installing.
+      # Only an interactive answer counts; a missing terminal never wipes
+      # on its own (that needs WIPE_DB=y).
+      read -rp "Wipe it and start with an empty database? [Y/n] " reply
+      [[ "$reply" == "n" || "$reply" == "N" ]] || wipe_db=yes
     fi
-    build_version="$(bash "$APP_DIR/scripts/db-schema-version.sh" --build)"
-    if [[ "$db_version" != "$build_version" ]]; then
-        shown_version="${db_version:-unknown (not a SQLite database)}"
-        [[ "$db_version" == 0 ]] && shown_version="0 (never stamped)"
-        echo "Existing database $DB_FILE has schema version $shown_version, this build needs $build_version."
-        echo "There are no migrations, so it cannot be kept; wiping it keeps a backup copy."
-        if [[ "${WIPE_DB:-}" == y || "${WIPE_DB:-}" == Y ]]; then
-            wipe_db=yes
-        elif [[ -t 0 && "${WIPE_DB:-}" != n && "${WIPE_DB:-}" != N ]]; then
-            # Enter wipes: the only other outcome is leaving without installing.
-            # Only an interactive answer counts; a missing terminal never wipes
-            # on its own (that needs WIPE_DB=y).
-            read -rp "Wipe it and start with an empty database? [Y/n] " reply
-            [[ "$reply" == "n" || "$reply" == "N" ]] || wipe_db=yes
-        fi
-        if [[ "$wipe_db" != yes ]]; then
-            echo "ERROR: not wiping, so the install stops here. The database and the running service are untouched." >&2
-            echo "  To wipe it (a backup copy is kept) and install, re-run with WIPE_DB=y:" >&2
-            echo "    sudo WIPE_DB=y BUNRYU_DASHBOARD_PASSWORD='choose-a-long-password' bash $0" >&2
-            exit 1
-        fi
-    elif [[ "${WIPE_DB:-}" == y || "${WIPE_DB:-}" == Y ]]; then
-        # A compatible database is kept without asking; wiping it takes WIPE_DB=y.
-        wipe_db=yes
+    if [[ "$wipe_db" != yes ]]; then
+      echo "ERROR: not wiping, so the install stops here. The database and the running service are untouched." >&2
+      echo "  To wipe it (a backup copy is kept) and install, re-run with WIPE_DB=y:" >&2
+      echo "    sudo WIPE_DB=y BUNRYU_DASHBOARD_PASSWORD='choose-a-long-password' bash $0" >&2
+      exit 1
     fi
-    [[ "$wipe_db" == "yes" ]] || fresh_db=no
+  elif [[ "${WIPE_DB:-}" == y || "${WIPE_DB:-}" == Y ]]; then
+    # A compatible database is kept without asking; wiping it takes WIPE_DB=y.
+    wipe_db=yes
+  fi
+  [[ "$wipe_db" == "yes" ]] || fresh_db=no
 fi
 if [[ "$fresh_db" == "yes" && -z "$DASHBOARD_PASSWORD" ]]; then
-    if [[ ! -t 0 ]]; then
-        echo "ERROR: no initial dashboard password. This install starts with an empty database." >&2
-        echo "  Nothing has been changed yet; run it in a terminal to be asked, or re-run with:" >&2
-        echo "    sudo BUNRYU_DASHBOARD_PASSWORD='choose-a-long-password' bash $0" >&2
-        exit 1
-    fi
-    echo "This install starts with an empty database; choose the dashboard password."
-    while :; do
-        read -rsp "Dashboard password (at least 12 characters): " DASHBOARD_PASSWORD
-        echo
-        read -rsp "Repeat it: " reply
-        echo
-        # 12 is the app's minimum (MIN_PASSWORD_LENGTH); checked here too, before the downloads.
-        if [[ ${#DASHBOARD_PASSWORD} -lt 12 ]]; then
-            echo "Too short, try again."
-        elif [[ "$DASHBOARD_PASSWORD" != "$reply" ]]; then
-            echo "They do not match, try again."
-        else
-            break
-        fi
-    done
-    unset reply
-elif [[ "$fresh_db" == "yes" && ${#DASHBOARD_PASSWORD} -lt 12 ]]; then
-    echo "ERROR: BUNRYU_DASHBOARD_PASSWORD must be at least 12 characters. Nothing has been changed yet." >&2
+  if [[ ! -t 0 ]]; then
+    echo "ERROR: no initial dashboard password. This install starts with an empty database." >&2
+    echo "  Nothing has been changed yet; run it in a terminal to be asked, or re-run with:" >&2
+    echo "    sudo BUNRYU_DASHBOARD_PASSWORD='choose-a-long-password' bash $0" >&2
     exit 1
+  fi
+  echo "This install starts with an empty database; choose the dashboard password."
+  while :; do
+    read -rsp "Dashboard password (at least 12 characters): " DASHBOARD_PASSWORD
+    echo
+    read -rsp "Repeat it: " reply
+    echo
+    # 12 is the app's minimum (MIN_PASSWORD_LENGTH); checked here too, before the downloads.
+    if [[ ${#DASHBOARD_PASSWORD} -lt 12 ]]; then
+      echo "Too short, try again."
+    elif [[ "$DASHBOARD_PASSWORD" != "$reply" ]]; then
+      echo "They do not match, try again."
+    else
+      break
+    fi
+  done
+  unset reply
+elif [[ "$fresh_db" == "yes" && ${#DASHBOARD_PASSWORD} -lt 12 ]]; then
+  echo "ERROR: BUNRYU_DASHBOARD_PASSWORD must be at least 12 characters. Nothing has been changed yet." >&2
+  exit 1
 fi
 
 step "3/9 FFmpeg $FFMPEG_VERSION"
 FFMPEG_URL="https://github.com/live-miracles/bunryu/releases/download/${FFMPEG_BUILD_TAG}/${FFMPEG_FILENAME}"
 
 if grep -q "ffmpeg version n${FFMPEG_VERSION}" < <(/usr/local/bin/ffmpeg -version 2> /dev/null); then
-    echo "FFmpeg $FFMPEG_VERSION already installed."
+  echo "FFmpeg $FFMPEG_VERSION already installed."
 else
-    echo "Downloading $FFMPEG_FILENAME..."
-    curl -fsSL "$FFMPEG_URL" -o "$WORK/$FFMPEG_FILENAME"
-    verify_sha256 "$WORK/$FFMPEG_FILENAME" "$FFMPEG_SHA256"
-    tar -xJf "$WORK/$FFMPEG_FILENAME" -C "$WORK"
-    FFMPEG_DIR="$(find "$WORK" -maxdepth 1 -type d -name 'ffmpeg-*' | head -1)"
-    install -m 755 "${FFMPEG_DIR}/bin/ffmpeg" /usr/local/bin/ffmpeg
-    install -m 755 "${FFMPEG_DIR}/bin/ffprobe" /usr/local/bin/ffprobe
-    echo "Installed: $(/usr/local/bin/ffmpeg -version 2>&1 | head -1)"
+  echo "Downloading $FFMPEG_FILENAME..."
+  curl -fsSL "$FFMPEG_URL" -o "$WORK/$FFMPEG_FILENAME"
+  verify_sha256 "$WORK/$FFMPEG_FILENAME" "$FFMPEG_SHA256"
+  tar -xJf "$WORK/$FFMPEG_FILENAME" -C "$WORK"
+  FFMPEG_DIR="$(find "$WORK" -maxdepth 1 -type d -name 'ffmpeg-*' | head -1)"
+  install -m 755 "${FFMPEG_DIR}/bin/ffmpeg" /usr/local/bin/ffmpeg
+  install -m 755 "${FFMPEG_DIR}/bin/ffprobe" /usr/local/bin/ffprobe
+  echo "Installed: $(/usr/local/bin/ffmpeg -version 2>&1 | head -1)"
 fi
 
 SRS_VERSION_MARKER=/usr/local/bin/.srs-version
 step "4/9 SRS $SRS_VERSION"
 if [[ -x /usr/local/bin/srs && -f "$SRS_VERSION_MARKER" && "$(cat "$SRS_VERSION_MARKER")" == "$SRS_RELEASE_TAG" ]]; then
-    echo "SRS $SRS_VERSION ($SRS_RELEASE_TAG) already installed."
+  echo "SRS $SRS_VERSION ($SRS_RELEASE_TAG) already installed."
 else
-    echo "Downloading $SRS_FILENAME ($SRS_RELEASE_TAG)..."
-    curl -fsSL "$SRS_URL" -o "$WORK/$SRS_FILENAME"
-    verify_sha256 "$WORK/$SRS_FILENAME" "$SRS_SHA256"
-    unzip -q "$WORK/$SRS_FILENAME" -d "$WORK/srs"
-    SRS_BIN="$(find "$WORK/srs" -type f -path '*/usr/local/srs/objs/srs' | head -1)"
-    if [[ -z "$SRS_BIN" ]]; then
-        echo "ERROR: could not find srs binary in $SRS_FILENAME" >&2
-        exit 1
-    fi
-    install -m 755 "$SRS_BIN" /usr/local/bin/srs
-    echo "$SRS_RELEASE_TAG" > "$SRS_VERSION_MARKER"
-    echo "Installed: $(/usr/local/bin/srs -v 2>&1 | head -1)"
+  echo "Downloading $SRS_FILENAME ($SRS_RELEASE_TAG)..."
+  curl -fsSL "$SRS_URL" -o "$WORK/$SRS_FILENAME"
+  verify_sha256 "$WORK/$SRS_FILENAME" "$SRS_SHA256"
+  unzip -q "$WORK/$SRS_FILENAME" -d "$WORK/srs"
+  SRS_BIN="$(find "$WORK/srs" -type f -path '*/usr/local/srs/objs/srs' | head -1)"
+  if [[ -z "$SRS_BIN" ]]; then
+    echo "ERROR: could not find srs binary in $SRS_FILENAME" >&2
+    exit 1
+  fi
+  install -m 755 "$SRS_BIN" /usr/local/bin/srs
+  echo "$SRS_RELEASE_TAG" > "$SRS_VERSION_MARKER"
+  echo "Installed: $(/usr/local/bin/srs -v 2>&1 | head -1)"
 fi
 
 SRT_VERSION_MARKER=/usr/local/bin/.goryu-version
@@ -262,36 +262,36 @@ SRT_VERSION_MARKER=/usr/local/bin/.goryu-version
 SRT_LIB_DIR=/usr/local/lib/bunryu-srt
 step "5/9 goryu $SRT_RELEASE_TAG"
 if [[ -x /usr/local/bin/goryu && -f "$SRT_VERSION_MARKER" && "$(cat "$SRT_VERSION_MARKER")" == "$SRT_RELEASE_TAG" ]]; then
-    echo "goryu $SRT_RELEASE_TAG already installed."
+  echo "goryu $SRT_RELEASE_TAG already installed."
 else
-    echo "Downloading $SRT_FILENAME ($SRT_RELEASE_TAG)..."
-    curl -fsSL "$SRT_URL" -o "$WORK/$SRT_FILENAME"
-    verify_sha256 "$WORK/$SRT_FILENAME" "$SRT_SHA256"
-    tar -xzf "$WORK/$SRT_FILENAME" -C "$WORK"
-    SRT_BIN="$(find "$WORK" -type f -name goryu -perm -111 | head -1)"
-    if [[ -z "$SRT_BIN" ]]; then
-        echo "ERROR: could not find goryu binary in $SRT_FILENAME" >&2
-        exit 1
-    fi
-    if [[ -d "$WORK/lib" ]]; then
-        install -d -m 755 "$SRT_LIB_DIR"
-        install -m 755 "$WORK"/lib/* "$SRT_LIB_DIR/"
-    fi
-    install -m 755 "$SRT_BIN" /usr/local/bin/goryu
-    echo "$SRT_RELEASE_TAG" > "$SRT_VERSION_MARKER"
-    echo "Installed: /usr/local/bin/goryu"
+  echo "Downloading $SRT_FILENAME ($SRT_RELEASE_TAG)..."
+  curl -fsSL "$SRT_URL" -o "$WORK/$SRT_FILENAME"
+  verify_sha256 "$WORK/$SRT_FILENAME" "$SRT_SHA256"
+  tar -xzf "$WORK/$SRT_FILENAME" -C "$WORK"
+  SRT_BIN="$(find "$WORK" -type f -name goryu -perm -111 | head -1)"
+  if [[ -z "$SRT_BIN" ]]; then
+    echo "ERROR: could not find goryu binary in $SRT_FILENAME" >&2
+    exit 1
+  fi
+  if [[ -d "$WORK/lib" ]]; then
+    install -d -m 755 "$SRT_LIB_DIR"
+    install -m 755 "$WORK"/lib/* "$SRT_LIB_DIR/"
+  fi
+  install -m 755 "$SRT_BIN" /usr/local/bin/goryu
+  echo "$SRT_RELEASE_TAG" > "$SRT_VERSION_MARKER"
+  echo "Installed: /usr/local/bin/goryu"
 fi
 
 step "6/9 Service user and directories"
 if ! id "$SERVICE_USER" &> /dev/null; then
-    useradd --system --home "$APP_DIR" --shell /usr/sbin/nologin "$SERVICE_USER"
-    echo "Created user: $SERVICE_USER"
+  useradd --system --home "$APP_DIR" --shell /usr/sbin/nologin "$SERVICE_USER"
+  echo "Created user: $SERVICE_USER"
 else
-    echo "User $SERVICE_USER already exists."
+  echo "User $SERVICE_USER already exists."
 fi
 if ! id "$MEDIA_USER" &> /dev/null; then
-    useradd --system --no-create-home --home-dir /nonexistent --shell /usr/sbin/nologin "$MEDIA_USER"
-    echo "Created user: $MEDIA_USER"
+  useradd --system --no-create-home --home-dir /nonexistent --shell /usr/sbin/nologin "$MEDIA_USER"
+  echo "Created user: $MEDIA_USER"
 fi
 mkdir -p "$APP_DIR"
 # The application tree is root-owned and read-only to the service user. Root
@@ -306,9 +306,9 @@ install -d -o "$SERVICE_USER" -g "$SERVICE_USER" -m 750 "$DATA_DIR" "$CONF_DIR"
 # there as root (an editor run with sudo, say) is left as it is and named here.
 foreign="$(find "$DATA_DIR" "$CONF_DIR" ! -user "$SERVICE_USER" -printf '  %p\n')"
 if [[ -n "$foreign" ]]; then
-    echo "WARNING: not owned by $SERVICE_USER, so the services may not be able to use them:"
-    echo "$foreign"
-    echo "  Fix: sudo chown $SERVICE_USER:$SERVICE_USER <file>"
+  echo "WARNING: not owned by $SERVICE_USER, so the services may not be able to use them:"
+  echo "$foreign"
+  echo "  Fix: sudo chown $SERVICE_USER:$SERVICE_USER <file>"
 fi
 
 step "7/9 Application"
@@ -324,7 +324,7 @@ chmod -R go-w "$APP_DIR"
 # The service user runs `git log` (dashboard version panel) in a repo it does not
 # own; git refuses that unless the directory is marked safe.
 if ! grep -qxF "$APP_DIR" < <(git config --system --get-all safe.directory); then
-    git config --system --add safe.directory "$APP_DIR"
+  git config --system --add safe.directory "$APP_DIR"
 fi
 echo "Build complete."
 
@@ -338,27 +338,27 @@ step "8/9 Config and data"
 # check), edit both files by hand and restart the services.
 NEW_SRT_PASSPHRASE="$(head -c 24 /dev/urandom | base64 | tr -dc 'A-Za-z0-9')"
 if [[ -f "$CONF_DIR/srs.conf" ]]; then
-    SRS_SRT_PASSPHRASE="$(as_service sed -n 's/^[[:space:]]*passphrase[[:space:]]\{1,\}\(.*\);[[:space:]]*$/\1/p' "$CONF_DIR/srs.conf" | head -1)"
-    echo "SRT passphrase (srs.conf): keeping existing value"
+  SRS_SRT_PASSPHRASE="$(as_service sed -n 's/^[[:space:]]*passphrase[[:space:]]\{1,\}\(.*\);[[:space:]]*$/\1/p' "$CONF_DIR/srs.conf" | head -1)"
+  echo "SRT passphrase (srs.conf): keeping existing value"
 else
-    SRS_SRT_PASSPHRASE="$NEW_SRT_PASSPHRASE"
-    echo "SRT passphrase (srs.conf): generated new secret"
+  SRS_SRT_PASSPHRASE="$NEW_SRT_PASSPHRASE"
+  echo "SRT passphrase (srs.conf): generated new secret"
 fi
 if [[ -f "$CONF_DIR/goryu.json" ]]; then
-    RELAY_SRT_PASSPHRASE="$(as_service node -e 'const fs=require("fs");const c=JSON.parse(fs.readFileSync(process.argv[1],"utf8"));process.stdout.write(c.passphrase||"");' "$CONF_DIR/goryu.json")"
-    echo "SRT passphrase (goryu.json): keeping existing value"
+  RELAY_SRT_PASSPHRASE="$(as_service node -e 'const fs=require("fs");const c=JSON.parse(fs.readFileSync(process.argv[1],"utf8"));process.stdout.write(c.passphrase||"");' "$CONF_DIR/goryu.json")"
+  echo "SRT passphrase (goryu.json): keeping existing value"
 else
-    RELAY_SRT_PASSPHRASE="$NEW_SRT_PASSPHRASE"
-    echo "SRT passphrase (goryu.json): generated new secret"
+  RELAY_SRT_PASSPHRASE="$NEW_SRT_PASSPHRASE"
+  echo "SRT passphrase (goryu.json): generated new secret"
 fi
 # The repo ships a public default passphrase for dev. Never keep it on a server:
 # if either deployed file still has it (an old install, or a hand-copied config),
 # replace it in both so the two stay in sync.
 PUBLIC_DEFAULT_SRT_PASSPHRASE=bunryu-default-srt-passphrase
 if [[ "$SRS_SRT_PASSPHRASE" == "$PUBLIC_DEFAULT_SRT_PASSPHRASE" || "$RELAY_SRT_PASSPHRASE" == "$PUBLIC_DEFAULT_SRT_PASSPHRASE" ]]; then
-    SRS_SRT_PASSPHRASE="$NEW_SRT_PASSPHRASE"
-    RELAY_SRT_PASSPHRASE="$NEW_SRT_PASSPHRASE"
-    echo "SRT passphrase: replaced the public default with a generated secret"
+  SRS_SRT_PASSPHRASE="$NEW_SRT_PASSPHRASE"
+  RELAY_SRT_PASSPHRASE="$NEW_SRT_PASSPHRASE"
+  echo "SRT passphrase: replaced the public default with a generated secret"
 fi
 as_service cp "$APP_DIR/srs.conf" "$CONF_DIR/srs.conf"
 # goryu.json is replaced from the repository on every update. Bunryu does not use goryu's
@@ -371,9 +371,9 @@ echo "Config: refreshed $CONF_DIR/goryu.json from repository"
 # would otherwise be reinterpreted as sed replacement syntax and silently
 # corrupted instead of applied verbatim.
 as_service node -e 'const fs=require("fs");const [p,pass]=process.argv.slice(1);const c=fs.readFileSync(p,"utf8").replace(/^([ \t]*passphrase[ \t]+).*;/m,(_,prefix)=>prefix+pass+";");fs.writeFileSync(p,c);' \
-    "$CONF_DIR/srs.conf" "$SRS_SRT_PASSPHRASE"
+  "$CONF_DIR/srs.conf" "$SRS_SRT_PASSPHRASE"
 as_service node -e 'const fs=require("fs");const [p,pass]=process.argv.slice(1);const c=JSON.parse(fs.readFileSync(p,"utf8"));c.passphrase=pass;fs.writeFileSync(p,JSON.stringify(c,null,4)+"\n");' \
-    "$CONF_DIR/goryu.json" "$RELAY_SRT_PASSPHRASE"
+  "$CONF_DIR/goryu.json" "$RELAY_SRT_PASSPHRASE"
 # App config, next to the other deployed configs and outside the git checkout.
 # The installer owns only what it must: the port (the units check it) and the file
 # paths. Every other key an operator added (trust_proxy behind a tunnel, watchdog
@@ -407,14 +407,14 @@ echo "Config: refreshed $APP_CONFIG"
 # version could be schema-incompatible and cause hard-to-debug issues. Whether to
 # wipe it was decided before the downloads.
 if [[ "$wipe_db" == "yes" ]]; then
-    # Keep a copy (same owner-only mode: it holds the stream keys and
-    # destination URLs) so the pipelines and outputs can be re-created.
-    DB_BACKUP="$DB_FILE.$(date +%Y%m%d-%H%M%S).bak"
-    as_service cp -p "$DB_FILE" "$DB_BACKUP"
-    as_service rm -f "$DB_FILE"
-    echo "Database wiped (backup: $DB_BACKUP); defaults will be re-seeded on first boot."
+  # Keep a copy (same owner-only mode: it holds the stream keys and
+  # destination URLs) so the pipelines and outputs can be re-created.
+  DB_BACKUP="$DB_FILE.$(date +%Y%m%d-%H%M%S).bak"
+  as_service cp -p "$DB_FILE" "$DB_BACKUP"
+  as_service rm -f "$DB_FILE"
+  echo "Database wiped (backup: $DB_BACKUP); defaults will be re-seeded on first boot."
 elif [[ "$fresh_db" == "no" ]]; then
-    echo "Keeping existing database."
+  echo "Keeping existing database."
 fi
 as_service touch "$DB_FILE"
 # The database holds the password hash, stream keys and destination URLs (platform
@@ -423,10 +423,10 @@ as_service touch "$DB_FILE"
 as_service chmod 600 "$APP_CONFIG" "$DB_FILE"
 as_service chmod 640 "$CONF_DIR/srs.conf" "$CONF_DIR/goryu.json"
 if [[ "$fresh_db" == "yes" ]]; then
-    # The command behind scripts/server-set-password.sh, before the service (re)starts.
-    # The password reaches node through the environment, never its command line.
-    BUNRYU_CONFIG="$APP_CONFIG" BUNRYU_DASHBOARD_PASSWORD="$DASHBOARD_PASSWORD" \
-        as_service node "$APP_DIR/dist/setPassword.js"
+  # The command behind scripts/server-set-password.sh, before the service (re)starts.
+  # The password reaches node through the environment, never its command line.
+  BUNRYU_CONFIG="$APP_CONFIG" BUNRYU_DASHBOARD_PASSWORD="$DASHBOARD_PASSWORD" \
+    as_service node "$APP_DIR/dist/setPassword.js"
 fi
 unset DASHBOARD_PASSWORD
 echo "Config: $CONF_DIR/srs.conf"
@@ -603,9 +603,9 @@ echo " Setup complete"
 echo "=============================="
 echo "Dashboard: http://<server-ip>:8080/"
 if [[ "$fresh_db" == "yes" ]]; then
-    echo "  Password: the one you provided (change it in Settings -> Change Password)"
+  echo "  Password: the one you provided (change it in Settings -> Change Password)"
 else
-    echo "  Password: unchanged (kept existing database)"
+  echo "  Password: unchanged (kept existing database)"
 fi
 echo "  Forgot it? sudo bash $APP_DIR/scripts/server-set-password.sh"
 echo "  Set your public host in Settings → Public Host"

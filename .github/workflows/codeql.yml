@@ -7,7 +7,7 @@ on:
   pull_request:
   schedule:
     # Weekly, so new queries also run against code that has not changed.
-    - cron: '23 3 * * 1'
+    - cron: "23 3 * * 1"
 
 permissions:
   contents: read

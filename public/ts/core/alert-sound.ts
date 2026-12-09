@@ -1,4 +1,4 @@
-import type { PipelineView } from '../types.ts';
+import type { PipelineView } from "../types.ts";
 
 // Which changes between two dashboard polls deserve a beep. Only a problem that
 // is new since the last poll beeps; one that persists stays silent, so the sound
@@ -15,45 +15,47 @@ export const ALERT_VOLUME_DEFAULT = 100;
 export const ALERT_VOLUME_MAX = 500;
 
 export interface AttentionSnapshot {
-    serverUnreachable: boolean;
-    srsReachable: boolean | undefined;
-    relayDown: boolean;
-    // Host resource alerts open right now ('cpu' | 'memory' | 'disk').
-    hostAlerts: string[];
-    pipelines: PipelineView[];
+  serverUnreachable: boolean;
+  srsReachable: boolean | undefined;
+  relayDown: boolean;
+  // Host resource alerts open right now ('cpu' | 'memory' | 'disk').
+  hostAlerts: string[];
+  pipelines: PipelineView[];
 }
 
 export interface AttentionState {
-    // Conditions that held in the previous snapshot.
-    conditions: Set<string>;
-    // The latest crash record seen per output (its timestamp).
-    lastCrashAt: Map<string, number>;
+  // Conditions that held in the previous snapshot.
+  conditions: Set<string>;
+  // The latest crash record seen per output (its timestamp).
+  lastCrashAt: Map<string, number>;
 }
 
 // Host alerts that beep. CPU does not: its thresholds are untested on production, and
 // a beep on a healthy event gets the sound muted. It still shows in Server events.
-const BEEPING_HOST_ALERTS = new Set(['memory', 'disk']);
+const BEEPING_HOST_ALERTS = new Set(["memory", "disk"]);
 
 // Conditions that need an operator while they last: the server or SRS is
 // unreachable, the SRT relay is down, the host is low on memory or disk space, a
 // pipeline has an error-level alert, or an input is offline while its outputs are
 // meant to be running.
 export function attentionConditions(snapshot: AttentionSnapshot): Set<string> {
-    const conditions = new Set<string>();
-    if (snapshot.serverUnreachable) conditions.add('server-unreachable');
-    if (snapshot.srsReachable === false) conditions.add('srs-unreachable');
-    if (snapshot.relayDown) conditions.add('relay-down');
-    for (const alert of snapshot.hostAlerts) {
-        if (BEEPING_HOST_ALERTS.has(alert)) conditions.add(`host:${alert}`);
+  const conditions = new Set<string>();
+  if (snapshot.serverUnreachable) conditions.add("server-unreachable");
+  if (snapshot.srsReachable === false) conditions.add("srs-unreachable");
+  if (snapshot.relayDown) conditions.add("relay-down");
+  for (const alert of snapshot.hostAlerts) {
+    if (BEEPING_HOST_ALERTS.has(alert)) conditions.add(`host:${alert}`);
+  }
+  for (const pipeline of snapshot.pipelines) {
+    for (const alert of pipeline.alerts) {
+      if (alert.severity === "error")
+        conditions.add(`alert:${pipeline.id}:${alert.code}`);
     }
-    for (const pipeline of snapshot.pipelines) {
-        for (const alert of pipeline.alerts) {
-            if (alert.severity === 'error') conditions.add(`alert:${pipeline.id}:${alert.code}`);
-        }
-        const wanted = pipeline.outs.some((out) => out.desiredState === 'running');
-        if (wanted && !pipeline.input.live) conditions.add(`input-offline:${pipeline.id}`);
-    }
-    return conditions;
+    const wanted = pipeline.outs.some((out) => out.desiredState === "running");
+    if (wanted && !pipeline.input.live)
+      conditions.add(`input-offline:${pipeline.id}`);
+  }
+  return conditions;
 }
 
 // Returns what is new since `prev` (empty for the first snapshot, which only
@@ -61,32 +63,35 @@ export function attentionConditions(snapshot: AttentionSnapshot): Set<string> {
 // whether FFmpeg exited or a watchdog restarted it, counts as new once per
 // failing episode; a stop by the operator leaves no current crash record.
 export function newAttention(
-    prev: AttentionState | null,
-    snapshot: AttentionSnapshot,
+  prev: AttentionState | null,
+  snapshot: AttentionSnapshot,
 ): { state: AttentionState; fresh: string[] } {
-    const conditions = attentionConditions(snapshot);
-    const lastCrashAt = new Map<string, number>();
-    const fresh: string[] = [];
-    for (const condition of conditions) {
-        if (prev && !prev.conditions.has(condition)) fresh.push(condition);
+  const conditions = attentionConditions(snapshot);
+  const lastCrashAt = new Map<string, number>();
+  const fresh: string[] = [];
+  for (const condition of conditions) {
+    if (prev && !prev.conditions.has(condition)) fresh.push(condition);
+  }
+  for (const pipeline of snapshot.pipelines) {
+    for (const out of pipeline.outs) {
+      if (out.desiredState !== "running" || out.lastError === null) continue;
+      if (out.lastErrorAt === null) continue;
+      lastCrashAt.set(out.id, out.lastErrorAt);
+      if (!prev) continue;
+      const before = prev.lastCrashAt.get(out.id);
+      if (before === out.lastErrorAt) continue;
+      if (
+        before === undefined ||
+        out.lastErrorAt - before >= CRASH_EPISODE_MS
+      ) {
+        fresh.push(`output-crash:${out.id}`);
+      }
     }
-    for (const pipeline of snapshot.pipelines) {
-        for (const out of pipeline.outs) {
-            if (out.desiredState !== 'running' || out.lastError === null) continue;
-            if (out.lastErrorAt === null) continue;
-            lastCrashAt.set(out.id, out.lastErrorAt);
-            if (!prev) continue;
-            const before = prev.lastCrashAt.get(out.id);
-            if (before === out.lastErrorAt) continue;
-            if (before === undefined || out.lastErrorAt - before >= CRASH_EPISODE_MS) {
-                fresh.push(`output-crash:${out.id}`);
-            }
-        }
-    }
-    return { state: { conditions, lastCrashAt }, fresh };
+  }
+  return { state: { conditions, lastCrashAt }, fresh };
 }
 
 export function clampAlertVolume(value: number): number {
-    if (!Number.isFinite(value)) return ALERT_VOLUME_DEFAULT;
-    return Math.max(0, Math.min(ALERT_VOLUME_MAX, Math.round(value)));
+  if (!Number.isFinite(value)) return ALERT_VOLUME_DEFAULT;
+  return Math.max(0, Math.min(ALERT_VOLUME_MAX, Math.round(value)));
 }

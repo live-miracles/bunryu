@@ -1,8 +1,8 @@
 {
-    "input_host": "0.0.0.0",
-    "input_port": 10081,
-    "output_host": "127.0.0.1",
-    "output_port": 10080,
-    "status_port": 8081,
-    "passphrase": "bunryu-default-srt-passphrase"
+  "input_host": "0.0.0.0",
+  "input_port": 10081,
+  "output_host": "127.0.0.1",
+  "output_port": 10080,
+  "status_port": 8081,
+  "passphrase": "bunryu-default-srt-passphrase"
 }

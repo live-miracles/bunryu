@@ -28,71 +28,71 @@ READY_TIMEOUT_S=60
 REFUSED_FLAG=/tmp/bunryu-refused
 
 log() {
-    echo "$(date -u +%Y-%m-%dT%H:%M:%SZ) [entrypoint] $*"
+  echo "$(date -u +%Y-%m-%dT%H:%M:%SZ) [entrypoint] $*"
 }
 
 random_secret() {
-    head -c 24 /dev/urandom | base64 | tr -dc 'A-Za-z0-9'
+  head -c 24 /dev/urandom | base64 | tr -dc 'A-Za-z0-9'
 }
 
 prepare_data() {
-    mkdir -p "$DATA_DIR/objs"
-    chmod 750 "$DATA_DIR"
-    cd "$DATA_DIR" || exit 1
+  mkdir -p "$DATA_DIR/objs"
+  chmod 750 "$DATA_DIR"
+  cd "$DATA_DIR" || exit 1
 
-    # Dashboard password: BUNRYU_DASHBOARD_PASSWORD, which the app hashes into an
-    # empty database (see the Authentication section of docs/3-operations/1-security.md),
-    # so it matters exactly when there is no database yet. The image is for trying
-    # Bunryu, so without one a random password is generated and printed once to the
-    # container log (the native installer never does; see the design decision
-    # "The initial dashboard password is supplied..." and its Docker exception).
-    # A supplied password is never logged or written to a file.
-    if [[ ! -s db.sqlite ]]; then
-        if [[ -z "${BUNRYU_DASHBOARD_PASSWORD:-}" ]]; then
-            BUNRYU_DASHBOARD_PASSWORD="$(random_secret)"
-            export BUNRYU_DASHBOARD_PASSWORD
-            log "================================================================"
-            log "No BUNRYU_DASHBOARD_PASSWORD was set; generated the dashboard password:"
-            log ""
-            log "    $BUNRYU_DASHBOARD_PASSWORD"
-            log ""
-            log "Shown once, on this first start. Change it in Settings > Change Password."
-            log "================================================================"
-        # The same minimum as the installer and the dashboard's password change.
-        elif [[ ${#BUNRYU_DASHBOARD_PASSWORD} -lt 12 ]]; then
-            log "ERROR: BUNRYU_DASHBOARD_PASSWORD must be at least 12 characters"
-            exit 1
-        fi
+  # Dashboard password: BUNRYU_DASHBOARD_PASSWORD, which the app hashes into an
+  # empty database (see the Authentication section of docs/3-operations/1-security.md),
+  # so it matters exactly when there is no database yet. The image is for trying
+  # Bunryu, so without one a random password is generated and printed once to the
+  # container log (the native installer never does; see the design decision
+  # "The initial dashboard password is supplied..." and its Docker exception).
+  # A supplied password is never logged or written to a file.
+  if [[ ! -s db.sqlite ]]; then
+    if [[ -z "${BUNRYU_DASHBOARD_PASSWORD:-}" ]]; then
+      BUNRYU_DASHBOARD_PASSWORD="$(random_secret)"
+      export BUNRYU_DASHBOARD_PASSWORD
+      log "================================================================"
+      log "No BUNRYU_DASHBOARD_PASSWORD was set; generated the dashboard password:"
+      log ""
+      log "    $BUNRYU_DASHBOARD_PASSWORD"
+      log ""
+      log "Shown once, on this first start. Change it in Settings > Change Password."
+      log "================================================================"
+    # The same minimum as the installer and the dashboard's password change.
+    elif [[ ${#BUNRYU_DASHBOARD_PASSWORD} -lt 12 ]]; then
+      log "ERROR: BUNRYU_DASHBOARD_PASSWORD must be at least 12 characters"
+      exit 1
     fi
+  fi
 
-    # SRT passphrase: generated on first start, kept afterwards. The configs are
-    # refreshed from the image on every start (like a reinstall) so an image
-    # upgrade picks up config changes; only the passphrase carries over.
-    local srs_pass relay_pass new_pass
-    new_pass="$(random_secret)"
+  # SRT passphrase: generated on first start, kept afterwards. The configs are
+  # refreshed from the image on every start (like a reinstall) so an image
+  # upgrade picks up config changes; only the passphrase carries over.
+  local srs_pass relay_pass new_pass
+  new_pass="$(random_secret)"
+  srs_pass="$new_pass"
+  relay_pass="$new_pass"
+  if [[ -f srs.conf ]]; then
+    srs_pass="$(sed -n 's/^[[:space:]]*passphrase[[:space:]]\{1,\}\(.*\);[[:space:]]*$/\1/p' srs.conf | head -1)"
+  fi
+  if [[ -f goryu.json ]]; then
+    relay_pass="$(node -e 'const c=JSON.parse(require("fs").readFileSync(process.argv[1],"utf8"));process.stdout.write(c.passphrase||"");' goryu.json)"
+  fi
+  if [[ "$srs_pass" == bunryu-default-srt-passphrase || "$relay_pass" == bunryu-default-srt-passphrase ]]; then
     srs_pass="$new_pass"
     relay_pass="$new_pass"
-    if [[ -f srs.conf ]]; then
-        srs_pass="$(sed -n 's/^[[:space:]]*passphrase[[:space:]]\{1,\}\(.*\);[[:space:]]*$/\1/p' srs.conf | head -1)"
-    fi
-    if [[ -f goryu.json ]]; then
-        relay_pass="$(node -e 'const c=JSON.parse(require("fs").readFileSync(process.argv[1],"utf8"));process.stdout.write(c.passphrase||"");' goryu.json)"
-    fi
-    if [[ "$srs_pass" == bunryu-default-srt-passphrase || "$relay_pass" == bunryu-default-srt-passphrase ]]; then
-        srs_pass="$new_pass"
-        relay_pass="$new_pass"
-    fi
-    cp "$APP_DIR/srs.conf" srs.conf
-    cp "$APP_DIR/goryu.json" goryu.json
-    node -e 'const fs=require("fs");const [p,pass]=process.argv.slice(1);fs.writeFileSync(p,fs.readFileSync(p,"utf8").replace(/^([ \t]*passphrase[ \t]+).*;/m,(_,prefix)=>prefix+pass+";"));' \
-        srs.conf "$srs_pass"
-    node -e 'const fs=require("fs");const [p,pass]=process.argv.slice(1);const c=JSON.parse(fs.readFileSync(p,"utf8"));c.passphrase=pass;fs.writeFileSync(p,JSON.stringify(c,null,4)+"\n");' \
-        goryu.json "$relay_pass"
+  fi
+  cp "$APP_DIR/srs.conf" srs.conf
+  cp "$APP_DIR/goryu.json" goryu.json
+  node -e 'const fs=require("fs");const [p,pass]=process.argv.slice(1);fs.writeFileSync(p,fs.readFileSync(p,"utf8").replace(/^([ \t]*passphrase[ \t]+).*;/m,(_,prefix)=>prefix+pass+";"));' \
+    srs.conf "$srs_pass"
+  node -e 'const fs=require("fs");const [p,pass]=process.argv.slice(1);const c=JSON.parse(fs.readFileSync(p,"utf8"));c.passphrase=pass;fs.writeFileSync(p,JSON.stringify(c,null,4)+"\n");' \
+    goryu.json "$relay_pass"
 
-    # The entrypoint owns only the port and the paths; any other key already in the
-    # volume's bunryu.json stays. A dashboard_password left by an older image is
-    # removed: the app no longer reads it, and it would keep the password in plain text.
-    node -e '
+  # The entrypoint owns only the port and the paths; any other key already in the
+  # volume's bunryu.json stays. A dashboard_password left by an older image is
+  # removed: the app no longer reads it, and it would keep the password in plain text.
+  node -e '
 const fs = require("fs");
 const [p] = process.argv.slice(1);
 let c = null;
@@ -122,70 +122,70 @@ Object.assign(c, {
 delete c.dashboard_password;
 fs.writeFileSync(p, JSON.stringify(c, null, 4) + "\n", { mode: 0o600 });
 ' bunryu.json
-    chmod 600 bunryu.json
-    chmod 640 srs.conf goryu.json
+  chmod 600 bunryu.json
+  chmod 640 srs.conf goryu.json
 }
 
 # Returns 2 (stop supervising) once the control plane has refused to start.
 wait_ready() {
-    local i
-    for ((i = 0; i < READY_TIMEOUT_S; i++)); do
-        [[ -e "$REFUSED_FLAG" ]] && return 2
-        # `stopping` is the calling supervise()'s local (bash dynamic scope).
-        ((stopping)) && return 1
-        curl -fsS "http://127.0.0.1:$PORT/api/ready" > /dev/null 2>&1 && return 0
-        sleep 1
-    done
-    return 1
+  local i
+  for ((i = 0; i < READY_TIMEOUT_S; i++)); do
+    [[ -e "$REFUSED_FLAG" ]] && return 2
+    # `stopping` is the calling supervise()'s local (bash dynamic scope).
+    ((stopping)) && return 1
+    curl -fsS "http://127.0.0.1:$PORT/api/ready" > /dev/null 2>&1 && return 0
+    sleep 1
+  done
+  return 1
 }
 
 no_gate() {
-    return 0
+  return 0
 }
 
 # supervise <name> <gate-function> <command...>
 supervise() {
-    local name="$1" gate="$2"
-    shift 2
-    local child="" stopping=0 status again gate_status
-    trap 'stopping=1; [[ -n "$child" ]] && kill -TERM "$child" 2> /dev/null' TERM INT
-    while ((! stopping)); do
-        "$gate"
-        gate_status=$?
-        if ((gate_status == 2)); then
-            log "$name: not starting, the control plane refused to start (see its error above)"
-            break
-        elif ((gate_status != 0)); then
-            ((stopping)) && break
-            log "$name: control plane not ready after ${READY_TIMEOUT_S}s; retrying"
-            continue
-        fi
-        log "$name: starting"
-        "$@" &
-        child=$!
-        # A signal that landed before $child was set killed nothing.
-        ((stopping)) && kill -TERM "$child" 2> /dev/null
-        wait "$child"
-        status=$?
-        # A trapped signal interrupts wait; wait again for the real exit.
-        if ((stopping)); then
-            wait "$child" 2> /dev/null
-            again=$?
-            ((again != 127)) && status=$again
-            log "$name: stopped (status $status)"
-            break
-        fi
-        if [[ "$name" == bunryu ]] && ((status == 78)); then
-            log "ERROR: $name: exited with status 78: it cannot start until an operator acts (see its error above); not restarting"
-            touch "$REFUSED_FLAG"
-            break
-        fi
-        log "$name: exited with status $status; restarting in ${RESTART_DELAY_S}s"
-        child=""
-        sleep "$RESTART_DELAY_S" &
-        wait $! 2> /dev/null
-    done
-    exit 0
+  local name="$1" gate="$2"
+  shift 2
+  local child="" stopping=0 status again gate_status
+  trap 'stopping=1; [[ -n "$child" ]] && kill -TERM "$child" 2> /dev/null' TERM INT
+  while ((! stopping)); do
+    "$gate"
+    gate_status=$?
+    if ((gate_status == 2)); then
+      log "$name: not starting, the control plane refused to start (see its error above)"
+      break
+    elif ((gate_status != 0)); then
+      ((stopping)) && break
+      log "$name: control plane not ready after ${READY_TIMEOUT_S}s; retrying"
+      continue
+    fi
+    log "$name: starting"
+    "$@" &
+    child=$!
+    # A signal that landed before $child was set killed nothing.
+    ((stopping)) && kill -TERM "$child" 2> /dev/null
+    wait "$child"
+    status=$?
+    # A trapped signal interrupts wait; wait again for the real exit.
+    if ((stopping)); then
+      wait "$child" 2> /dev/null
+      again=$?
+      ((again != 127)) && status=$again
+      log "$name: stopped (status $status)"
+      break
+    fi
+    if [[ "$name" == bunryu ]] && ((status == 78)); then
+      log "ERROR: $name: exited with status 78: it cannot start until an operator acts (see its error above); not restarting"
+      touch "$REFUSED_FLAG"
+      break
+    fi
+    log "$name: exited with status $status; restarting in ${RESTART_DELAY_S}s"
+    child=""
+    sleep "$RESTART_DELAY_S" &
+    wait $! 2> /dev/null
+  done
+  exit 0
 }
 
 rm -f "$REFUSED_FLAG"
@@ -201,13 +201,13 @@ supervise goryu wait_ready env -u BUNRYU_DASHBOARD_PASSWORD LD_LIBRARY_PATH=/usr
 relay_pid=$!
 
 shutdown() {
-    log "shutdown requested; stopping relay and SRS, then the control plane"
-    kill -TERM "$relay_pid" "$srs_pid" 2> /dev/null
-    wait "$relay_pid" "$srs_pid" 2> /dev/null
-    kill -TERM "$app_pid" 2> /dev/null
-    wait "$app_pid" 2> /dev/null
-    log "all processes stopped"
-    exit 0
+  log "shutdown requested; stopping relay and SRS, then the control plane"
+  kill -TERM "$relay_pid" "$srs_pid" 2> /dev/null
+  wait "$relay_pid" "$srs_pid" 2> /dev/null
+  kill -TERM "$app_pid" 2> /dev/null
+  wait "$app_pid" 2> /dev/null
+  log "all processes stopped"
+  exit 0
 }
 trap shutdown TERM INT
 
@@ -215,7 +215,7 @@ wait
 # Every supervisor has returned only when the control plane refused to start.
 # Stay up, unhealthy, until stopped, instead of exiting into the restart policy.
 if [[ -e "$REFUSED_FLAG" ]]; then
-    log "control plane refused to start; waiting to be stopped (fix the cause, then restart the container)"
-    sleep infinity &
-    wait $!
+  log "control plane refused to start; waiting to be stopped (fix the cause, then restart the container)"
+  sleep infinity &
+  wait $!
 fi

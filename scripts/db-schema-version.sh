@@ -13,21 +13,21 @@
 set -euo pipefail
 
 case "${1:-}" in
-    '')
-        echo "Usage: db-schema-version.sh --build | <db-file>" >&2
-        exit 2
-        ;;
-    --build)
-        version="$(sed -n 's/^export const SCHEMA_VERSION = \([0-9][0-9]*\);.*/\1/p' "$(dirname "$(readlink -f "$0")")/../src/db/schema.ts")"
-        if [[ -z "$version" ]]; then
-            echo "ERROR: cannot find SCHEMA_VERSION in src/db/schema.ts" >&2
-            exit 1
-        fi
-        echo "$version"
-        ;;
-    *)
-        grep -aqx 'SQLite format 3' < <(head -c 15 "$1") || exit 0
-        read -r a b c d < <(od -An -tu1 -j60 -N4 "$1")
-        echo $(((a << 24) | (b << 16) | (c << 8) | d))
-        ;;
+  '')
+    echo "Usage: db-schema-version.sh --build | <db-file>" >&2
+    exit 2
+    ;;
+  --build)
+    version="$(sed -n 's/^export const SCHEMA_VERSION = \([0-9][0-9]*\);.*/\1/p' "$(dirname "$(readlink -f "$0")")/../src/db/schema.ts")"
+    if [[ -z "$version" ]]; then
+      echo "ERROR: cannot find SCHEMA_VERSION in src/db/schema.ts" >&2
+      exit 1
+    fi
+    echo "$version"
+    ;;
+  *)
+    grep -aqx 'SQLite format 3' < <(head -c 15 "$1") || exit 0
+    read -r a b c d < <(od -An -tu1 -j60 -N4 "$1")
+    echo $(((a << 24) | (b << 16) | (c << 8) | d))
+    ;;
 esac

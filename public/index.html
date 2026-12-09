@@ -1,17 +1,29 @@
 <!doctype html>
 <html lang="en">
   <head>
-    <meta charset="UTF-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
     <title>Bunryu</title>
-    <link rel="icon" type="image/png" href="logo.png" />
-    <link rel="apple-touch-icon" href="icons/apple-touch-icon.png" />
+    <link rel="icon" type="image/png" href="logo.png">
+    <link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
     <!-- use-credentials: behind Cloudflare Access the manifest request needs the
          Access cookie, or it is redirected to the Access login and ignored. -->
-    <link rel="manifest" href="manifest.webmanifest" crossorigin="use-credentials" />
-    <meta name="theme-color" content="#f5f5f7" media="(prefers-color-scheme: light)" />
-    <meta name="theme-color" content="#000000" media="(prefers-color-scheme: dark)" />
-    <link rel="stylesheet" type="text/css" href="output.css" />
+    <link
+      rel="manifest"
+      href="manifest.webmanifest"
+      crossorigin="use-credentials"
+    >
+    <meta
+      name="theme-color"
+      content="#f5f5f7"
+      media="(prefers-color-scheme: light)"
+    >
+    <meta
+      name="theme-color"
+      content="#000000"
+      media="(prefers-color-scheme: dark)"
+    >
+    <link rel="stylesheet" type="text/css" href="output.css">
     <!-- Applies the stored theme before first paint (see features/theme.ts). -->
     <script src="js/features/theme-init.js"></script>
     <!-- Vendored (hls.js 1.7.3, Apache-2.0): the dashboard is an ops tool that
@@ -22,14 +34,17 @@
   </head>
   <body class="text-base-content flex min-h-screen flex-col md:h-screen">
     <!-- Navbar -->
-    <div class="navbar shrink-0 border-b max-lg:sticky max-lg:top-0 max-lg:z-30 max-lg:flex-wrap">
+    <div
+      class="navbar shrink-0 border-b max-lg:sticky max-lg:top-0 max-lg:z-30 max-lg:flex-wrap"
+    >
       <div class="flex flex-1 items-center gap-3">
         <button
           id="overview-nav-btn"
           class="btn btn-ghost brand-text gap-2 px-2 text-lg font-semibold tracking-tight"
           title="Overview"
-          data-click="show-overview">
-          <img src="logo.png" class="h-8 w-8" alt="" />
+          data-click="show-overview"
+        >
+          <img src="logo.png" class="h-8 w-8" alt="">
           <span id="server-name-display">Bunryu</span>
         </button>
         <button
@@ -37,7 +52,8 @@
           class="btn btn-square btn-sm btn-ghost opacity-70"
           data-click="open-status"
           title="Status: every pipeline and output at a glance"
-          aria-label="Status">
+          aria-label="Status"
+        >
           <svg
             xmlns="http://www.w3.org/2000/svg"
             class="h-4 w-4"
@@ -46,7 +62,8 @@
             stroke="currentColor"
             stroke-width="2"
             stroke-linecap="round"
-            stroke-linejoin="round">
+            stroke-linejoin="round"
+          >
             <path d="M22 12h-4l-3 9L9 3l-3 9H2" />
           </svg>
         </button>
@@ -55,13 +72,26 @@
           class="btn btn-square btn-sm btn-ghost opacity-70"
           data-click="open-settings"
           title="Settings"
-          aria-label="Settings">
-          <svg xmlns="http://www.w3.org/2000/svg" class="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-            <path stroke-linecap="round" stroke-linejoin="round" d="M12 15.5a3.5 3.5 0 1 0 0-7 3.5 3.5 0 0 0 0 7Z" />
+          aria-label="Settings"
+        >
+          <svg
+            xmlns="http://www.w3.org/2000/svg"
+            class="h-4 w-4"
+            viewBox="0 0 24 24"
+            fill="none"
+            stroke="currentColor"
+            stroke-width="2"
+          >
             <path
               stroke-linecap="round"
               stroke-linejoin="round"
-              d="M19.4 15a1.7 1.7 0 0 0 .3 1.9l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.9-.3 1.7 1.7 0 0 0-1 1.6V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1-1.6 1.7 1.7 0 0 0-1.9.3l-.1.1A2 2 0 1 1 4.2 17l.1-.1a1.7 1.7 0 0 0 .3-1.9 1.7 1.7 0 0 0-1.6-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.6-1 1.7 1.7 0 0 0-.3-1.9L4.2 7A2 2 0 1 1 7 4.2l.1.1a1.7 1.7 0 0 0 1.9.3 1.7 1.7 0 0 0 1-1.6V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.6 1.7 1.7 0 0 0 1.9-.3l.1-.1A2 2 0 1 1 19.8 7l-.1.1a1.7 1.7 0 0 0-.3 1.9 1.7 1.7 0 0 0 1.6 1h.1a2 2 0 1 1 0 4H21a1.7 1.7 0 0 0-1.6 1Z" />
+              d="M12 15.5a3.5 3.5 0 1 0 0-7 3.5 3.5 0 0 0 0 7Z"
+            />
+            <path
+              stroke-linecap="round"
+              stroke-linejoin="round"
+              d="M19.4 15a1.7 1.7 0 0 0 .3 1.9l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.9-.3 1.7 1.7 0 0 0-1 1.6V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1-1.6 1.7 1.7 0 0 0-1.9.3l-.1.1A2 2 0 1 1 4.2 17l.1-.1a1.7 1.7 0 0 0 .3-1.9 1.7 1.7 0 0 0-1.6-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.6-1 1.7 1.7 0 0 0-.3-1.9L4.2 7A2 2 0 1 1 7 4.2l.1.1a1.7 1.7 0 0 0 1.9.3 1.7 1.7 0 0 0 1-1.6V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.6 1.7 1.7 0 0 0 1.9-.3l.1-.1A2 2 0 1 1 19.8 7l-.1.1a1.7 1.7 0 0 0-.3 1.9 1.7 1.7 0 0 0 1.6 1h.1a2 2 0 1 1 0 4H21a1.7 1.7 0 0 0-1.6 1Z"
+            />
           </svg>
         </button>
         <button
@@ -69,7 +99,8 @@
           class="btn btn-square btn-sm btn-ghost opacity-70"
           data-click="open-logs"
           title="Server Logs"
-          aria-label="Server Logs">
+          aria-label="Server Logs"
+        >
           <svg
             xmlns="http://www.w3.org/2000/svg"
             class="h-4 w-4"
@@ -78,7 +109,8 @@
             stroke="currentColor"
             stroke-width="2"
             stroke-linecap="round"
-            stroke-linejoin="round">
+            stroke-linejoin="round"
+          >
             <path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8" />
             <path d="M3 3v5h5" />
             <path d="M12 7v5l4 2" />
@@ -90,7 +122,8 @@
           target="_blank"
           rel="noopener noreferrer"
           title="Documentation"
-          aria-label="Documentation (opens the Bunryu website)">
+          aria-label="Documentation (opens the Bunryu website)"
+        >
           <svg
             xmlns="http://www.w3.org/2000/svg"
             class="h-4 w-4"
@@ -99,14 +132,26 @@
             stroke="currentColor"
             stroke-width="2"
             stroke-linecap="round"
-            stroke-linejoin="round">
+            stroke-linejoin="round"
+          >
             <path
-              d="M12 7v14M3 18a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1h5a4 4 0 0 1 4 4 4 4 0 0 1 4-4h5a1 1 0 0 1 1 1v13a1 1 0 0 1-1 1h-6a3 3 0 0 0-3 3 3 3 0 0 0-3-3z" />
+              d="M12 7v14M3 18a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1h5a4 4 0 0 1 4 4 4 4 0 0 1 4-4h5a1 1 0 0 1 1 1v13a1 1 0 0 1-1 1h-6a3 3 0 0 0-3 3 3 3 0 0 0-3-3z"
+            />
           </svg>
         </a>
-        <button id="theme-btn" class="btn btn-square btn-sm btn-ghost opacity-70" title="Switch theme" aria-label="Switch theme"></button>
+        <button
+          id="theme-btn"
+          class="btn btn-square btn-sm btn-ghost opacity-70"
+          title="Switch theme"
+          aria-label="Switch theme"
+        ></button>
         <div class="group flex items-center" id="alert-sound-control">
-          <button id="alert-sound-btn" class="btn btn-square btn-sm btn-ghost opacity-70" title="Alert beeps" aria-label="Alert beeps"></button>
+          <button
+            id="alert-sound-btn"
+            class="btn btn-square btn-sm btn-ghost opacity-70"
+            title="Alert beeps"
+            aria-label="Alert beeps"
+          ></button>
           <input
             id="alert-volume"
             class="range range-xs w-0 opacity-0 transition-all duration-150 group-focus-within:mx-1 group-focus-within:w-20 group-focus-within:opacity-100 group-hover:mx-1 group-hover:w-20 group-hover:opacity-100"
@@ -115,68 +160,137 @@
             max="500"
             step="10"
             value="100"
-            aria-label="Alert volume" />
+            aria-label="Alert volume"
+          >
         </div>
-        <div id="saving-badge" class="text-muted hidden items-center gap-2 text-sm">
+        <div
+          id="saving-badge"
+          class="text-muted hidden items-center gap-2 text-sm"
+        >
           <span class="loading loading-infinity loading-xs"></span>
           Saving
         </div>
       </div>
       <div class="flex-none max-lg:order-last max-lg:w-full">
-        <div class="divide-base-content/15 flex items-center divide-x max-lg:flex-wrap max-lg:justify-center max-lg:*:px-1.5 max-lg:*:text-[11px]">
-          <span class="px-3 text-[13px] tabular-nums" id="navbar-cpu-value">CPU —</span>
-          <span class="px-3 text-[13px] tabular-nums" id="navbar-ram-value">RAM —</span>
-          <span class="px-3 text-[13px] tabular-nums" id="navbar-disk-value">Disk —</span>
-          <span class="px-3 text-[13px] tabular-nums" id="navbar-net-rx">↓ —</span>
-          <span class="px-3 text-[13px] tabular-nums" id="navbar-net-tx">↑ —</span>
+        <div
+          class="divide-base-content/15 flex items-center divide-x max-lg:flex-wrap max-lg:justify-center max-lg:*:px-1.5 max-lg:*:text-[11px]"
+        >
+          <span class="px-3 text-[13px] tabular-nums" id="navbar-cpu-value"
+            >CPU —</span
+          >
+          <span class="px-3 text-[13px] tabular-nums" id="navbar-ram-value"
+            >RAM —</span
+          >
+          <span class="px-3 text-[13px] tabular-nums" id="navbar-disk-value"
+            >Disk —</span
+          >
+          <span class="px-3 text-[13px] tabular-nums" id="navbar-net-rx"
+            >↓ —</span
+          >
+          <span class="px-3 text-[13px] tabular-nums" id="navbar-net-tx"
+            >↑ —</span
+          >
         </div>
       </div>
     </div>
 
     <!-- Server connection banner -->
-    <div id="connection-banner" class="banner banner-bad hidden shrink-0 items-center justify-center gap-2 px-4 py-2 text-sm font-semibold">
-      <svg xmlns="http://www.w3.org/2000/svg" class="h-4 w-4 shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+    <div
+      id="connection-banner"
+      class="banner banner-bad hidden shrink-0 items-center justify-center gap-2 px-4 py-2 text-sm font-semibold"
+    >
+      <svg
+        xmlns="http://www.w3.org/2000/svg"
+        class="h-4 w-4 shrink-0"
+        fill="none"
+        viewBox="0 0 24 24"
+        stroke="currentColor"
+        stroke-width="2"
+      >
         <path
           stroke-linecap="round"
           stroke-linejoin="round"
-          d="M12 9v3.75m-9.303 3.376c-.866 1.5.217 3.374 1.948 3.374h14.71c1.73 0 2.813-1.874 1.948-3.374L13.949 3.378c-.866-1.5-3.032-1.5-3.898 0L2.697 16.126zM12 15.75h.007v.008H12v-.008z" />
+          d="M12 9v3.75m-9.303 3.376c-.866 1.5.217 3.374 1.948 3.374h14.71c1.73 0 2.813-1.874 1.948-3.374L13.949 3.378c-.866-1.5-3.032-1.5-3.898 0L2.697 16.126zM12 15.75h.007v.008H12v-.008z"
+        />
       </svg>
       Cannot reach server — retrying…
     </div>
 
     <!-- SRS down banner -->
-    <div id="srs-banner" class="banner banner-bad hidden shrink-0 items-center justify-center gap-2 px-4 py-2 text-sm font-semibold">
-      <svg xmlns="http://www.w3.org/2000/svg" class="h-4 w-4 shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+    <div
+      id="srs-banner"
+      class="banner banner-bad hidden shrink-0 items-center justify-center gap-2 px-4 py-2 text-sm font-semibold"
+    >
+      <svg
+        xmlns="http://www.w3.org/2000/svg"
+        class="h-4 w-4 shrink-0"
+        fill="none"
+        viewBox="0 0 24 24"
+        stroke="currentColor"
+        stroke-width="2"
+      >
         <path
           stroke-linecap="round"
           stroke-linejoin="round"
-          d="M12 9v3.75m-9.303 3.376c-.866 1.5.217 3.374 1.948 3.374h14.71c1.73 0 2.813-1.874 1.948-3.374L13.949 3.378c-.866-1.5-3.032-1.5-3.898 0L2.697 16.126zM12 15.75h.007v.008H12v-.008z" />
+          d="M12 9v3.75m-9.303 3.376c-.866 1.5.217 3.374 1.948 3.374h14.71c1.73 0 2.813-1.874 1.948-3.374L13.949 3.378c-.866-1.5-3.032-1.5-3.898 0L2.697 16.126zM12 15.75h.007v.008H12v-.008z"
+        />
       </svg>
       SRS media server is unreachable — streaming unavailable
     </div>
 
     <!-- Goryu down banner -->
-    <div id="srt-relay-banner" class="banner hidden shrink-0 items-center justify-center gap-2 px-4 py-2 text-sm font-semibold">
-      <svg xmlns="http://www.w3.org/2000/svg" class="h-4 w-4 shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+    <div
+      id="srt-relay-banner"
+      class="banner hidden shrink-0 items-center justify-center gap-2 px-4 py-2 text-sm font-semibold"
+    >
+      <svg
+        xmlns="http://www.w3.org/2000/svg"
+        class="h-4 w-4 shrink-0"
+        fill="none"
+        viewBox="0 0 24 24"
+        stroke="currentColor"
+        stroke-width="2"
+      >
         <path
           stroke-linecap="round"
           stroke-linejoin="round"
-          d="M12 9v3.75m-9.303 3.376c-.866 1.5.217 3.374 1.948 3.374h14.71c1.73 0 2.813-1.874 1.948-3.374L13.949 3.378c-.866-1.5-3.032-1.5-3.898 0L2.697 16.126zM12 15.75h.007v.008H12v-.008z" />
+          d="M12 9v3.75m-9.303 3.376c-.866 1.5.217 3.374 1.948 3.374h14.71c1.73 0 2.813-1.874 1.948-3.374L13.949 3.378c-.866-1.5-3.032-1.5-3.898 0L2.697 16.126zM12 15.75h.007v.008H12v-.008z"
+        />
       </svg>
-      <span id="srt-relay-banner-text">SRT relay is not running — SRT input through the relay unavailable</span>
+      <span id="srt-relay-banner-text"
+        >SRT relay is not running — SRT input through the relay
+        unavailable</span
+      >
     </div>
 
     <!-- Public Host not set banner -->
-    <div id="public-host-banner" class="banner hidden shrink-0 items-center justify-center gap-2 px-4 py-2 text-sm font-semibold">
-      <svg xmlns="http://www.w3.org/2000/svg" class="h-4 w-4 shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+    <div
+      id="public-host-banner"
+      class="banner hidden shrink-0 items-center justify-center gap-2 px-4 py-2 text-sm font-semibold"
+    >
+      <svg
+        xmlns="http://www.w3.org/2000/svg"
+        class="h-4 w-4 shrink-0"
+        fill="none"
+        viewBox="0 0 24 24"
+        stroke="currentColor"
+        stroke-width="2"
+      >
         <path
           stroke-linecap="round"
           stroke-linejoin="round"
-          d="M12 9v3.75m-9.303 3.376c-.866 1.5.217 3.374 1.948 3.374h14.71c1.73 0 2.813-1.874 1.948-3.374L13.949 3.378c-.866-1.5-3.032-1.5-3.898 0L2.697 16.126zM12 15.75h.007v.008H12v-.008z" />
+          d="M12 9v3.75m-9.303 3.376c-.866 1.5.217 3.374 1.948 3.374h14.71c1.73 0 2.813-1.874 1.948-3.374L13.949 3.378c-.866-1.5-3.032-1.5-3.898 0L2.697 16.126zM12 15.75h.007v.008H12v-.008z"
+        />
       </svg>
       <span>
         Public Host is not set — publish URLs show localhost.
-        <button type="button" class="link font-semibold" data-click="open-settings">Set it in Settings</button>
+        <button
+          type="button"
+          class="link font-semibold"
+          data-click="open-settings"
+        >
+          Set it in Settings
+        </button>
       </span>
     </div>
 
@@ -184,15 +298,27 @@
     <div id="host-alert-banners" class="shrink-0"></div>
 
     <!-- SRT passphrase reset pending banner -->
-    <div id="srt-passphrase-banner" class="banner hidden shrink-0 items-center justify-center gap-2 px-4 py-2 text-sm font-semibold">
-      <svg xmlns="http://www.w3.org/2000/svg" class="h-4 w-4 shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+    <div
+      id="srt-passphrase-banner"
+      class="banner hidden shrink-0 items-center justify-center gap-2 px-4 py-2 text-sm font-semibold"
+    >
+      <svg
+        xmlns="http://www.w3.org/2000/svg"
+        class="h-4 w-4 shrink-0"
+        fill="none"
+        viewBox="0 0 24 24"
+        stroke="currentColor"
+        stroke-width="2"
+      >
         <path
           stroke-linecap="round"
           stroke-linejoin="round"
-          d="M12 9v3.75m-9.303 3.376c-.866 1.5.217 3.374 1.948 3.374h14.71c1.73 0 2.813-1.874 1.948-3.374L13.949 3.378c-.866-1.5-3.032-1.5-3.898 0L2.697 16.126zM12 15.75h.007v.008H12v-.008z" />
+          d="M12 9v3.75m-9.303 3.376c-.866 1.5.217 3.374 1.948 3.374h14.71c1.73 0 2.813-1.874 1.948-3.374L13.949 3.378c-.866-1.5-3.032-1.5-3.898 0L2.697 16.126zM12 15.75h.007v.008H12v-.008z"
+        />
       </svg>
-      SRT passphrase was reset — reboot the server (or restart the container) to apply it, then update the SRT URL in every encoder. Until then the
-      old passphrase still works.
+      SRT passphrase was reset — reboot the server (or restart the container) to
+      apply it, then update the SRT URL in every encoder. Until then the old
+      passphrase still works.
     </div>
 
     <!-- Error banner. A popover, so it shows above an open modal dialog (see showError). -->
@@ -200,13 +326,20 @@
       role="alert"
       id="error-alert"
       popover="manual"
-      class="alert alert-error fixed inset-auto top-2 left-1/2 z-50 m-0 hidden max-w-xl -translate-x-1/2 opacity-90">
-      <svg xmlns="http://www.w3.org/2000/svg" class="h-5 w-5 shrink-0 stroke-current" fill="none" viewBox="0 0 24 24">
+      class="alert alert-error fixed inset-auto top-2 left-1/2 z-50 m-0 hidden max-w-xl -translate-x-1/2 opacity-90"
+    >
+      <svg
+        xmlns="http://www.w3.org/2000/svg"
+        class="h-5 w-5 shrink-0 stroke-current"
+        fill="none"
+        viewBox="0 0 24 24"
+      >
         <path
           stroke-linecap="round"
           stroke-linejoin="round"
           stroke-width="2"
-          d="M10 14l2-2m0 0l2-2m-2 2l-2-2m2 2l2 2m7-2a9 9 0 11-18 0 9 9 0 0118 0z" />
+          d="M10 14l2-2m0 0l2-2m-2 2l-2-2m2 2l2 2m7-2a9 9 0 11-18 0 9 9 0 0118 0z"
+        />
       </svg>
       <span id="error-msg"></span>
     </div>
@@ -216,16 +349,19 @@
       id="copied-notification"
       popover="manual"
       role="alert"
-      class="alert alert-success fixed inset-auto bottom-3 left-1/2 z-50 m-0 hidden w-fit max-w-[90vw] -translate-x-1/2">
+      class="alert alert-success fixed inset-auto bottom-3 left-1/2 z-50 m-0 hidden w-fit max-w-[90vw] -translate-x-1/2"
+    >
       <span id="copied-notification-text">Copied</span>
     </div>
 
     <!-- Pipeline modal -->
     <dialog id="edit-pipe-modal" class="modal">
       <div class="modal-box w-fit max-w-[95vw]">
-        <input type="hidden" id="pipe-id-input" />
+        <input type="hidden" id="pipe-id-input">
         <div class="mx-auto mt-2 px-4">
-          <h2 class="mb-3 text-xl font-bold" id="pipe-modal-title">Add Pipeline</h2>
+          <h2 class="mb-3 text-xl font-bold" id="pipe-modal-title">
+            Add Pipeline
+          </h2>
           <div class="flex flex-wrap items-end gap-3">
             <fieldset class="fieldset">
               <legend class="fieldset-legend">Pipeline Name</legend>
@@ -236,22 +372,36 @@
                 class="input w-48"
                 placeholder="My Stream"
                 data-clear-error="input-error"
-                data-enter="pipe-save-btn" />
+                data-enter="pipe-save-btn"
+              >
             </fieldset>
             <fieldset class="fieldset">
               <legend class="fieldset-legend">Stream Key</legend>
-              <select class="select w-44 font-mono text-sm" id="pipe-key-select"></select>
+              <select
+                class="select w-44 font-mono text-sm"
+                id="pipe-key-select"
+              ></select>
             </fieldset>
             <fieldset class="fieldset">
               <legend class="fieldset-legend">Group</legend>
-              <select class="select w-36 text-sm" id="pipe-group-select"></select>
+              <select
+                class="select w-36 text-sm"
+                id="pipe-group-select"
+              ></select>
             </fieldset>
           </div>
         </div>
         <div class="modal-action">
           <form method="dialog">
             <button class="btn mx-2">Cancel</button>
-            <button id="pipe-save-btn" type="button" class="btn btn-accent" data-click="pipeline-form">Save</button>
+            <button
+              id="pipe-save-btn"
+              type="button"
+              class="btn btn-accent"
+              data-click="pipeline-form"
+            >
+              Save
+            </button>
           </form>
         </div>
       </div>
@@ -260,8 +410,10 @@
     <!-- Pipeline group modal -->
     <dialog id="pipe-group-modal" class="modal">
       <div class="modal-box max-w-sm">
-        <input type="hidden" id="pipe-group-id-input" />
-        <h2 class="mb-3 text-xl font-bold" id="pipe-group-modal-title">Add Group</h2>
+        <input type="hidden" id="pipe-group-id-input">
+        <h2 class="mb-3 text-xl font-bold" id="pipe-group-modal-title">
+          Add Group
+        </h2>
         <fieldset class="fieldset">
           <legend class="fieldset-legend">Group Name</legend>
           <input
@@ -272,12 +424,20 @@
             placeholder="Main"
             maxlength="80"
             data-clear-error="input-error"
-            data-enter="pipe-group-save-btn" />
+            data-enter="pipe-group-save-btn"
+          >
         </fieldset>
         <div class="modal-action">
           <form method="dialog">
             <button class="btn mx-2">Cancel</button>
-            <button id="pipe-group-save-btn" type="button" class="btn btn-accent" data-click="pipeline-group-form">Save</button>
+            <button
+              id="pipe-group-save-btn"
+              type="button"
+              class="btn btn-accent"
+              data-click="pipeline-group-form"
+            >
+              Save
+            </button>
           </form>
         </div>
       </div>
@@ -287,8 +447,8 @@
     <!-- Output modal -->
     <dialog id="edit-out-modal" class="modal">
       <div class="modal-box w-[92vw] max-w-3xl max-sm:p-3">
-        <input type="hidden" id="out-pipe-id-input" />
-        <input type="hidden" id="out-id-input" />
+        <input type="hidden" id="out-pipe-id-input">
+        <input type="hidden" id="out-id-input">
         <div class="mx-auto mt-2 space-y-3 px-4 max-sm:px-1">
           <div class="flex items-center gap-1">
             <h2 class="text-xl font-bold" id="out-modal-title">Add Output</h2>
@@ -298,7 +458,8 @@
               class="btn btn-xs btn-ghost ml-2"
               data-click="output-copy"
               title="Copy output to clipboard"
-              aria-label="Copy output to clipboard">
+              aria-label="Copy output to clipboard"
+            >
               <svg
                 xmlns="http://www.w3.org/2000/svg"
                 width="14"
@@ -308,9 +469,12 @@
                 stroke="currentColor"
                 stroke-width="2"
                 stroke-linecap="round"
-                stroke-linejoin="round">
+                stroke-linejoin="round"
+              >
                 <rect width="14" height="14" x="8" y="8" rx="2" ry="2" />
-                <path d="M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2" />
+                <path
+                  d="M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2"
+                />
               </svg>
             </button>
             <button
@@ -319,7 +483,8 @@
               class="btn btn-xs btn-ghost"
               data-click="output-paste"
               title="Paste output from clipboard"
-              aria-label="Paste output from clipboard">
+              aria-label="Paste output from clipboard"
+            >
               <svg
                 xmlns="http://www.w3.org/2000/svg"
                 width="14"
@@ -329,9 +494,12 @@
                 stroke="currentColor"
                 stroke-width="2"
                 stroke-linecap="round"
-                stroke-linejoin="round">
+                stroke-linejoin="round"
+              >
                 <rect width="8" height="4" x="8" y="2" rx="1" ry="1" />
-                <path d="M16 4h2a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h2" />
+                <path
+                  d="M16 4h2a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h2"
+                />
                 <path d="M12 11h4" />
                 <path d="M12 16h4" />
                 <path d="M8 11h.01" />
@@ -343,11 +511,21 @@
           <div class="flex flex-wrap items-end gap-3">
             <fieldset class="fieldset flex-1 max-sm:w-full">
               <legend class="fieldset-legend">Output Name</legend>
-              <input type="text" id="out-name-input" autocomplete="off" class="input w-full" placeholder="YouTube" data-clear-error="input-error" />
+              <input
+                type="text"
+                id="out-name-input"
+                autocomplete="off"
+                class="input w-full"
+                placeholder="YouTube"
+                data-clear-error="input-error"
+              >
             </fieldset>
             <fieldset class="fieldset max-sm:w-full">
               <legend class="fieldset-legend">Video Encoding</legend>
-              <select class="select w-40 max-sm:w-full" id="out-video-encoding-input">
+              <select
+                class="select w-40 max-sm:w-full"
+                id="out-video-encoding-input"
+              >
                 <option value="copy">copy</option>
                 <option value="720p">720p</option>
                 <option value="1080p">1080p</option>
@@ -355,7 +533,10 @@
             </fieldset>
             <fieldset class="fieldset max-sm:w-full">
               <legend class="fieldset-legend">Audio Encoding</legend>
-              <select class="select w-40 max-sm:w-full" id="out-audio-encoding-input"></select>
+              <select
+                class="select w-40 max-sm:w-full"
+                id="out-audio-encoding-input"
+              ></select>
             </fieldset>
           </div>
 
@@ -369,13 +550,21 @@
               autocomplete="off"
               class="input w-full"
               placeholder="https://www.youtube.com/watch?v=..."
-              data-clear-error="input-error" />
+              data-clear-error="input-error"
+            >
           </fieldset>
         </div>
         <div class="modal-action flex-col items-end gap-2">
           <form method="dialog">
             <button class="btn mx-2">Cancel</button>
-            <button type="button" id="out-save-btn" class="btn btn-accent" data-click="output-form">Save</button>
+            <button
+              type="button"
+              id="out-save-btn"
+              class="btn btn-accent"
+              data-click="output-form"
+            >
+              Save
+            </button>
           </form>
         </div>
       </div>
@@ -384,12 +573,25 @@
     <!-- Confirm modal (see confirmDialog in core/utils.ts) -->
     <dialog id="confirm-modal" class="modal">
       <div class="modal-box max-w-md">
-        <h2 class="text-xl font-bold" id="confirm-modal-title">Are you sure?</h2>
-        <p class="mt-3 text-sm break-words whitespace-pre-line opacity-80" id="confirm-modal-message"></p>
+        <h2 class="text-xl font-bold" id="confirm-modal-title">
+          Are you sure?
+        </h2>
+        <p
+          class="mt-3 text-sm break-words whitespace-pre-line opacity-80"
+          id="confirm-modal-message"
+        ></p>
         <div class="modal-action">
           <form method="dialog">
-            <button class="btn mx-2" value="cancel" id="confirm-modal-cancel">Cancel</button>
-            <button class="btn btn-accent" value="confirm" id="confirm-modal-ok">Confirm</button>
+            <button class="btn mx-2" value="cancel" id="confirm-modal-cancel">
+              Cancel
+            </button>
+            <button
+              class="btn btn-accent"
+              value="confirm"
+              id="confirm-modal-ok"
+            >
+              Confirm
+            </button>
           </form>
         </div>
       </div>
@@ -398,62 +600,131 @@
 
     <!-- Logs modal -->
     <dialog id="logs-modal" class="modal">
-      <div class="modal-box flex h-[90dvh] w-[calc(100%-1rem)] max-w-[1400px] flex-col p-3 sm:w-[calc(100%-3rem)] sm:p-6">
+      <div
+        class="modal-box flex h-[90dvh] w-[calc(100%-1rem)] max-w-[1400px] flex-col p-3 sm:w-[calc(100%-3rem)] sm:p-6"
+      >
         <div class="flex shrink-0 items-start justify-between gap-2">
-          <h2 class="min-w-0 text-lg font-bold break-words sm:text-xl" id="logs-modal-title">Output Logs</h2>
+          <h2
+            class="min-w-0 text-lg font-bold break-words sm:text-xl"
+            id="logs-modal-title"
+          >
+            Output Logs
+          </h2>
           <form method="dialog" class="shrink-0">
-            <button class="btn btn-sm btn-circle btn-ghost" aria-label="Close">✕</button>
+            <button class="btn btn-sm btn-circle btn-ghost" aria-label="Close">
+              ✕
+            </button>
           </form>
         </div>
-        <div id="logs-modal-content" class="mt-3 min-h-0 flex-1 space-y-1 overflow-y-auto font-mono text-xs sm:mt-4"></div>
+        <div
+          id="logs-modal-content"
+          class="mt-3 min-h-0 flex-1 space-y-1 overflow-y-auto font-mono text-xs sm:mt-4"
+        ></div>
       </div>
       <form method="dialog" class="modal-backdrop"><button>close</button></form>
     </dialog>
 
     <!-- Main grid -->
     <div
-      class="grid min-h-0 flex-1 grid-cols-1 gap-4 p-4 pt-0 md:h-screen md:grid-cols-[clamp(14rem,30vw,23rem)_minmax(0,1fr)] xl:grid-cols-[clamp(14rem,24vw,23rem)_minmax(22rem,3fr)_minmax(0,4fr)]">
+      class="grid min-h-0 flex-1 grid-cols-1 gap-4 p-4 pt-0 md:h-screen md:grid-cols-[clamp(14rem,30vw,23rem)_minmax(0,1fr)] xl:grid-cols-[clamp(14rem,24vw,23rem)_minmax(22rem,3fr)_minmax(0,4fr)]"
+    >
       <!-- Left: Pipeline list (hidden in the Status view, which lists every pipeline itself) -->
-      <div class="panel mt-4 overflow-y-auto max-md:max-h-[40vh]" id="pipelines-col">
-        <div class="bg-base-300 sticky top-0 z-10 flex items-start justify-between gap-2 p-4">
+      <div
+        class="panel mt-4 overflow-y-auto max-md:max-h-[40vh]"
+        id="pipelines-col"
+      >
+        <div
+          class="bg-base-300 sticky top-0 z-10 flex items-start justify-between gap-2 p-4"
+        >
           <div class="min-w-0 flex-1 space-y-2">
-            <div class="grid grid-cols-[5rem_auto] items-center gap-x-3 text-sm">
-              <span><span id="pipe-cnt">0</span> <span id="pipe-cnt-label">Inputs</span></span>
+            <div
+              class="grid grid-cols-[5rem_auto] items-center gap-x-3 text-sm"
+            >
+              <span
+                ><span id="pipe-cnt">0</span>
+                <span id="pipe-cnt-label">Inputs</span></span
+              >
               <div class="flex gap-1">
-                <div class="badge badge-sm badge-success hidden px-2" id="pipe-oks" title="Live"></div>
+                <div
+                  class="badge badge-sm badge-success hidden px-2"
+                  id="pipe-oks"
+                  title="Live"
+                ></div>
                 <div
                   class="badge badge-sm badge-warning hidden cursor-pointer px-2"
                   id="pipe-warns"
                   data-click="show-problems"
-                  title="Warnings — click to view problems"></div>
-                <div class="badge badge-sm badge-neutral hidden px-2" id="pipe-offs" title="Offline"></div>
+                  title="Warnings — click to view problems"
+                ></div>
+                <div
+                  class="badge badge-sm badge-neutral hidden px-2"
+                  id="pipe-offs"
+                  title="Offline"
+                ></div>
               </div>
             </div>
-            <div class="grid grid-cols-[5rem_auto] items-center gap-x-3 text-sm">
-              <span><span id="out-cnt">0</span> <span id="out-cnt-label">Outputs</span></span>
+            <div
+              class="grid grid-cols-[5rem_auto] items-center gap-x-3 text-sm"
+            >
+              <span
+                ><span id="out-cnt">0</span>
+                <span id="out-cnt-label">Outputs</span></span
+              >
               <div class="flex gap-1">
-                <div class="badge badge-sm badge-success hidden px-2" id="out-oks" title="Running"></div>
+                <div
+                  class="badge badge-sm badge-success hidden px-2"
+                  id="out-oks"
+                  title="Running"
+                ></div>
                 <div
                   class="badge badge-sm badge-warning hidden cursor-pointer px-2"
                   id="out-warns"
                   data-click="show-problems"
-                  title="Low bitrate — click to view problems"></div>
+                  title="Low bitrate — click to view problems"
+                ></div>
                 <div
                   class="badge badge-sm badge-error hidden cursor-pointer px-2"
                   id="out-errors"
                   data-click="show-problems"
-                  title="Failed — click to view problems"></div>
-                <div class="badge badge-sm badge-neutral hidden px-2" id="out-offs" title="Stopped"></div>
+                  title="Failed — click to view problems"
+                ></div>
+                <div
+                  class="badge badge-sm badge-neutral hidden px-2"
+                  id="out-offs"
+                  title="Stopped"
+                ></div>
               </div>
             </div>
           </div>
           <div class="flex shrink-0 flex-col items-center gap-1">
-            <button class="btn btn-xs btn-square btn-accent btn-soft" data-click="add-pipeline" title="Add Pipeline" aria-label="Add Pipeline">
-              <svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-                <path stroke-linecap="round" stroke-linejoin="round" d="M12 5v14M5 12h14" />
+            <button
+              class="btn btn-xs btn-square btn-accent btn-soft"
+              data-click="add-pipeline"
+              title="Add Pipeline"
+              aria-label="Add Pipeline"
+            >
+              <svg
+                xmlns="http://www.w3.org/2000/svg"
+                width="14"
+                height="14"
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                stroke-width="2"
+              >
+                <path
+                  stroke-linecap="round"
+                  stroke-linejoin="round"
+                  d="M12 5v14M5 12h14"
+                />
               </svg>
             </button>
-            <button class="btn btn-xs btn-square btn-ghost" data-click="add-pipeline-group" title="Add Group" aria-label="Add Group">
+            <button
+              class="btn btn-xs btn-square btn-ghost"
+              data-click="add-pipeline-group"
+              title="Add Group"
+              aria-label="Add Group"
+            >
               <svg
                 xmlns="http://www.w3.org/2000/svg"
                 width="14"
@@ -463,8 +734,11 @@
                 stroke="currentColor"
                 stroke-width="2"
                 stroke-linecap="round"
-                stroke-linejoin="round">
-                <path d="M20 20a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.9a2 2 0 0 1-1.69-.9L9.6 3.9A2 2 0 0 0 7.93 3H4a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2Z" />
+                stroke-linejoin="round"
+              >
+                <path
+                  d="M20 20a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.9a2 2 0 0 1-1.69-.9L9.6 3.9A2 2 0 0 0 7.93 3H4a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2Z"
+                />
                 <path d="M12 10v6M9 13h6" />
               </svg>
             </button>
@@ -477,27 +751,46 @@
 
       <!-- Middle and right panels: separate columns from xl up; between md and xl one
            scrolling column under the pipeline list, below md part of the single column. -->
-      <div class="contents md:-mx-2 md:flex md:min-h-0 md:flex-col md:overflow-y-auto md:px-2 xl:contents" id="main-panels">
+      <div
+        class="contents md:-mx-2 md:flex md:min-h-0 md:flex-col md:overflow-y-auto md:px-2 xl:contents"
+        id="main-panels"
+      >
         <!-- Middle: Pipeline info -->
         <div
           class="panel mt-4 flex hidden scroll-mt-24 flex-col gap-2 overflow-y-auto px-4 pb-4 md:max-xl:shrink-0 md:max-xl:overflow-visible"
-          id="pipe-info-col">
+          id="pipe-info-col"
+        >
           <div
-            class="bg-base-200 sticky top-0 z-10 -mx-4 flex items-center justify-between gap-3 rounded-t-[calc(var(--radius-card)-1px)] px-4 pt-3 pb-2 text-lg font-bold">
+            class="bg-base-200 sticky top-0 z-10 -mx-4 flex items-center justify-between gap-3 rounded-t-[calc(var(--radius-card)-1px)] px-4 pt-3 pb-2 text-lg font-bold"
+          >
             <div class="flex min-w-0 items-center gap-2">
               <span class="truncate" id="pipe-name"></span>
-              <span class="badge badge-sm badge-outline hidden shrink-0" id="pipe-readers-badge"></span>
+              <span
+                class="badge badge-sm badge-outline hidden shrink-0"
+                id="pipe-readers-badge"
+              ></span>
             </div>
           </div>
 
           <!-- Preview -->
           <div id="preview-section" class="hidden">
-            <div id="preview-card" class="border-base-content/10 bg-base-100/50 rounded-lg border p-2.5">
+            <div
+              id="preview-card"
+              class="border-base-content/10 bg-base-100/50 rounded-lg border p-2.5"
+            >
               <div class="mb-2 flex items-center justify-between">
                 <span class="text-muted text-xs font-semibold">PREVIEW</span>
                 <div class="flex items-center gap-2">
-                  <select id="preview-audio-select" class="select select-xs hidden max-w-44" data-change="preview-track"></select>
-                  <button id="preview-stop-btn" class="btn btn-xs btn-ghost" data-click="preview-toggle">
+                  <select
+                    id="preview-audio-select"
+                    class="select select-xs hidden max-w-44"
+                    data-change="preview-track"
+                  ></select>
+                  <button
+                    id="preview-stop-btn"
+                    class="btn btn-xs btn-ghost"
+                    data-click="preview-toggle"
+                  >
                     <svg
                       id="preview-btn-play-icon"
                       xmlns="http://www.w3.org/2000/svg"
@@ -505,7 +798,8 @@
                       height="12"
                       viewBox="0 0 24 24"
                       fill="currentColor"
-                      stroke="none">
+                      stroke="none"
+                    >
                       <polygon points="5 3 19 12 5 21 5 3" />
                     </svg>
                     <svg
@@ -516,10 +810,14 @@
                       viewBox="0 0 24 24"
                       fill="currentColor"
                       stroke="none"
-                      class="hidden">
+                      class="hidden"
+                    >
                       <rect width="14" height="14" x="5" y="5" rx="2" />
                     </svg>
-                    <span id="preview-btn-spinner" class="loading loading-spinner loading-xs hidden"></span>
+                    <span
+                      id="preview-btn-spinner"
+                      class="loading loading-spinner loading-xs hidden"
+                    ></span>
                     <span id="preview-btn-label">Preview</span>
                   </button>
                   <!-- Mute / unmute -->
@@ -529,7 +827,8 @@
                     data-click="preview-mute"
                     class="btn btn-square btn-ghost btn-xs"
                     disabled
-                    aria-label="Unmute">
+                    aria-label="Unmute"
+                  >
                     <svg
                       id="preview-icon-muted"
                       xmlns="http://www.w3.org/2000/svg"
@@ -540,7 +839,8 @@
                       stroke="currentColor"
                       stroke-width="2"
                       stroke-linecap="round"
-                      stroke-linejoin="round">
+                      stroke-linejoin="round"
+                    >
                       <polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5" />
                       <line x1="23" y1="9" x2="17" y2="15" />
                       <line x1="17" y1="9" x2="23" y2="15" />
@@ -556,7 +856,8 @@
                       stroke-width="2"
                       stroke-linecap="round"
                       stroke-linejoin="round"
-                      class="hidden">
+                      class="hidden"
+                    >
                       <polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5" />
                       <path d="M15.54 8.46a5 5 0 0 1 0 7.07" />
                       <path d="M19.07 4.93a10 10 0 0 1 0 14.14" />
@@ -569,7 +870,8 @@
                     data-click="preview-reload"
                     class="btn btn-square btn-ghost btn-xs"
                     disabled
-                    aria-label="Reload">
+                    aria-label="Reload"
+                  >
                     <svg
                       xmlns="http://www.w3.org/2000/svg"
                       width="14"
@@ -579,10 +881,13 @@
                       stroke="currentColor"
                       stroke-width="2"
                       stroke-linecap="round"
-                      stroke-linejoin="round">
+                      stroke-linejoin="round"
+                    >
                       <polyline points="23 4 23 10 17 10" />
                       <polyline points="1 20 1 14 7 14" />
-                      <path d="M3.51 9a9 9 0 0 1 14.85-3.36L23 10M1 14l4.64 4.36A9 9 0 0 0 20.49 15" />
+                      <path
+                        d="M3.51 9a9 9 0 0 1 14.85-3.36L23 10M1 14l4.64 4.36A9 9 0 0 0 20.49 15"
+                      />
                     </svg>
                   </button>
                   <!-- Maximize / restore (page-level modal) -->
@@ -592,7 +897,8 @@
                     data-click="preview-maximize"
                     class="btn btn-square btn-ghost btn-xs"
                     disabled
-                    aria-label="Maximize">
+                    aria-label="Maximize"
+                  >
                     <svg
                       id="preview-icon-expand"
                       xmlns="http://www.w3.org/2000/svg"
@@ -603,7 +909,8 @@
                       stroke="currentColor"
                       stroke-width="2"
                       stroke-linecap="round"
-                      stroke-linejoin="round">
+                      stroke-linejoin="round"
+                    >
                       <polyline points="15 3 21 3 21 9" />
                       <polyline points="9 21 3 21 3 15" />
                       <line x1="21" y1="3" x2="14" y2="10" />
@@ -620,7 +927,8 @@
                       stroke-width="2"
                       stroke-linecap="round"
                       stroke-linejoin="round"
-                      class="hidden">
+                      class="hidden"
+                    >
                       <polyline points="4 14 10 14 10 20" />
                       <polyline points="20 10 14 10 14 4" />
                       <line x1="10" y1="14" x2="3" y2="21" />
@@ -631,27 +939,46 @@
               </div>
               <div id="preview-stage-host" class="hidden w-full">
                 <div id="preview-stage" class="flex items-stretch gap-1">
-                  <div id="preview-player" class="hidden aspect-video w-full min-w-0 overflow-hidden">
-                    <video id="preview-video" class="h-full w-full rounded-lg bg-black object-contain" muted playsinline></video>
+                  <div
+                    id="preview-player"
+                    class="hidden aspect-video w-full min-w-0 overflow-hidden"
+                  >
+                    <video
+                      id="preview-video"
+                      class="h-full w-full rounded-lg bg-black object-contain"
+                      muted
+                      playsinline
+                    ></video>
                   </div>
                   <canvas
                     id="preview-meter"
                     class="hidden h-full rounded-sm"
-                    style="width: 10px; flex-shrink: 0; background: rgba(0, 0, 0, 0.3);"></canvas>
+                    style="width: 10px; flex-shrink: 0; background: rgba(0, 0, 0, 0.3);"
+                  ></canvas>
                 </div>
               </div>
             </div>
           </div>
 
           <!-- Input stats -->
-          <div id="input-stats-container" class="border-base-content/10 bg-base-100/50 hidden rounded-lg border p-2.5">
+          <div
+            id="input-stats-container"
+            class="border-base-content/10 bg-base-100/50 hidden rounded-lg border p-2.5"
+          >
             <div id="input-stats"></div>
           </div>
 
-          <div id="srt-bonding-card" class="border-base-content/10 bg-base-100/50 hidden rounded-lg border p-2.5">
+          <div
+            id="srt-bonding-card"
+            class="border-base-content/10 bg-base-100/50 hidden rounded-lg border p-2.5"
+          >
             <div class="mb-1 flex flex-wrap items-center justify-between gap-2">
               <div class="flex items-center gap-2">
-                <div id="srt-bonding-status-dot" aria-label="status" class="split-dot"></div>
+                <div
+                  id="srt-bonding-status-dot"
+                  aria-label="status"
+                  class="split-dot"
+                ></div>
                 <span class="text-muted text-xs font-semibold">SRT Relay</span>
               </div>
               <div class="flex items-center gap-1">
@@ -661,7 +988,8 @@
                   type="button"
                   aria-haspopup="dialog"
                   title="Detailed stats"
-                  aria-label="Detailed stats">
+                  aria-label="Detailed stats"
+                >
                   <svg
                     xmlns="http://www.w3.org/2000/svg"
                     width="14"
@@ -671,7 +999,8 @@
                     stroke="currentColor"
                     stroke-width="2"
                     stroke-linecap="round"
-                    stroke-linejoin="round">
+                    stroke-linejoin="round"
+                  >
                     <path d="M3 3v16a2 2 0 0 0 2 2h16" />
                     <path d="M18 17V9" />
                     <path d="M13 17V5" />
@@ -683,7 +1012,8 @@
                   class="btn btn-xs btn-square btn-ghost hidden shrink-0"
                   type="button"
                   title="Error history"
-                  aria-label="Error history">
+                  aria-label="Error history"
+                >
                   <svg
                     xmlns="http://www.w3.org/2000/svg"
                     width="14"
@@ -694,7 +1024,8 @@
                     stroke-width="2"
                     stroke-linecap="round"
                     stroke-linejoin="round"
-                    aria-hidden="true">
+                    aria-hidden="true"
+                  >
                     <path d="M3 12a9 9 0 1 0 3-6.7" />
                     <path d="M3 3v6h6" />
                     <path d="M12 7v5l3 2" />
@@ -707,36 +1038,70 @@
             <div class="mt-2 hidden" id="srt-bonding-issues"></div>
             <div class="mt-2 hidden" id="srt-bonding-last-error-wrap">
               <div class="flex min-w-0 items-center gap-2">
-                <span class="text-error shrink-0 text-xs" id="srt-bonding-last-error-ts"></span>
-                <div class="text-error min-w-0 truncate text-xs" id="srt-bonding-last-error"></div>
+                <span
+                  class="text-error shrink-0 text-xs"
+                  id="srt-bonding-last-error-ts"
+                ></span>
+                <div
+                  class="text-error min-w-0 truncate text-xs"
+                  id="srt-bonding-last-error"
+                ></div>
               </div>
             </div>
           </div>
 
           <!-- Shared encodes: one FFmpeg encode used by several outputs of this pipeline -->
-          <div id="shared-encodes-card" class="border-base-content/10 bg-base-100/50 hidden rounded-lg border p-2.5">
-            <div class="text-muted mb-1 text-xs font-semibold">Shared encodes</div>
+          <div
+            id="shared-encodes-card"
+            class="border-base-content/10 bg-base-100/50 hidden rounded-lg border p-2.5"
+          >
+            <div class="text-muted mb-1 text-xs font-semibold">
+              Shared encodes
+            </div>
             <div id="shared-encodes-list" class="flex flex-col gap-2"></div>
           </div>
 
           <!-- Publish: one input mode at a time (RTMP or SRT, which goes through the relay) -->
-          <div id="publish-card" class="border-base-content/10 bg-base-100/50 rounded-lg border p-2.5">
+          <div
+            id="publish-card"
+            class="border-base-content/10 bg-base-100/50 rounded-lg border p-2.5"
+          >
             <div class="mb-2 flex flex-wrap items-center justify-between gap-2">
-              <span class="text-muted text-xs font-semibold">Publish to this input</span>
-              <div class="join" id="publish-modes" role="tablist" aria-label="Input mode"></div>
+              <span class="text-muted text-xs font-semibold"
+                >Publish to this input</span
+              >
+              <div
+                class="join"
+                id="publish-modes"
+                role="tablist"
+                aria-label="Input mode"
+              ></div>
             </div>
             <div class="flex flex-col gap-1" id="publish-rows"></div>
-            <p id="publish-key-warning" class="text-warning mt-2 hidden items-start gap-1.5 text-xs"></p>
+            <p
+              id="publish-key-warning"
+              class="text-warning mt-2 hidden items-start gap-1.5 text-xs"
+            ></p>
           </div>
         </div>
 
         <!-- Right: Outputs -->
-        <div class="panel mt-4 hidden overflow-y-auto px-4 pb-4 md:max-xl:shrink-0 md:max-xl:overflow-visible" id="outs-col">
-          <div class="bg-base-200 sticky top-0 z-10 -mx-4 rounded-t-[calc(var(--radius-card)-1px)] px-4 pt-3 pb-2">
+        <div
+          class="panel mt-4 hidden overflow-y-auto px-4 pb-4 md:max-xl:shrink-0 md:max-xl:overflow-visible"
+          id="outs-col"
+        >
+          <div
+            class="bg-base-200 sticky top-0 z-10 -mx-4 rounded-t-[calc(var(--radius-card)-1px)] px-4 pt-3 pb-2"
+          >
             <div class="flex items-center justify-between">
               <div class="flex items-center gap-2">
                 <h2 class="text-lg font-bold">Outputs</h2>
-                <button class="btn btn-xs btn-square btn-accent btn-soft" data-click="add-output" title="Add Output" aria-label="Add Output">
+                <button
+                  class="btn btn-xs btn-square btn-accent btn-soft"
+                  data-click="add-output"
+                  title="Add Output"
+                  aria-label="Add Output"
+                >
                   <svg
                     xmlns="http://www.w3.org/2000/svg"
                     width="14"
@@ -744,8 +1109,13 @@
                     viewBox="0 0 24 24"
                     fill="none"
                     stroke="currentColor"
-                    stroke-width="2">
-                    <path stroke-linecap="round" stroke-linejoin="round" d="M12 5v14M5 12h14" />
+                    stroke-width="2"
+                  >
+                    <path
+                      stroke-linecap="round"
+                      stroke-linejoin="round"
+                      d="M12 5v14M5 12h14"
+                    />
                   </svg>
                 </button>
               </div>
@@ -755,7 +1125,8 @@
                   class="btn btn-xs btn-ghost"
                   data-click="outputs-copy"
                   title="Copy outputs to clipboard"
-                  aria-label="Copy outputs to clipboard">
+                  aria-label="Copy outputs to clipboard"
+                >
                   <svg
                     xmlns="http://www.w3.org/2000/svg"
                     width="14"
@@ -765,9 +1136,12 @@
                     stroke="currentColor"
                     stroke-width="2"
                     stroke-linecap="round"
-                    stroke-linejoin="round">
+                    stroke-linejoin="round"
+                  >
                     <rect width="14" height="14" x="8" y="8" rx="2" ry="2" />
-                    <path d="M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2" />
+                    <path
+                      d="M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2"
+                    />
                   </svg>
                 </button>
                 <button
@@ -775,7 +1149,8 @@
                   class="btn btn-xs btn-ghost"
                   data-click="outputs-paste"
                   title="Add the outputs on the clipboard to this pipeline"
-                  aria-label="Add the outputs on the clipboard to this pipeline">
+                  aria-label="Add the outputs on the clipboard to this pipeline"
+                >
                   <svg
                     xmlns="http://www.w3.org/2000/svg"
                     width="14"
@@ -785,9 +1160,12 @@
                     stroke="currentColor"
                     stroke-width="2"
                     stroke-linecap="round"
-                    stroke-linejoin="round">
+                    stroke-linejoin="round"
+                  >
                     <rect width="8" height="4" x="8" y="2" rx="1" ry="1" />
-                    <path d="M16 4h2a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h2" />
+                    <path
+                      d="M16 4h2a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h2"
+                    />
                     <path d="M12 11h4" />
                     <path d="M12 16h4" />
                     <path d="M8 11h.01" />
@@ -800,7 +1178,8 @@
                   class="btn btn-xs btn-ghost"
                   data-click="outputs-start-all"
                   title="Start all outputs"
-                  aria-label="Start all outputs">
+                  aria-label="Start all outputs"
+                >
                   <svg
                     xmlns="http://www.w3.org/2000/svg"
                     width="14"
@@ -810,7 +1189,8 @@
                     stroke="currentColor"
                     stroke-width="2"
                     stroke-linecap="round"
-                    stroke-linejoin="round">
+                    stroke-linejoin="round"
+                  >
                     <polygon points="6 3 20 12 6 21 6 3" />
                   </svg>
                 </button>
@@ -819,7 +1199,8 @@
                   class="btn btn-xs btn-ghost"
                   data-click="outputs-stop-all"
                   title="Stop all outputs"
-                  aria-label="Stop all outputs">
+                  aria-label="Stop all outputs"
+                >
                   <svg
                     xmlns="http://www.w3.org/2000/svg"
                     width="14"
@@ -829,13 +1210,17 @@
                     stroke="currentColor"
                     stroke-width="2"
                     stroke-linecap="round"
-                    stroke-linejoin="round">
+                    stroke-linejoin="round"
+                  >
                     <rect x="3" y="3" width="18" height="18" rx="2" ry="2" />
                   </svg>
                 </button>
               </div>
             </div>
-            <div id="outputs-toolbar" class="mt-2 hidden flex-wrap items-center gap-2">
+            <div
+              id="outputs-toolbar"
+              class="mt-2 hidden flex-wrap items-center gap-2"
+            >
               <input
                 id="outputs-search"
                 type="search"
@@ -843,17 +1228,22 @@
                 placeholder="Filter outputs"
                 aria-label="Filter outputs by name or destination"
                 autocomplete="off"
-                data-input="outputs-search" />
+                data-input="outputs-search"
+              >
               <button
                 id="outputs-problems-btn"
                 type="button"
                 class="btn btn-xs btn-outline"
                 aria-pressed="false"
                 title="Show only outputs with an error or a warning"
-                data-click="outputs-problems">
+                data-click="outputs-problems"
+              >
                 Problems
               </button>
-              <div id="outputs-summary" class="ml-auto flex flex-wrap items-center gap-1 text-xs"></div>
+              <div
+                id="outputs-summary"
+                class="ml-auto flex flex-wrap items-center gap-1 text-xs"
+              ></div>
             </div>
           </div>
           <div class="flex flex-col gap-1.5 pb-4" id="outputs-list"></div>
@@ -862,13 +1252,20 @@
         <!-- Overview: all pipelines table (spans middle + right columns from xl up) -->
         <div
           class="panel mt-4 hidden scroll-mt-24 overflow-y-auto p-4 md:max-xl:shrink-0 md:max-xl:overflow-visible xl:col-span-2"
-          id="overview-col"></div>
+          id="overview-col"
+        ></div>
 
         <!-- Status: every pipeline's outputs as dots, host graphs, recent problems (the full width, without the pipeline list) -->
-        <div class="panel mt-4 hidden scroll-mt-24 flex-col gap-3 p-4 md:max-xl:shrink-0 xl:col-span-full xl:overflow-hidden" id="status-col"></div>
+        <div
+          class="panel mt-4 hidden scroll-mt-24 flex-col gap-3 p-4 md:max-xl:shrink-0 xl:col-span-full xl:overflow-hidden"
+          id="status-col"
+        ></div>
 
         <!-- Server Logs (spans middle + right columns from xl up) -->
-        <div class="panel mt-4 hidden scroll-mt-24 overflow-y-auto p-4 md:max-xl:shrink-0 md:max-xl:overflow-visible xl:col-span-2" id="srs-logs-col">
+        <div
+          class="panel mt-4 hidden scroll-mt-24 overflow-y-auto p-4 md:max-xl:shrink-0 md:max-xl:overflow-visible xl:col-span-2"
+          id="srs-logs-col"
+        >
           <div class="flex items-center justify-between gap-3">
             <h2 class="text-xl font-bold">Server Logs</h2>
             <button
@@ -877,18 +1274,31 @@
               class="btn btn-sm btn-ghost btn-square inline-flex items-center justify-center leading-none"
               data-click="refresh-logs"
               title="Refresh server logs"
-              aria-label="Refresh server logs">
-              <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 20 20" class="block h-4 w-4 shrink-0 fill-current" aria-hidden="true">
+              aria-label="Refresh server logs"
+            >
+              <svg
+                xmlns="http://www.w3.org/2000/svg"
+                viewBox="0 0 20 20"
+                class="block h-4 w-4 shrink-0 fill-current"
+                aria-hidden="true"
+              >
                 <path
-                  d="M10 3a7 7 0 0 1 6.56 4.57.75.75 0 1 1-1.4.53A5.5 5.5 0 1 0 14.5 13H12a.75.75 0 0 1 0-1.5h4.25A.75.75 0 0 1 17 12.25v4.25a.75.75 0 0 1-1.5 0v-1.77A7 7 0 1 1 10 3Z" />
+                  d="M10 3a7 7 0 0 1 6.56 4.57.75.75 0 1 1-1.4.53A5.5 5.5 0 1 0 14.5 13H12a.75.75 0 0 1 0-1.5h4.25A.75.75 0 0 1 17 12.25v4.25a.75.75 0 0 1-1.5 0v-1.77A7 7 0 1 1 10 3Z"
+                />
               </svg>
             </button>
           </div>
-          <div id="srs-logs-content" class="mt-4 space-y-1 font-mono text-xs"></div>
+          <div
+            id="srs-logs-content"
+            class="mt-4 space-y-1 font-mono text-xs"
+          ></div>
         </div>
 
         <!-- Settings (spans middle + right columns from xl up) -->
-        <div class="panel mt-4 hidden scroll-mt-24 overflow-y-auto p-4 md:max-xl:shrink-0 md:max-xl:overflow-visible xl:col-span-2" id="settings-col">
+        <div
+          class="panel mt-4 hidden scroll-mt-24 overflow-y-auto p-4 md:max-xl:shrink-0 md:max-xl:overflow-visible xl:col-span-2"
+          id="settings-col"
+        >
           <div class="mx-auto max-w-4xl space-y-3">
             <h2 class="text-xl font-bold">Settings</h2>
 
@@ -896,73 +1306,140 @@
             <div id="settings-version">
               <h3 class="mb-2 text-sm font-bold">Server information</h3>
               <div class="grid gap-3 sm:grid-cols-3">
-                <section class="border-base-content/10 bg-base-100/50 min-w-0 rounded-lg border p-2.5">
-                  <h3 class="text-muted mb-1.5 text-xs font-semibold tracking-wide uppercase">Software</h3>
+                <section
+                  class="border-base-content/10 bg-base-100/50 min-w-0 rounded-lg border p-2.5"
+                >
+                  <h3
+                    class="text-muted mb-1.5 text-xs font-semibold tracking-wide uppercase"
+                  >
+                    Software
+                  </h3>
                   <dl class="space-y-1">
                     <div class="flex items-baseline justify-between gap-3">
                       <dt class="text-muted shrink-0 text-xs">Bunryu</dt>
-                      <dd class="min-w-0 text-right font-mono text-xs break-words"><span id="v-app">—</span></dd>
+                      <dd
+                        class="min-w-0 text-right font-mono text-xs break-words"
+                      >
+                        <span id="v-app">—</span>
+                      </dd>
                     </div>
                     <div class="flex items-baseline justify-between gap-3">
                       <dt class="text-muted shrink-0 text-xs">Commit</dt>
-                      <dd class="min-w-0 text-right font-mono text-xs break-words" id="v-commit-cell">
+                      <dd
+                        class="min-w-0 text-right font-mono text-xs break-words"
+                        id="v-commit-cell"
+                      >
                         <span id="v-commit" class="block">—</span>
-                        <span id="v-commit-message" class="block truncate"></span>
+                        <span
+                          id="v-commit-message"
+                          class="block truncate"
+                        ></span>
                       </dd>
                     </div>
                     <div class="flex items-baseline justify-between gap-3">
                       <dt class="text-muted shrink-0 text-xs">SRS</dt>
-                      <dd class="min-w-0 text-right font-mono text-xs break-words"><span id="v-srs">—</span></dd>
+                      <dd
+                        class="min-w-0 text-right font-mono text-xs break-words"
+                      >
+                        <span id="v-srs">—</span>
+                      </dd>
                     </div>
                     <div class="flex items-baseline justify-between gap-3">
                       <dt class="text-muted shrink-0 text-xs">Relay</dt>
-                      <dd class="min-w-0 text-right font-mono text-xs break-words"><span id="v-relay">—</span></dd>
+                      <dd
+                        class="min-w-0 text-right font-mono text-xs break-words"
+                      >
+                        <span id="v-relay">—</span>
+                      </dd>
                     </div>
                     <div class="flex items-baseline justify-between gap-3">
                       <dt class="text-muted shrink-0 text-xs">FFmpeg</dt>
-                      <dd class="min-w-0 text-right font-mono text-xs break-words"><span id="v-ffmpeg">—</span></dd>
+                      <dd
+                        class="min-w-0 text-right font-mono text-xs break-words"
+                      >
+                        <span id="v-ffmpeg">—</span>
+                      </dd>
                     </div>
                     <div class="flex items-baseline justify-between gap-3">
                       <dt class="text-muted shrink-0 text-xs">Node</dt>
-                      <dd class="min-w-0 text-right font-mono text-xs break-words"><span id="v-node">—</span></dd>
+                      <dd
+                        class="min-w-0 text-right font-mono text-xs break-words"
+                      >
+                        <span id="v-node">—</span>
+                      </dd>
                     </div>
                   </dl>
                 </section>
-                <section class="border-base-content/10 bg-base-100/50 min-w-0 rounded-lg border p-2.5">
-                  <h3 class="text-muted mb-1.5 text-xs font-semibold tracking-wide uppercase">System</h3>
+                <section
+                  class="border-base-content/10 bg-base-100/50 min-w-0 rounded-lg border p-2.5"
+                >
+                  <h3
+                    class="text-muted mb-1.5 text-xs font-semibold tracking-wide uppercase"
+                  >
+                    System
+                  </h3>
                   <dl class="space-y-1">
                     <div class="flex items-baseline justify-between gap-3">
                       <dt class="text-muted shrink-0 text-xs">OS</dt>
-                      <dd class="min-w-0 text-right font-mono text-xs break-words"><span id="v-os">—</span></dd>
+                      <dd
+                        class="min-w-0 text-right font-mono text-xs break-words"
+                      >
+                        <span id="v-os">—</span>
+                      </dd>
                     </div>
                     <div class="flex items-baseline justify-between gap-3">
                       <dt class="text-muted shrink-0 text-xs">Kernel</dt>
-                      <dd class="min-w-0 text-right font-mono text-xs break-words"><span id="v-kernel">—</span></dd>
-                    </div>
-                    <div class="flex items-baseline justify-between gap-3">
-                      <dt class="text-muted shrink-0 text-xs">UDP buffer cap</dt>
                       <dd
                         class="min-w-0 text-right font-mono text-xs break-words"
-                        title="Kernel ceiling for one socket's UDP buffer (net.core.rmem_max receive, wmem_max send). SRT asks for 12 MB per socket; a lower cap silently shrinks it.">
+                      >
+                        <span id="v-kernel">—</span>
+                      </dd>
+                    </div>
+                    <div class="flex items-baseline justify-between gap-3">
+                      <dt class="text-muted shrink-0 text-xs">
+                        UDP buffer cap
+                      </dt>
+                      <dd
+                        class="min-w-0 text-right font-mono text-xs break-words"
+                        title="Kernel ceiling for one socket's UDP buffer (net.core.rmem_max receive, wmem_max send). SRT asks for 12 MB per socket; a lower cap silently shrinks it."
+                      >
                         <span id="v-udp-cap">—</span>
                       </dd>
                     </div>
                   </dl>
                 </section>
-                <section class="border-base-content/10 bg-base-100/50 min-w-0 rounded-lg border p-2.5">
-                  <h3 class="text-muted mb-1.5 text-xs font-semibold tracking-wide uppercase">Hardware</h3>
+                <section
+                  class="border-base-content/10 bg-base-100/50 min-w-0 rounded-lg border p-2.5"
+                >
+                  <h3
+                    class="text-muted mb-1.5 text-xs font-semibold tracking-wide uppercase"
+                  >
+                    Hardware
+                  </h3>
                   <dl class="space-y-1">
                     <div class="flex items-baseline justify-between gap-3">
                       <dt class="text-muted shrink-0 text-xs">CPU</dt>
-                      <dd class="min-w-0 text-right font-mono text-xs break-words"><span id="v-cpu">—</span><span id="v-cpu-model"></span></dd>
+                      <dd
+                        class="min-w-0 text-right font-mono text-xs break-words"
+                      >
+                        <span id="v-cpu">—</span><span id="v-cpu-model"></span>
+                      </dd>
                     </div>
                     <div class="flex items-baseline justify-between gap-3">
                       <dt class="text-muted shrink-0 text-xs">RAM</dt>
-                      <dd class="min-w-0 text-right font-mono text-xs break-words"><span id="v-ram">—</span></dd>
+                      <dd
+                        class="min-w-0 text-right font-mono text-xs break-words"
+                      >
+                        <span id="v-ram">—</span>
+                      </dd>
                     </div>
                     <div class="flex items-baseline justify-between gap-3">
                       <dt class="text-muted shrink-0 text-xs">Disk</dt>
-                      <dd class="min-w-0 text-right font-mono text-xs break-words"><span id="v-disk">—</span></dd>
+                      <dd
+                        class="min-w-0 text-right font-mono text-xs break-words"
+                      >
+                        <span id="v-disk">—</span>
+                      </dd>
                     </div>
                   </dl>
                 </section>
@@ -980,7 +1457,8 @@
                     autocomplete="off"
                     class="input w-full"
                     placeholder="Bunryu"
-                    data-clear-error="input-error" />
+                    data-clear-error="input-error"
+                  >
                 </fieldset>
                 <fieldset class="fieldset min-w-0 flex-1">
                   <legend class="fieldset-legend">Public Host</legend>
@@ -989,11 +1467,16 @@
                     id="settings-public-host-input"
                     autocomplete="off"
                     class="input w-full font-mono text-sm"
-                    placeholder="stream.example.com or 203.0.113.10" />
+                    placeholder="stream.example.com or 203.0.113.10"
+                  >
                 </fieldset>
               </div>
               <div class="flex items-center justify-end gap-2">
-                <span id="settings-general-save-success" class="text-primary hidden" aria-hidden="true">
+                <span
+                  id="settings-general-save-success"
+                  class="text-primary hidden"
+                  aria-hidden="true"
+                >
                   <svg
                     xmlns="http://www.w3.org/2000/svg"
                     width="16"
@@ -1003,11 +1486,18 @@
                     stroke="currentColor"
                     stroke-width="3"
                     stroke-linecap="round"
-                    stroke-linejoin="round">
+                    stroke-linejoin="round"
+                  >
                     <polyline points="20 6 9 17 4 12" />
                   </svg>
                 </span>
-                <button type="button" class="btn btn-sm btn-accent" data-click="settings-general-form">Save</button>
+                <button
+                  type="button"
+                  class="btn btn-sm btn-accent"
+                  data-click="settings-general-form"
+                >
+                  Save
+                </button>
               </div>
             </div>
 
@@ -1015,13 +1505,20 @@
                  Chrome does not pair the secret with the form-less text inputs elsewhere on the page. The
                  secret is a text box masked by CSS, not a password field: Chrome ignores autocomplete="off"
                  on a password field and fills it (and the Link before it) with a saved login. -->
-            <form class="border-base-content/10 space-y-2 border-t pt-3" autocomplete="off" data-no-submit>
+            <form
+              class="border-base-content/10 space-y-2 border-t pt-3"
+              autocomplete="off"
+              data-no-submit
+            >
               <div>
                 <p class="text-sm font-medium">Key Vault</p>
                 <p class="text-xs opacity-70">
-                  Reports the status of every output to Key Vault once a minute. Leave the link empty to turn it off. This server reports under its
-                  Server Name above. Copy the secret from Key Vault. Bunryu does not keep the text itself, so it cannot show it again; leave the box
-                  empty to keep the saved one (a link to another host needs it again).
+                  Reports the status of every output to Key Vault once a minute.
+                  Leave the link empty to turn it off. This server reports under
+                  its Server Name above. Copy the secret from Key Vault. Bunryu
+                  does not keep the text itself, so it cannot show it again;
+                  leave the box empty to keep the saved one (a link to another
+                  host needs it again).
                 </p>
               </div>
               <div class="flex gap-3 max-sm:flex-col">
@@ -1033,7 +1530,8 @@
                     autocomplete="off"
                     class="input w-full font-mono text-sm"
                     placeholder="https://&lt;project&gt;.supabase.co/functions/v1/ingest"
-                    data-clear-error="input-error" />
+                    data-clear-error="input-error"
+                  >
                 </fieldset>
                 <fieldset class="fieldset min-w-0 flex-1">
                   <legend class="fieldset-legend">Secret</legend>
@@ -1046,14 +1544,16 @@
                       autocapitalize="off"
                       data-mask
                       class="input secret-mask w-full pr-10 font-mono text-sm"
-                      data-clear-error="input-error" />
+                      data-clear-error="input-error"
+                    >
                     <button
                       type="button"
                       class="absolute top-1/2 right-2 -translate-y-1/2 opacity-50 hover:opacity-100"
                       data-click="toggle-secret"
                       data-target="settings-key-vault-secret-input"
                       tabindex="-1"
-                      aria-label="Toggle secret visibility">
+                      aria-label="Toggle secret visibility"
+                    >
                       <svg
                         xmlns="http://www.w3.org/2000/svg"
                         width="18"
@@ -1063,8 +1563,11 @@
                         stroke="currentColor"
                         stroke-width="2"
                         stroke-linecap="round"
-                        stroke-linejoin="round">
-                        <path d="M2 12s3-7 10-7 10 7 10 7-3 7-10 7-10-7-10-7Z" />
+                        stroke-linejoin="round"
+                      >
+                        <path
+                          d="M2 12s3-7 10-7 10 7 10 7-3 7-10 7-10-7-10-7Z"
+                        />
                         <circle cx="12" cy="12" r="3" />
                       </svg>
                       <svg
@@ -1077,10 +1580,15 @@
                         stroke-width="2"
                         stroke-linecap="round"
                         stroke-linejoin="round"
-                        class="hidden">
+                        class="hidden"
+                      >
                         <path d="M9.88 9.88a3 3 0 1 0 4.24 4.24" />
-                        <path d="M10.73 5.08A10.43 10.43 0 0 1 12 5c7 0 10 7 10 7a13.16 13.16 0 0 1-1.67 2.68" />
-                        <path d="M6.61 6.61A13.526 13.526 0 0 0 2 12s3 7 10 7a9.74 9.74 0 0 0 5.39-1.61" />
+                        <path
+                          d="M10.73 5.08A10.43 10.43 0 0 1 12 5c7 0 10 7 10 7a13.16 13.16 0 0 1-1.67 2.68"
+                        />
+                        <path
+                          d="M6.61 6.61A13.526 13.526 0 0 0 2 12s3 7 10 7a9.74 9.74 0 0 0 5.39-1.61"
+                        />
                         <line x1="2" x2="22" y1="2" y2="22" />
                       </svg>
                     </button>
@@ -1089,8 +1597,16 @@
               </div>
               <p id="settings-key-vault-status" class="text-xs break-words"></p>
               <div class="flex items-center justify-end gap-2">
-                <span id="settings-key-vault-result" class="min-w-0 text-xs break-words opacity-80" role="status"></span>
-                <span id="settings-key-vault-save-success" class="text-primary hidden" aria-hidden="true">
+                <span
+                  id="settings-key-vault-result"
+                  class="min-w-0 text-xs break-words opacity-80"
+                  role="status"
+                ></span>
+                <span
+                  id="settings-key-vault-save-success"
+                  class="text-primary hidden"
+                  aria-hidden="true"
+                >
                   <svg
                     xmlns="http://www.w3.org/2000/svg"
                     width="16"
@@ -1100,18 +1616,34 @@
                     stroke="currentColor"
                     stroke-width="3"
                     stroke-linecap="round"
-                    stroke-linejoin="round">
+                    stroke-linejoin="round"
+                  >
                     <polyline points="20 6 9 17 4 12" />
                   </svg>
                 </span>
-                <button type="button" class="btn btn-sm btn-accent" data-click="settings-key-vault-form">Save</button>
+                <button
+                  type="button"
+                  class="btn btn-sm btn-accent"
+                  data-click="settings-key-vault-form"
+                >
+                  Save
+                </button>
               </div>
             </form>
 
             <!-- Change Password: its own form, so the browser pairs these password fields with the
                  username below and not with the other text inputs on the page. -->
             <form class="space-y-2" data-no-submit>
-              <input type="text" name="username" value="admin" autocomplete="username" readonly tabindex="-1" aria-hidden="true" class="sr-only" />
+              <input
+                type="text"
+                name="username"
+                value="admin"
+                autocomplete="username"
+                readonly
+                tabindex="-1"
+                aria-hidden="true"
+                class="sr-only"
+              >
               <div class="flex gap-3">
                 <fieldset class="fieldset min-w-0 flex-1">
                   <legend class="fieldset-legend">Current Password</legend>
@@ -1122,14 +1654,16 @@
                       class="input w-full pr-10"
                       placeholder="Current"
                       autocomplete="current-password"
-                      data-clear-error="input-error" />
+                      data-clear-error="input-error"
+                    >
                     <button
                       type="button"
                       class="absolute top-1/2 right-2 -translate-y-1/2 opacity-50 hover:opacity-100"
                       data-click="toggle-secret"
                       data-target="current-password-input"
                       tabindex="-1"
-                      aria-label="Toggle password visibility">
+                      aria-label="Toggle password visibility"
+                    >
                       <svg
                         xmlns="http://www.w3.org/2000/svg"
                         width="18"
@@ -1139,8 +1673,11 @@
                         stroke="currentColor"
                         stroke-width="2"
                         stroke-linecap="round"
-                        stroke-linejoin="round">
-                        <path d="M2 12s3-7 10-7 10 7 10 7-3 7-10 7-10-7-10-7Z" />
+                        stroke-linejoin="round"
+                      >
+                        <path
+                          d="M2 12s3-7 10-7 10 7 10 7-3 7-10 7-10-7-10-7Z"
+                        />
                         <circle cx="12" cy="12" r="3" />
                       </svg>
                       <svg
@@ -1153,10 +1690,15 @@
                         stroke-width="2"
                         stroke-linecap="round"
                         stroke-linejoin="round"
-                        class="hidden">
+                        class="hidden"
+                      >
                         <path d="M9.88 9.88a3 3 0 1 0 4.24 4.24" />
-                        <path d="M10.73 5.08A10.43 10.43 0 0 1 12 5c7 0 10 7 10 7a13.16 13.16 0 0 1-1.67 2.68" />
-                        <path d="M6.61 6.61A13.526 13.526 0 0 0 2 12s3 7 10 7a9.74 9.74 0 0 0 5.39-1.61" />
+                        <path
+                          d="M10.73 5.08A10.43 10.43 0 0 1 12 5c7 0 10 7 10 7a13.16 13.16 0 0 1-1.67 2.68"
+                        />
+                        <path
+                          d="M6.61 6.61A13.526 13.526 0 0 0 2 12s3 7 10 7a9.74 9.74 0 0 0 5.39-1.61"
+                        />
                         <line x1="2" x2="22" y1="2" y2="22" />
                       </svg>
                     </button>
@@ -1172,14 +1714,16 @@
                       placeholder="New"
                       autocomplete="new-password"
                       data-clear-error="input-error"
-                      data-clear-error-also="confirm-password-input" />
+                      data-clear-error-also="confirm-password-input"
+                    >
                     <button
                       type="button"
                       class="absolute top-1/2 right-2 -translate-y-1/2 opacity-50 hover:opacity-100"
                       data-click="toggle-secret"
                       data-target="new-password-input"
                       tabindex="-1"
-                      aria-label="Toggle password visibility">
+                      aria-label="Toggle password visibility"
+                    >
                       <svg
                         xmlns="http://www.w3.org/2000/svg"
                         width="18"
@@ -1189,8 +1733,11 @@
                         stroke="currentColor"
                         stroke-width="2"
                         stroke-linecap="round"
-                        stroke-linejoin="round">
-                        <path d="M2 12s3-7 10-7 10 7 10 7-3 7-10 7-10-7-10-7Z" />
+                        stroke-linejoin="round"
+                      >
+                        <path
+                          d="M2 12s3-7 10-7 10 7 10 7-3 7-10 7-10-7-10-7Z"
+                        />
                         <circle cx="12" cy="12" r="3" />
                       </svg>
                       <svg
@@ -1203,10 +1750,15 @@
                         stroke-width="2"
                         stroke-linecap="round"
                         stroke-linejoin="round"
-                        class="hidden">
+                        class="hidden"
+                      >
                         <path d="M9.88 9.88a3 3 0 1 0 4.24 4.24" />
-                        <path d="M10.73 5.08A10.43 10.43 0 0 1 12 5c7 0 10 7 10 7a13.16 13.16 0 0 1-1.67 2.68" />
-                        <path d="M6.61 6.61A13.526 13.526 0 0 0 2 12s3 7 10 7a9.74 9.74 0 0 0 5.39-1.61" />
+                        <path
+                          d="M10.73 5.08A10.43 10.43 0 0 1 12 5c7 0 10 7 10 7a13.16 13.16 0 0 1-1.67 2.68"
+                        />
+                        <path
+                          d="M6.61 6.61A13.526 13.526 0 0 0 2 12s3 7 10 7a9.74 9.74 0 0 0 5.39-1.61"
+                        />
                         <line x1="2" x2="22" y1="2" y2="22" />
                       </svg>
                     </button>
@@ -1221,14 +1773,16 @@
                       class="input w-full pr-10"
                       placeholder="Confirm"
                       autocomplete="new-password"
-                      data-clear-error="input-error" />
+                      data-clear-error="input-error"
+                    >
                     <button
                       type="button"
                       class="absolute top-1/2 right-2 -translate-y-1/2 opacity-50 hover:opacity-100"
                       data-click="toggle-secret"
                       data-target="confirm-password-input"
                       tabindex="-1"
-                      aria-label="Toggle password visibility">
+                      aria-label="Toggle password visibility"
+                    >
                       <svg
                         xmlns="http://www.w3.org/2000/svg"
                         width="18"
@@ -1238,8 +1792,11 @@
                         stroke="currentColor"
                         stroke-width="2"
                         stroke-linecap="round"
-                        stroke-linejoin="round">
-                        <path d="M2 12s3-7 10-7 10 7 10 7-3 7-10 7-10-7-10-7Z" />
+                        stroke-linejoin="round"
+                      >
+                        <path
+                          d="M2 12s3-7 10-7 10 7 10 7-3 7-10 7-10-7-10-7Z"
+                        />
                         <circle cx="12" cy="12" r="3" />
                       </svg>
                       <svg
@@ -1252,10 +1809,15 @@
                         stroke-width="2"
                         stroke-linecap="round"
                         stroke-linejoin="round"
-                        class="hidden">
+                        class="hidden"
+                      >
                         <path d="M9.88 9.88a3 3 0 1 0 4.24 4.24" />
-                        <path d="M10.73 5.08A10.43 10.43 0 0 1 12 5c7 0 10 7 10 7a13.16 13.16 0 0 1-1.67 2.68" />
-                        <path d="M6.61 6.61A13.526 13.526 0 0 0 2 12s3 7 10 7a9.74 9.74 0 0 0 5.39-1.61" />
+                        <path
+                          d="M10.73 5.08A10.43 10.43 0 0 1 12 5c7 0 10 7 10 7a13.16 13.16 0 0 1-1.67 2.68"
+                        />
+                        <path
+                          d="M6.61 6.61A13.526 13.526 0 0 0 2 12s3 7 10 7a9.74 9.74 0 0 0 5.39-1.61"
+                        />
                         <line x1="2" x2="22" y1="2" y2="22" />
                       </svg>
                     </button>
@@ -1263,9 +1825,15 @@
                 </fieldset>
               </div>
               <div class="flex items-center justify-between gap-3">
-                <p class="text-xs opacity-70">Leave password fields blank to keep current password.</p>
+                <p class="text-xs opacity-70">
+                  Leave password fields blank to keep current password.
+                </p>
                 <div class="flex shrink-0 items-center gap-2">
-                  <span id="settings-password-save-success" class="text-primary hidden" aria-hidden="true">
+                  <span
+                    id="settings-password-save-success"
+                    class="text-primary hidden"
+                    aria-hidden="true"
+                  >
                     <svg
                       xmlns="http://www.w3.org/2000/svg"
                       width="16"
@@ -1275,11 +1843,18 @@
                       stroke="currentColor"
                       stroke-width="3"
                       stroke-linecap="round"
-                      stroke-linejoin="round">
+                      stroke-linejoin="round"
+                    >
                       <polyline points="20 6 9 17 4 12" />
                     </svg>
                   </span>
-                  <button type="button" class="btn btn-sm btn-accent" data-click="settings-password-form">Save</button>
+                  <button
+                    type="button"
+                    class="btn btn-sm btn-accent"
+                    data-click="settings-password-form"
+                  >
+                    Save
+                  </button>
                 </div>
               </div>
             </form>
@@ -1289,13 +1864,26 @@
               <div>
                 <p class="text-sm font-medium">Configuration</p>
                 <p class="text-xs opacity-70">
-                  Copy every group, pipeline and output to the clipboard, or paste a copied configuration to add it to this server. Stream keys are
-                  not copied.
+                  Copy every group, pipeline and output to the clipboard, or
+                  paste a copied configuration to add it to this server. Stream
+                  keys are not copied.
                 </p>
               </div>
               <div class="flex shrink-0 gap-2">
-                <button type="button" class="btn btn-sm btn-outline" data-click="copy-config">Copy</button>
-                <button type="button" class="btn btn-sm btn-outline" data-click="paste-config">Paste</button>
+                <button
+                  type="button"
+                  class="btn btn-sm btn-outline"
+                  data-click="copy-config"
+                >
+                  Copy
+                </button>
+                <button
+                  type="button"
+                  class="btn btn-sm btn-outline"
+                  data-click="paste-config"
+                >
+                  Paste
+                </button>
               </div>
             </div>
 
@@ -1303,9 +1891,19 @@
             <div class="flex items-center justify-between gap-3">
               <div>
                 <p class="text-sm font-medium">Stream Keys</p>
-                <p id="regen-stream-keys-hint" class="hidden text-xs opacity-70">Remove all pipelines before regenerating.</p>
+                <p
+                  id="regen-stream-keys-hint"
+                  class="hidden text-xs opacity-70"
+                >
+                  Remove all pipelines before regenerating.
+                </p>
               </div>
-              <button id="regen-stream-keys-btn" type="button" class="btn btn-sm btn-warning shrink-0" data-click="regenerate-stream-keys">
+              <button
+                id="regen-stream-keys-btn"
+                type="button"
+                class="btn btn-sm btn-warning shrink-0"
+                data-click="regenerate-stream-keys"
+              >
                 Regenerate All
               </button>
             </div>
@@ -1315,21 +1913,38 @@
               <div>
                 <p class="text-sm font-medium">SRT Passphrase</p>
                 <p id="reset-srt-passphrase-hint" class="text-xs opacity-70">
-                  A new one applies after the server or container restarts, and it can only be reset while nothing is live or running.
+                  A new one applies after the server or container restarts, and
+                  it can only be reset while nothing is live or running.
                 </p>
               </div>
-              <button id="reset-srt-passphrase-btn" type="button" class="btn btn-sm btn-warning shrink-0" data-click="reset-srt-passphrase">
+              <button
+                id="reset-srt-passphrase-btn"
+                type="button"
+                class="btn btn-sm btn-warning shrink-0"
+                data-click="reset-srt-passphrase"
+              >
                 Reset
               </button>
             </div>
 
             <!-- Session -->
-            <div class="border-base-content/10 flex items-center justify-between gap-3 border-t pt-3">
+            <div
+              class="border-base-content/10 flex items-center justify-between gap-3 border-t pt-3"
+            >
               <div>
                 <p class="text-sm font-medium">Session</p>
-                <p class="text-xs opacity-70">Sign out of this dashboard. Pipelines and outputs keep running.</p>
+                <p class="text-xs opacity-70">
+                  Sign out of this dashboard. Pipelines and outputs keep
+                  running.
+                </p>
               </div>
-              <button type="button" class="btn btn-sm btn-outline btn-error shrink-0" data-click="logout">Log out</button>
+              <button
+                type="button"
+                class="btn btn-sm btn-outline btn-error shrink-0"
+                data-click="logout"
+              >
+                Log out
+              </button>
             </div>
           </div>
         </div>
@@ -1342,6 +1957,7 @@
       id="hover-tooltip"
       popover="manual"
       class="rounded-field fixed inset-auto z-50 m-0 hidden max-w-[40rem] px-2 py-1 text-left shadow-lg"
-      style="pointer-events: none;"></div>
+      style="pointer-events: none;"
+    ></div>
   </body>
 </html>

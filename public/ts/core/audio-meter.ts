@@ -16,18 +16,22 @@ export const CLIP_DB = 0;
 
 // Highest absolute sample in dBFS; digital silence reads about -200.
 export function peakDb(samples: Float32Array): number {
-    let peak = 0;
-    for (let i = 0; i < samples.length; i++) {
-        const sample = Math.abs(samples[i] ?? 0);
-        if (sample > peak) peak = sample;
-    }
-    return 20 * Math.log10(peak + 1e-10);
+  let peak = 0;
+  for (let i = 0; i < samples.length; i++) {
+    const sample = Math.abs(samples[i] ?? 0);
+    if (sample > peak) peak = sample;
+  }
+  return 20 * Math.log10(peak + 1e-10);
 }
 
 // The level to show after `elapsedMs`: it falls from `shown` at the release rate
 // but never below the latest reading. A stalled frame (a background tab) falls at
 // most 250 ms worth.
-export function releaseLevel(shown: number, latest: number, elapsedMs: number): number {
-    const fall = (Math.min(elapsedMs, 250) / 1000) * METER_RELEASE_DB_PER_SECOND;
-    return Math.max(latest, shown - fall);
+export function releaseLevel(
+  shown: number,
+  latest: number,
+  elapsedMs: number,
+): number {
+  const fall = (Math.min(elapsedMs, 250) / 1000) * METER_RELEASE_DB_PER_SECOND;
+  return Math.max(latest, shown - fall);
 }

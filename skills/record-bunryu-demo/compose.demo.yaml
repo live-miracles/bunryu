@@ -4,12 +4,12 @@
 # Use it on top of the repo's compose.yaml:
 #   docker compose -p bunryu-demo -f compose.yaml -f skills/record-bunryu-demo/compose.demo.yaml up -d
 services:
-    receiver:
-        image: ossrs/srs:5
-        restart: unless-stopped
-        networks:
-            default:
-                aliases:
-                    - a.rtmp.youtube.com
-                    - cdn-a.example.test
-                    - cdn-b.example.test
+  receiver:
+    image: ossrs/srs:5
+    restart: unless-stopped
+    networks:
+      default:
+        aliases:
+          - a.rtmp.youtube.com
+          - cdn-a.example.test
+          - cdn-b.example.test

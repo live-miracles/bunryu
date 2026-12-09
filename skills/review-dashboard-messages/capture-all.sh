@@ -11,18 +11,18 @@ mkdir -p "$REVIEW_DIR"
 cd "$here" || exit 1
 node dump.mts
 for pass in $(seq 1 25); do
-    missing=$(python3 -c "
+  missing=$(python3 -c "
 import json, os
 d = os.environ['REVIEW_DIR']
 m = json.load(open(d + '/manifest.json'))
 c = [e['id'] for e in json.load(open(d + '/catalog.json')) if not e['id'].startswith('real-')]
 print(' '.join(i for i in c if i not in m))")
-    [ -z "$missing" ] && {
-        echo "all entries captured after $pass pass(es)"
-        exit 0
-    }
-    echo "pass $pass: $(wc -w <<< "$missing") entries missing"
-    timeout 900 node capture.mts 2>&1 | tail -n 100
+  [ -z "$missing" ] && {
+    echo "all entries captured after $pass pass(es)"
+    exit 0
+  }
+  echo "pass $pass: $(wc -w <<< "$missing") entries missing"
+  timeout 900 node capture.mts 2>&1 | tail -n 100
 done
 echo "gave up: some entries are still missing" >&2
 exit 1
