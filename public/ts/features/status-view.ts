@@ -9,6 +9,8 @@ import {
   rejectedPublishersCount,
   type StatusCard,
   type StatusDot,
+  type StatusFilter,
+  shownStatusCards,
   statusTotals,
 } from "../core/status-grid.ts";
 import {
@@ -29,7 +31,12 @@ import { issueLinesHtml } from "./status-tooltip.ts";
 const EVENTS_REFRESH_MS = 15_000;
 const PROBLEMS_SHOWN = 30;
 
-let issuesOnly = false;
+let filter: StatusFilter = "all";
+const EMPTY_TEXT: Record<StatusFilter, string> = {
+  all: "No pipelines yet.",
+  active: "No pipeline is active.",
+  issues: "No pipeline has an issue.",
+};
 let events: ActivityEvent[] | null = null;
 let eventsFetchedAt = 0;
 let eventsLoading = false;
@@ -272,9 +279,9 @@ function wireStatusView(el: HTMLElement): void {
   // Assignment, not addEventListener: the panel persists across polls.
   el.onclick = (e) => {
     const target = e.target as Element;
-    const filter = target.closest<HTMLElement>("[data-status-filter]");
-    if (filter) {
-      issuesOnly = filter.dataset.statusFilter === "issues";
+    const tab = target.closest<HTMLElement>("[data-status-filter]");
+    if (tab) {
+      filter = tab.dataset.statusFilter as StatusFilter;
       renderStatusView();
       return;
     }
@@ -315,24 +322,24 @@ export function renderStatusView(): void {
     nowMs: healthNowMs(),
   });
   const totals = statusTotals(cards);
-  const groups = groupStatusCards(cards, state.config.groups ?? [], issuesOnly);
+  const groups = groupStatusCards(cards, state.config.groups ?? [], filter);
 
-  const tab = (key: "all" | "issues", label: string, count: number): string => {
-    const active = (key === "issues") === issuesOnly;
+  const tab = (key: StatusFilter, label: string, count: number): string => {
+    const active = key === filter;
     return `<a role="tab" data-status-filter="${key}" aria-selected="${active}" class="tab gap-1 ${active ? "tab-active" : ""}">${label} <span class="badge badge-xs badge-ghost">${count}</span></a>`;
   };
   setPart(
     "status-head",
     `<div class="flex flex-wrap items-center gap-x-6 gap-y-2 text-sm">
             <div class="flex flex-wrap items-center gap-2"><span class="font-semibold">Inputs</span>
-                ${badge(totals.inputs.good, "badge-success", "live")}${badge(totals.inputs.problem, "badge-warning", "with issues")}${badge(totals.inputs.off, "badge-neutral", "offline")}
+                ${badge(totals.inputs.good, "badge-success", "live")}${badge(totals.inputs.problem, "badge-warning", "with problems")}${badge(totals.inputs.off, "badge-neutral", "offline")}
             </div>
             <div class="flex flex-wrap items-center gap-2"><span class="font-semibold">Outputs</span>
                 ${badge(totals.outputs.good, "badge-success", "running")}${badge(totals.outputs.warn, "badge-warning", "warning")}${badge(totals.outputs.error, "badge-error", "failed")}${badge(totals.outputs.off, "badge-neutral", "stopped")}
             </div>
         </div>
         <div role="tablist" class="tabs tabs-lift">
-            ${tab("all", "All pipelines", cards.length)}${tab("issues", "Issues", totals.pipelinesWithIssues)}
+            ${tab("all", "All", cards.length)}${tab("active", "Active", shownStatusCards(cards, "active").length)}${tab("issues", "Issues", totals.pipelinesWithIssues)}
         </div>`,
   );
 
@@ -342,7 +349,7 @@ export function renderStatusView(): void {
       rejectedPublishersCount(state.rejectedPublishes, state.rejectedOmitted),
     ) +
       (groups.length === 0
-        ? `<p class="text-muted py-4">${issuesOnly ? "No pipeline has a warning or an error." : "No pipelines yet."}</p>`
+        ? `<p class="text-muted py-4">${EMPTY_TEXT[filter]}</p>`
         : groups
             .map(
               (g) =>

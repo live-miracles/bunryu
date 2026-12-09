@@ -688,8 +688,8 @@
                 <div
                   class="badge badge-sm badge-warning hidden cursor-pointer px-2"
                   id="pipe-warns"
-                  data-click="show-problems"
-                  title="Warnings — click to view problems"
+                  data-click="show-issues"
+                  title="Warnings — click to view issues"
                 ></div>
                 <div
                   class="badge badge-sm badge-neutral hidden px-2"
@@ -714,14 +714,14 @@
                 <div
                   class="badge badge-sm badge-warning hidden cursor-pointer px-2"
                   id="out-warns"
-                  data-click="show-problems"
-                  title="Low bitrate — click to view problems"
+                  data-click="show-issues"
+                  title="Low bitrate — click to view issues"
                 ></div>
                 <div
                   class="badge badge-sm badge-error hidden cursor-pointer px-2"
                   id="out-errors"
-                  data-click="show-problems"
-                  title="Failed — click to view problems"
+                  data-click="show-issues"
+                  title="Failed — click to view issues"
                 ></div>
                 <div
                   class="badge badge-sm badge-neutral hidden px-2"
@@ -1293,14 +1293,14 @@
                 data-input="outputs-search"
               >
               <button
-                id="outputs-problems-btn"
+                id="outputs-issues-btn"
                 type="button"
                 class="btn btn-xs btn-outline"
                 aria-pressed="false"
-                title="Show only outputs with an error or a warning"
-                data-click="outputs-problems"
+                title="Show only outputs with an error, a warning or advice"
+                data-click="outputs-issues"
               >
-                Problems
+                Issues
               </button>
               <div
                 id="outputs-summary"

@@ -201,7 +201,7 @@ describe("an output table under the All / Active / Issues filter", () => {
   });
 
   test("Issues lists the warnings and errors only", () => {
-    const { outputs } = build(pipelines(), { filter: "problems" });
+    const { outputs } = build(pipelines(), { filter: "issues" });
     assert.deepEqual(outputNames(outputs), ["Out warn", "Out err"]);
   });
 
@@ -213,13 +213,13 @@ describe("an output table under the All / Active / Issues filter", () => {
   test("the counts ignore the filter and the search", () => {
     const overs: Partial<OverviewModelInput>[] = [
       { filter: "all" },
-      { filter: "problems" },
+      { filter: "issues" },
       { filter: "active", outputSearch: "warn" },
     ];
     for (const over of overs) {
       const { outputs } = build(pipelines(), over);
       assert.equal(outputs.total, 4);
-      assert.equal(outputs.problems, 2);
+      assert.equal(outputs.issues, 2);
       assert.equal(outputs.active, 3);
     }
   });
@@ -267,7 +267,7 @@ describe("the Outputs search box", () => {
 
   test("the search message wins over the filter message", () => {
     const { outputs } = build(pipelines(), {
-      filter: "problems",
+      filter: "issues",
       outputSearch: "zzz",
     });
     assert.equal(outputs.empty, "No outputs match “zzz”.");
@@ -294,13 +294,13 @@ describe("the sentence an empty table shows", () => {
     assert.equal(none.sharedEncodes.empty, null);
     // A filter does not change that.
     assert.equal(
-      build([], { filter: "problems" }).inputs.empty,
+      build([], { filter: "issues" }).inputs.empty,
       "No pipelines yet.",
     );
   });
 
   test("names what the Issues filter found nothing of", () => {
-    const m = build(healthy(), { filter: "problems" });
+    const m = build(healthy(), { filter: "issues" });
     assert.equal(m.inputs.empty, "No input issues.");
     assert.equal(m.outputs.empty, "No output issues.");
   });
@@ -319,31 +319,35 @@ describe("the sentence an empty table shows", () => {
 });
 
 describe("the Inputs table", () => {
-  test("an offline input whose outputs should be running is an issue, not active", () => {
+  test("an offline input whose outputs should be running is an issue, and active", () => {
     const pipelines = [
       pipeline(1, offInput(), [output("a"), output("b"), stopped("c")]),
     ];
-    const issues = build(pipelines, { filter: "problems" }).inputs;
+    const issues = build(pipelines, { filter: "issues" }).inputs;
     assert.equal(issues.rows.length, 1);
     assert.equal(issues.rows[0].status, "off");
     assert.equal(issues.rows[0].affectedOutputs, 2);
-    assert.equal(issues.problems, 1);
-    // It is also offline, so Active leaves it out.
+    assert.equal(issues.issues, 1);
+    // Its outputs are set to run and wait for it, so Active keeps it.
     const active = build(pipelines, { filter: "active" }).inputs;
-    assert.deepEqual(active.rows, []);
-    assert.equal(active.active, 0);
-    assert.equal(active.empty, "No active inputs.");
+    assert.equal(active.rows.length, 1);
+    assert.equal(active.active, 1);
+    // So do those outputs; the one the operator stopped is left out.
+    assert.deepEqual(
+      outputNames(build(pipelines, { filter: "active" }).outputs),
+      ["Out a", "Out b"],
+    );
   });
 
   test("an offline input with only stopped outputs is neither", () => {
     const pipelines = [pipeline(1, offInput(), [stopped("a")])];
     const { inputs } = build(pipelines);
     assert.equal(inputs.rows[0].affectedOutputs, 0);
-    assert.equal(inputs.problems, 0);
+    assert.equal(inputs.issues, 0);
     assert.equal(inputs.active, 0);
   });
 
-  test("an output with advice carries a notice and is still not a problem", () => {
+  test("an output with advice carries a notice: an issue, not a problem", () => {
     const url = "rtmp://192.0.2.10/live/same";
     const gaveUp = output("c", {
       desiredState: "stopped",
@@ -364,9 +368,14 @@ describe("the Inputs table", () => {
       outputs.rows.map((r) => r.notices.length > 0),
       [true, true, true],
     );
-    assert.equal(outputs.problems, 0, "a notice is not a problem");
-    assert.deepEqual(build(pipelines, { filter: "problems" }).outputs.rows, []);
-    assert.equal(outputs.rows[2].status, "off");
+    assert.equal(outputs.issues, 3, "the Issues filter keeps advice");
+    assert.deepEqual(
+      outputs.rows.map((r) => r.status),
+      ["good", "good", "off"],
+      "a notice changes no status",
+    );
+    // The one stopped after repeated failures stays active; advice alone would not.
+    assert.equal(outputs.active, 3);
   });
 
   test("a live input with a media error is an issue by itself", () => {
@@ -375,7 +384,7 @@ describe("the Inputs table", () => {
         output("a"),
       ]),
     ];
-    const { inputs } = build(pipelines, { filter: "problems" });
+    const { inputs } = build(pipelines, { filter: "issues" });
     assert.equal(inputs.rows[0].status, "error");
     assert.equal(inputs.rows[0].affectedOutputs, 0);
   });
@@ -421,18 +430,18 @@ describe("the SRT Relay table", () => {
     const { relay } = build([relayPipeline(1)]);
     assert.equal(relay.total, 1);
     assert.equal(relay.rows[0].relay.input, "good");
-    assert.equal(relay.problems, 0);
+    assert.equal(relay.issues, 0);
     assert.equal(relay.active, 1);
   });
 
   test("takes the clock it is given: stale packets are a problem", () => {
     const stale = build([relayPipeline(1)], {
       nowMs: NOW + 20_000,
-      filter: "problems",
+      filter: "issues",
     });
     assert.equal(stale.relay.rows.length, 1);
-    assert.equal(stale.relay.problems, 1);
-    const fresh = build([relayPipeline(1)], { filter: "problems" });
+    assert.equal(stale.relay.issues, 1);
+    const fresh = build([relayPipeline(1)], { filter: "issues" });
     assert.deepEqual(fresh.relay.rows, []);
     assert.equal(fresh.relay.empty, "No relay issues.");
   });
@@ -487,9 +496,9 @@ describe("the Shared encodes table", () => {
   });
 
   test("are judged like outputs", () => {
-    const m = build(withEncodes(), { filter: "problems" });
+    const m = build(withEncodes(), { filter: "issues" });
     assert.deepEqual(outputNames(m.sharedEncodes), ["Out r2"]);
-    assert.equal(m.sharedEncodes.problems, 1);
+    assert.equal(m.sharedEncodes.issues, 1);
   });
 
   test("the Outputs search matches the pipeline or the encode label", () => {
@@ -511,7 +520,7 @@ describe("the Shared encodes table", () => {
       }),
     ];
     assert.equal(
-      build(healthy, { filter: "problems" }).sharedEncodes.empty,
+      build(healthy, { filter: "issues" }).sharedEncodes.empty,
       "No shared encode issues.",
     );
     const stoppedEncode = [
@@ -543,23 +552,23 @@ describe("the All / Active / Issues chip totals", () => {
         m.sharedEncodes.active,
     );
     assert.equal(
-      m.totals.problems,
-      m.relay.problems +
-        m.inputs.problems +
-        m.outputs.problems +
-        m.sharedEncodes.problems,
+      m.totals.issues,
+      m.relay.issues +
+        m.inputs.issues +
+        m.outputs.issues +
+        m.sharedEncodes.issues,
     );
     // Input 2 is offline with a running output: an issue, and that output warns.
-    assert.equal(m.inputs.problems, 1);
-    assert.equal(m.outputs.problems, 1);
-    assert.equal(m.sharedEncodes.problems, 1);
-    assert.equal(m.totals.problems, 3);
+    assert.equal(m.inputs.issues, 1);
+    assert.equal(m.outputs.issues, 1);
+    assert.equal(m.sharedEncodes.issues, 1);
+    assert.equal(m.totals.issues, 3);
   });
 
   test("do not change with the filter", () => {
     const pipelines = [pipeline(1, liveInput(), [output("a"), failed("b")])];
     const all = build(pipelines).totals;
-    assert.deepEqual(build(pipelines, { filter: "problems" }).totals, all);
+    assert.deepEqual(build(pipelines, { filter: "issues" }).totals, all);
     assert.deepEqual(build(pipelines, { filter: "active" }).totals, all);
   });
 });
@@ -732,7 +741,7 @@ describe("the System usage figures", () => {
     ];
     const all = build(pipelines).usage;
     assert.deepEqual(
-      build(pipelines, { filter: "problems", outputSearch: "zzz" }).usage,
+      build(pipelines, { filter: "issues", outputSearch: "zzz" }).usage,
       all,
     );
   });
@@ -741,7 +750,7 @@ describe("the System usage figures", () => {
 describe("advice about how an output is configured", () => {
   const shared = "rtmp://live.example/app/shared";
 
-  test("is shown on the output card only: it does not make an output an issue", () => {
+  test("makes an output an issue without changing its status", () => {
     const pipelines = [
       pipeline(1, liveInput(), [
         output("a", { url: shared }),
@@ -751,10 +760,14 @@ describe("advice about how an output is configured", () => {
       ]),
       pipeline(2, liveInput(), [output("b", { url: shared })]),
     ];
-    const model = build(pipelines, { filter: "problems" });
-    assert.deepEqual(outputNames(model.outputs), []);
-    assert.equal(model.outputs.problems, 0);
-    assert.equal(model.totals.problems, 0);
+    const model = build(pipelines, { filter: "issues" });
+    assert.deepEqual(outputNames(model.outputs), [
+      "Out a",
+      "Out track1",
+      "Out b",
+    ]);
+    assert.equal(model.outputs.issues, 3);
+    assert.equal(model.totals.issues, 3);
     assert.deepEqual(
       build(pipelines).outputs.rows.map((r) => r.status),
       ["good", "good", "good"],

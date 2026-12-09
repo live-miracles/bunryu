@@ -94,12 +94,19 @@ The status of an input or output (good, warn, error or off) and the problems beh
 _Avoid_: health (alone), state
 
 **Advice**:
-A hint about how an output or pipeline is configured, such as a destination another output also uses or audio settings that do not suit the input. The dashboard shows it as one yellow line on the output's card, and marks the output on the Status view and the Overview with a yellow outline round its dot and the lines in its tooltip and Issues cell; it is not part of a verdict, it is not a Problem, it never changes a status colour or count, and Key Vault never sees it.
+A hint about how an output or pipeline is configured, such as a destination another output also uses or audio settings that do not suit the input. The dashboard shows it as one yellow line on the output's card, and marks the output on the Status view and the Overview with a yellow outline round its dot and the lines in its tooltip and Issues cell; it is not part of a verdict, it is not a Problem, it never changes a status colour or count, and Key Vault never sees it. It is an Issue, so the Issues filters keep it.
 _Avoid_: advisory warning
 
 **Problem**:
-An output or input with an error or a warning, as its dot colours it. An output stopped after repeated failures (its status stays off, its error is still current) is not one: it shows as a grey dot with a yellow outline, and its card shows the error as a yellow line. The Overview and Status filters list exactly the Problems; the Outputs list's Problems button also keeps outputs with advice.
-_Avoid_: issue (that is a GitHub issue)
+An output or input with an error or a warning, as its dot colours it. An output stopped after repeated failures (its status stays off, its error is still current) is not one: it shows as a grey dot with a yellow outline, and its card shows the error as a yellow line.
+
+**Issue**:
+One line saying something needs a look: a reason behind a warning or error (a low bitrate, no audio) or a piece of advice. The **Issues** filters on the Overview, the Status view and the Outputs list keep everything with at least one: the Problems, and what has advice (an output stopped after repeated failures included).
+_Avoid_: problem (for one line; a Problem is the input or output)
+
+**Active**:
+On the Overview and Status filters: an output the operator wants running or that has something wrong with it (a Problem, or the error it was stopped after), and a pipeline whose input is connected, that has an active output, or that has a Problem. Advice alone does not make anything active. An output set to run that waits for its input is active.
+_Avoid_: idle (say "not active"), running (that is a status)
 
 **Diagnostics**:
 The rotated, structured, timestamped event records kept for explaining a failure afterwards.

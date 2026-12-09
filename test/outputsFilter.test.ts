@@ -97,10 +97,10 @@ describe("noMatchingOutputsText", () => {
       noMatchingOutputsText(" yt ", false),
       "No outputs match “yt”.",
     );
-    assert.equal(noMatchingOutputsText("", true), "No outputs with problems.");
+    assert.equal(noMatchingOutputsText("", true), "No outputs with issues.");
     assert.equal(
       noMatchingOutputsText("yt", true),
-      "No outputs with problems match “yt”.",
+      "No outputs with issues match “yt”.",
     );
   });
 });

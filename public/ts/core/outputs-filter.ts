@@ -1,6 +1,6 @@
 import { matchesName } from "./overview-filter.ts";
 
-// The Outputs list's filter box, "Problems only" toggle and summary badges. Pure
+// The Outputs list's filter box, "Issues" button and summary badges. Pure
 // functions, so the DOM-bound render code stays thin.
 
 export type OutputSeverity = "error" | "warning" | null;
@@ -29,15 +29,15 @@ export function countOutputs(
 }
 
 // The name or the destination contains the query (case-insensitive); with
-// "Problems only" the output must also have something to say on its card: an error, a
-// warning or advice (`hasMessage`; advice is no Problem, but the button finds it too).
+// "Issues" the output must also have something to say on its card: an error, a
+// warning or advice (`hasMessage`; advice is no Problem, but it is an issue).
 export function matchesOutputFilter(
   output: { name: string; url: string | null },
   hasMessage: boolean,
   query: string,
-  problemsOnly: boolean,
+  issuesOnly: boolean,
 ): boolean {
-  if (problemsOnly && !hasMessage) return false;
+  if (issuesOnly && !hasMessage) return false;
   return matchesName(query, output.name, output.url ?? "");
 }
 
@@ -72,10 +72,10 @@ export function outputSummaryHtml(
 // The empty list left by a filter, saying which filter hid everything.
 export function noMatchingOutputsText(
   query: string,
-  problemsOnly: boolean,
+  issuesOnly: boolean,
 ): string {
   const q = query.trim();
-  if (problemsOnly && q) return `No outputs with problems match “${q}”.`;
-  if (problemsOnly) return "No outputs with problems.";
+  if (issuesOnly && q) return `No outputs with issues match “${q}”.`;
+  if (issuesOnly) return "No outputs with issues.";
   return `No outputs match “${q}”.`;
 }

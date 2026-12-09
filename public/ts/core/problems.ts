@@ -19,15 +19,15 @@ import {
 // Two answers are kept apart on purpose (see GLOSSARY.md):
 //   - Status is the colour of a dot and the counts beside it: the server's verdict and, for
 //     an input, the relay in front of it.
-//   - A Problem is what a list, filter or "has issues" flag picks out: a warning or error
-//     status.
+//   - A Problem is an input or output with a warning or error status.
 //
-// Two things are in neither: the advice about how an output is configured
-// (core/output-advice.ts, which includes what to do about the error a stopped output keeps
-// after repeated failures; a few outputs are always broken, so that must not turn a
-// pipeline red). They are a "notice": a yellow outline round the output's dot on the Status
-// view and the Overview, the lines in its tooltip and Issues cell, and the whole text on its
-// card. A notice changes no status, count or filter.
+// The advice about how an output is configured (core/output-advice.ts, which includes what
+// to do about the error a stopped output keeps after repeated failures; a few outputs are
+// always broken, so that must not turn a pipeline red) is no Problem. It is a "notice": a
+// yellow outline round the output's dot on the Status view and the Overview, the lines in
+// its tooltip and Issues cell, and the whole text on its card. A notice changes no status or
+// status count. The Issues filters (the Overview, the Status view, the Outputs list) keep
+// what has an issue: a Problem or a notice (`hasIssue`).
 
 type Status = OutStatus | InputStatus;
 
@@ -165,9 +165,16 @@ export interface PipelineProblems {
   tally: StatusTally;
   // The Status view's card colour.
   severity: "error" | "warn" | "none";
-  // The pipeline belongs in the Issues view: its input is a warning or an error, or an
-  // output is a Problem. An offline input counts through its outputs.
+  // Its input is a warning or an error, or an output is a Problem. An offline input counts
+  // through its outputs.
   hasProblem: boolean;
+  // The pipeline belongs in an Issues filter: it has a Problem, or an output has advice.
+  hasIssue: boolean;
+  // The pipeline belongs in an Active filter (see Active in GLOSSARY.md): its input is
+  // connected, an output is active (outputIsActive), or something is wrong with it (a
+  // Problem, a relay issue on the input, a failing shared encode). Advice alone does not
+  // count: it is a static hint about the configuration, not something happening now.
+  active: boolean;
 }
 
 export function pipelineProblems(
@@ -205,6 +212,14 @@ export function pipelineProblems(
       : status === "warn" || outputs.some((o) => o.severity === "warning")
         ? "warn"
         : "none";
+  const hasProblem =
+    isProblem(status) || outputs.some((o) => o.severity !== null);
+  const active =
+    hasProblem ||
+    pipeline.input.connected ||
+    issues.length > 0 ||
+    outputs.some(outputIsActive) ||
+    renditions.some((o) => o.message !== "");
   return {
     pipeline,
     relay,
@@ -213,9 +228,23 @@ export function pipelineProblems(
     renditions,
     tally: tallyStatuses(outputs.map((o) => o.status)),
     severity,
-    hasProblem: isProblem(status) || outputs.some((o) => o.severity !== null),
+    hasProblem,
+    hasIssue: hasProblem || outputs.some((o) => o.notices.length > 0),
+    active,
   };
 }
+
+// The output belongs in an Issues filter: it is a Problem or it has advice.
+export const outputHasIssue = (o: OutputProblem): boolean =>
+  o.severity !== null || o.notices.length > 0;
+
+// The output belongs in an Active filter: the operator wants it running, or something is
+// wrong with it (a Problem, or the error it was stopped after). An output set to run and
+// waiting for its input is active.
+export const outputIsActive = (o: OutputProblem): boolean =>
+  o.output.desiredState === "running" ||
+  o.severity !== null ||
+  hasErrorLine(o.output);
 
 // A pipeline group's dot: the worst input among its pipelines, and the outputs of all of
 // them as one tally.

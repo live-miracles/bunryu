@@ -735,7 +735,7 @@ function renderOverview(): void {
     outputSearch: state.outputSearch,
   });
   const activeOnly = state.overviewFilter === "active";
-  const problemsOnly = state.overviewFilter === "problems";
+  const issuesOnly = state.overviewFilter === "issues";
 
   // A table with no row to draw shows the sentence its model gives instead.
   const emptyRow = (colspan: number, message: string): string =>
@@ -1009,9 +1009,9 @@ function renderOverview(): void {
             Active
             <span class="badge badge-xs badge-ghost">${model.totals.active}</span>
         </a>
-        <a role="tab" id="ov-filter-problems" aria-selected="${problemsOnly}" class="tab gap-1 ${problemsOnly ? "tab-active" : ""}">
+        <a role="tab" id="ov-filter-issues" aria-selected="${issuesOnly}" class="tab gap-1 ${issuesOnly ? "tab-active" : ""}">
             Issues
-            <span class="badge badge-xs badge-ghost">${model.totals.problems}</span>
+            <span class="badge badge-xs badge-ghost">${model.totals.issues}</span>
         </a>
     </div>`;
 
@@ -1152,12 +1152,10 @@ function renderOverview(): void {
     state.overviewFilter = "active";
     renderOverview();
   });
-  document
-    .getElementById("ov-filter-problems")
-    ?.addEventListener("click", () => {
-      state.overviewFilter = "problems";
-      renderOverview();
-    });
+  document.getElementById("ov-filter-issues")?.addEventListener("click", () => {
+    state.overviewFilter = "issues";
+    renderOverview();
+  });
   // Search boxes filter their own table by name as you type. Text being composed
   // (an IME) is applied when the composition ends, since a re-render would break it.
   const wireSearch = (id: string, apply: (value: string) => void): void => {
@@ -1616,7 +1614,7 @@ function renderOutputsList(pipeline: PipelineView): void {
   if (outputsListPipelineId !== pipeline.id) {
     outputsListPipelineId = pipeline.id;
     state.outputsListSearch = "";
-    state.outputsListProblemsOnly = false;
+    state.outputsListIssuesOnly = false;
   }
   const toolbar = document.getElementById("outputs-toolbar");
   toolbar?.classList.toggle("hidden", pipeline.outs.length === 0);
@@ -1640,29 +1638,28 @@ function renderOutputsList(pipeline: PipelineView): void {
       output,
       status,
       severity,
-      // The Problems button also keeps an output whose card only has advice.
+      // The Issues button also keeps an output whose card only has advice.
       hasMessage:
         severity !== null ||
         outputAdvice(output, pipeline.input, dupUrls, loops).length > 0,
     }),
   );
-  const { outputsListSearch: query, outputsListProblemsOnly: problemsOnly } =
-    state;
+  const { outputsListSearch: query, outputsListIssuesOnly: issuesOnly } = state;
   const visible = rows.filter((row) =>
-    matchesOutputFilter(row.output, row.hasMessage, query, problemsOnly),
+    matchesOutputFilter(row.output, row.hasMessage, query, issuesOnly),
   );
   outputsListFiltered =
-    visible.length !== rows.length || query.trim() !== "" || problemsOnly;
+    visible.length !== rows.length || query.trim() !== "" || issuesOnly;
 
   const searchBox = document.getElementById(
     "outputs-search",
   ) as HTMLInputElement | null;
   if (searchBox && searchBox.value !== query) searchBox.value = query;
-  const problemsBtn = document.getElementById("outputs-problems-btn");
-  problemsBtn?.classList.toggle("btn-accent", problemsOnly);
-  problemsBtn?.classList.toggle("btn-soft", problemsOnly);
-  problemsBtn?.classList.toggle("btn-outline", !problemsOnly);
-  problemsBtn?.setAttribute("aria-pressed", String(problemsOnly));
+  const issuesBtn = document.getElementById("outputs-issues-btn");
+  issuesBtn?.classList.toggle("btn-accent", issuesOnly);
+  issuesBtn?.classList.toggle("btn-soft", issuesOnly);
+  issuesBtn?.classList.toggle("btn-outline", !issuesOnly);
+  issuesBtn?.setAttribute("aria-pressed", String(issuesOnly));
   const summary = document.getElementById("outputs-summary");
   if (summary) {
     summary.innerHTML = outputSummaryHtml(
@@ -1679,7 +1676,7 @@ function renderOutputsList(pipeline: PipelineView): void {
 
   listEl.innerHTML =
     visible.length === 0
-      ? `<p class="text-sm text-muted">${escapeHtml(noMatchingOutputsText(query, problemsOnly))}</p>`
+      ? `<p class="text-sm text-muted">${escapeHtml(noMatchingOutputsText(query, issuesOnly))}</p>`
       : visible
           .map(({ output }) =>
             renderOutputCard(output, pipeline.input, dupUrls, {
@@ -1762,14 +1759,14 @@ function renderOutputsList(pipeline: PipelineView): void {
   };
 }
 
-// The Outputs list's filter box and "Problems only" toggle.
+// The Outputs list's filter box and "Issues" button.
 export function setOutputsListFilter(change: {
   search?: string;
-  problemsOnly?: boolean;
+  issuesOnly?: boolean;
 }): void {
   if (change.search !== undefined) state.outputsListSearch = change.search;
-  if (change.problemsOnly !== undefined)
-    state.outputsListProblemsOnly = change.problemsOnly;
+  if (change.issuesOnly !== undefined)
+    state.outputsListIssuesOnly = change.issuesOnly;
   const pipeline = state.pipelines.find((p) => p.id === getUrlParam("p"));
   if (pipeline) renderOutputsList(pipeline);
 }

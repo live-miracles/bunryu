@@ -177,8 +177,8 @@ input (or into another pipeline that leads back to it) is added too, with a yell
 its card.
 
 With many outputs, use the bar above the list: the filter box matches an output's name
-or destination as you type, and **Problems** keeps only outputs with a line on their card: an error,
-a warning or advice (see below), even the advice that is not counted as a problem. The badges count the pipeline's
+or destination as you type, and **Issues** keeps only outputs with a line on their card: an error,
+a warning or advice (see below). The badges count the pipeline's
 outputs: running and stopped are every output (so they add up to the total), while errors
 and warnings count the outputs with one, stopped or not. "8 of 44" shows how many the
 filter leaves. Drag a card anywhere to reorder the outputs. Its History, Edit and Delete buttons show when you hover the card (a touch screen shows them always). The filter is per browser, starts empty
@@ -195,17 +195,20 @@ jitter), and an output that was stopped after repeated failed attempts (the one 
 on the **Overview**, get a yellow outline (a stopped output is a grey dot with the outline
 instead of the dash), and the lines are listed in the dot's hover text and in the Overview's
 Issues column. It does not tint the card or change a colour, and it is not in the pipeline
-list or a count, and is not a Problem (only the card's **Problems** button lists it), because you may do it on purpose (a backup pipeline with the
-same destination as the primary).
+list or a status count, because you may do it on purpose (a backup pipeline with the
+same destination as the primary). The **Issues** filters on this list, the Overview and the
+Status view still keep it.
 
 ### Overview
 
 The dashboard's **Overview** lists every input and every output in two tables. Open it with
 the grid icon at the start of the navbar (the sidebar's warning and error counts open it on
 the Issues tab). The
-**All**, **Active** and **Issues** tabs narrow both: Active hides what is offline or
-stopped, and Issues keeps only warnings and errors, plus an offline input whose outputs
-are affected, with the reason. The search box on each table's heading line filters it as
+**All**, **Active** and **Issues** tabs narrow both. Active keeps an output set to run (even
+one waiting for its input), one with a warning or an error, and one stopped after repeated
+failures, and an input that is connected, has an active output or has a warning or an error;
+advice alone does not make anything active. Issues keeps what has a warning, an error or
+advice, plus an offline input whose outputs are affected, with the reason. The search box on each table's heading line filters it as
 you type. An input matches on its name, stream key or publish URL; an output on its own
 name, its pipeline's name or its destination URL, so a full URL or a stream key finds it. The heading badge
 shows how many rows are left ("20 of 500").
@@ -252,8 +255,8 @@ whole log on the clipboard. After a stop, or with only warnings, the button keep
 output you stop after 5 failed attempts in a row: its card keeps a yellow "Stopped
 after 5 failed attempts" line with the last error, and the History button stays yellow,
 until you start the output again. It is a note, not a Problem: the card is not
-tinted, and the pipeline's dot, the counts, the Overview's Issues filter and the Problems
-filter ignore it, since a few outputs are always broken. The Status view and the Overview
+tinted, and the pipeline's dot and the counts ignore it, since a few outputs are always
+broken; the Issues filters and the Active tabs keep it. The Status view and the Overview
 show it as a grey dot with a yellow outline.
 Under a known error or warning (connection refused, a rejected stream key, an
 unresolvable host, a failed SRT handshake, an output falling behind realtime) the card
@@ -282,8 +285,11 @@ many outputs shows them as a block with its warning and failure counts.
 
 When SRS has refused publishers in the last five minutes, one red **Rejected publishers**
 card with their number sits above the pipelines (on both tabs); click it to open the Overview,
-where the list is under the pipelines. The top line counts inputs and outputs, and the **Issues** tab keeps only the pipelines with
-a warning or an error (the same rule as the Overview's Issues tab). On the right are the
+where the list is under the pipelines. The top line counts inputs and outputs across every
+pipeline. The **All**, **Active** and **Issues** tabs narrow the cards, as on the Overview:
+Active keeps the pipelines whose input is connected or that have an active output, a warning or an
+error (the same rule as the Overview's Active tab), and Issues keeps the pipelines with a warning,
+an error or advice. Dot and card colours and the top line's counts leave advice out. On the right are the
 host's CPU, RAM, downlink and uplink for the last 15 minutes, and the latest warnings and
 errors, oldest at the top. Click a card to open the pipeline; Ctrl-click opens it in a new
 tab, so Status can stay on a second screen. About 500 outputs in the shape of 100, 80 and

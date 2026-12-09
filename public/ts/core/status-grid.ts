@@ -43,9 +43,12 @@ export interface StatusCard {
   // the totals, and not a Problem of their own (the outputs reading one show its failure).
   encodes: StatusDot[];
   tally: StatusTally;
-  // The card belongs in the Issues view (see PipelineProblems.hasProblem in core/problems.ts).
+  // The card belongs in the Issues tab: a Problem or advice (PipelineProblems.hasIssue in
+  // core/problems.ts).
   hasIssue: boolean;
   severity: "error" | "warn" | "none";
+  // The card belongs in the Active tab (PipelineProblems.active in core/problems.ts).
+  active: boolean;
 }
 
 function inputTypeLabel(p: PipelineView): string {
@@ -99,8 +102,9 @@ export function buildStatusCards(
         }),
       ),
       tally: rolled.tally,
-      hasIssue: rolled.hasProblem,
+      hasIssue: rolled.hasIssue,
       severity: rolled.severity,
+      active: rolled.active,
     };
   });
 }
@@ -146,15 +150,28 @@ export interface StatusGroup {
   cards: StatusCard[];
 }
 
+// The Status view's tabs: every card, the active ones, or the ones with an issue.
+export type StatusFilter = "all" | "active" | "issues";
+
+// The cards the tab keeps, in their order.
+export function shownStatusCards(
+  cards: StatusCard[],
+  filter: StatusFilter,
+): StatusCard[] {
+  if (filter === "issues") return cards.filter((c) => c.hasIssue);
+  if (filter === "active") return cards.filter((c) => c.active);
+  return cards;
+}
+
 // The cards in the sidebar's order: groups by position, each with its pipelines in order,
 // then the ungrouped ones. A group with nothing to show is left out, and a pipeline whose
 // group no longer exists counts as ungrouped.
 export function groupStatusCards(
   cards: StatusCard[],
   groups: PipelineGroup[],
-  issuesOnly: boolean,
+  filter: StatusFilter,
 ): StatusGroup[] {
-  const shown = issuesOnly ? cards.filter((c) => c.hasIssue) : cards;
+  const shown = shownStatusCards(cards, filter);
   const known = new Set(groups.map((g) => g.id));
   const result: StatusGroup[] = [...groups]
     .sort((a, b) => a.position - b.position)

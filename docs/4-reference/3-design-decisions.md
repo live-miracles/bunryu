@@ -1240,11 +1240,11 @@ refresh (focus, text and caret survive it).
 
 **Revisit when:** operators ask to search by status, or the output limit rises.
 
-### The Outputs list has a filter bar, and a pipeline's Problems filter means what the card shows
+### The Outputs list has a filter bar, and a pipeline's Issues filter means what the card shows
 
 **Decision (October 2026):** above a pipeline's outputs sit a filter box (name or
-destination URL), a **Problems** toggle and badges counting errors, warnings, running and
-stopped, with "8 of 44" while a filter hides outputs. **Problems** keeps an output with an
+destination URL), an **Issues** toggle and badges counting errors, warnings, running and
+stopped, with "8 of 44" while a filter hides outputs. **Issues** keeps an output with an
 error or any warning its card shows: a crash being retried, a stop after repeated
 failures, a warning from the running output, "Same destination as …" and the encoding
 advice. The filter is per browser, starts empty for each pipeline, and cards cannot be
@@ -1258,7 +1258,7 @@ dragged while it hides any.
 - **The sidebar's counts are not enough.** They count each output's live status, so they
   leave out the card-only warnings (a same-destination warning on a running output, advice
   on a stopped one). The badges and the filter use the card's rule, so what is yellow or
-  red is what Problems keeps. The two sets of counts differ for that reason.
+  red is what Issues keeps. The two sets of counts differ for that reason.
 - **Running and stopped are the outputs' own state, and errors and warnings overlap
   them.** A first version put each output in its most severe bucket only, so the badges
   added up to the total, but a stopped output with a warning was missing from "stopped".

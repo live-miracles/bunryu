@@ -6,6 +6,7 @@ import {
   groupStatusCards,
   problemEvents,
   rejectedPublishersCount,
+  shownStatusCards,
   statusTotals,
 } from "../public/ts/core/status-grid.ts";
 import type {
@@ -341,7 +342,7 @@ describe("buildStatusCards", () => {
       [],
       "the stop is the notice, not also an issue",
     );
-    assert.equal(card.hasIssue, false);
+    assert.equal(card.hasIssue, true, "the Issues tab keeps it");
     assert.equal(card.tally.off, 1);
     assert.equal(card.severity, "none");
   });
@@ -367,7 +368,7 @@ describe("buildStatusCards", () => {
       card.dots.map((d) => d.status),
       ["good", "good", "good"],
     );
-    assert.equal(card.hasIssue, false);
+    assert.equal(card.hasIssue, true, "the Issues tab keeps it");
     assert.equal(card.severity, "none");
   });
 
@@ -491,6 +492,87 @@ describe("statusTotals", () => {
   });
 });
 
+describe("active pipelines", () => {
+  const active = (p: PipelineView) => cardsOf([p])[0].active;
+
+  test("an offline input with no output set to run is not active", () => {
+    assert.equal(active(pipeline(1, offInput(), [stopped("a")])), false);
+    assert.equal(active(pipeline(1, offInput(), [])), false);
+  });
+
+  test("a live input or an output set to run makes the pipeline active", () => {
+    assert.equal(active(pipeline(1, liveInput(), [stopped("a")])), true);
+    // Waiting for the input to come back: armed for the event.
+    const waiting = output("b", { status: "stopped", pid: null });
+    assert.equal(
+      active(pipeline(1, offInput(), [stopped("a"), waiting])),
+      true,
+    );
+  });
+
+  test("an output stopped after repeated failures makes it active", () => {
+    const gaveUp = output("a", {
+      desiredState: "stopped",
+      status: "stopped",
+      pid: null,
+      lastError:
+        "Stopped after 5 failed attempts. Last error: Connection refused",
+      lastErrorAt: 5,
+    });
+    assert.equal(active(pipeline(1, offInput(), [gaveUp])), true);
+  });
+
+  test("advice alone is an issue but does not make it active", () => {
+    const url = "rtmp://live.example/app/shared";
+    const sharing = (id: string) =>
+      output(id, {
+        url,
+        desiredState: "stopped",
+        status: "stopped",
+        pid: null,
+      });
+    const cards = cardsOf([
+      pipeline(1, offInput(), [sharing("a")]),
+      pipeline(2, offInput(), [sharing("b")]),
+    ]);
+    assert.ok(
+      cards[0].dots[0].notices.length > 0,
+      "the shared destination is advice",
+    );
+    assert.ok(cards.every((c) => !c.active && c.hasIssue));
+    assert.equal(shownStatusCards(cards, "active").length, 0);
+    assert.equal(shownStatusCards(cards, "issues").length, 2);
+  });
+
+  test("a relay problem on an offline input makes it active", () => {
+    const p = relayPipeline(
+      [okLeg("a"), okLeg("b")],
+      { outputConnected: false, acceptedBySrs: false, lastError: "refused" },
+      { input: offInput() },
+    );
+    assert.equal(active(p), true);
+  });
+
+  test("the Active tab leaves out the cards that are not active and drops a group left empty", () => {
+    const cards = cardsOf([
+      pipeline(1, offInput(), [stopped("a")], { groupId: 10 }),
+      pipeline(2, liveInput(), [output("b")], { groupId: null }),
+      pipeline(3, offInput(), [failed("c")], { groupId: null }),
+    ]);
+    const groups = [{ id: 10, name: "Main", position: 1 }];
+    assert.deepEqual(
+      groupStatusCards(cards, groups, "active").map((g) => [
+        g.name,
+        g.cards.map((c) => c.id),
+      ]),
+      [["Ungrouped", ["2", "3"]]],
+    );
+    assert.equal(groupStatusCards(cards, groups, "all").length, 2);
+    // The totals still count every pipeline.
+    assert.equal(statusTotals(cards).inputs.off, 2);
+  });
+});
+
 describe("groupStatusCards", () => {
   const cards = cardsOf([
     pipeline(1, liveInput(), [output("a")], { groupId: 20 }),
@@ -504,7 +586,7 @@ describe("groupStatusCards", () => {
   ];
 
   test("groups come by position, then the ungrouped, each in pipeline order", () => {
-    const result = groupStatusCards(cards, groups, false);
+    const result = groupStatusCards(cards, groups, "all");
     assert.deepEqual(
       result.map((g) => [g.name, g.cards.map((c) => c.id)]),
       [
@@ -516,20 +598,20 @@ describe("groupStatusCards", () => {
   });
 
   test("a pipeline whose group was deleted counts as ungrouped", () => {
-    const ungrouped = groupStatusCards(cards, groups, false).at(-1);
+    const ungrouped = groupStatusCards(cards, groups, "all").at(-1);
     assert.ok(ungrouped);
     assert.ok(ungrouped.cards.some((c) => c.id === "4"));
   });
 
   test("with no groups at all the cards are one unnamed list", () => {
-    const result = groupStatusCards(cards, [], false);
+    const result = groupStatusCards(cards, [], "all");
     assert.equal(result.length, 1);
     assert.equal(result[0].name, "");
     assert.equal(result[0].cards.length, 4);
   });
 
   test("issues only keeps the cards with an issue and drops empty groups", () => {
-    const result = groupStatusCards(cards, groups, true);
+    const result = groupStatusCards(cards, groups, "issues");
     assert.deepEqual(
       result.map((g) => [g.name, g.cards.map((c) => c.id)]),
       [["Main", ["2"]]],
@@ -538,7 +620,7 @@ describe("groupStatusCards", () => {
 
   test("issues only with no issues anywhere is empty", () => {
     const healthy = cardsOf([pipeline(1, liveInput(), [output("a")])]);
-    assert.deepEqual(groupStatusCards(healthy, [], true), []);
+    assert.deepEqual(groupStatusCards(healthy, [], "issues"), []);
   });
 });
 
@@ -604,7 +686,7 @@ describe("rejectedPublishersCount", () => {
 describe("advice about how an output is configured", () => {
   const shared = "rtmp://live.example/app/shared";
 
-  test("is on the output card only: the Status view card stays healthy", () => {
+  test("puts the card in the Issues tab but leaves its colour healthy", () => {
     const cards = cardsOf([
       pipeline(1, liveInput(), [
         output("a", { url: shared, audioEncoding: "copy" }),
@@ -615,13 +697,14 @@ describe("advice about how an output is configured", () => {
       ]),
     ]);
     for (const card of cards) {
-      assert.equal(card.hasIssue, false);
+      assert.equal(card.hasIssue, true);
       assert.equal(card.severity, "none");
       assert.ok(
         card.dots.every((d) => d.status === "good" && d.message === ""),
       );
     }
-    assert.equal(statusTotals(cards).pipelinesWithIssues, 0);
+    assert.equal(statusTotals(cards).pipelinesWithIssues, 2);
+    assert.equal(statusTotals(cards).inputs.problem, 0);
   });
 
   test("a status problem is still what the dot says", () => {

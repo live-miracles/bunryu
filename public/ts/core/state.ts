@@ -8,7 +8,7 @@ import type {
   SystemMetrics,
 } from "../types.ts";
 
-export type OverviewFilter = "all" | "active" | "problems";
+export type OverviewFilter = "all" | "active" | "issues";
 
 export interface AppState {
   config: Partial<ConfigData>;
@@ -21,17 +21,17 @@ export interface AppState {
   rejectedPublishes: RejectedPublish[];
   rejectedOmitted: number;
   chartOffsetMs: number;
-  // Overview table filter: 'active' hides rows that are offline/stopped,
-  // 'problems' hides rows that are neither warning nor error, so a failing
+  // Overview table filter: 'active' keeps the active rows (see Active in GLOSSARY.md),
+  // 'issues' keeps only rows with a warning, an error or advice, so a failing
   // input/output is findable at a glance at the 50-input / 500-output scale.
   overviewFilter: OverviewFilter;
   // Overview search boxes (by name), one per table; per-browser and reset on reload.
   inputSearch: string;
   outputSearch: string;
-  // The Outputs list's filter box and "Problems only" toggle for the selected
+  // The Outputs list's filter box and "Issues" button for the selected
   // pipeline; per-browser, and reset when another pipeline is selected.
   outputsListSearch: string;
-  outputsListProblemsOnly: boolean;
+  outputsListIssuesOnly: boolean;
   // Which pipeline groups are collapsed in the left-column list. Per-browser
   // only (localStorage, see saveCollapsedGroups) — intentionally not stored
   // server-side, so it doesn't sync across viewers.
@@ -78,7 +78,7 @@ export const state: AppState = {
   inputSearch: "",
   outputSearch: "",
   outputsListSearch: "",
-  outputsListProblemsOnly: false,
+  outputsListIssuesOnly: false,
   collapsedGroupIds: loadCollapsedGroups(),
 };
 

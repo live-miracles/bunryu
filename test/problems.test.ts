@@ -435,7 +435,7 @@ describe("one answer for every view", () => {
   const view: OverviewInput = {
     pipelines: [slowRelay],
     metrics: {},
-    filter: "problems",
+    filter: "issues",
     inputSearch: "",
     outputSearch: "",
     relayProcessRunning: true,

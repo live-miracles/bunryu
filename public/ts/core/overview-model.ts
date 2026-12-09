@@ -12,6 +12,8 @@ import {
   isOffline,
   isProblem,
   type OutputProblem,
+  outputHasIssue,
+  outputIsActive,
   pipelineProblems,
 } from "./problems.ts";
 import type { RelayHealth } from "./relay-status.ts";
@@ -30,7 +32,7 @@ export interface OverviewTable<Row> {
   // Counts that ignore the filter and the search, so a chip or heading keeps its figure
   // while rows are hidden.
   total: number;
-  problems: number;
+  issues: number;
   active: number;
   // The sentence for a table with no rows to draw, or null when the table is left out
   // (relay and shared encodes with none at all) or has rows.
@@ -75,7 +77,7 @@ export interface OverviewModel {
   outputs: OverviewTable<OutputRow>;
   sharedEncodes: OverviewTable<OutputRow>;
   // The All / Active / Issues chips.
-  totals: { all: number; active: number; problems: number };
+  totals: { all: number; active: number; issues: number };
   usage: {
     uptimeSeconds: number | null;
     // Single-core relative: 100 is one full core, so the sums can pass 100.
@@ -99,15 +101,15 @@ export interface OverviewModelInput {
 
 interface Candidate<Row> {
   row: Row;
-  problem: boolean;
-  offline: boolean;
+  issue: boolean;
+  active: boolean;
   matches: boolean;
 }
 
 interface TableWords {
   // What the table lists, for "No <noun> match …"; absent for a table with no search box.
   noun?: string;
-  noProblems: string;
+  noIssues: string;
   noActive: string;
   // Shown when there is nothing to list at all; null leaves the table out.
   none: string | null;
@@ -122,8 +124,8 @@ function buildTable<Row>(
   const rows = candidates
     .filter(
       (c) =>
-        (filter !== "problems" || c.problem) &&
-        (filter !== "active" || !c.offline) &&
+        (filter !== "issues" || c.issue) &&
+        (filter !== "active" || c.active) &&
         c.matches,
     )
     .map((c) => c.row);
@@ -134,15 +136,15 @@ function buildTable<Row>(
     empty =
       words.noun !== undefined && search.trim() !== ""
         ? `No ${words.noun} match “${search.trim()}”.`
-        : filter === "problems"
-          ? words.noProblems
+        : filter === "issues"
+          ? words.noIssues
           : words.noActive;
   }
   return {
     rows,
     total: candidates.length,
-    problems: candidates.filter((c) => c.problem).length,
-    active: candidates.filter((c) => !c.offline).length,
+    issues: candidates.filter((c) => c.issue).length,
+    active: candidates.filter((c) => c.active).length,
     empty,
   };
 }
@@ -216,15 +218,15 @@ export function buildOverviewModel(input: OverviewModelInput): OverviewModel {
       .map(
         ({ pipeline, relay: health }): Candidate<RelayRow> => ({
           row: { pipeline, relay: health },
-          problem: isProblem(health.input) || isProblem(health.output),
-          offline: isOffline(health.input) && isOffline(health.output),
+          issue: isProblem(health.input) || isProblem(health.output),
+          active: !isOffline(health.input) || !isOffline(health.output),
           matches: true,
         }),
       ),
     filter,
     "",
     {
-      noProblems: "No relay issues.",
+      noIssues: "No relay issues.",
       noActive: "No active relay sessions.",
       none: null,
     },
@@ -233,7 +235,7 @@ export function buildOverviewModel(input: OverviewModelInput): OverviewModel {
   // An input nobody publishes to is "off". With outputs in trouble because of it, it is
   // also an issue, so the Issues view lists the cause beside its affected outputs.
   const inputs = buildTable(
-    pipelines.map((pipeline): Candidate<InputRow> => {
+    rolled.map(({ pipeline, active }): Candidate<InputRow> => {
       const status = pipeline.input.verdict.status;
       const affectedOutputs = affectedOutputCount(
         status,
@@ -241,8 +243,9 @@ export function buildOverviewModel(input: OverviewModelInput): OverviewModel {
       );
       return {
         row: { pipeline, status, affectedOutputs },
-        problem: isProblem(status) || affectedOutputs > 0,
-        offline: isOffline(status),
+        issue: isProblem(status) || affectedOutputs > 0,
+        // The pipeline's: an offline input whose outputs wait for it is active.
+        active,
         matches: matchesName(
           input.inputSearch,
           pipeline.name,
@@ -256,7 +259,7 @@ export function buildOverviewModel(input: OverviewModelInput): OverviewModel {
     input.inputSearch,
     {
       noun: "inputs",
-      noProblems: "No input issues.",
+      noIssues: "No input issues.",
       noActive: "No active inputs.",
       none: "No pipelines yet.",
     },
@@ -267,6 +270,7 @@ export function buildOverviewModel(input: OverviewModelInput): OverviewModel {
     pipeline: PipelineView,
     found: OutputProblem,
     names: string[],
+    active: boolean,
   ): Candidate<OutputRow> => ({
     row: {
       pipeline,
@@ -274,21 +278,26 @@ export function buildOverviewModel(input: OverviewModelInput): OverviewModel {
       status: found.status,
       notices: found.notices,
     },
-    problem: found.severity !== null,
-    offline: isOffline(found.status),
+    issue: outputHasIssue(found),
+    active,
     matches: matchesName(input.outputSearch, pipeline.name, ...names),
   });
   const outputs = buildTable(
     rolled.flatMap((r) =>
       r.outputs.map((o) =>
-        outputCandidate(r.pipeline, o, [o.output.name, o.output.url ?? ""]),
+        outputCandidate(
+          r.pipeline,
+          o,
+          [o.output.name, o.output.url ?? ""],
+          outputIsActive(o),
+        ),
       ),
     ),
     filter,
     input.outputSearch,
     {
       noun: "outputs",
-      noProblems: "No output issues.",
+      noIssues: "No output issues.",
       noActive: "No active outputs.",
       none: "No outputs yet.",
     },
@@ -299,14 +308,19 @@ export function buildOverviewModel(input: OverviewModelInput): OverviewModel {
   const sharedEncodes = buildTable(
     rolled.flatMap((r) =>
       r.renditions.map((o) =>
-        outputCandidate(r.pipeline, o, [sharedEncodeLabel(o.output)]),
+        outputCandidate(
+          r.pipeline,
+          o,
+          [sharedEncodeLabel(o.output)],
+          !isOffline(o.status),
+        ),
       ),
     ),
     filter,
     input.outputSearch,
     {
       noun: "shared encodes",
-      noProblems: "No shared encode issues.",
+      noIssues: "No shared encode issues.",
       noActive: "No active shared encodes.",
       none: null,
     },
@@ -351,7 +365,7 @@ export function buildOverviewModel(input: OverviewModelInput): OverviewModel {
     totals: {
       all: sum((t) => t.total),
       active: sum((t) => t.active),
-      problems: sum((t) => t.problems),
+      issues: sum((t) => t.issues),
     },
     usage: {
       uptimeSeconds: m.uptimeSeconds ?? null,

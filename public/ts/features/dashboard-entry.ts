@@ -173,8 +173,8 @@ const CLICK: Record<string, Handler> = {
   "show-overview": () => window.selectPipeline(null),
   // From the sidebar's warning/error count badges to the overview with the "Issues"
   // filter active, so a red badge is one click from the failing rows.
-  "show-problems": () => {
-    state.overviewFilter = "problems";
+  "show-issues": () => {
+    state.overviewFilter = "issues";
     window.selectPipeline(null);
   },
   "open-status": () => openStatus(),
@@ -211,8 +211,8 @@ const CLICK: Record<string, Handler> = {
     const btn = byId<HTMLButtonElement>("outputs-stop-all-btn");
     if (id && btn) await stopAllOutputs(id, btn);
   },
-  "outputs-problems": () =>
-    setOutputsListFilter({ problemsOnly: !state.outputsListProblemsOnly }),
+  "outputs-issues": () =>
+    setOutputsListFilter({ issuesOnly: !state.outputsListIssuesOnly }),
   "preview-toggle": () => togglePreview(),
   "preview-mute": () =>
     import("./preview.ts").then(({ togglePreviewMute }) => togglePreviewMute()),

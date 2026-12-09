@@ -128,15 +128,16 @@ only: correct an entry when a change makes it stale, and add one only for a new 
   `core/status.ts` shows the server's verdict on an output or input (`toStatusVerdict` adds the
   hints to what `/api/health` sends; there are no rules in the dashboard) and has the display
   helpers (colour, error line, bitrate to show); the Overview, the pipeline panel, the output
-  cards and the Problems filter read `view.verdict`, which `parsePipelines` sets.
+  cards and the Issues filter read `view.verdict`, which `parsePipelines` sets.
   `core/relay-status.ts` is the same for a pipeline's relay path (`relayHealth`: the input and
   output halves with the issues behind each, given the clock; the leg health colour and label).
   `core/problems.ts` is the one place that decides what is a Problem and what status a pipeline's
   dot shows (`pipelineProblems` per pipeline, `groupProblems`,
   `outputProblem`): the input half is the verdict raised to the relay's warning or error, a
   Problem is a warning or error status (not advice, not the error a stopped output keeps),
-  and the sidebar, Status view, Overview and Outputs list only draw its answer;
-  `core/status-grid.ts` builds the Status view's cards, dots (and a pipeline's shared-encode dots, apart from the outputs), groups, counts and problem list
+  what the Issues filters keep (`hasIssue`, `outputHasIssue`: a Problem or advice) and what is
+  Active (`active`, `outputIsActive`), and the sidebar, Status view, Overview and Outputs list only draw its answer;
+  `core/status-grid.ts` builds the Status view's cards, dots (and a pipeline's shared-encode dots, apart from the outputs), groups, counts, problem list and the All / Active / Issues tabs
   (and the count behind its red Rejected publishers card)
   (`features/status-view.ts` draws it, in parts replaced only when their HTML changed);
   `core/overview-model.ts` is the same for the Overview (`buildOverviewModel`: each table's
@@ -188,7 +189,7 @@ only: correct an entry when a change makes it stale, and add one only for a new 
   yellow outline round the output's dot on the Status view and the Overview, the lines in its
   tooltip and Issues cell): it tints neither the card nor a dot's colour and reaches no pipeline
   badge, count or Problem;
-  `core/outputs-filter.ts` has the Outputs list's filter, "Problems" test and summary
+  `core/outputs-filter.ts` has the Outputs list's filter, "Issues" test and summary
   counts (`outputProblem` in `core/problems.ts` says what counts as a problem);
   `core/pending-outputs.ts` keeps an output's Start/Stop button disabled from the click until the
   operation and its refresh end, however they end (`whilePending`);
