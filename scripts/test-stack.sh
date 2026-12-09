@@ -46,7 +46,7 @@ for pid,p in d['pipelines'].items():
 case "${1:-}" in
     start)
         for port in $APP_PORT $HOOK_PORT $RTMP_PORT $API_PORT $SRT_PORT $CDP_PORT; do
-            [ -z "$(listener $port)" ] || {
+            [ -z "$(listener "$port")" ] || {
                 echo "port $port already in use - run 'stop' first"
                 exit 1
             }
@@ -189,7 +189,8 @@ SHIM
     stop)
         rm -f "$WORK/flood" "$WORK/real-outputs"
         for port in $APP_PORT $API_PORT $CDP_PORT; do
-            pids=$(listener $port)
+            pids=$(listener "$port")
+            # shellcheck disable=SC2086 # one PID per word
             [ -z "$pids" ] || kill $pids
         done
         [ ! -f "$WORK/pub.pid" ] || {

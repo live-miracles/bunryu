@@ -26,7 +26,7 @@ case "${1:-}" in
         echo "$version"
         ;;
     *)
-        head -c 15 "$1" | grep -aqx 'SQLite format 3' || exit 0
+        grep -aqx 'SQLite format 3' < <(head -c 15 "$1") || exit 0
         read -r a b c d < <(od -An -tu1 -j60 -N4 "$1")
         echo $(((a << 24) | (b << 16) | (c << 8) | d))
         ;;

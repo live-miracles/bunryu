@@ -132,7 +132,7 @@ SELF_SUM="$(sha256sum "$(readlink -f "$0")" 2> /dev/null | awk '{print $1}' || t
 }
 
 step "2/9 Node.js 26"
-if node --version 2> /dev/null | grep -q '^v26'; then
+if grep -q '^v26' < <(node --version 2> /dev/null); then
     echo "Node.js 26 already installed: $(node --version)"
 else
     curl -fsSL https://deb.nodesource.com/setup_26.x | bash -
@@ -222,7 +222,7 @@ fi
 step "3/9 FFmpeg $FFMPEG_VERSION"
 FFMPEG_URL="https://github.com/live-miracles/bunryu/releases/download/${FFMPEG_BUILD_TAG}/${FFMPEG_FILENAME}"
 
-if /usr/local/bin/ffmpeg -version 2> /dev/null | grep -q "ffmpeg version n${FFMPEG_VERSION}"; then
+if grep -q "ffmpeg version n${FFMPEG_VERSION}" < <(/usr/local/bin/ffmpeg -version 2> /dev/null); then
     echo "FFmpeg $FFMPEG_VERSION already installed."
 else
     echo "Downloading $FFMPEG_FILENAME..."
@@ -323,7 +323,7 @@ chown -R root:root "$APP_DIR"
 chmod -R go-w "$APP_DIR"
 # The service user runs `git log` (dashboard version panel) in a repo it does not
 # own; git refuses that unless the directory is marked safe.
-if ! git config --system --get-all safe.directory | grep -qxF "$APP_DIR"; then
+if ! grep -qxF "$APP_DIR" < <(git config --system --get-all safe.directory); then
     git config --system --add safe.directory "$APP_DIR"
 fi
 echo "Build complete."

@@ -21,7 +21,7 @@ print(' '.join(i for i in c if i not in m))")
         echo "all entries captured after $pass pass(es)"
         exit 0
     }
-    echo "pass $pass: $(echo $missing | wc -w) entries missing"
+    echo "pass $pass: $(wc -w <<< "$missing") entries missing"
     timeout 900 node capture.mts 2>&1 | tail -n 100
 done
 echo "gave up: some entries are still missing" >&2
