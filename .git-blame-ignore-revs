@@ -3,3 +3,12 @@
 
 # Reformat the repository with Biome and shfmt
 755024c503c007a4c1be0995cc34325d8847a05f
+
+# Format with Sandcastle's Biome settings
+5987a37e905db80468b044454ff08ba43bde1e14
+
+# Sort imports with Biome
+03877ccb6577dd2b63f36c618503ae246567bc73
+
+# Format Markdown with Biome
+1287875a6e78f787a169f3165c06bfe74a4b6a32
