@@ -1,6 +1,6 @@
-import { describe, test, beforeEach, afterEach } from "node:test";
 import assert from "node:assert/strict";
 import { createRequire } from "node:module";
+import { afterEach, beforeEach, describe, test } from "node:test";
 
 const require = createRequire(import.meta.url);
 

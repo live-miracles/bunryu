@@ -1,59 +1,59 @@
 import "./utils/startupGate.ts";
 
+import compression from "compression";
 import crypto from "crypto";
 import express from "express";
-import compression from "compression";
 import os from "os";
 import path from "path";
-import { createDb } from "./db/index.ts";
-import { DatabaseSchemaError } from "./db/schema.ts";
-import type { Db } from "./types.ts";
-import { createOutputService } from "./services/outputs.ts";
-import { createSrtRelayService } from "./services/srtRelay.ts";
-import { createHealthService } from "./services/health.ts";
-import { createResourceUsage } from "./services/resourceUsage.ts";
-import { registerPipelineApi } from "./api/pipelines.ts";
-import { registerOutputApi } from "./api/outputs.ts";
+import {
+  checkIsAuthenticated,
+  initializePassword,
+  MissingInitialPasswordError,
+  proxyTrust,
+  registerAuthApi,
+  requireAuth,
+} from "./api/auth.ts";
 import { registerConfigApi, serverNameOf } from "./api/config.ts";
-import { registerMetricsApi } from "./api/metrics.ts";
-import { registerSettingsApi } from "./api/settings.ts";
-import { createPreviewService } from "./services/preview.ts";
-import { registerPreviewApi, registerHlsRoute } from "./api/preview.ts";
+import { jsonErrorHandler } from "./api/errors.ts";
 import { registerEventsApi } from "./api/events.ts";
+import { registerMetricsApi } from "./api/metrics.ts";
+import { registerOutputApi } from "./api/outputs.ts";
+import { registerPipelineApi } from "./api/pipelines.ts";
+import { registerHlsRoute, registerPreviewApi } from "./api/preview.ts";
+import {
+  rejectCrossSiteWrites,
+  securityHeaders,
+} from "./api/securityHeaders.ts";
+import { registerSettingsApi } from "./api/settings.ts";
 import {
   registerRejectedPublishesApi,
   registerSrsHooks,
   registerSrsLogsApi,
 } from "./api/srs.ts";
+import { readAppVersion, registerVersionApi } from "./api/version.ts";
+import { createDb } from "./db/index.ts";
+import { DatabaseSchemaError } from "./db/schema.ts";
+import { enforceDestinationPolicy } from "./services/destinationPolicy.ts";
+import { createHealthService } from "./services/health.ts";
 import { createInputState } from "./services/inputState.ts";
+import { createKeyVaultReporter } from "./services/keyVaultReporter.ts";
+import { createOutputService } from "./services/outputs.ts";
+import { createPreviewService } from "./services/preview.ts";
 import { createRejectedPublishes } from "./services/rejectedPublishes.ts";
-import {
-  registerAuthApi,
-  requireAuth,
-  initializePassword,
-  MissingInitialPasswordError,
-  checkIsAuthenticated,
-  proxyTrust,
-} from "./api/auth.ts";
-import { registerVersionApi, readAppVersion } from "./api/version.ts";
-import { readUdpBufferCeilings } from "./utils/procStats.ts";
+import { createRenditionReconciler } from "./services/renditions.ts";
+import { createResourceUsage } from "./services/resourceUsage.ts";
+import { createSrtRelayService } from "./services/srtRelay.ts";
+import type { Db } from "./types.ts";
 import { readAppConfig } from "./utils/appConfig.ts";
 import { EXIT_NEEDS_OPERATOR } from "./utils/configCheck.ts";
 import { createDiagnosticsLogger, runLogged } from "./utils/diagnostics.ts";
 import { checkFfmpeg } from "./utils/ffmpegCheck.ts";
-import { jsonErrorHandler } from "./api/errors.ts";
-import {
-  rejectCrossSiteWrites,
-  securityHeaders,
-} from "./api/securityHeaders.ts";
-import { createRenditionReconciler } from "./services/renditions.ts";
-import { enforceDestinationPolicy } from "./services/destinationPolicy.ts";
-import { readSrsConfigValues } from "./utils/srsConfig.ts";
-import { createKeyVaultReporter } from "./services/keyVaultReporter.ts";
 import {
   KEY_VAULT_SETTING,
   readStoredKeyVault,
 } from "./utils/keyVaultConfig.ts";
+import { readUdpBufferCeilings } from "./utils/procStats.ts";
+import { readSrsConfigValues } from "./utils/srsConfig.ts";
 
 const app = express();
 const PORT = readAppConfig().port;

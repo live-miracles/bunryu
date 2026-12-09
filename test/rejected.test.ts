@@ -1,5 +1,5 @@
-import { describe, test } from "node:test";
 import assert from "node:assert/strict";
+import { describe, test } from "node:test";
 
 import { rejectedVia, rejectedWhy } from "../public/ts/core/rejected.ts";
 import type { RejectedPublish } from "../public/ts/types.ts";

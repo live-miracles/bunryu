@@ -3,10 +3,11 @@
 // /api/health, /api/config, /api/metrics/system, /api/events and /api/rejected-publishes
 // according to the scenario named in $SCEN_FILE. Verdicts are recomputed with the real
 // server rules (src/utils/healthVerdicts.ts), so the dashboard draws what the server would send.
-import http from "node:http";
+
 import fs from "node:fs";
+import http from "node:http";
 import { buildHealthVerdicts } from "../../src/utils/healthVerdicts.ts";
-import { scenarios, type Ctx } from "./scenarios.mts";
+import { type Ctx, scenarios } from "./scenarios.mts";
 
 const UPSTREAM = 18080;
 const LISTEN = Number(process.env.PROXY_PORT ?? 18090);

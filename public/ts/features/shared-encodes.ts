@@ -1,20 +1,20 @@
 import { healthNowMs } from "../core/state.ts";
+import type { StatusIssue } from "../core/status.ts";
+import { lastErrorLine, statusColor } from "../core/status.ts";
 import {
   escapeHtml,
   formatAgo,
   formatLocalDateTime,
   formatUptime,
 } from "../core/utils.ts";
-import { lastErrorLine, statusColor } from "../core/status.ts";
-import type { StatusIssue } from "../core/status.ts";
-import { issueLinesHtml, splitDotGradient } from "./status-tooltip.ts";
+import type { OutputView, PipelineView } from "../types.ts";
 import {
   ICON_HISTORY,
   ICON_ITERATION_CW,
   ICON_RESTART,
   outputMetricsBadge,
 } from "./output-badges.ts";
-import type { OutputView, PipelineView } from "../types.ts";
+import { issueLinesHtml, splitDotGradient } from "./status-tooltip.ts";
 
 // Shared encodes (renditions): outputs of one pipeline that need the same encode
 // share one upstream FFmpeg, a server-managed output row. See

@@ -1,18 +1,18 @@
 import * as api from "../core/api.ts";
-import { state } from "../core/state.ts";
-import {
-  withBusy,
-  confirmDialog,
-  getUrlParam,
-  setUrlParam,
-} from "../core/utils.ts";
-import { isRenditionUrl } from "../core/renditions.ts";
-import { refreshAfterMutation } from "./dashboard.ts";
 import {
   MAX_NAME_LENGTH,
   MAX_PIPELINE_GROUPS,
 } from "../core/config-payload.ts";
+import { isRenditionUrl } from "../core/renditions.ts";
+import { state } from "../core/state.ts";
+import {
+  confirmDialog,
+  getUrlParam,
+  setUrlParam,
+  withBusy,
+} from "../core/utils.ts";
 import type { PipelineGroup } from "../types.ts";
+import { refreshAfterMutation } from "./dashboard.ts";
 
 // The sidebar's group controls: add, rename and delete. Reordering groups and moving
 // pipelines between them is drag-and-drop in render.ts.

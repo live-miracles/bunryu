@@ -1,17 +1,16 @@
-import { describe, test } from "node:test";
 import assert from "node:assert/strict";
-
+import { describe, test } from "node:test";
+import type { RestreamTarget } from "../public/ts/core/destination.ts";
 import {
   addOutputForm,
   destinationOf,
   editOutputForm,
-  outputLocked,
-  submitOutputForm,
   type FormOutput,
   type OutputFormInvalid,
   type OutputFormValues,
+  outputLocked,
+  submitOutputForm,
 } from "../public/ts/core/output-form.ts";
-import type { RestreamTarget } from "../public/ts/core/destination.ts";
 import type { SrtFormValues } from "../public/ts/core/srt.ts";
 
 const targets: RestreamTarget[] = [

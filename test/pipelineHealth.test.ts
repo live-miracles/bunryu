@@ -1,6 +1,17 @@
-import { describe, test } from "node:test";
 import assert from "node:assert/strict";
-
+import { describe, test } from "node:test";
+import type { ProbeResult } from "../src/services/mediaProbe.ts";
+import type {
+  KeyframeResult,
+  ProbeStatus,
+} from "../src/services/probeScheduler.ts";
+import type {
+  SrtRelayInputStatus,
+  SrtRelayLegStatus,
+  SrtRelayOutputStatus,
+  SrtRelayStreamStatus,
+} from "../src/services/srtRelay.ts";
+import type { Output } from "../src/types.ts";
 import {
   buildPipelineHealth,
   displayedMedia,
@@ -9,28 +20,16 @@ import {
   isSrtStream,
   localSrtTargetResource,
   localSrtTargets,
-  relayAdmission,
   type PipelineReadings,
+  relayAdmission,
 } from "../src/utils/pipelineHealth.ts";
-import type {
-  KeyframeResult,
-  ProbeStatus,
-} from "../src/services/probeScheduler.ts";
-import type { ProbeResult } from "../src/services/mediaProbe.ts";
-import type {
-  SrtRelayInputStatus,
-  SrtRelayLegStatus,
-  SrtRelayOutputStatus,
-  SrtRelayStreamStatus,
-} from "../src/services/srtRelay.ts";
-import type { SrtRecentStats } from "../src/utils/srtRecent.ts";
 import type {
   SrsClient,
   SrsStream,
   SrsStreamAudio,
   SrsStreamVideo,
 } from "../src/utils/srs.ts";
-import type { Output } from "../src/types.ts";
+import type { SrtRecentStats } from "../src/utils/srtRecent.ts";
 
 const SRT_PORT = 10080;
 

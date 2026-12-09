@@ -1,9 +1,9 @@
-import { describe, test, beforeEach } from "node:test";
 import assert from "node:assert/strict";
+import { beforeEach, describe, test } from "node:test";
 import express from "express";
-import { dispatch, type MockResult } from "../helpers/http.ts";
 import type { Db } from "../../src/types.ts";
 import { freshImport } from "../helpers/freshImport.ts";
+import { dispatch, type MockResult } from "../helpers/http.ts";
 
 // The auth module only uses the settings and session methods, so that is all the fake has.
 function makeDb(): Db {

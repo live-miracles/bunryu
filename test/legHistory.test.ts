@@ -1,11 +1,11 @@
-import { describe, test } from "node:test";
 import assert from "node:assert/strict";
+import { describe, test } from "node:test";
 
 import {
   createLegHistory,
-  LEG_HISTORY_WINDOW_MS as WINDOW,
-  LEG_HISTORY_PAGE_STEP_MS as STEP,
   type LegHistoryLoad,
+  LEG_HISTORY_PAGE_STEP_MS as STEP,
+  LEG_HISTORY_WINDOW_MS as WINDOW,
 } from "../public/ts/core/leg-history.ts";
 import type {
   LegHistoryData,

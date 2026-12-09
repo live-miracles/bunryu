@@ -1,10 +1,10 @@
 // Every route the server registers must appear in docs/4-reference/1-api.md,
 // and every route documented there must exist, so the reference cannot drift.
 
-import { test } from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
+import { test } from "node:test";
 
 const ROOT = path.join(import.meta.dirname, "..");
 

@@ -1,32 +1,82 @@
 import {
-  setInnerText,
-  setBadgeCount,
-  escapeHtml,
-  copyText,
-  formatBitrate,
-  formatBytes,
-  formatCpuPercent,
-  formatBitrateAxis,
-  getUrlParam,
-  fmtMs,
-  fmtMbpsValue,
-  formatAgo,
-  formatClockTime,
-  formatLocalDateTime,
-  setHtmlKeepScroll,
-  STATUS_COLOR_GOOD,
-  STATUS_COLOR_OFF,
-  formatUptime,
-} from "../core/utils.ts";
-import { healthNowMs, saveCollapsedGroups, state } from "../core/state.ts";
+  reprobeInput,
+  updateLayoutOrder,
+  updatePipeline,
+  updatePipelineGroups,
+} from "../core/api.ts";
+import { audioSpecLines, videoSpec } from "../core/media-spec.ts";
 import {
-  PUBLISH_MODES,
+  duplicateDestinations,
+  otherPipelinesOnKey,
+  outputAdvice,
+  restreamLoops,
+} from "../core/output-advice.ts";
+import { deriveOutputMedia } from "../core/output-media.ts";
+import {
+  countOutputs,
+  matchesOutputFilter,
+  noMatchingOutputsText,
+  outputSummaryHtml,
+} from "../core/outputs-filter.ts";
+import { countLabel, searchBoxHtml } from "../core/overview-filter.ts";
+import {
+  buildOverviewModel,
+  type OverviewTable,
+  type UsageRow,
+} from "../core/overview-model.ts";
+import { type PendingOutputs, whilePending } from "../core/pending-outputs.ts";
+import { pipelineBusyHint, srtPassphraseResetBlock } from "../core/pipeline.ts";
+import { pipelineSections } from "../core/pipeline-sections.ts";
+import {
+  groupProblems,
+  pipelineProblems,
+  tallyStatuses,
+  worstOfTally,
+} from "../core/problems.ts";
+import {
   liveDotMode,
   livePublishMode,
-  publishRows,
+  PUBLISH_MODES,
   type PublishMode,
+  publishRows,
 } from "../core/publish-modes.ts";
 import { rejectedVia, rejectedWhy } from "../core/rejected.ts";
+import {
+  legHealthColor,
+  legHealthLabel,
+  relayHealth,
+  relayIssueList,
+} from "../core/relay-status.ts";
+import { sharedEncodeLabel } from "../core/renditions.ts";
+import { healthNowMs, saveCollapsedGroups, state } from "../core/state.ts";
+import {
+  displayInputBitrateKbps,
+  errorTone,
+  type InputStatus,
+  type OutStatus,
+  type StatusIssue,
+  statusColor,
+} from "../core/status.ts";
+import {
+  copyText,
+  escapeHtml,
+  fmtMbpsValue,
+  fmtMs,
+  formatAgo,
+  formatBitrate,
+  formatBitrateAxis,
+  formatBytes,
+  formatClockTime,
+  formatCpuPercent,
+  formatLocalDateTime,
+  formatUptime,
+  getUrlParam,
+  STATUS_COLOR_GOOD,
+  STATUS_COLOR_OFF,
+  setBadgeCount,
+  setHtmlKeepScroll,
+  setInnerText,
+} from "../core/utils.ts";
 import type {
   AudioTrackInfo,
   LayoutOrderEntry,
@@ -36,26 +86,19 @@ import type {
   SrtBondingLeg,
 } from "../types.ts";
 import {
-  reprobeInput,
-  updateLayoutOrder,
-  updatePipeline,
-  updatePipelineGroups,
-} from "../core/api.ts";
-import { formatOutputName, renderOutputCard } from "./output-card.ts";
+  CHART_SCROLL_STEP_MS,
+  CHART_WINDOW_MS,
+  chartCard,
+  drawChart,
+} from "./dashboard-charts.ts";
+import { renderInputStats } from "./input-stats-view.ts";
 import {
-  duplicateDestinations,
-  otherPipelinesOnKey,
-  outputAdvice,
-  restreamLoops,
-} from "../core/output-advice.ts";
+  renderMetrics as renderMetricsView,
+  renderPreview,
+} from "./metrics-view.ts";
 import { ICON_HISTORY, ICON_PENCIL, ICON_TRASH } from "./output-badges.ts";
+import { formatOutputName, renderOutputCard } from "./output-card.ts";
 import { renderSharedEncodes, sharedEncodeUsage } from "./shared-encodes.ts";
-import { sharedEncodeLabel } from "../core/renditions.ts";
-import {
-  buildOverviewModel,
-  type OverviewTable,
-  type UsageRow,
-} from "../core/overview-model.ts";
 import {
   hasCurrentRelayError,
   inputAggregateStatsAreDropOnly,
@@ -64,54 +107,11 @@ import {
   renderBondingStats,
 } from "./srt-bonding-view.ts";
 import {
-  legHealthColor,
-  legHealthLabel,
-  relayHealth,
-  relayIssueList,
-} from "../core/relay-status.ts";
-import { audioSpecLines, videoSpec } from "../core/media-spec.ts";
-import { deriveOutputMedia } from "../core/output-media.ts";
-import {
-  displayInputBitrateKbps,
-  errorTone,
-  statusColor,
-  type InputStatus,
-  type OutStatus,
-  type StatusIssue,
-} from "../core/status.ts";
-import {
   issueLinesHtml,
   renderStatusTooltip,
   splitDotGradient,
 } from "./status-tooltip.ts";
-import {
-  countOutputs,
-  matchesOutputFilter,
-  noMatchingOutputsText,
-  outputSummaryHtml,
-} from "../core/outputs-filter.ts";
-import { pipelineBusyHint, srtPassphraseResetBlock } from "../core/pipeline.ts";
-import { pipelineSections } from "../core/pipeline-sections.ts";
-import { countLabel, searchBoxHtml } from "../core/overview-filter.ts";
-import { whilePending, type PendingOutputs } from "../core/pending-outputs.ts";
-import {
-  groupProblems,
-  pipelineProblems,
-  tallyStatuses,
-  worstOfTally,
-} from "../core/problems.ts";
-import {
-  CHART_SCROLL_STEP_MS,
-  CHART_WINDOW_MS,
-  chartCard,
-  drawChart,
-} from "./dashboard-charts.ts";
-import { renderInputStats } from "./input-stats-view.ts";
 import { renderStatusView } from "./status-view.ts";
-import {
-  renderMetrics as renderMetricsView,
-  renderPreview,
-} from "./metrics-view.ts";
 
 declare global {
   interface Window {

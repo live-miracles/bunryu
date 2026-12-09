@@ -1,22 +1,21 @@
-import {
-  after,
-  describe,
-  test,
-  beforeEach,
-  afterEach,
-  type TestContext,
-} from "node:test";
 import assert from "node:assert/strict";
-import { EventEmitter } from "node:events";
-import { PassThrough } from "node:stream";
 import childProcess, { type SpawnOptions } from "node:child_process";
+import { EventEmitter } from "node:events";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-
-import type { Db, Output } from "../src/types.ts";
-import type { OutputService } from "../src/services/outputs.ts";
+import { PassThrough } from "node:stream";
+import {
+  after,
+  afterEach,
+  beforeEach,
+  describe,
+  type TestContext,
+  test,
+} from "node:test";
 import type { InputState } from "../src/services/inputState.ts";
+import type { OutputService } from "../src/services/outputs.ts";
+import type { Db, Output } from "../src/types.ts";
 import type { DiagnosticsLogger } from "../src/utils/diagnostics.ts";
 import type { SrsClient, SrsStream } from "../src/utils/srs.ts";
 import { freshImport } from "./helpers/freshImport.ts";

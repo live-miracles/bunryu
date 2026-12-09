@@ -1,7 +1,7 @@
-import { describe, test } from "node:test";
 import assert from "node:assert/strict";
-import { createLegTracker } from "../src/services/legTracker.ts";
+import { describe, test } from "node:test";
 import type { LegObservation } from "../src/services/legTracker.ts";
+import { createLegTracker } from "../src/services/legTracker.ts";
 import type {
   SrtRelayInputStatus,
   SrtRelayLegState,

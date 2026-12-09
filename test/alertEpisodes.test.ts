@@ -1,5 +1,5 @@
-import { describe, test } from "node:test";
 import assert from "node:assert/strict";
+import { describe, test } from "node:test";
 import { createAlertEpisodes } from "../src/utils/alertEpisodes.ts";
 import type { DiagnosticsLogger } from "../src/utils/diagnostics.ts";
 import type { PipelineAlert } from "../src/utils/srtLinkAlerts.ts";

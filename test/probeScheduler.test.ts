@@ -1,13 +1,13 @@
-import { describe, test } from "node:test";
-import type { TestContext } from "node:test";
-import type { ChildProcess } from "node:child_process";
 import assert from "node:assert/strict";
+import type { ChildProcess } from "node:child_process";
 import fs from "node:fs";
+import { createRequire } from "node:module";
 import os from "node:os";
 import path from "node:path";
+import type { TestContext } from "node:test";
+import { describe, test } from "node:test";
 import type { KeyframeStats, ProbeResult } from "../src/services/mediaProbe.ts";
 import type { ProbeSchedulerDeps } from "../src/services/probeScheduler.ts";
-import { createRequire } from "node:module";
 
 const require = createRequire(import.meta.url);
 

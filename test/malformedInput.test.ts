@@ -5,12 +5,12 @@
 // so it can be turned into a regression test. No new dependency: the mutator is
 // a small deterministic PRNG, so `npm test` stays stable.
 
-import { after, before, describe, test } from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
+import { createRequire } from "node:module";
 import os from "node:os";
 import path from "node:path";
-import { createRequire } from "node:module";
+import { after, before, describe, test } from "node:test";
 
 const require = createRequire(import.meta.url);
 

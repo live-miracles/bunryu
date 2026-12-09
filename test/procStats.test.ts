@@ -1,21 +1,21 @@
-import { describe, test } from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
+import { describe, test } from "node:test";
 
 import {
-  readProcRssBytes,
-  readHostMemory,
-  readDiskUsage,
-  readUdpBufferCeilings,
+  createProcCpuTracker,
+  findPidsByExecutable,
+  formatMb,
+  parseNetDev,
   readCpuPressure,
+  readDiskUsage,
+  readHostMemory,
+  readNetCounters,
+  readProcRssBytes,
+  readUdpBufferCeilings,
   readUdpStats,
   topProcessesByRss,
-  findPidsByExecutable,
-  createProcCpuTracker,
-  formatMb,
   watchedFilesystems,
-  parseNetDev,
-  readNetCounters,
 } from "../src/utils/procStats.ts";
 
 // Builds a minimal /proc/<pid>/stat line. `comm` may contain spaces/parens to

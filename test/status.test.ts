@@ -1,8 +1,10 @@
 // What the dashboard does with a status: it takes the server's verdict (see
 // healthVerdicts.test.ts for how that is worked out) and adds the hints.
 
-import { describe, test } from "node:test";
 import assert from "node:assert/strict";
+import { describe, test } from "node:test";
+import { alertHint } from "../public/ts/core/hints.ts";
+import { parsePipelines } from "../public/ts/core/pipeline.ts";
 import {
   errorTone,
   lastErrorLine,
@@ -10,8 +12,6 @@ import {
   toOutputStatusVerdict,
   toStatusVerdict,
 } from "../public/ts/core/status.ts";
-import { alertHint } from "../public/ts/core/hints.ts";
-import { parsePipelines } from "../public/ts/core/pipeline.ts";
 import type { ConfigData, OutputView } from "../public/ts/types.ts";
 
 // lastErrorLine reads only lastError, so the rest of an OutputView is left out.

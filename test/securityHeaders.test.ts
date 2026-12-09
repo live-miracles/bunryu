@@ -1,14 +1,13 @@
-import { describe, test, before, after } from "node:test";
 import assert from "node:assert/strict";
+import fs from "node:fs";
 import type { Server } from "node:http";
 import type { AddressInfo } from "node:net";
-import express from "express";
-
-import fs from "node:fs";
 import path from "node:path";
+import { after, before, describe, test } from "node:test";
+import express from "express";
 import {
-  securityHeaders,
   rejectCrossSiteWrites,
+  securityHeaders,
 } from "../src/api/securityHeaders.ts";
 
 let server: Server;

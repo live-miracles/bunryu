@@ -1,5 +1,5 @@
-import { describe, test } from "node:test";
 import assert from "node:assert/strict";
+import { describe, test } from "node:test";
 
 import {
   buildStatusCards,
@@ -8,7 +8,6 @@ import {
   rejectedPublishersCount,
   statusTotals,
 } from "../public/ts/core/status-grid.ts";
-import { withVerdicts } from "./helpers/verdicts.ts";
 import type {
   AudioTrackInfo,
   InputHealth,
@@ -17,6 +16,7 @@ import type {
   RejectedPublish,
 } from "../public/ts/types.ts";
 import type { ActivityEvent } from "../src/utils/activityFeed.ts";
+import { withVerdicts } from "./helpers/verdicts.ts";
 
 const liveInput = (overrides: Partial<InputHealth> = {}): InputHealth => ({
   connected: true,

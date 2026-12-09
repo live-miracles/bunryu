@@ -1,4 +1,4 @@
-import { MAX_AUDIO_TRACKS, isCleanUrlText } from "./inputLimits.ts";
+import { isCleanUrlText, MAX_AUDIO_TRACKS } from "./inputLimits.ts";
 
 interface VideoEncodingPreset {
   args: string[];

@@ -1,9 +1,9 @@
 import {
   ALERT_VOLUME_DEFAULT,
-  clampAlertVolume,
-  newAttention,
   type AttentionSnapshot,
   type AttentionState,
+  clampAlertVolume,
+  newAttention,
 } from "../core/alert-sound.ts";
 
 // The navbar's alert sound control and the beeps it plays. Works like a video

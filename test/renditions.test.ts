@@ -1,10 +1,10 @@
-import { after, describe, test } from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
+import { createRequire } from "node:module";
 import os from "node:os";
 import path from "node:path";
+import { after, describe, test } from "node:test";
 import type { Recipe } from "../src/utils/renditions.ts";
-import { createRequire } from "node:module";
 
 const require = createRequire(import.meta.url);
 

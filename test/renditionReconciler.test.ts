@@ -1,13 +1,13 @@
-import { describe, test, type TestContext } from "node:test";
 import assert from "node:assert/strict";
+import { describe, type TestContext, test } from "node:test";
 
 import { createDb } from "../src/db/index.ts";
 import { createRenditionReconciler } from "../src/services/renditions.ts";
-import type { DiagnosticsLogger } from "../src/utils/diagnostics.ts";
 import type { Db, Output } from "../src/types.ts";
+import type { DiagnosticsLogger } from "../src/utils/diagnostics.ts";
 import {
-  isRenditionOutput,
   encodeRecipe,
+  isRenditionOutput,
   recipeOfRendition,
   renditionUrl,
 } from "../src/utils/renditions.ts";

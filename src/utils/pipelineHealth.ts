@@ -1,20 +1,20 @@
+import type { InputHealth, PipelineHealth } from "../services/health.ts";
+import type { InputProtocol } from "../services/inputState.ts";
+import type { LegObservation } from "../services/legTracker.ts";
+import type { ProbeResult } from "../services/mediaProbe.ts";
+import type {
+  KeyframeResult,
+  ProbeStatus,
+} from "../services/probeScheduler.ts";
+import type { SrtRelayStreamStatus } from "../services/srtRelay.ts";
+import type { Output } from "../types.ts";
 import {
   extractStreamResource,
   type SrsClient,
   type SrsStream,
   type SrsStreamVideo,
 } from "./srs.ts";
-import type { InputHealth, PipelineHealth } from "../services/health.ts";
-import type { InputProtocol } from "../services/inputState.ts";
-import type { LegObservation } from "../services/legTracker.ts";
-import type {
-  ProbeStatus,
-  KeyframeResult,
-} from "../services/probeScheduler.ts";
-import type { SrtRelayStreamStatus } from "../services/srtRelay.ts";
-import type { Output } from "../types.ts";
 import type { SrtRecentStats } from "./srtRecent.ts";
-import type { ProbeResult } from "../services/mediaProbe.ts";
 
 // One pipeline's input and relay blocks of the health snapshot, put together from what the
 // poll read: which SRS stream and publisher it has, what the probes and the relay report,

@@ -1,6 +1,6 @@
-import { describe, test } from "node:test";
 import assert from "node:assert/strict";
-
+import { describe, test } from "node:test";
+import { buildOverviewModel } from "../public/ts/core/overview-model.ts";
 import {
   affectedOutputCount,
   groupProblems,
@@ -12,9 +12,8 @@ import {
   worstOfTally,
   worstStatus,
 } from "../public/ts/core/problems.ts";
-import { buildStatusCards } from "../public/ts/core/status-grid.ts";
-import { buildOverviewModel } from "../public/ts/core/overview-model.ts";
 import type { InputStatus, OutStatus } from "../public/ts/core/status.ts";
+import { buildStatusCards } from "../public/ts/core/status-grid.ts";
 import type {
   AudioTrackInfo,
   InputHealth,

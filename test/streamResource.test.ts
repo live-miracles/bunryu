@@ -1,5 +1,5 @@
-import { test } from "node:test";
 import assert from "node:assert/strict";
+import { test } from "node:test";
 import { extractStreamResource } from "../src/utils/srs.ts";
 
 test("extractStreamResource reads the r= resource of an SRT stream id", () => {

@@ -1,8 +1,8 @@
-import { describe, test } from "node:test";
 import assert from "node:assert/strict";
+import { describe, test } from "node:test";
 import {
-  matchesName,
   countLabel,
+  matchesName,
   searchBoxHtml,
 } from "../public/ts/core/overview-filter.ts";
 

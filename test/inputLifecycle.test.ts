@@ -1,8 +1,8 @@
-import { describe, test } from "node:test";
-import type { TestContext } from "node:test";
 import assert from "node:assert/strict";
-import { createInputLifecycle } from "../src/services/inputLifecycle.ts";
+import type { TestContext } from "node:test";
+import { describe, test } from "node:test";
 import type { InputAlertSources } from "../src/services/inputLifecycle.ts";
+import { createInputLifecycle } from "../src/services/inputLifecycle.ts";
 import { createInputState } from "../src/services/inputState.ts";
 import type { ProbeResult } from "../src/services/mediaProbe.ts";
 import type { ProbeScheduler } from "../src/services/probeScheduler.ts";

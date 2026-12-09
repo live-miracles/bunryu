@@ -1,14 +1,14 @@
 import * as api from "../core/api.ts";
-import { state } from "../core/state.ts";
-import { copyText, showNotice, withBusy } from "../core/utils.ts";
 import {
+  type ConfigPasteResult,
   configPasteMessage,
   configToCopy,
   parseConfigPayload,
   planConfigPaste,
   planHasWork,
-  type ConfigPasteResult,
 } from "../core/config-payload.ts";
+import { state } from "../core/state.ts";
+import { copyText, showNotice, withBusy } from "../core/utils.ts";
 import { refreshAfterMutation } from "./dashboard.ts";
 
 // Settings' Copy / Paste configuration: every group, pipeline and output on this instance

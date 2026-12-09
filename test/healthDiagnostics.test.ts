@@ -1,7 +1,7 @@
-import { describe, test } from "node:test";
 import assert from "node:assert/strict";
-import { pipelineDiagnosticsOf } from "../src/services/healthDiagnostics.ts";
+import { describe, test } from "node:test";
 import type { PipelineHealth } from "../src/services/health.ts";
+import { pipelineDiagnosticsOf } from "../src/services/healthDiagnostics.ts";
 
 // What these tests read from a pipeline's diagnostics (the function returns unknown).
 interface PipelineDiagnostics {

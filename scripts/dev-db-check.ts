@@ -2,11 +2,12 @@
 // is refused by the app (exit 78), which in development only means a stack trace and a
 // manual `mv`; this offers to move it aside so the app creates a fresh one. Production
 // is untouched: the installer owns that decision there (scripts/server-install.sh).
-import Database from "better-sqlite3";
+
 import fs from "node:fs";
 import readline from "node:readline/promises";
-import { readAppConfig } from "../src/utils/appConfig.ts";
+import Database from "better-sqlite3";
 import { checkSchemaVersion, DatabaseSchemaError } from "../src/db/schema.ts";
+import { readAppConfig } from "../src/utils/appConfig.ts";
 
 const dbPath = readAppConfig().databasePath;
 if (!fs.existsSync(dbPath)) process.exit(0);

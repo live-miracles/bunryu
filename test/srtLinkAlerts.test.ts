@@ -1,15 +1,15 @@
-import { describe, test } from "node:test";
 import assert from "node:assert/strict";
+import { describe, test } from "node:test";
 import {
   anyCounterReset,
   counterDelta,
+  type LegHealth,
   legQualityHealth,
   linkGrowth,
-  percentOfReceived,
-  srtIntervalAlerts,
-  type LegHealth,
   type PipelineAlert,
+  percentOfReceived,
   type RelayInputSample,
+  srtIntervalAlerts,
 } from "../src/utils/srtLinkAlerts.ts";
 
 type LegWindow = Parameters<typeof legQualityHealth>[0];

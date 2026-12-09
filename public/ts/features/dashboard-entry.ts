@@ -1,30 +1,28 @@
-import { getUrlParam, setUrlParam } from "../core/utils.ts";
 import { state } from "../core/state.ts";
+import { getUrlParam, setUrlParam } from "../core/utils.ts";
+import { copyConfig, pasteConfig } from "./config-copy.ts";
 import { refreshDashboard } from "./dashboard.ts";
-import { initSoundAlerts } from "./sound-alerts.ts";
-import { initTheme } from "./theme.ts";
-import { setOutputsListFilter } from "./render.ts";
 import {
-  openSettings,
-  submitGeneralSettingsForm,
-  submitKeyVaultForm,
-  submitPasswordForm,
+  copyOutput,
+  copyOutputs,
   logoutUser,
-  regenerateStreamKeysBtn,
-  resetSrtPassphraseBtn,
-  openAddPipeline,
-  submitPipelineForm,
-  showSrsLogs,
-  openAddOutput,
-  submitOutputForm,
   onOutServerChange,
   onSinkKeyPaste,
-  copyOutput,
+  openAddOutput,
+  openAddPipeline,
+  openSettings,
   pasteOutputIntoForm,
-  copyOutputs,
   pasteOutputs,
+  regenerateStreamKeysBtn,
+  resetSrtPassphraseBtn,
+  showSrsLogs,
   startAllOutputs,
   stopAllOutputs,
+  submitGeneralSettingsForm,
+  submitKeyVaultForm,
+  submitOutputForm,
+  submitPasswordForm,
+  submitPipelineForm,
   syncSrtHostVisibility,
 } from "./editor.ts";
 import {
@@ -33,7 +31,9 @@ import {
   removePipelineGroup,
   submitPipelineGroupForm,
 } from "./pipeline-groups.ts";
-import { copyConfig, pasteConfig } from "./config-copy.ts";
+import { setOutputsListFilter } from "./render.ts";
+import { initSoundAlerts } from "./sound-alerts.ts";
+import { initTheme } from "./theme.ts";
 
 declare global {
   interface Window {

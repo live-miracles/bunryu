@@ -1,5 +1,16 @@
 import * as api from "../core/api.ts";
+import { summarizeEventMessage } from "../core/events.ts";
 import { healthNowMs, state } from "../core/state.ts";
+import type { OutStatus, StatusIssue } from "../core/status.ts";
+import {
+  buildStatusCards,
+  groupStatusCards,
+  problemEvents,
+  rejectedPublishersCount,
+  type StatusCard,
+  type StatusDot,
+  statusTotals,
+} from "../core/status-grid.ts";
 import {
   escapeHtml,
   formatBitrate,
@@ -7,20 +18,9 @@ import {
   formatLocalTime,
   getUrlParam,
 } from "../core/utils.ts";
-import { summarizeEventMessage } from "../core/events.ts";
-import {
-  buildStatusCards,
-  groupStatusCards,
-  problemEvents,
-  rejectedPublishersCount,
-  statusTotals,
-  type StatusCard,
-  type StatusDot,
-} from "../core/status-grid.ts";
 import type { ActivityEvent } from "../types.ts";
-import type { OutStatus, StatusIssue } from "../core/status.ts";
-import { issueLinesHtml } from "./status-tooltip.ts";
 import { CHART_WINDOW_MS, drawChart } from "./dashboard-charts.ts";
+import { issueLinesHtml } from "./status-tooltip.ts";
 
 // The Status view: every pipeline as a card with a dot per output, the host graphs and the
 // recent problems, on one page. It is drawn on every dashboard poll from the same state as

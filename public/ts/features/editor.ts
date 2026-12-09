@@ -1,58 +1,59 @@
-import * as api from "../core/api.ts";
-import { state } from "../core/state.ts";
-import { eventsForDisplay, summarizeEventMessage } from "../core/events.ts";
-import {
-  setUrlParam,
-  getUrlParam,
-  maskStreamKey,
-  withBusy,
-  copyText,
-  showNotice,
-  escapeHtml,
-  confirmDialog,
-  flashSaveSuccess,
-  formatLocalDateTime,
-  formatBytes,
-} from "../core/utils.ts";
-import { pipelineSections } from "../core/pipeline-sections.ts";
-import { pipelineBusyHint } from "../core/pipeline.ts";
-import { refreshAfterMutation } from "./dashboard.ts";
-import { refreshKeyVaultStatus } from "./key-vault-status.ts";
-import { renderSrtPassphraseReset } from "./render.ts";
-import { noteSharedEncodeRestart } from "./shared-encodes.ts";
-import { ICON_COPY } from "./output-badges.ts";
-import type {
-  ActivityEvent,
-  StreamKey,
-  AudioTrackInfo,
-  ServerLogTail,
-} from "../types.ts";
-import { parseSrtUrl, type SrtFormValues } from "../core/srt.ts";
-import {
-  addOutputForm,
-  destinationOf,
-  editOutputForm,
-  submitOutputForm as buildOutputSubmission,
-  type OutputFormInit,
-  type OutputFormValues,
-} from "../core/output-form.ts";
 import { ansiLineToHtml } from "../core/ansi.ts";
+import * as api from "../core/api.ts";
 import {
-  parseOutputsPayload,
-  outputsToCopy,
-  parseSingleOutputPayload,
-  pasteResultMessage,
-  splitNewOutputs,
-} from "../core/output-payload.ts";
-import {
-  SERVERS,
-  type ServerId,
-  serverById,
   detectServer,
   isDestinationUrl,
   isRestreamServer,
   restreamChoices,
+  SERVERS,
+  type ServerId,
+  serverById,
 } from "../core/destination.ts";
+import { eventsForDisplay, summarizeEventMessage } from "../core/events.ts";
+import {
+  addOutputForm,
+  submitOutputForm as buildOutputSubmission,
+  destinationOf,
+  editOutputForm,
+  type OutputFormInit,
+  type OutputFormValues,
+} from "../core/output-form.ts";
+import {
+  outputsToCopy,
+  parseOutputsPayload,
+  parseSingleOutputPayload,
+  pasteResultMessage,
+  splitNewOutputs,
+} from "../core/output-payload.ts";
+import { pipelineBusyHint } from "../core/pipeline.ts";
+import { pipelineSections } from "../core/pipeline-sections.ts";
+import { parseSrtUrl, type SrtFormValues } from "../core/srt.ts";
+import { state } from "../core/state.ts";
+import {
+  confirmDialog,
+  copyText,
+  escapeHtml,
+  flashSaveSuccess,
+  formatBytes,
+  formatLocalDateTime,
+  getUrlParam,
+  maskStreamKey,
+  setUrlParam,
+  showNotice,
+  withBusy,
+} from "../core/utils.ts";
+import type {
+  ActivityEvent,
+  AudioTrackInfo,
+  ServerLogTail,
+  StreamKey,
+} from "../types.ts";
+import { refreshAfterMutation } from "./dashboard.ts";
+import { refreshKeyVaultStatus } from "./key-vault-status.ts";
+import { ICON_COPY } from "./output-badges.ts";
+import { renderSrtPassphraseReset } from "./render.ts";
+import { noteSharedEncodeRestart } from "./shared-encodes.ts";
+
 export { showSrtBondingDetails } from "./srt-bonding-details.ts";
 
 // Upper bound on selectable audio tracks. Outputs are often configured before

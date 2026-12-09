@@ -1,5 +1,5 @@
-import { describe, test } from "node:test";
 import assert from "node:assert/strict";
+import { describe, test } from "node:test";
 
 import {
   buildOverviewModel,
@@ -7,13 +7,13 @@ import {
   type OverviewModelInput,
   type OverviewTable,
 } from "../public/ts/core/overview-model.ts";
-import { withVerdicts } from "./helpers/verdicts.ts";
 import type {
   AudioTrackInfo,
   InputHealth,
   OutputView,
   PipelineView,
 } from "../public/ts/types.ts";
+import { withVerdicts } from "./helpers/verdicts.ts";
 
 const NOW = 1_000_000;
 

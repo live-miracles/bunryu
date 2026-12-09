@@ -1,5 +1,5 @@
-import { test } from "node:test";
 import assert from "node:assert/strict";
+import { test } from "node:test";
 import { formatDuration } from "../src/utils/duration.ts";
 
 test("formatDuration shows seconds, then minutes, then hours", () => {

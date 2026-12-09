@@ -1,27 +1,27 @@
-import type { SrtRelayInputStatus, SrtRelayLegState } from "./srtRelay.ts";
 import type { PipelineLogEvent } from "../types.ts";
 import type { DiagnosticsLogger } from "../utils/diagnostics.ts";
-import { writePipelineLog } from "../utils/pipelineLog.ts";
-import { createPipelineMaps } from "../utils/pipelineMaps.ts";
 import {
   allowLegLogLine,
   createLegLogState,
   describeLegChange,
+  type LegHealthLogged,
+  type LegLogState,
   legHealthMessage,
   noteLegHealth,
   suppressedLegHealthLinesMessage,
   suppressedLegLinesMessage,
   takeSuppressedLegLines,
-  type LegHealthLogged,
-  type LegLogState,
 } from "../utils/legLog.ts";
+import { writePipelineLog } from "../utils/pipelineLog.ts";
+import { createPipelineMaps } from "../utils/pipelineMaps.ts";
 import {
+  type LegHealth,
   legQualityHealth,
   linkGrowth,
-  percentOfReceived,
-  type LegHealth,
   type PipelineAlert,
+  percentOfReceived,
 } from "../utils/srtLinkAlerts.ts";
+import type { SrtRelayInputStatus, SrtRelayLegState } from "./srtRelay.ts";
 
 // What the health poll keeps about each pipeline's SRT input links between polls:
 // the legs a bonded group has had (the relay drops a failed leg instead of reporting

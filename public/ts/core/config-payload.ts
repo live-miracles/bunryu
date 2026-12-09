@@ -1,8 +1,8 @@
 import {
+  type OutputPayloadFields,
   outputsToCopy,
   parseOutputItems,
   splitNewOutputs,
-  type OutputPayloadFields,
 } from "./output-payload.ts";
 
 // What the sidebar's Copy / Paste configuration buttons put on the clipboard and read back: the

@@ -1,24 +1,24 @@
-import {
-  after,
-  describe,
-  test,
-  beforeEach,
-  afterEach,
-  type TestContext,
-} from "node:test";
 import assert from "node:assert/strict";
-import express from "express";
 import childProcess from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
+import {
+  after,
+  afterEach,
+  beforeEach,
+  describe,
+  type TestContext,
+  test,
+} from "node:test";
+import express from "express";
 
 import {
-  isProbeUsable,
   type HealthService,
   type HealthSnapshot,
+  isProbeUsable,
 } from "../src/services/health.ts";
-import type { Db, Output, Pipeline } from "../src/types.ts";
+import type { InputProtocol, InputState } from "../src/services/inputState.ts";
 import type { OutputService } from "../src/services/outputs.ts";
 import type {
   SrtRelayInputStatus,
@@ -27,12 +27,12 @@ import type {
   SrtRelayService,
   SrtRelayStreamStatus,
 } from "../src/services/srtRelay.ts";
-import type { InputProtocol, InputState } from "../src/services/inputState.ts";
+import type { Db, Output, Pipeline } from "../src/types.ts";
 import type { DiagnosticsLogger } from "../src/utils/diagnostics.ts";
-import type { SrsApi } from "../src/utils/srs.ts";
 import type { HealthVerdicts } from "../src/utils/healthVerdicts.ts";
-import { dispatch } from "./helpers/http.ts";
+import type { SrsApi } from "../src/utils/srs.ts";
 import { freshImport } from "./helpers/freshImport.ts";
+import { dispatch } from "./helpers/http.ts";
 
 describe("health media probe validation", () => {
   test("accepts video with codec and dimensions", () => {

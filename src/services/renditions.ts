@@ -1,18 +1,18 @@
 import type { Db, Output } from "../types.ts";
-import type { OutputService } from "./outputs.ts";
-import { wantRunning, wantStopped } from "./outputDesiredState.ts";
-import type { DiagnosticsLogger } from "../utils/diagnostics.ts";
 import { cyan, red, yellow } from "../utils/ansiColor.ts";
+import type { DiagnosticsLogger } from "../utils/diagnostics.ts";
 import { createLogThrottle } from "../utils/logThrottle.ts";
 import {
   encodeRecipe,
   isRenditionOutput,
+  type Recipe,
   renditionName,
   renditionUrl,
   sharedRecipe,
   splitOutputs,
-  type Recipe,
 } from "../utils/renditions.ts";
+import { wantRunning, wantStopped } from "./outputDesiredState.ts";
+import type { OutputService } from "./outputs.ts";
 
 // Keeps one rendition output row per distinct shared recipe (see
 // utils/renditions.ts) in every pipeline, and turns each on and off with the

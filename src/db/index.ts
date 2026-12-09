@@ -1,19 +1,19 @@
 import BetterSqlite3 from "better-sqlite3";
 import crypto from "crypto";
-import { setupDatabaseSchema } from "./schema.ts";
-import { DEFAULT_STREAM_KEY_COUNT, readAppConfig } from "../utils/appConfig.ts";
 import type {
+  CreatePipelineOptions,
+  Db,
+  Output,
+  OutputErrorKind,
+  OutputErrorRecord,
   Pipeline,
   PipelineGroup,
-  CreatePipelineOptions,
-  Output,
   PipelineLog,
   PipelineLogEvent,
   StreamKey,
-  OutputErrorRecord,
-  OutputErrorKind,
-  Db,
 } from "../types.ts";
+import { DEFAULT_STREAM_KEY_COUNT, readAppConfig } from "../utils/appConfig.ts";
+import { setupDatabaseSchema } from "./schema.ts";
 
 const PIPELINE_SELECT = `
     SELECT p.id, p.name, p.stream_key_id, p.group_id, COALESCE(sk.key, '') as stream_key

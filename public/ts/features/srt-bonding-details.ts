@@ -1,10 +1,10 @@
 import * as api from "../core/api.ts";
-import { state } from "../core/state.ts";
-import { escapeHtml, fmtMs, fmtMbpsValue, NO_VALUE } from "../core/utils.ts";
 import {
   createLegHistory,
   type LegHistoryRequest,
 } from "../core/leg-history.ts";
+import { state } from "../core/state.ts";
+import { escapeHtml, fmtMbpsValue, fmtMs, NO_VALUE } from "../core/utils.ts";
 import type { LegHistoryData, LegHistorySample } from "../types.ts";
 
 const legHistory = createLegHistory({

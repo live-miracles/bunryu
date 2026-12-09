@@ -1,12 +1,11 @@
-import { describe, test } from "node:test";
 import assert from "node:assert/strict";
-
+import { describe, test } from "node:test";
+import type { PublisherSource } from "../src/utils/publisherLog.ts";
 import {
-  RELAY_PEER_WAIT_MS,
   describePublisherSource,
   nextPublisherLog,
+  RELAY_PEER_WAIT_MS,
 } from "../src/utils/publisherLog.ts";
-import type { PublisherSource } from "../src/utils/publisherLog.ts";
 
 const idle = { active: false, bonded: false, peer: null };
 const plain = {

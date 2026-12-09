@@ -4,10 +4,10 @@
 // dropped, moved, or stops working after an ffmpeg upgrade. RTMPS needs no
 // certificate: the TLS handshake simply never completes.
 
-import { after, describe, test } from "node:test";
 import assert from "node:assert/strict";
 import { spawn, spawnSync } from "node:child_process";
 import net from "node:net";
+import { after, describe, test } from "node:test";
 
 import { buildFfmpegArgs, OUTPUT_IO_TIMEOUT_US } from "../src/utils/ffmpeg.ts";
 

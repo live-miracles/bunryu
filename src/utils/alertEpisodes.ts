@@ -1,5 +1,5 @@
-import type { PipelineAlert } from "./srtLinkAlerts.ts";
 import type { DiagnosticsLogger } from "./diagnostics.ts";
+import type { PipelineAlert } from "./srtLinkAlerts.ts";
 
 // An alert absent for this many polls in a row (~30 s) ends its episode, so a condition that
 // flickers poll to poll is one episode, not dozens.

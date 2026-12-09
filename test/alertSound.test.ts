@@ -1,12 +1,12 @@
-import { describe, test } from "node:test";
 import assert from "node:assert/strict";
+import { describe, test } from "node:test";
 
 import {
+  type AttentionSnapshot,
+  type AttentionState,
   CRASH_EPISODE_MS,
   clampAlertVolume,
   newAttention,
-  type AttentionSnapshot,
-  type AttentionState,
 } from "../public/ts/core/alert-sound.ts";
 import type { PipelineView } from "../public/ts/types.ts";
 

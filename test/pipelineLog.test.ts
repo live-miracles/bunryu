@@ -1,5 +1,5 @@
-import { test } from "node:test";
 import assert from "node:assert/strict";
+import { test } from "node:test";
 import { writePipelineLog } from "../src/utils/pipelineLog.ts";
 
 test("a failed pipeline log write is logged with its line, the repeats counted, never thrown", (t) => {

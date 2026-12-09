@@ -1,20 +1,20 @@
-import { describe, test, afterEach } from "node:test";
 import assert from "node:assert/strict";
 import http from "node:http";
 import type { AddressInfo } from "node:net";
+import { afterEach, describe, test } from "node:test";
+import type { HealthSnapshot } from "../src/services/health.ts";
 import {
   createKeyVaultReporter,
   type KeyVaultReporterDeps,
   type KeyVaultReporterOptions,
 } from "../src/services/keyVaultReporter.ts";
-import type { HealthSnapshot } from "../src/services/health.ts";
+import type { DiagnosticsLogger } from "../src/utils/diagnostics.ts";
+import type { KeyVaultConfig } from "../src/utils/keyVaultConfig.ts";
 import {
   hashDestination,
   type KeyVaultPayload,
 } from "../src/utils/keyVaultPayload.ts";
-import type { KeyVaultConfig } from "../src/utils/keyVaultConfig.ts";
 import type { KeyVaultStatus } from "../src/utils/keyVaultStatus.ts";
-import type { DiagnosticsLogger } from "../src/utils/diagnostics.ts";
 
 const CONFIG = {
   url: "https://kv.example.invalid/functions/v1/ingest?project=fake",

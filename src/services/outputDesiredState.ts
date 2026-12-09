@@ -1,6 +1,6 @@
 import type { Db, Output } from "../types.ts";
-import type { OutputService } from "./outputs.ts";
 import { splitOutputs } from "../utils/renditions.ts";
+import type { OutputService } from "./outputs.ts";
 
 // A person, the destination policy or the shared-encode reconciler changes what an output
 // should be doing: the Desired state is written first, then the process is told. The order

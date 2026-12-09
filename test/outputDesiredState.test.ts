@@ -1,12 +1,11 @@
-import { describe, test } from "node:test";
 import assert from "node:assert/strict";
-
-import type { OutputService } from "../src/services/outputs.ts";
-import type { Db } from "../src/types.ts";
+import { describe, test } from "node:test";
 import {
   wantRunning,
   wantStopped,
 } from "../src/services/outputDesiredState.ts";
+import type { OutputService } from "../src/services/outputs.ts";
+import type { Db } from "../src/types.ts";
 
 // One log for both the database and the process, so a test reads the order they were called in.
 // The fakes implement only the methods each function under test calls. The database fake

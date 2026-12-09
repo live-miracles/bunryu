@@ -2,14 +2,14 @@
 // saved input and output, from the saved rows and the last poll. The rules behind them are
 // tested in outputStatus.test.ts and inputStatus.test.ts; this is how they are applied.
 
-import { describe, test } from "node:test";
 import assert from "node:assert/strict";
+import { describe, test } from "node:test";
+import type { Output, Pipeline } from "../src/types.ts";
 import {
   buildHealthVerdicts,
-  UNKNOWN_VERDICT,
   type PipelineStatusHealth,
+  UNKNOWN_VERDICT,
 } from "../src/utils/healthVerdicts.ts";
-import type { Output, Pipeline } from "../src/types.ts";
 import type { InputStatusEntry } from "../src/utils/inputStatus.ts";
 import type { OutputHealthEntry } from "../src/utils/outputStatus.ts";
 import type { PipelineAlert } from "../src/utils/srtLinkAlerts.ts";

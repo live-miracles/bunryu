@@ -1,13 +1,13 @@
-import { after, describe, test } from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
+import { after, describe, test } from "node:test";
 
 import {
   createDiagnosticsLogger,
-  runLogged,
   type DiagnosticsLogger,
+  runLogged,
 } from "../src/utils/diagnostics.ts";
 
 function sleep(ms: number) {

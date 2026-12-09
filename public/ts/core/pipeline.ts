@@ -2,8 +2,8 @@ import type {
   ConfigData,
   HealthData,
   InputHealth,
-  PipelineView,
   OutputView,
+  PipelineView,
   SrtBondingStatus,
   StatusVerdict,
 } from "../types.ts";

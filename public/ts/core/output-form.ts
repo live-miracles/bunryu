@@ -1,15 +1,15 @@
 import {
   buildDestinationUrl,
-  detectServer,
-  sanitizedDestinationFor,
   type DestinationChoice,
+  detectServer,
   type RestreamTarget,
   type ServerId,
+  sanitizedDestinationFor,
 } from "./destination.ts";
 import {
-  srtUrlFromForm,
   type SrtFormField,
   type SrtFormValues,
+  srtUrlFromForm,
 } from "./srt.ts";
 
 // The output form's rules without the DOM: what it shows when it opens (an empty form

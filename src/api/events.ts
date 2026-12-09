@@ -1,6 +1,6 @@
 import type { Express } from "express";
-import type { Db } from "../types.ts";
 import type { SrsEvent } from "../services/health.ts";
+import type { Db } from "../types.ts";
 import { buildActivityFeed, parseEventsLimit } from "../utils/activityFeed.ts";
 
 // The Events table on the Logs page: pipeline log lines, output History and Server

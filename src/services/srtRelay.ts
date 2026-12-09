@@ -1,5 +1,5 @@
-import { readRelayConfig } from "../utils/relayConfig.ts";
 import type { DiagnosticsLogger } from "../utils/diagnostics.ts";
+import { readRelayConfig } from "../utils/relayConfig.ts";
 import { extractStreamResource } from "../utils/srs.ts";
 
 const SRT_RELAY_POLL_MS = 5000;

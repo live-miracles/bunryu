@@ -1,17 +1,17 @@
-import { describe, test } from "node:test";
 import assert from "node:assert/strict";
+import { describe, test } from "node:test";
 import {
-  videoSpec,
   audioSpecLines,
   keyframeSpec,
+  videoSpec,
 } from "../public/ts/core/media-spec.ts";
 import { renderInputStats } from "../public/ts/features/input-stats-view.ts";
-import { withInputVerdict } from "./helpers/verdicts.ts";
 import type {
   AudioTrackInfo,
   KeyframeStats,
   PipelineView,
 } from "../public/ts/types.ts";
+import { withInputVerdict } from "./helpers/verdicts.ts";
 
 const video = {
   codec: "h264",

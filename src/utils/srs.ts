@@ -1,5 +1,5 @@
-import { readSrsConfigValues } from "./srsConfig.ts";
 import { INPUT_TIMEOUT_US } from "./ffmpeg.ts";
+import { readSrsConfigValues } from "./srsConfig.ts";
 
 const SRS_CLIENT_FETCH_TIMEOUT_MS = 3000;
 const SRS_CLIENT_HEALTH_FETCH_TIMEOUT_MS = 1000;

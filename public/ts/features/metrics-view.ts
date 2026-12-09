@@ -1,7 +1,7 @@
-import { setInnerText, formatBitrate, formatBytes } from "../core/utils.ts";
-import { state } from "../core/state.ts";
-import type { HostAlert, PipelineView } from "../types.ts";
 import { hostAlertSeverity } from "../core/host-alerts.ts";
+import { state } from "../core/state.ts";
+import { formatBitrate, formatBytes, setInnerText } from "../core/utils.ts";
+import type { HostAlert, PipelineView } from "../types.ts";
 import {
   getPreviewPipelineId,
   isPreviewStarting,

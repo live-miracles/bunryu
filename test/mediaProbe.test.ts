@@ -1,17 +1,17 @@
-import {
-  describe,
-  test,
-  beforeEach,
-  afterEach,
-  type TestContext,
-} from "node:test";
 import assert from "node:assert/strict";
 import childProcess from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { probeError } from "../src/services/mediaProbe.ts";
+import {
+  afterEach,
+  beforeEach,
+  describe,
+  type TestContext,
+  test,
+} from "node:test";
 import type { ProbeFailure } from "../src/services/mediaProbe.ts";
+import { probeError } from "../src/services/mediaProbe.ts";
 import { freshImport } from "./helpers/freshImport.ts";
 
 const originalCwd = process.cwd();

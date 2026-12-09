@@ -1,7 +1,7 @@
-import { describe, test } from "node:test";
 import assert from "node:assert/strict";
-import { renderOutputCard } from "../public/ts/features/output-card.ts";
+import { describe, test } from "node:test";
 import type { DupRef } from "../public/ts/core/output-advice.ts";
+import { renderOutputCard } from "../public/ts/features/output-card.ts";
 import type { InputHealth, OutputView } from "../public/ts/types.ts";
 import { withInputVerdict, withVerdict } from "./helpers/verdicts.ts";
 

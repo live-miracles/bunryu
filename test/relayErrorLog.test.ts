@@ -1,15 +1,14 @@
-import { describe, test } from "node:test";
 import assert from "node:assert/strict";
-
+import { describe, test } from "node:test";
+import type { RelayErrorRecord } from "../src/utils/relayErrorLog.ts";
 import {
+  createRelayErrorLog,
   RELAY_ERROR_DIAGNOSTICS_INTERVAL_MS,
   RELAY_ERROR_FRESH_MS,
   RELAY_ERROR_MERGE_WINDOW_MS,
-  createRelayErrorLog,
   relayErrorSignature,
   relayErrorText,
 } from "../src/utils/relayErrorLog.ts";
-import type { RelayErrorRecord } from "../src/utils/relayErrorLog.ts";
 
 const SECOND = 1000;
 const MINUTE = 60 * SECOND;

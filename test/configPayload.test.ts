@@ -1,14 +1,13 @@
-import { describe, test } from "node:test";
 import assert from "node:assert/strict";
-
+import { describe, test } from "node:test";
+import type { ConfigPastePlan } from "../public/ts/core/config-payload.ts";
 import {
+  configPasteMessage,
   configToCopy,
   parseConfigPayload,
   planConfigPaste,
   planHasWork,
-  configPasteMessage,
 } from "../public/ts/core/config-payload.ts";
-import type { ConfigPastePlan } from "../public/ts/core/config-payload.ts";
 
 const out = (url: string, name = "Out") => ({
   name,

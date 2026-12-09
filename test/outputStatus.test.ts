@@ -1,15 +1,15 @@
 // The output status rules (src/utils/outputStatus.ts): what state an output is in and why.
 // They run on the server only; the dashboard shows the verdict they produce.
 
-import { describe, test } from "node:test";
 import assert from "node:assert/strict";
+import { describe, test } from "node:test";
 import {
   currentErrorLine,
   hasCurrentError,
+  type OutputStatusView,
   outputHealth,
   reportedState,
   summarizeOutputError,
-  type OutputStatusView,
 } from "../src/utils/outputStatus.ts";
 
 const T = 1_700_000_000_000;

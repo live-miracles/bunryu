@@ -1,5 +1,5 @@
-import { describe, test } from "node:test";
 import assert from "node:assert/strict";
+import { describe, test } from "node:test";
 import { statusHtml } from "../public/ts/features/key-vault-status.ts";
 import type { KeyVaultStatus } from "../public/ts/types.ts";
 

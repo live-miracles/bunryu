@@ -1,10 +1,23 @@
+import { errorHint } from "../core/hints.ts";
+import {
+  type DupRef,
+  outputAdvice,
+  stoppedAdvice,
+} from "../core/output-advice.ts";
+import type { PendingOutputs } from "../core/pending-outputs.ts";
+import { healthNowMs, state } from "../core/state.ts";
+import {
+  errorTone,
+  lastErrorLine,
+  type StatusIssue,
+  statusColor,
+} from "../core/status.ts";
 import {
   escapeHtml,
   formatAgo,
   formatLocalDateTime,
   formatUptime,
 } from "../core/utils.ts";
-import { healthNowMs, state } from "../core/state.ts";
 import type { InputHealth, OutputView } from "../types.ts";
 import {
   ICON_EXTERNAL_LINK,
@@ -16,19 +29,6 @@ import {
   ICON_TRASH,
   outputMetricsBadge,
 } from "./output-badges.ts";
-import { errorHint } from "../core/hints.ts";
-import type { PendingOutputs } from "../core/pending-outputs.ts";
-import {
-  outputAdvice,
-  stoppedAdvice,
-  type DupRef,
-} from "../core/output-advice.ts";
-import {
-  errorTone,
-  lastErrorLine,
-  statusColor,
-  type StatusIssue,
-} from "../core/status.ts";
 import { hintIconHtml, issueLinesHtml } from "./status-tooltip.ts";
 
 type OutputCardDeps = {

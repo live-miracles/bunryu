@@ -1,9 +1,9 @@
-import { after, describe, test, type TestContext } from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
+import { createRequire } from "node:module";
 import os from "node:os";
 import path from "node:path";
-import { createRequire } from "node:module";
+import { after, describe, type TestContext, test } from "node:test";
 
 const require = createRequire(import.meta.url);
 

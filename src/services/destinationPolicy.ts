@@ -1,9 +1,9 @@
 import type { Db } from "../types.ts";
-import type { OutputService } from "./outputs.ts";
-import { wantStopped } from "./outputDesiredState.ts";
-import type { DiagnosticsLogger } from "../utils/diagnostics.ts";
 import { checkOutputDestination } from "../utils/destination.ts";
+import type { DiagnosticsLogger } from "../utils/diagnostics.ts";
 import { createRestreamLoopChecker } from "../utils/restreamLoop.ts";
+import { wantStopped } from "./outputDesiredState.ts";
+import type { OutputService } from "./outputs.ts";
 
 const CHECK_CONCURRENCY = 16;
 

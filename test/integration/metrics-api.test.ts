@@ -1,12 +1,12 @@
-import { describe, test } from "node:test";
 import assert from "node:assert/strict";
+import { createRequire } from "node:module";
+import { describe, test } from "node:test";
 import express from "express";
 import type {
   MetricSample,
   ResourceUsage,
 } from "../../src/services/resourceUsage.ts";
 import { dispatch } from "../helpers/http.ts";
-import { createRequire } from "node:module";
 
 const require = createRequire(import.meta.url);
 

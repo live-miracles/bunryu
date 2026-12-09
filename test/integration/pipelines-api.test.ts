@@ -1,9 +1,8 @@
-import { describe, test } from "node:test";
 import assert from "node:assert/strict";
+import { describe, test } from "node:test";
 import express from "express";
-
-import { createDb } from "../../src/db/index.ts";
 import { registerPipelineApi } from "../../src/api/pipelines.ts";
+import { createDb } from "../../src/db/index.ts";
 import type { OutputService } from "../../src/services/outputs.ts";
 import type { PreviewService } from "../../src/services/preview.ts";
 import type { SrtRelayService } from "../../src/services/srtRelay.ts";

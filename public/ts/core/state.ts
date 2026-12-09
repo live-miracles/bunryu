@@ -1,11 +1,11 @@
 import type {
-  PipelineView,
   ConfigData,
   HealthData,
-  SystemMetrics,
   MetricSample,
-  StreamKey,
+  PipelineView,
   RejectedPublish,
+  StreamKey,
+  SystemMetrics,
 } from "../types.ts";
 
 export type OverviewFilter = "all" | "active" | "problems";

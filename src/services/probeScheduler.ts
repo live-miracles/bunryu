@@ -2,17 +2,17 @@ import type { ChildProcess } from "child_process";
 import type { Db, PipelineLogEvent } from "../types.ts";
 import type { DiagnosticsLogger } from "../utils/diagnostics.ts";
 import { appendPipelineLogSafe } from "../utils/pipelineLog.ts";
-import { inputPullUrl, type InputProtocol } from "./inputState.ts";
+import { type InputProtocol, inputPullUrl } from "./inputState.ts";
 import {
   isProbeUsable,
+  type KeyframeStats,
   keyframeIntervalTooLong,
   keyframeSummary,
+  type ProbeFailure,
+  type ProbeResult,
   probeError,
   runFfprobe,
   runKeyframeProbe,
-  type KeyframeStats,
-  type ProbeFailure,
-  type ProbeResult,
 } from "./mediaProbe.ts";
 
 const FFPROBE_FAILED_REFRESH_MS = 30000;

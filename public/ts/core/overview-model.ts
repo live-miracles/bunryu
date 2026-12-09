@@ -5,19 +5,19 @@ import type {
   SrtBondingLeg,
   SystemMetrics,
 } from "../types.ts";
-import type { InputStatus, OutStatus } from "./status.ts";
-import type { RelayHealth } from "./relay-status.ts";
+import { adviceByOutput } from "./output-advice.ts";
 import { matchesName } from "./overview-filter.ts";
 import {
   affectedOutputCount,
   isOffline,
   isProblem,
-  pipelineProblems,
   type OutputProblem,
+  pipelineProblems,
 } from "./problems.ts";
-import { adviceByOutput } from "./output-advice.ts";
+import type { RelayHealth } from "./relay-status.ts";
 import { sharedEncodeLabel } from "./renditions.ts";
 import type { OverviewFilter } from "./state.ts";
+import type { InputStatus, OutStatus } from "./status.ts";
 
 // Everything the Overview draws that is a decision and not markup: which rows each
 // table shows under the All / Active / Issues filter and the search boxes, how many

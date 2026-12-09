@@ -1,20 +1,19 @@
-import { describe, test } from "node:test";
-import type { TestContext } from "node:test";
 import assert from "node:assert/strict";
+import childProcess from "node:child_process";
+import type { TestContext } from "node:test";
+import { describe, test } from "node:test";
 import express from "express";
-
 import {
+  registerRejectedPublishesApi,
   registerSrsHooks,
   registerSrsLogsApi,
-  registerRejectedPublishesApi,
 } from "../../src/api/srs.ts";
+import type { SrsEvent } from "../../src/services/health.ts";
 import { createInputState } from "../../src/services/inputState.ts";
 import { createRejectedPublishes } from "../../src/services/rejectedPublishes.ts";
-import type { SrsEvent } from "../../src/services/health.ts";
 import type { Db, Output } from "../../src/types.ts";
-import childProcess from "node:child_process";
-import { dispatch } from "../helpers/http.ts";
 import { kickSrsClientsByStreams } from "../../src/utils/srs.ts";
+import { dispatch } from "../helpers/http.ts";
 
 type Body = Record<string, unknown>;
 

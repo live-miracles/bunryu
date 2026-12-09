@@ -1,12 +1,12 @@
-import { describe, test } from "node:test";
 import assert from "node:assert/strict";
+import { describe, test } from "node:test";
 
 import {
   buildActivityFeed,
-  parseEventsLimit,
   DEFAULT_EVENTS_LIMIT,
   MAX_EVENTS_LIMIT,
   type OutputHistory,
+  parseEventsLimit,
 } from "../src/utils/activityFeed.ts";
 
 const pipelines = [

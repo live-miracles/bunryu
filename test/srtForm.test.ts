@@ -1,6 +1,6 @@
-import { describe, test } from "node:test";
 import assert from "node:assert/strict";
-
+import { describe, test } from "node:test";
+import type { SrtOutputSettings } from "../public/ts/core/srt.ts";
 import {
   buildSrtOutputUrl,
   isSrtHostRequired,
@@ -8,7 +8,6 @@ import {
   srtUrlFromForm,
   stripSrtStreamId,
 } from "../public/ts/core/srt.ts";
-import type { SrtOutputSettings } from "../public/ts/core/srt.ts";
 
 describe("SRT output form rules", () => {
   test("listener mode allows an empty host and binds the default interfaces", () => {

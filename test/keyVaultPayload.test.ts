@@ -1,20 +1,20 @@
-import { describe, test } from "node:test";
 import assert from "node:assert/strict";
+import { createRequire } from "node:module";
+import { describe, test } from "node:test";
+import type { Output, Pipeline } from "../src/types.ts";
+import type { PipelineStatusHealth } from "../src/utils/healthVerdicts.ts";
+import type { InputStatusEntry } from "../src/utils/inputStatus.ts";
 import {
-  MAX_MESSAGE_LENGTH,
   buildPayload,
   createSinceTracker,
   hashDestination,
+  MAX_MESSAGE_LENGTH,
   normalizeDestinationUrl,
+  type PayloadSource,
   payloadSignature,
   redactMessage,
-  type PayloadSource,
 } from "../src/utils/keyVaultPayload.ts";
-import type { PipelineStatusHealth } from "../src/utils/healthVerdicts.ts";
-import type { InputStatusEntry } from "../src/utils/inputStatus.ts";
 import type { OutputHealthEntry } from "../src/utils/outputStatus.ts";
-import type { Output, Pipeline } from "../src/types.ts";
-import { createRequire } from "node:module";
 
 const require = createRequire(import.meta.url);
 

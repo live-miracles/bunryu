@@ -1,6 +1,6 @@
 import js from "@eslint/js";
-import tseslint from "typescript-eslint";
 import globals from "globals";
+import tseslint from "typescript-eslint";
 
 // Biome owns formatting; ESLint is here for bugs tsc does not catch, above
 // all unhandled promises: an async callback that rejects with no handler

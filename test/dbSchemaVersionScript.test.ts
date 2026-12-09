@@ -1,9 +1,9 @@
-import { describe, test } from "node:test";
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
+import { describe, test } from "node:test";
 import Database from "better-sqlite3";
 
 import { createDb } from "../src/db/index.ts";

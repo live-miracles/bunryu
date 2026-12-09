@@ -1,16 +1,15 @@
-import { after, describe, test, beforeEach, afterEach } from "node:test";
-import type { TestContext } from "node:test";
 import assert from "node:assert/strict";
-import { EventEmitter } from "node:events";
-import { PassThrough } from "node:stream";
 import childProcess from "node:child_process";
+import { EventEmitter } from "node:events";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-
-import type { Db } from "../src/types.ts";
+import { PassThrough } from "node:stream";
+import type { TestContext } from "node:test";
+import { after, afterEach, beforeEach, describe, test } from "node:test";
 import type { InputState } from "../src/services/inputState.ts";
 import type { PreviewService } from "../src/services/preview.ts";
+import type { Db } from "../src/types.ts";
 import { freshImport } from "./helpers/freshImport.ts";
 
 const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), "bunryu-preview-"));

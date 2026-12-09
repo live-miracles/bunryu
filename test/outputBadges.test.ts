@@ -1,5 +1,5 @@
-import { describe, test } from "node:test";
 import assert from "node:assert/strict";
+import { describe, test } from "node:test";
 import { outputMetricsBadge } from "../public/ts/features/output-badges.ts";
 import type { InputHealth, OutputView } from "../public/ts/types.ts";
 

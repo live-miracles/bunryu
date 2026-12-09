@@ -1,5 +1,5 @@
-import { installLogTimestamps } from "./logTimestamps.ts";
 import { exitIfConfigUnusable } from "./configCheck.ts";
+import { installLogTimestamps } from "./logTimestamps.ts";
 
 // The first import of index.ts, so this runs before any module that reads a config
 // file at load. A side-effect import rather than calls in index.ts: imports

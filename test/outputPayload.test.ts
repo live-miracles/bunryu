@@ -1,14 +1,13 @@
-import { describe, test } from "node:test";
 import assert from "node:assert/strict";
-
+import { describe, test } from "node:test";
+import { ansiLineToHtml } from "../public/ts/core/ansi.ts";
 import {
-  parseOutputsPayload,
   outputsToCopy,
+  parseOutputsPayload,
   parseSingleOutputPayload,
   pasteResultMessage,
   splitNewOutputs,
 } from "../public/ts/core/output-payload.ts";
-import { ansiLineToHtml } from "../public/ts/core/ansi.ts";
 
 // The pasted output, or undefined when the paste was refused.
 const outputOf = (parsed: ReturnType<typeof parseSingleOutputPayload>) =>

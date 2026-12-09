@@ -1,19 +1,19 @@
-import { describe, test } from "node:test";
 import assert from "node:assert/strict";
+import { describe, test } from "node:test";
 
 import {
+  allowLegLogLine,
+  createLegLogState,
+  describeLegChange,
   LEG_LOG_MAX_PER_WINDOW,
   LEG_LOG_WINDOW_MS,
   LEG_RECOVERY_HOLD_MS,
-  allowLegLogLine,
-  createLegLogState,
-  legHealthMessage,
-  noteLegHealth,
-  describeLegChange,
-  suppressedLegLinesMessage,
-  takeSuppressedLegLines,
   type LegChange,
   type LegHealthLogged,
+  legHealthMessage,
+  noteLegHealth,
+  suppressedLegLinesMessage,
+  takeSuppressedLegLines,
 } from "../src/utils/legLog.ts";
 
 const A = "203.0.113.10:10081";

@@ -1,13 +1,13 @@
-import { describe, test } from "node:test";
 import assert from "node:assert/strict";
+import { describe, test } from "node:test";
 
 import {
   buildDestinationUrl,
   detectServer,
   isDestinationUrl,
   restreamChoices,
-  sanitizedDestinationFor,
   type ServerId,
+  sanitizedDestinationFor,
 } from "../public/ts/core/destination.ts";
 
 const pipelines = [

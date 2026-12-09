@@ -1,5 +1,5 @@
-import { describe, test, beforeEach } from "node:test";
 import assert from "node:assert/strict";
+import { beforeEach, describe, test } from "node:test";
 import { freshImport } from "./helpers/freshImport.ts";
 
 const KEY = "bunryu.collapsedGroups";

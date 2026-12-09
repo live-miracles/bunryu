@@ -1,10 +1,10 @@
-import { describe, test } from "node:test";
 import assert from "node:assert/strict";
+import { describe, test } from "node:test";
 
 import type { SrtRelayStreamStatus } from "../src/services/srtRelay.ts";
 import {
-  SRT_RECENT_WINDOW_MS,
   createSrtRecentTracker,
+  SRT_RECENT_WINDOW_MS,
   type SrtRecentStats,
 } from "../src/utils/srtRecent.ts";
 

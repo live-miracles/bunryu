@@ -1,14 +1,14 @@
 // Advice about how an output or pipeline is configured (public/ts/core/output-advice.ts).
 // The card tests (outputCardWarnings.test.ts) check how it is shown; these check what it says.
 
-import { describe, test } from "node:test";
 import assert from "node:assert/strict";
+import { describe, test } from "node:test";
 import {
   duplicateDestinations,
+  otherPipelinesOnKey,
   outputAdvice,
   refLabel,
   restreamLoops,
-  otherPipelinesOnKey,
 } from "../public/ts/core/output-advice.ts";
 import type {
   InputHealth,

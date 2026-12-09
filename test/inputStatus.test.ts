@@ -1,16 +1,16 @@
 // The input status rules (src/utils/inputStatus.ts): the state of a pipeline's input and why.
 // They run on the server only; the dashboard shows the verdict they produce.
 
-import { describe, test } from "node:test";
 import assert from "node:assert/strict";
+import { describe, test } from "node:test";
+import type { InputStatusEntry } from "../src/utils/inputStatus.ts";
 import {
   INPUT_ALERT_CODES,
-  NO_SIGNAL_MESSAGE,
   inputHealth,
+  NO_SIGNAL_MESSAGE,
   reportedInputState,
   toInputStatusEntry,
 } from "../src/utils/inputStatus.ts";
-import type { InputStatusEntry } from "../src/utils/inputStatus.ts";
 import type { PipelineAlert } from "../src/utils/srtLinkAlerts.ts";
 
 const T = 1_700_000_000_000;

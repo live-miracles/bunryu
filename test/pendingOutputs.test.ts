@@ -1,5 +1,5 @@
-import { describe, test } from "node:test";
 import assert from "node:assert/strict";
+import { describe, test } from "node:test";
 
 import { whilePending } from "../public/ts/core/pending-outputs.ts";
 

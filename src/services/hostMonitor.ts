@@ -1,11 +1,11 @@
 import path from "path";
 import { readAppConfig } from "../utils/appConfig.ts";
+import type { DiagnosticsLogger } from "../utils/diagnostics.ts";
 import { formatDuration } from "../utils/duration.ts";
 import {
   createHostAlertTracker,
   type HostAlertTracker,
 } from "../utils/hostAlerts.ts";
-import type { DiagnosticsLogger } from "../utils/diagnostics.ts";
 import {
   formatMb,
   readCpuPressure,

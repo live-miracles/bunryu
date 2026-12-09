@@ -7,9 +7,10 @@
 // The password comes from BUNRYU_DASHBOARD_PASSWORD (unattended installs), or is asked
 // for, without echo, when run in a terminal. A running server keeps its sessions in
 // memory, so restart it afterwards; the production wrapper does.
+
+import { setDashboardPassword } from "./api/auth.ts";
 import { createDb } from "./db/index.ts";
 import { readAppConfig } from "./utils/appConfig.ts";
-import { setDashboardPassword } from "./api/auth.ts";
 
 function askHidden(question: string): Promise<string> {
   return new Promise((resolve, reject) => {

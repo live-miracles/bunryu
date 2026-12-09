@@ -1,7 +1,7 @@
-import { describe, test, beforeEach, afterEach } from "node:test";
 import assert from "node:assert/strict";
-import type { Output, Pipeline } from "../public/ts/types.ts";
 import { createRequire } from "node:module";
+import { afterEach, beforeEach, describe, test } from "node:test";
+import type { Output, Pipeline } from "../public/ts/types.ts";
 
 const require = createRequire(import.meta.url);
 

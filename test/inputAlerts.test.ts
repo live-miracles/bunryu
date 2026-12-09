@@ -1,8 +1,8 @@
-import { describe, test } from "node:test";
 import assert from "node:assert/strict";
+import { describe, test } from "node:test";
 import {
-  parsePipelines,
   INPUT_ALERT_CODES,
+  parsePipelines,
 } from "../public/ts/core/pipeline.ts";
 import type {
   ConfigData,

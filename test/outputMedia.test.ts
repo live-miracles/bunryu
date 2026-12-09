@@ -1,5 +1,5 @@
-import { describe, test } from "node:test";
 import assert from "node:assert/strict";
+import { describe, test } from "node:test";
 import { deriveOutputMedia } from "../public/ts/core/output-media.ts";
 import type { AudioTrackInfo, InputHealth } from "../public/ts/types.ts";
 

@@ -2,21 +2,21 @@
 // import the other's code. The rules themselves are on the server only (outputStatus.test.ts,
 // inputStatus.test.ts); these are the few numbers and lists the dashboard repeats for display.
 
-import { describe, test } from "node:test";
 import assert from "node:assert/strict";
+import { describe, test } from "node:test";
 import { INPUT_ALERT_CODES as dashboardAlertCodes } from "../public/ts/core/pipeline.ts";
-import { LOW_BITRATE_KBPS } from "../public/ts/core/utils.ts";
 import {
-  displayInputBitrateKbps,
   summarizeOutputError as dashboardSummarize,
+  displayInputBitrateKbps,
 } from "../public/ts/core/status.ts";
+import { LOW_BITRATE_KBPS } from "../public/ts/core/utils.ts";
+import type { AudioTrackInfo, InputHealth } from "../public/ts/types.ts";
 import { INPUT_ALERT_CODES, inputHealth } from "../src/utils/inputStatus.ts";
 import {
+  type OutputStatusView,
   outputHealth,
   summarizeOutputError,
-  type OutputStatusView,
 } from "../src/utils/outputStatus.ts";
-import type { AudioTrackInfo, InputHealth } from "../public/ts/types.ts";
 
 // A live, probed input that has been up for `uptimeMs`, with one audio track. The dashboard's
 // InputHealth also satisfies the server's InputStatusEntry, so both sides judge the same value.

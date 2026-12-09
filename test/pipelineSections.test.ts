@@ -1,5 +1,5 @@
-import { describe, test } from "node:test";
 import assert from "node:assert/strict";
+import { describe, test } from "node:test";
 import { pipelineSections } from "../public/ts/core/pipeline-sections.ts";
 
 const group = (id: number, position: number) => ({

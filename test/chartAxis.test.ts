@@ -1,5 +1,5 @@
-import { describe, test } from "node:test";
 import assert from "node:assert/strict";
+import { describe, test } from "node:test";
 import { formatBitrateAxis } from "../public/ts/core/utils.ts";
 
 // The ticks drawChart labels: four equal steps from 0 to the chart's peak.

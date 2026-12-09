@@ -1,17 +1,17 @@
 import { audioSpecLines, keyframeSpec, videoSpec } from "../core/media-spec.ts";
 import { healthNowMs } from "../core/state.ts";
+import { displayInputBitrateKbps } from "../core/status.ts";
 import {
-  LOW_BITRATE_KBPS,
   escapeHtml,
   formatAgo,
   formatBitrate,
   formatLocalDateTime,
   formatLocalTime,
+  LOW_BITRATE_KBPS,
 } from "../core/utils.ts";
-import { displayInputBitrateKbps } from "../core/status.ts";
-import { issueLinesHtml } from "./status-tooltip.ts";
-import { ICON_RESTART } from "./output-badges.ts";
 import type { InputHealth, PipelineView } from "../types.ts";
+import { ICON_RESTART } from "./output-badges.ts";
+import { issueLinesHtml } from "./status-tooltip.ts";
 
 type InputStatsOptions = {
   // Overrides the publisher IP when SRS only sees the relay (loopback).
