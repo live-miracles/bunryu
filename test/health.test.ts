@@ -97,7 +97,11 @@ function fakeSrs({
     streams = [],
     clients = [],
     kick,
-}: { streams?: unknown; clients?: unknown; kick?: (id: string) => unknown } = {}) {
+}: {
+    streams?: unknown;
+    clients?: unknown;
+    kick?: (id: string) => unknown;
+} = {}) {
     const answer = (value: unknown) => async () => {
         const current = typeof value === 'function' ? value() : value;
         if (current instanceof Error) throw current;

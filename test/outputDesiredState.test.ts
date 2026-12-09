@@ -13,7 +13,10 @@ type DesiredState = 'running' | 'stopped';
 function harness({
     startFails = false,
     dbFailsOn = null,
-}: { startFails?: boolean; dbFailsOn?: DesiredState | null } = {}) {
+}: {
+    startFails?: boolean;
+    dbFailsOn?: DesiredState | null;
+} = {}) {
     const log: string[] = [];
     const db = {
         setOutputDesiredState(id: string, state: DesiredState) {

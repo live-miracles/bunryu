@@ -149,7 +149,7 @@ supervise() {
     shift 2
     local child="" stopping=0 status again gate_status
     trap 'stopping=1; [[ -n "$child" ]] && kill -TERM "$child" 2> /dev/null' TERM INT
-    while ((!stopping)); do
+    while ((! stopping)); do
         "$gate"
         gate_status=$?
         if ((gate_status == 2)); then
