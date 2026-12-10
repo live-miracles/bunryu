@@ -3,7 +3,7 @@ import {
   MAX_NAME_LENGTH,
   MAX_PIPELINE_GROUPS,
 } from "../core/config-payload.ts";
-import { isRenditionUrl } from "../core/renditions.ts";
+import { outputInUse } from "../core/pipeline.ts";
 import { state } from "../core/state.ts";
 import {
   confirmDialog,
@@ -120,16 +120,9 @@ export async function submitPipelineGroupForm(
 export async function removePipelineGroup(id: number): Promise<void> {
   const group = sortedGroups().find((g) => g.id === id);
   if (!group) return;
-  const members = (state.config.pipelines ?? []).filter(
-    (p) => p.groupId === id,
-  );
-  const outputsOf = (pipelineId: string) =>
-    (state.config.outputs ?? []).filter(
-      (o) =>
-        String(o.pipelineId) === String(pipelineId) && !isRenditionUrl(o.url),
-    );
+  const members = state.pipelines.filter((p) => p.groupId === id);
   const running = members.filter((p) =>
-    outputsOf(p.id).some((o) => o.desiredState !== "stopped"),
+    [...p.outs, ...p.renditions].some(outputInUse),
   );
   if (running.length > 0) {
     const names = running.map((p) => `"${p.name}"`).join(", ");
@@ -141,10 +134,7 @@ export async function removePipelineGroup(id: number): Promise<void> {
 
   let message = `Delete the group "${group.name}"?`;
   if (members.length > 0) {
-    const outputCount = members.reduce(
-      (sum, p) => sum + outputsOf(p.id).length,
-      0,
-    );
+    const outputCount = members.reduce((sum, p) => sum + p.outs.length, 0);
     message +=
       `\nIts ${members.length === 1 ? "pipeline" : `${members.length} pipelines`} will be deleted too, ` +
       `with ${outputCount === 1 ? "1 output" : `${outputCount} outputs`}: ` +

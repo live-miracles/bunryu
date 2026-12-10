@@ -1,3 +1,4 @@
+import type { OutputView } from "../types.ts";
 import {
   buildDestinationUrl,
   type DestinationChoice,
@@ -6,6 +7,7 @@ import {
   type ServerId,
   sanitizedDestinationFor,
 } from "./destination.ts";
+import { outputInUse } from "./pipeline.ts";
 import {
   type SrtFormField,
   type SrtFormValues,
@@ -24,15 +26,16 @@ export interface FormOutput {
   url: string;
   audioEncoding: string;
   watchUrl?: string;
-  desiredState?: "running" | "stopped";
 }
 
-// A running output keeps the destination and encoding its ffmpeg was started with, so only
+// A saved output with what the in-use rule reads.
+export type SavedOutput = FormOutput &
+  Pick<OutputView, "desiredState" | "status">;
+
+// An output in use keeps the destination and encoding its ffmpeg was started with, so only
 // its name and watch link can change (the server enforces the same rule).
-export function outputLocked(
-  saved: Pick<FormOutput, "desiredState"> | undefined,
-): boolean {
-  return saved?.desiredState === "running";
+export function outputLocked(saved: SavedOutput | undefined): boolean {
+  return saved !== undefined && outputInUse(saved);
 }
 
 export interface OutputFormInit {
@@ -72,7 +75,7 @@ export function addOutputForm(
 }
 
 export function editOutputForm(
-  saved: FormOutput,
+  saved: SavedOutput,
   targets: RestreamTarget[],
 ): OutputFormInit {
   return {
@@ -150,7 +153,7 @@ export function isWatchUrl(value: string): boolean {
 // `saved` is the output being edited, undefined for a new one.
 export function submitOutputForm(
   values: OutputFormValues,
-  saved: Pick<FormOutput, "desiredState"> | undefined,
+  saved: SavedOutput | undefined,
   targets: RestreamTarget[],
 ): OutputSubmission {
   const name = values.name.trim();

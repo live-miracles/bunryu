@@ -1,5 +1,5 @@
 import type { Db, Output } from "../types.ts";
-import { splitOutputs } from "../utils/renditions.ts";
+import { RENDITION_IDLE_GRACE_MS, splitOutputs } from "../utils/renditions.ts";
 import type { OutputService } from "./outputs.ts";
 
 // A person, the destination policy or the shared-encode reconciler changes what an output
@@ -47,7 +47,7 @@ export function wantStopped(
 // (editing its settings, changing the pipeline's key, deleting or clearing outputs, deleting a
 // pipeline or a group, resetting the SRT passphrase). An output is in use while it is wanted
 // running or its process has not finished: still exiting after a stop, or waiting to retry
-// after a crash. Shared encodes count like any output, so a change waits the 15 s a shared
+// after a crash. Shared encodes count like any output, so a change waits the grace a shared
 // encode takes to stop after its last output; it then finds nothing to stop.
 export function isOutputInUse(
   output: Pick<Output, "id" | "desiredState">,
@@ -59,8 +59,7 @@ export function isOutputInUse(
   );
 }
 
-const SHARED_ENCODE_STOPPING =
-  "A shared encode is still stopping (it stops 15 s after its last output); try again in a few seconds";
+const SHARED_ENCODE_STOPPING = `A shared encode is still stopping (it stops ${RENDITION_IDLE_GRACE_MS / 1000} s after its last output); try again in a few seconds`;
 
 // Why the pipeline's outputs cannot be changed now, or null: `stopFirst` while one of the
 // operator's outputs is in use, a shared encode's own reason while only one of those is.

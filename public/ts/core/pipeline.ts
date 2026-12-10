@@ -222,34 +222,37 @@ export function parsePipelines(
   });
 }
 
+// The server's "in use" rule (`isOutputInUse`): wanted running, or its process not finished
+// (still exiting after a stop, or waiting to retry). Every button the server would refuse for
+// a busy output reads this, from the last poll; the server's check stays the one that counts.
+export function outputInUse(
+  output: Pick<OutputView, "desiredState" | "status">,
+): boolean {
+  return output.desiredState !== "stopped" || output.status !== "stopped";
+}
+
 // Why the pipeline cannot be deleted or change its key right now, or null when it can: the
-// server's rule (`pipelineBusyReason`) from the polled config, which only knows what each
-// output is wanted to do. A shared encode stops 15 s after its last output, so it keeps the
-// button disabled for that long after Stop all.
+// server's rule (`pipelineBusyReason`). A shared encode stops 15 s after its last output, so
+// it keeps the button disabled for that long after Stop all.
 export function pipelineBusyHint(
   pipeline: PipelineView,
   stopFirst: string,
 ): string | null {
-  if (pipeline.outs.some((o) => o.desiredState !== "stopped")) return stopFirst;
-  if (pipeline.renditions.some((r) => r.desiredState !== "stopped")) {
+  if (pipeline.outs.some(outputInUse)) return stopFirst;
+  if (pipeline.renditions.some(outputInUse)) {
     return "A shared encode is still stopping (it stops 15 s after its last output)";
   }
   return null;
 }
 
-// Why the SRT passphrase cannot be reset right now, or null when it can. Mirrors the
-// server's refusal (an input live, an output not stopped) from the polled health, which
-// can be a few seconds old: the server's check stays the one that counts.
+// Why the SRT passphrase cannot be reset right now, or null when it can: the server's
+// refusal (an input live, an output in use, shared encodes included).
 export function srtPassphraseResetBlock(
-  health: Partial<HealthData>,
+  pipelines: readonly PipelineView[],
 ): string | null {
-  const pipelines = Object.values(health.pipelines ?? {});
-  const live = pipelines.filter((p) => p.input?.live).length;
+  const live = pipelines.filter((p) => p.input.live).length;
   const active = pipelines.reduce(
-    (n, p) =>
-      n +
-      Object.values(p.outputs ?? {}).filter((o) => o.status !== "stopped")
-        .length,
+    (n, p) => n + [...p.outs, ...p.renditions].filter(outputInUse).length,
     0,
   );
   if (live === 0 && active === 0) return null;

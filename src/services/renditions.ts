@@ -5,6 +5,7 @@ import { createLogThrottle } from "../utils/logThrottle.ts";
 import {
   encodeRecipe,
   isRenditionOutput,
+  RENDITION_IDLE_GRACE_MS,
   type Recipe,
   renditionName,
   renditionUrl,
@@ -21,10 +22,6 @@ import type { OutputService } from "./outputs.ts";
 // service only decides which rows exist and which should be running.
 
 const RECONCILE_INTERVAL_MS = 1000;
-// A rendition keeps running this long after its last running dependent stops, so
-// a quick stop/start (or a restart of a single output) does not restart the
-// shared encode and drop its other readers.
-export const RENDITION_IDLE_GRACE_MS = 15_000;
 // A start() that throws is not transient (missing pipeline, invalid URL), so
 // retrying every tick would only spam the logs; wait this long between attempts.
 const START_RETRY_MS = 30_000;

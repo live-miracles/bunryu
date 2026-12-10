@@ -1197,7 +1197,7 @@ export function renderSrtPassphraseReset(): void {
   ) as HTMLButtonElement | null;
   const hint = document.getElementById("reset-srt-passphrase-hint");
   if (!btn || !hint) return;
-  const block = srtPassphraseResetBlock(state.health);
+  const block = srtPassphraseResetBlock(state.pipelines);
   btn.disabled = block !== null;
   hint.textContent =
     block ??

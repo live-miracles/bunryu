@@ -5,10 +5,10 @@ import {
   addOutputForm,
   destinationOf,
   editOutputForm,
-  type FormOutput,
   type OutputFormInvalid,
   type OutputFormValues,
   outputLocked,
+  type SavedOutput,
   submitOutputForm,
 } from "../public/ts/core/output-form.ts";
 import type { SrtFormValues } from "../public/ts/core/srt.ts";
@@ -22,12 +22,13 @@ const targets: RestreamTarget[] = [
   },
 ];
 
-const saved = (over: Partial<FormOutput> = {}): FormOutput => ({
+const saved = (over: Partial<SavedOutput> = {}): SavedOutput => ({
   name: "Main",
   videoEncoding: "copy",
   url: "rtmp://a.rtmp.youtube.com/live2/abcd-efgh",
   audioEncoding: "copy",
   desiredState: "stopped",
+  status: "stopped",
   ...over,
 });
 
@@ -171,7 +172,7 @@ describe("the watch link", () => {
   test("a running output can still change it, and the rest stays locked", () => {
     const result = submit(
       values({ watchUrl: "https://youtu.be/abc" }),
-      { desiredState: "running" },
+      saved({ desiredState: "running" }),
       targets,
     );
     assert.deepEqual(result, {
@@ -194,7 +195,7 @@ describe("the watch link", () => {
     }
     const running = submit(
       values({ watchUrl: "javascript:alert(1)" }),
-      { desiredState: "running" },
+      saved({ desiredState: "running" }),
       targets,
     );
     assert.equal(running.ok, false);
@@ -202,9 +203,27 @@ describe("the watch link", () => {
 });
 
 describe("outputLocked and destinationOf", () => {
-  test("only an output that should be running is locked", () => {
-    assert.equal(outputLocked({ desiredState: "running" }), true);
-    assert.equal(outputLocked({ desiredState: "stopped" }), false);
+  test("an output in use is locked: wanted running, or its process not finished", () => {
+    const inUse = (
+      desiredState: "running" | "stopped",
+      status: "running" | "stopped" | "failed",
+    ) => saved({ desiredState, status });
+    assert.equal(
+      outputLocked(inUse("running", "stopped")),
+      true,
+      "waiting for its input",
+    );
+    assert.equal(
+      outputLocked(inUse("stopped", "running")),
+      true,
+      "still exiting",
+    );
+    assert.equal(
+      outputLocked(inUse("stopped", "failed")),
+      true,
+      "waiting to retry",
+    );
+    assert.equal(outputLocked(inUse("stopped", "stopped")), false);
     assert.equal(outputLocked(undefined), false, "a new output");
   });
 
@@ -248,7 +267,7 @@ describe("submitOutputForm", () => {
   test("a running output sends only its name and watch link, whatever else the form holds", () => {
     const result = submit(
       values({ name: "Renamed", destination: null }),
-      { desiredState: "running" },
+      saved({ desiredState: "running" }),
       targets,
     );
     assert.deepEqual(result, {
@@ -260,7 +279,7 @@ describe("submitOutputForm", () => {
   test("a running output with an empty name flags only the name", () => {
     const result = submit(
       values({ name: " " }),
-      { desiredState: "running" },
+      saved({ desiredState: "running" }),
       targets,
     );
     assert.deepEqual(result, {
@@ -379,7 +398,7 @@ describe("submitOutputForm", () => {
   test("editing a stopped output sends the whole payload", () => {
     const result = submit(
       values({ videoEncoding: "720p" }),
-      { desiredState: "stopped" },
+      saved({ desiredState: "stopped" }),
       targets,
     );
     assert.equal(result.ok, true);

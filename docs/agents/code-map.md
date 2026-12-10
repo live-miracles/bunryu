@@ -18,7 +18,8 @@ only: correct an entry when a change makes it stale, and add one only for a new 
   then start, back to desired-stopped if the start throws) and `wantStopped` (desired-stopped, then
   stop). `retire()` is the third, for an output about to be deleted. It also has the one "in use"
   rule (`isOutputInUse`, `pipelineBusyReason`) behind every route that refuses a change while an
-  output, shared encodes included, is wanted running or its process has not finished.
+  output, shared encodes included, is wanted running or its process has not finished; the
+  dashboard's buttons read the same rule (`outputInUse` in `public/ts/core/pipeline.ts`).
 - `src/services/renditions.ts` - the shared-encode reconciler (1 s tick): creates
   and removes the rendition output rows, starts them with their first running
   output and idle-stops them after 15 s. `src/utils/renditions.ts` has the recipe

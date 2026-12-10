@@ -45,6 +45,7 @@ import {
 import type {
   ActivityEvent,
   AudioTrackInfo,
+  OutputView,
   ServerLogTail,
   StreamKey,
 } from "../types.ts";
@@ -804,10 +805,18 @@ export function openAddOutput(pipelineId: string): void {
   );
 }
 
+// The output being edited, as the last poll saw it (the in-use rule reads its status).
+function savedOutput(
+  pipelineId: string,
+  outId: string,
+): OutputView | undefined {
+  return state.pipelines
+    .find((p) => p.id === pipelineId)
+    ?.outs.find((o) => o.id === outId);
+}
+
 export function openEditOutput(pipelineId: string, outId: string): void {
-  const output = state.config.outputs?.find(
-    (o) => o.id === outId && String(o.pipelineId) === pipelineId,
-  );
+  const output = savedOutput(pipelineId, outId);
   if (!output) return;
   showOutputForm(pipelineId, outId, editOutputForm(output, restreamTargets()));
 }
@@ -882,11 +891,7 @@ export async function submitOutputForm(btn?: HTMLButtonElement): Promise<void> {
         }
       : null,
   };
-  const saved = outId
-    ? state.config.outputs?.find(
-        (o) => o.id === outId && String(o.pipelineId) === pipelineId,
-      )
-    : undefined;
+  const saved = outId ? savedOutput(pipelineId, outId) : undefined;
 
   const submission = buildOutputSubmission(values, saved, restreamTargets());
   const invalid = submission.ok ? null : submission.invalid;

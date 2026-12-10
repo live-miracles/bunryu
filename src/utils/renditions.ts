@@ -9,6 +9,10 @@ import { readSrsConfigValues } from "./srsConfig.ts";
 // that stream in copy mode.
 
 export const RENDITION_APP = "internal";
+// A rendition keeps running this long after its last running dependent stops, so
+// a quick stop/start (or a restart of a single output) does not restart the
+// shared encode and drop its other readers.
+export const RENDITION_IDLE_GRACE_MS = 15_000;
 
 export interface Recipe {
   videoEncoding: string;
