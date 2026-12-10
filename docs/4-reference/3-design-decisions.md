@@ -1784,6 +1784,24 @@ promise that the runner awaits, so every test would need a `void`.
 **Revisit when:** a bug reaches production that a rule would have caught, or an oxlint
 upgrade changes what a type-aware rule reports (oxlint and `oxlint-tsgolint` are pinned).
 
+### TypeScript 7 (the native compiler) type-checks and builds
+
+**Decision:** `typescript` is pinned to 7.0.2, the Go port of the compiler, since December 2026.
+It replaced 5.9. Nothing changed in the tsconfigs or the code.
+
+**Why:** `npm run typecheck`, the builds and the `tsc --watch` of `npm run dev` are about 8×
+faster. It had waited only for typescript-eslint, which the move to oxlint removed. Bunryu
+runs `tsc` only from the command line and never imports the `typescript` JS API, the part that
+7.x has not stabilised yet.
+
+**Evidence:** on this tree, the backend and dashboard checks went from 2.0 s each to 0.2 s, and
+the test check from 4.9 s to 0.7 s. All three report no errors, and the emitted `dist/` and
+`public/js/` are byte-identical to 5.9's. The compiler binary comes as a per-platform optional
+package; the lockfile lists every platform's, so `npm ci` also works on arm64 hosts.
+
+**Revisit when:** a 7.x minor goes stable (bump the pin in its own change and compare the emit
+again), or a tool needs the `typescript` JS API.
+
 ### Biome formats and lints, shfmt formats the shell scripts
 
 **Decision:** `npm run format` runs Biome on TypeScript, JavaScript, JSON, CSS, HTML and
