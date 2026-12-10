@@ -92,7 +92,6 @@ function setup({
         1: {
           input: {
             connected: world.live,
-            live: world.live,
             mediaOk: true,
             mediaError: null,
             recvBitrateKbps: 4000,

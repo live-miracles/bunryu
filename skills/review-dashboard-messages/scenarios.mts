@@ -318,7 +318,6 @@ export const catalog: Entry[] = [
     apply: (c) => {
       Object.assign(P(c).input, {
         connected: false,
-        live: false,
         mediaOk: null,
         mediaError: null,
         recvBitrateKbps: null,
@@ -352,7 +351,6 @@ export const catalog: Entry[] = [
     apply: (c) => {
       Object.assign(P(c).input, {
         connected: false,
-        live: false,
         mediaOk: null,
         recvBitrateKbps: null,
         uptimeMs: null,
@@ -407,17 +405,6 @@ export const catalog: Entry[] = [
         mediaFailingSince: now() - 5 * 60_000,
         video: null,
       });
-    },
-  },
-  {
-    id: "in-not-live",
-    section: "Input status",
-    title: "Input connected, waiting for valid media.",
-    when: "SRS lists a publisher and ffprobe succeeded, but SRS does not (yet) report the stream as live. “since …” is when ffprobe last returned (the nearest time the server has for this state), shown the same on every surface.",
-    clears: "When the stream becomes live.",
-    shots: [{ kind: "ov-inputs" }, { kind: "status-dot", dot: "input" }],
-    apply: (c) => {
-      inp(c, { live: false, mediaCheckedAt: now() - 4 * 60_000 });
     },
   },
   {
@@ -968,7 +955,7 @@ export const catalog: Entry[] = [
     title: "Output is running but input is not live.",
     when: "The output process runs while the pipeline’s input is not live (the input just dropped; the output has not been stopped yet). Warning.",
     shots: [{ kind: "ov-outputs" }, { kind: "status-dot", dot: 0 }],
-    apply: (c) => inp(c, { live: false }),
+    apply: (c) => inp(c, { connected: false }),
   },
   {
     id: "out-no-bitrate",

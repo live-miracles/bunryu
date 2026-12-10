@@ -31,15 +31,13 @@ export type InputStatus = "good" | "warn" | "error" | "off";
 // that decides the status.
 export interface InputStatusEntry {
   connected: boolean;
-  live: boolean;
   mediaOk: boolean | null;
   mediaError: string | null;
   // When the probe started failing; the error's "since".
   mediaFailingSince?: number | null;
-  // When the current probe started, and when one last returned: the "since" of the two
-  // waiting states, so every surface says how long the input has been waiting.
+  // When the current probe started: the "since" of the waiting state, so every surface
+  // says how long the input has been waiting.
   mediaProbeStartedAt?: number | null;
-  mediaCheckedAt?: number | null;
   recvBitrateKbps: number | null;
   uptimeMs: number | null;
   audioTracks: readonly unknown[];
@@ -61,7 +59,6 @@ export function toInputStatusEntry(
 ): InputStatusEntry {
   return {
     connected: false,
-    live: false,
     mediaOk: null,
     mediaError: null,
     recvBitrateKbps: null,
@@ -78,18 +75,6 @@ function inputStatusMessage(input: InputStatusEntry): string {
     return "Waiting for ffprobe to finish and return the input encoding.";
   }
   return "Input connected, waiting for valid media.";
-}
-
-// A waiting state's issue, with how long it has been waiting when that is known.
-function waitingIssue(
-  input: InputStatusEntry,
-  sinceMs: number | null | undefined,
-): InputIssue {
-  return {
-    severity: "warning",
-    message: inputStatusMessage(input),
-    ...(sinceMs ? { sinceMs } : {}),
-  };
 }
 
 // SRS reports a zero receive bitrate until its rolling statistics are populated; that
@@ -126,18 +111,17 @@ export function inputHealth(
   if (input.mediaOk === null) {
     return {
       status: "warn",
-      issues: [waitingIssue(input, input.mediaProbeStartedAt)],
-    };
-  }
-  if (!input.live) {
-    return {
-      status: "warn",
       issues: [
-        waitingIssue(input, input.mediaCheckedAt ?? input.mediaProbeStartedAt),
+        {
+          severity: "warning",
+          message: inputStatusMessage(input),
+          ...(input.mediaProbeStartedAt
+            ? { sinceMs: input.mediaProbeStartedAt }
+            : {}),
+        },
       ],
     };
   }
-
   const issues: InputIssue[] = [];
   if (
     inputBitrateStatsReady(input) &&

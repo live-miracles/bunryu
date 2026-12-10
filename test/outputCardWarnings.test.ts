@@ -25,7 +25,6 @@ const output = (over: Partial<OutputView> = {}): Partial<OutputView> => ({
 });
 const rtmpInput = {
   connected: true,
-  live: true,
   isSrt: false,
   audioTracks: [],
 };

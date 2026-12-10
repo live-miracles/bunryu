@@ -43,7 +43,6 @@ function parseWithAlerts(alerts: PipelineAlert[]) {
         1: {
           input: {
             connected: true,
-            live: true,
             isSrt: false,
             mediaOk: true,
             audioTracks: [],

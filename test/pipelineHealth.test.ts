@@ -318,7 +318,6 @@ describe("buildPipelineHealth", () => {
     stream: undefined,
     publisher: undefined,
     clientsKnown: true,
-    live: false,
     connected: false,
     protocol: null,
     uptimeMs: 5000,
@@ -357,7 +356,6 @@ describe("buildPipelineHealth", () => {
       readings({
         stream,
         publisher: { id: "c1", ip: "203.0.113.9", type: "rtmp-publish" },
-        live: true,
         connected: true,
         protocol: "rtmp",
         probe: {
@@ -412,7 +410,7 @@ describe("buildPipelineHealth", () => {
 
   test("an SRT input is told by its stream or, while connected, by the protocol", () => {
     const viaStream = buildPipelineHealth(
-      readings({ live: true, connected: true, stream: srtStream() }),
+      readings({ connected: true, stream: srtStream() }),
     );
     assert.equal(viaStream.input.isSrt, true);
     const viaProtocol = buildPipelineHealth(
@@ -431,7 +429,6 @@ describe("buildPipelineHealth", () => {
       readings({
         stream: srtStream(),
         publisher,
-        live: true,
         connected: true,
         relay: { ...readings().relay, status: rawRelay({ inputActive: true }) },
       }),
@@ -448,7 +445,6 @@ describe("buildPipelineHealth", () => {
       readings({
         stream: srtStream(),
         publisher,
-        live: true,
         connected: true,
         localSrtPublisherConflict: true,
         relay: { ...readings().relay, status: rawRelay({ inputActive: true }) },

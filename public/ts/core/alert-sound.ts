@@ -52,7 +52,7 @@ export function attentionConditions(snapshot: AttentionSnapshot): Set<string> {
         conditions.add(`alert:${pipeline.id}:${alert.code}`);
     }
     const wanted = pipeline.outs.some((out) => out.desiredState === "running");
-    if (wanted && !pipeline.input.live)
+    if (wanted && !pipeline.input.connected)
       conditions.add(`input-offline:${pipeline.id}`);
   }
   return conditions;

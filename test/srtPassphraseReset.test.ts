@@ -12,7 +12,7 @@ const pipeline = (
   outs: Out[],
   renditions: Out[] = [],
 ): PipelineView =>
-  ({ input: { live }, outs, renditions }) as unknown as PipelineView;
+  ({ input: { connected: live }, outs, renditions }) as unknown as PipelineView;
 
 describe("srtPassphraseResetBlock", () => {
   test("allows a reset before health has loaded, with no pipelines, or with everything idle", () => {

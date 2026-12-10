@@ -33,10 +33,10 @@ const output = (over: Partial<OutputStatusView> = {}): OutputStatusView => ({
   sharedEncode: null,
   ...over,
 });
-const liveInput = { live: true };
+const liveInput = { connected: true };
 const verdict = (
   over: Partial<OutputStatusView>,
-  input: { live: boolean } = liveInput,
+  input: { connected: boolean } = liveInput,
   includeInput?: boolean,
 ) => outputHealth(output(over), input, includeInput);
 
@@ -53,7 +53,7 @@ describe("outputHealth", () => {
   });
 
   test("running while the input is not live warns, unless the input is left out of the verdict", () => {
-    const input = { live: false };
+    const input = { connected: false };
     assert.equal(verdict({}, input).status, "warn");
     assert.match(verdict({}, input).issues[0].message, /input is not live/);
     assert.equal(
@@ -190,7 +190,7 @@ describe("outputHealth", () => {
   test("whatever the state: a status always comes with the right issues", () => {
     let n = 0;
     for (const { o, live } of states()) {
-      const v = outputHealth(o, { live });
+      const v = outputHealth(o, { connected: live });
       const label = JSON.stringify([o, live]);
       if (o.desiredState === "stopped") {
         assert.deepEqual(v, { status: "off", issues: [] }, label);
@@ -219,7 +219,7 @@ describe("outputHealth", () => {
       }
       // Leaving the input out changes the verdict only for a running output whose input is
       // down and that has no current crash (which outranks it).
-      const without = outputHealth(o, { live }, false);
+      const without = outputHealth(o, { connected: live }, false);
       const differs = JSON.stringify(without) !== JSON.stringify(v);
       assert.equal(
         differs,

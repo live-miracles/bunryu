@@ -25,7 +25,7 @@ function pipeline(overrides: Record<string, unknown> = {}) {
   return {
     id: "p1",
     alerts: [],
-    input: { live: true },
+    input: { connected: true },
     outs: [out()],
     ...overrides,
   } as unknown as PipelineView;
@@ -87,7 +87,7 @@ describe("newAttention", () => {
       pipelines: [
         pipeline({
           alerts: [{ severity: "error", code: "input-flapping" }],
-          input: { live: false },
+          input: { connected: false },
           outs: [out({ lastError: "boom", lastErrorAt: 1000 })],
         }),
       ],
@@ -134,7 +134,10 @@ describe("newAttention", () => {
     const offline = (desiredState: string) =>
       snapshot({
         pipelines: [
-          pipeline({ input: { live: false }, outs: [out({ desiredState })] }),
+          pipeline({
+            input: { connected: false },
+            outs: [out({ desiredState })],
+          }),
         ],
       });
     assert.deepEqual(run(snapshot(), offline("running")), [

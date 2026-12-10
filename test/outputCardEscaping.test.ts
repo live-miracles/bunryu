@@ -26,7 +26,6 @@ const input: {
   connected: boolean;
   isSrt: boolean;
   audioTracks: never[];
-  live?: boolean;
 } = {
   connected: false,
   isSrt: false,

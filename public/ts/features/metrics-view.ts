@@ -67,7 +67,7 @@ export function renderPreview(pipeline: PipelineView): void {
   const section = document.getElementById("preview-section");
   if (!section) return;
 
-  if (!pipeline.input.live) {
+  if (!pipeline.input.connected) {
     section.classList.add("hidden");
     if (getPreviewPipelineId() === pipeline.id) stopCurrentPreview();
     return;

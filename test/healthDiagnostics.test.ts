@@ -43,7 +43,6 @@ const pipeline = (outputs: Record<string, ReturnType<typeof output>>) =>
   ({
     input: {
       connected: true,
-      live: true,
       isSrt: false,
       mediaOk: true,
       recvBitrateKbps: 4000,
@@ -102,7 +101,6 @@ describe("pipelineDiagnosticsOf", () => {
     const first = diagnosticsOf(result, "1");
     assert.deepEqual(first.input, {
       connected: true,
-      live: true,
       isSrt: false,
       mediaOk: true,
       recvBitrateKbps: 4000,

@@ -17,7 +17,6 @@ const T = 1_700_000_000_000;
 
 const input = (over: Partial<InputStatusEntry> = {}): InputStatusEntry => ({
   connected: true,
-  live: true,
   mediaOk: true,
   mediaError: null,
   uptimeMs: 120_000,
@@ -77,18 +76,14 @@ describe("inputHealth", () => {
     );
   });
 
-  test("waiting for the first probe, or for media, warns", () => {
+  test("waiting for the first probe warns", () => {
     assert.match(
       inputHealth(input({ mediaOk: null })).issues[0].message,
       /Waiting for ffprobe/,
     );
-    assert.match(
-      inputHealth(input({ live: false })).issues[0].message,
-      /waiting for valid media/,
-    );
   });
 
-  test("each waiting state says since when it began, from the timestamps the probe has", () => {
+  test("the waiting state says since when it began, when the probe's start is known", () => {
     assert.equal(
       inputHealth(input({ mediaOk: null, mediaProbeStartedAt: 7000 })).issues[0]
         .sinceMs,
@@ -97,15 +92,6 @@ describe("inputHealth", () => {
     assert.equal(
       inputHealth(input({ mediaOk: null })).issues[0].sinceMs,
       undefined,
-    );
-    const notLive = inputHealth(
-      input({ live: false, mediaCheckedAt: 9000, mediaProbeStartedAt: 8000 }),
-    );
-    assert.equal(notLive.issues[0].sinceMs, 9000);
-    assert.equal(
-      inputHealth(input({ live: false, mediaProbeStartedAt: 8000 })).issues[0]
-        .sinceMs,
-      8000,
     );
   });
 
@@ -168,9 +154,12 @@ describe("inputHealth", () => {
     );
   });
 
-  test("alerts are only looked at once the input is live with good media", () => {
+  test("alerts are only looked at once the input is connected with good media", () => {
     const flapping = [alert("input-flapping", "error")];
-    assert.equal(inputHealth(input({ live: false }), flapping).status, "warn");
+    assert.equal(
+      inputHealth(input({ mediaOk: null }), flapping).status,
+      "warn",
+    );
     assert.equal(
       inputHealth(input({ connected: false }), flapping).status,
       "off",
@@ -186,25 +175,23 @@ describe("inputHealth", () => {
       [alert("srt-packets-dropped", "warning")],
     ];
     for (const connected of [true, false])
-      for (const live of [true, false])
-        for (const mediaOk of [null, true, false])
-          for (const mediaError of [null, "ffprobe could not read the stream"])
-            for (const recvBitrateKbps of [null, 0, 100, 4000])
-              for (const uptimeMs of [null, 5_000, 120_000])
-                for (const audioTracks of [[], [{}]])
-                  for (const alerts of ALERTS)
-                    yield {
-                      i: input({
-                        connected,
-                        live,
-                        mediaOk,
-                        mediaError,
-                        recvBitrateKbps,
-                        uptimeMs,
-                        audioTracks,
-                      }),
-                      alerts,
-                    };
+      for (const mediaOk of [null, true, false])
+        for (const mediaError of [null, "ffprobe could not read the stream"])
+          for (const recvBitrateKbps of [null, 0, 100, 4000])
+            for (const uptimeMs of [null, 5_000, 120_000])
+              for (const audioTracks of [[], [{}]])
+                for (const alerts of ALERTS)
+                  yield {
+                    i: input({
+                      connected,
+                      mediaOk,
+                      mediaError,
+                      recvBitrateKbps,
+                      uptimeMs,
+                      audioTracks,
+                    }),
+                    alerts,
+                  };
   }
 
   test("whatever the state: a status always comes with the right issues", () => {
@@ -221,14 +208,14 @@ describe("inputHealth", () => {
         assert.equal(errors.length > 0, v.status === "error", label);
       }
       if (v.status === "good") {
-        assert.equal(i.live && i.mediaOk && !i.mediaError, true, label);
+        assert.equal(i.connected && i.mediaOk && !i.mediaError, true, label);
       }
       if (i.connected && (i.mediaError || i.mediaOk === false)) {
         assert.equal(v.status, "error", label);
       }
       n++;
     }
-    assert.ok(n > 1500);
+    assert.equal(n, 1152);
   });
 });
 
@@ -236,7 +223,6 @@ describe("toInputStatusEntry", () => {
   test("nothing seen yet is an input that is not connected", () => {
     assert.deepEqual(toInputStatusEntry(undefined), {
       connected: false,
-      live: false,
       mediaOk: null,
       mediaError: null,
       recvBitrateKbps: null,
@@ -248,11 +234,10 @@ describe("toInputStatusEntry", () => {
 
   test("what is known overrides the defaults", () => {
     const entry = toInputStatusEntry({
-      live: true,
       connected: true,
       uptimeMs: 5,
     });
-    assert.equal(entry.live, true);
+    assert.equal(entry.connected, true);
     assert.equal(entry.uptimeMs, 5);
     assert.equal(entry.mediaOk, null);
   });
@@ -278,7 +263,7 @@ describe("reportedInputState: the status Key Vault gets", () => {
   });
 
   test("no signal is an error while an output should run, and idle when none should", () => {
-    const off = input({ connected: false, live: false });
+    const off = input({ connected: false });
     assert.deepEqual(reported(off, [], true), {
       status: "error",
       message: NO_SIGNAL_MESSAGE,

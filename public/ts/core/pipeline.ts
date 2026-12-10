@@ -12,7 +12,6 @@ import { toOutputStatusVerdict, toStatusVerdict } from "./status.ts";
 
 const EMPTY_INPUT: InputHealth = {
   connected: false,
-  live: false,
   isSrt: false,
   mediaOk: null,
   mediaProbeStartedAt: null,
@@ -250,7 +249,7 @@ export function pipelineBusyHint(
 export function srtPassphraseResetBlock(
   pipelines: readonly PipelineView[],
 ): string | null {
-  const live = pipelines.filter((p) => p.input.live).length;
+  const live = pipelines.filter((p) => p.input.connected).length;
   const active = pipelines.reduce(
     (n, p) => n + [...p.outs, ...p.renditions].filter(outputInUse).length,
     0,

@@ -49,7 +49,7 @@ export interface HealthVerdicts {
 
 // The part of a health snapshot's per-pipeline entry that decides the verdicts.
 export type PipelineStatusHealth = {
-  input: Partial<InputStatusEntry> & { live: boolean };
+  input: Partial<InputStatusEntry> & { connected: boolean };
   outputs: Record<string, OutputHealthEntry>;
   alerts?: readonly PipelineAlert[];
 };
@@ -93,7 +93,7 @@ export function buildHealthVerdicts(
   for (const pipeline of source.pipelines) {
     const health = source.health[String(pipeline.id)];
     const outputs = outputsOf.get(pipeline.id) ?? [];
-    const input = { live: health?.input.live ?? false };
+    const input = { connected: health?.input.connected ?? false };
 
     try {
       verdicts.inputs[pipeline.id] = inputHealth(

@@ -94,7 +94,6 @@ const outputHealth = (
 // A live input with good media: the right half of a shared encode's dot is green.
 const GOOD_INPUT = {
   connected: true,
-  live: true,
   mediaOk: true,
   mediaError: null,
   recvBitrateKbps: 4000,

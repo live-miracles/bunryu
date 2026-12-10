@@ -17,7 +17,7 @@ const output = (over: Partial<OutputView>) =>
   }) as unknown as OutputView;
 
 describe("output badge: only what is abnormal", () => {
-  const input = { live: true, recvBitrateKbps: 8900 } as InputHealth;
+  const input = { connected: true, recvBitrateKbps: 8900 } as InputHealth;
   const MB = 1e6;
 
   test("a healthy copy output has no badge", () => {

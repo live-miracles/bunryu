@@ -97,7 +97,6 @@ const VERDICT_ERROR_LOG_INTERVAL_MS = 60 * 1000;
 
 export interface InputHealth {
   connected: boolean;
-  live: boolean;
   isSrt: boolean;
   mediaOk: boolean | null;
   mediaProbeStartedAt: number | null;
@@ -566,11 +565,8 @@ export function createHealthService(
       // the last known live state and fires no spurious offline/online transitions
       // or mass restarts.
       const s = srsReachable ? liveByPath.get(path) : undefined;
-      const {
-        live: displayLive,
-        connected: displayConnected,
-        isSrt: nowSrtInput,
-      } = inputLifecycle.observe(pipeline, s, srsReachable, staggers);
+      const { connected: displayConnected, isSrt: nowSrtInput } =
+        inputLifecycle.observe(pipeline, s, srsReachable, staggers);
 
       const outputsHealth: Record<string, OutputHealth> = {};
       for (const outId of outputsByPipeline.get(pipeline.id) ?? []) {
@@ -601,7 +597,7 @@ export function createHealthService(
         };
       }
 
-      const srtStream = isSrtStream(displayLive, s);
+      const srtStream = isSrtStream(displayConnected, s);
       const mediaProbe = probes.status(pipeline.id);
       const { probed: probedMedia, video: displayVideo } = displayedMedia(
         mediaProbe,
@@ -634,7 +630,7 @@ export function createHealthService(
       const alerts = inputLifecycle.alerts(
         pipeline.id,
         {
-          fpsStream: displayLive && !srtStream ? s : undefined,
+          fpsStream: displayConnected && !srtStream ? s : undefined,
           nominalFps: probedMedia?.video?.fps ?? null,
           connected: displayConnected,
           keyframes,
@@ -727,10 +723,11 @@ export function createHealthService(
         stream: s,
         publisher,
         clientsKnown,
-        live: displayLive,
         connected: displayConnected,
         protocol: inputState.getProtocol(pipeline.id),
-        uptimeMs: displayLive ? inputLifecycle.uptimeMs(pipeline.id) : null,
+        uptimeMs: displayConnected
+          ? inputLifecycle.uptimeMs(pipeline.id)
+          : null,
         probe: {
           status: mediaProbe,
           inFlightSince: probes.inFlightSince(pipeline.id),

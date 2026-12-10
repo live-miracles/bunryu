@@ -21,7 +21,6 @@ import { withVerdicts } from "./helpers/verdicts.ts";
 
 const liveInput = (overrides: Partial<InputHealth> = {}): InputHealth => ({
   connected: true,
-  live: true,
   isSrt: false,
   mediaOk: true,
   mediaProbeStartedAt: null,
@@ -41,8 +40,7 @@ const liveInput = (overrides: Partial<InputHealth> = {}): InputHealth => ({
   ...overrides,
 });
 
-const offInput = () =>
-  liveInput({ connected: false, live: false, mediaOk: null });
+const offInput = () => liveInput({ connected: false, mediaOk: null });
 
 // Only the fields a card reads; the other OutputView fields are left out, so it is cast here.
 const output = (id: string, overrides: Partial<OutputView> = {}): OutputView =>

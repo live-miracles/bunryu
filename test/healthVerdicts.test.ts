@@ -76,7 +76,6 @@ const alert = (
 
 const inputEntry = (over: Partial<InputStatusEntry> = {}) => ({
   connected: true,
-  live: true,
   isSrt: false,
   mediaOk: true,
   mediaProbeStartedAt: null,
@@ -108,7 +107,7 @@ const verdictsFor = (rows: Output[], health?: PipelineStatusHealth) =>
 describe("health verdicts", () => {
   test("an output has the verdict of its state", () => {
     const health = (over: Partial<EntryFixture>, live = true) => ({
-      input: inputEntry({ live }),
+      input: inputEntry({ connected: live }),
       outputs: { "1-1": entry(over) },
       alerts: [],
     });
@@ -148,7 +147,7 @@ describe("health verdicts", () => {
         .inputs[1];
 
     assert.deepEqual(input({}), { status: "good", issues: [] });
-    assert.deepEqual(input({ connected: false, live: false }), {
+    assert.deepEqual(input({ connected: false }), {
       status: "off",
       issues: [],
     });
@@ -183,7 +182,7 @@ describe("health verdicts", () => {
       }),
     ];
     const health = (live: boolean, encode: Partial<EntryFixture>) => ({
-      input: inputEntry({ live }),
+      input: inputEntry({ connected: live }),
       outputs: {
         "1-1": entry({ status: "stopped", startedAtMs: null }),
         "1-2": entry({ status: "running", startedAtMs: T, renditionId: "1-9" }),

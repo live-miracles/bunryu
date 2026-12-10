@@ -206,9 +206,9 @@ describe("buildPayload", () => {
     pipelines,
     outputs: [out("1-1", 1), out("2-1", 2, { desiredState: "stopped" })],
     health: {
-      1: { input: { live: true }, outputs: { "1-1": healthEntry() } },
+      1: { input: { connected: true }, outputs: { "1-1": healthEntry() } },
       2: {
-        input: { live: false },
+        input: { connected: false },
         outputs: { "2-1": healthEntry({ status: "stopped" }) },
       },
     },
@@ -267,7 +267,7 @@ describe("buildPayload", () => {
         ],
         health: {
           1: {
-            input: { live: true },
+            input: { connected: true },
             outputs: {
               "1-1": healthEntry({
                 warningReason: "Timestamps jumping on rtmp://a.example/live/K1",
@@ -281,7 +281,7 @@ describe("buildPayload", () => {
             },
           },
           2: {
-            input: { live: true },
+            input: { connected: true },
             outputs: {
               "2-1": healthEntry({
                 status: "stopped",
@@ -313,7 +313,7 @@ describe("buildPayload", () => {
         outputs: [out("1-1", 1, { desiredState: "stopped", lastError: null })],
         health: {
           1: {
-            input: { live: true },
+            input: { connected: true },
             outputs: {
               "1-1": healthEntry({ status: "stopped", lastError: null }),
             },
@@ -339,7 +339,7 @@ describe("buildPayload", () => {
         ],
         health: {
           1: {
-            input: { live: true },
+            input: { connected: true },
             outputs: {
               "1-1": healthEntry({ renditionId: "1-9" }),
               "1-2": healthEntry({ renditionId: "1-9" }),
@@ -370,7 +370,7 @@ describe("buildPayload", () => {
         ],
         health: {
           1: {
-            input: { live: true },
+            input: { connected: true },
             outputs: {
               "1-1": healthEntry({ status: "stopped", startedAtMs: null }),
               "1-2": healthEntry({ renditionId: "1-9" }),
@@ -393,7 +393,7 @@ describe("buildPayload", () => {
   test("sinceMs holds while the status holds, restarts on a change and forgets deleted outputs", () => {
     const since = createSinceTracker();
     const health = (over: Partial<OutputHealthEntry>) => ({
-      1: { input: { live: true }, outputs: { "1-1": healthEntry(over) } },
+      1: { input: { connected: true }, outputs: { "1-1": healthEntry(over) } },
     });
     const outputs = [out("1-1", 1)];
     const build = (nowMs: number, over: Partial<OutputHealthEntry>) =>
@@ -452,7 +452,6 @@ describe("buildPayload", () => {
       over: Partial<InputStatusEntry> = {},
     ): PipelineStatusHealth["input"] => ({
       connected: true,
-      live: true,
       mediaOk: true,
       mediaError: null,
       recvBitrateKbps: 4000,
@@ -497,7 +496,7 @@ describe("buildPayload", () => {
           health: {
             1: { input: inputEntry(), outputs: { "1-1": healthEntry() } },
             2: {
-              input: inputEntry({ connected: false, live: false }),
+              input: inputEntry({ connected: false }),
               outputs: {},
             },
           },
@@ -594,21 +593,21 @@ describe("buildPayload", () => {
         ],
         [
           "off, an output should run",
-          inputEntry({ connected: false, live: false }),
+          inputEntry({ connected: false }),
           {},
           "error",
           "No signal is arriving.",
         ],
         [
           "off, every output stopped",
-          inputEntry({ connected: false, live: false }),
+          inputEntry({ connected: false }),
           { outputDesired: "stopped" },
           "stopped",
           "",
         ],
         [
           "off, no outputs at all",
-          inputEntry({ connected: false, live: false }),
+          inputEntry({ connected: false }),
           { outputDesired: null },
           "stopped",
           "",
@@ -674,7 +673,7 @@ describe("buildPayload", () => {
       const since = createSinceTracker();
       const build = (nowMs: number, input: PipelineStatusHealth["input"]) =>
         one(input, { since, nowMs });
-      const off = inputEntry({ connected: false, live: false });
+      const off = inputEntry({ connected: false });
       assert.equal(build(T, off).sinceMs, T);
       assert.equal(
         build(T + 5000, off).sinceMs,

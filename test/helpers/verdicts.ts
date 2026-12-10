@@ -42,10 +42,10 @@ export function withInputVerdict<T extends InputFixture>(
 // also gets the verdict without the input, as the server sends it.
 export function withVerdict<T extends OutputFixture>(
   view: T,
-  input: { live?: boolean },
+  input: { connected?: boolean },
 ): T & { verdict: OutputStatusVerdict } {
   const rulesView = view as OutputStatusView;
-  const rulesInput = input as { live: boolean };
+  const rulesInput = input as { connected: boolean };
   const verdict: OutputVerdict = outputHealth(rulesView, rulesInput);
   if (view.url && isRenditionUrl(view.url)) {
     verdict.withoutInput = outputHealth(rulesView, rulesInput, false);
@@ -56,7 +56,7 @@ export function withVerdict<T extends OutputFixture>(
 // A pipeline view with the verdicts of its input, outputs and shared encodes.
 export function withVerdicts<
   T extends {
-    input: InputFixture & { live?: boolean };
+    input: InputFixture & { connected?: boolean };
     outs: OutputFixture[];
     renditions?: OutputFixture[];
   },

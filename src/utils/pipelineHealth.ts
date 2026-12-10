@@ -124,12 +124,12 @@ export function hasLocalSrtConflict(
   return false;
 }
 
-// Whether the pipeline's live stream arrived over SRT.
+// Whether the pipeline's connected stream arrived over SRT.
 export function isSrtStream(
-  live: boolean,
+  connected: boolean,
   stream: SrsStream | undefined,
 ): boolean {
-  return live && !!stream?.tcUrl?.startsWith("srt://");
+  return connected && !!stream?.tcUrl?.startsWith("srt://");
 }
 
 // The media the dashboard shows: what ffprobe read from the publisher when it has, else what
@@ -175,7 +175,6 @@ export interface PipelineReadings {
   // False when SRS's clients list could not be read, so the publisher cannot be judged.
   clientsKnown: boolean;
   // What the input lifecycle shows (false while SRS is unreachable).
-  live: boolean;
   connected: boolean;
   protocol: InputProtocol | null;
   uptimeMs: number | null;
@@ -198,8 +197,8 @@ export function buildPipelineHealth(r: PipelineReadings): {
   input: InputHealth;
   srtBonding: PipelineHealth["srtBonding"];
 } {
-  const { stream: s, publisher, connected, live, probe, relay } = r;
-  const srtStream = isSrtStream(live, s);
+  const { stream: s, publisher, connected, probe, relay } = r;
+  const srtStream = isSrtStream(connected, s);
   const { probed, video } = displayedMedia(probe.status, s);
   const { acceptedBySrs, publishConflict } = relayAdmission({
     srtStream,
@@ -212,7 +211,6 @@ export function buildPipelineHealth(r: PipelineReadings): {
 
   const input: InputHealth = {
     connected,
-    live,
     isSrt: srtStream || (connected && r.protocol === "srt"),
     mediaOk: connected ? (probe.status ? probe.status.ok : null) : null,
     mediaProbeStartedAt: connected
@@ -225,7 +223,7 @@ export function buildPipelineHealth(r: PipelineReadings): {
     recvBitrateKbps: s?.kbps?.recv_30s ?? null,
     sendBitrateKbps: s?.kbps?.send_30s ?? null,
     readers: s ? Math.max(0, (s.clients ?? 0) - 1) : 0,
-    uptimeMs: live ? r.uptimeMs : null,
+    uptimeMs: connected ? r.uptimeMs : null,
     publisherIp: connected ? (publisher?.ip ?? null) : null,
     publisherType: connected ? (publisher?.type ?? null) : null,
     video,

@@ -160,7 +160,7 @@ export interface PayloadSource {
   hashSecret: string;
   pipelines: readonly Pipeline[];
   outputs: readonly Output[];
-  // The health snapshot: per pipeline, whether its input is live and each output's state.
+  // The health snapshot: per pipeline, whether its input is connected and each output's state.
   health: Record<string, PipelineStatusHealth | undefined>;
   // A stop after repeated failures: how many attempts failed, from the output's History.
   failedAttemptsOf?: (outputId: string) => number;
@@ -183,7 +183,7 @@ export function buildPayload(source: PayloadSource): KeyVaultPayload {
   for (const pipeline of source.pipelines) {
     const pipelineHealth = source.health[String(pipeline.id)];
     const outputs = outputsOf.get(pipeline.id) ?? [];
-    const input = { live: pipelineHealth?.input.live ?? false };
+    const input = { connected: pipelineHealth?.input.connected ?? false };
 
     // Every pipeline has an input, whether or not it has outputs.
     const reportedInput = reportInput(

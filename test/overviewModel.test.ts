@@ -19,7 +19,6 @@ const NOW = 1_000_000;
 
 const liveInput = (overrides: Partial<InputHealth> = {}): InputHealth => ({
   connected: true,
-  live: true,
   isSrt: false,
   mediaOk: true,
   mediaProbeStartedAt: null,
@@ -38,8 +37,7 @@ const liveInput = (overrides: Partial<InputHealth> = {}): InputHealth => ({
   audioTracks: [{} as AudioTrackInfo],
   ...overrides,
 });
-const offInput = () =>
-  liveInput({ connected: false, live: false, mediaOk: null });
+const offInput = () => liveInput({ connected: false, mediaOk: null });
 
 // Only the fields the tables read; the other OutputView fields are left out, so it is cast here.
 const output = (id: string, overrides: Partial<OutputView> = {}): OutputView =>

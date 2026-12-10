@@ -58,11 +58,11 @@ api GET /api/config | jq '{pipelines: [.pipelines[] | {id, name, groupId}],
   outputs: [.outputs[] | {id, pipelineId, name, desiredState, videoEncoding, audioEncoding}]}'
 
 # live status, refreshed every 5 s
-api GET /api/health | jq '.pipelines | map_values({live: .input.live, mediaOk: .input.mediaOk,
+api GET /api/health | jq '.pipelines | map_values({connected: .input.connected, mediaOk: .input.mediaOk,
   alerts: [.alerts[].code], outputs: (.outputs | map_values({status, warningReason, failures}))})'
 ```
 
-- `input.live` is true while a publisher is connected and sending; `input.mediaOk`
+- `input.connected` is true while a publisher is connected to SRS; `input.mediaOk`
   is the ffprobe result (`null` until probed, `false` with `mediaError` set).
 - An output's `status` is `running`, `stopped` or `failed`. `desiredState` in
   `/api/config` is what the user wants; `status` in `/api/health` is what is
@@ -104,7 +104,7 @@ of assuming the `200` means it works.
 An output started while its pipeline has no live input is not an error: `start`
 returns `ok`, `desiredState` becomes `running` and `status` stays `stopped` (the
 pipeline may be missing from `/api/health` altogether) until a publisher connects.
-Check `input.live` before concluding anything is broken.
+Check `input.connected` before concluding anything is broken.
 
 ## Constraints that return 409 or 400
 

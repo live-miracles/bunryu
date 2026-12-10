@@ -95,7 +95,6 @@ export interface PollStaggers {
 export interface InputObservation {
   // What the dashboard shows: false while SRS is unreachable, even though the
   // lifecycle keeps its last known state for restart and logging decisions.
-  live: boolean;
   connected: boolean;
   isSrt: boolean;
 }
@@ -211,12 +210,10 @@ export function createInputLifecycle({
           ? "srt"
           : "rtmp"
         : null;
-      const nowLive = srsReachable ? nowConnected : prevLive;
-      // The dashboard reflects whether the input is currently usable through SRS.
-      // nowLive stays sticky internally during an SRS outage, but a stale green
-      // input is not presented while SRS is down.
+      // The dashboard reflects whether the input is currently usable through SRS. The
+      // lifecycle's own state (inputState) stays as it was during an SRS outage, but a stale
+      // green input is not presented while SRS is down.
       const observation = {
-        live: srsReachable ? nowLive : false,
         connected: srsReachable ? nowConnected : false,
         isSrt,
       };
@@ -225,7 +222,7 @@ export function createInputLifecycle({
       connected.set(id, nowConnected);
       if (nowConnected && stream) {
         if (nowPublisherCid) publisherCid.set(id, nowPublisherCid);
-        inputState.setPipelineState(id, nowLive, nowProtocol);
+        inputState.setPipelineState(id, nowConnected, nowProtocol);
         if (nowProtocol) {
           if (
             probes.ensure(id, pipeline.streamKey, nowProtocol, staggers.ffprobe)
@@ -265,7 +262,7 @@ export function createInputLifecycle({
         inputState.clearPipeline(id);
       }
 
-      if (!prevLive && nowLive) {
+      if (!prevLive && nowConnected) {
         liveStartMs.set(id, Date.now());
         staggers.restart += outputService.restartPipelineOutputs(
           id,

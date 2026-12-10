@@ -288,7 +288,6 @@ export interface KeyframeStats {
 
 export interface InputHealth {
   connected: boolean;
-  live: boolean;
   isSrt: boolean;
   mediaOk: boolean | null;
   mediaProbeStartedAt: number | null;
@@ -503,7 +502,7 @@ export interface PipelineView {
   srtPublishUrl: string;
   rtmpPublishUrlLocal: string;
   srtPublishUrlLocal: string;
-  input: InputHealth & { live: boolean; verdict: StatusVerdict };
+  input: InputHealth & { verdict: StatusVerdict };
   alerts: PipelineAlert[];
   // Your outputs. Shared-encode rows are kept apart in `renditions` so every
   // count, status and list built from `outs` ignores them.

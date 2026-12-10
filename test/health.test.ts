@@ -781,7 +781,7 @@ describe("createHealthService poll orchestration", () => {
     await sleep(20);
     const liveSnap = await getSnapshot(app);
     assert.equal(liveSnap.pipelines["1"].input.connected, true);
-    assert.equal(liveSnap.pipelines["1"].input.live, true);
+    assert.equal(liveSnap.pipelines["1"].input.connected, true);
     assert.ok(db.logs.some((l) => l.event === "online"));
 
     reachable = false;
@@ -794,7 +794,7 @@ describe("createHealthService poll orchestration", () => {
     // itself is unreachable, even though the pipeline was live seconds
     // ago and no offline log entry has fired (no false transition).
     assert.equal(outageSnap.pipelines["1"].input.connected, false);
-    assert.equal(outageSnap.pipelines["1"].input.live, false);
+    assert.equal(outageSnap.pipelines["1"].input.connected, false);
     assert.equal(
       db.logs.filter((l) => l.event === "offline").length,
       0,
@@ -4114,7 +4114,7 @@ describe("shared encodes (renditions) in the health snapshot", () => {
     });
 
     assert.equal(snapshot.pipelines["1"].input.connected, false);
-    assert.equal(snapshot.pipelines["1"].input.live, false);
+    assert.equal(snapshot.pipelines["1"].input.connected, false);
   });
 
   test("the diagnostics snapshot leaves out stopped outputs", async (t) => {

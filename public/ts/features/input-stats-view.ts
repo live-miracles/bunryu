@@ -32,7 +32,6 @@ function formatMediaProbeStatus(input: InputHealth): string | null {
   if (input.mediaProbeStartedAt) {
     return `ffprobe started ${formatAgo(input.mediaProbeStartedAt, healthNowMs())}`;
   }
-  if (input.connected && !input.live) return "ffprobe not run yet";
   return null;
 }
 
@@ -51,7 +50,7 @@ function renderMediaProbeNotice(
   const message = issue?.message ?? "";
   const toneClass = input.mediaError
     ? "text-error"
-    : input.live
+    : input.connected
       ? "text-muted"
       : "text-warning";
   // The same "since" the status dots and the Overview show; without one, how far ffprobe got.
@@ -73,13 +72,13 @@ export function renderInputStats(
   options: InputStatsOptions,
 ): string {
   if (!input.connected) return "";
-  // mediaError takes priority over `!live` below: for RTMP inputs, SRS keeps
+  // mediaError takes priority over the stats row below: for RTMP inputs, SRS keeps
   // reporting its own (stale) demuxed video/audio metadata even while our
   // ffprobe re-check is actively failing, so falling through to the stats
   // row below on video-truthy would silently hide a live ffprobe failure.
   // SRT inputs never populate that fallback (srt_to_rtmp is off), which is
   // why this only ever masked errors on RTMP-sourced pipelines.
-  if (!input.live || input.mediaError || input.mediaOk === null) {
+  if (input.mediaError || input.mediaOk === null) {
     return renderMediaProbeNotice(input, options.reprobing);
   }
 

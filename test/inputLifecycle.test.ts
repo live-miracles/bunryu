@@ -169,7 +169,7 @@ describe("input lifecycle: transitions", () => {
       inputState,
     } = setup(t);
     const seen = observe(stream());
-    assert.deepEqual(seen, { live: true, connected: true, isSrt: false });
+    assert.deepEqual(seen, { connected: true, isSrt: false });
     assert.deepEqual(logs, [
       {
         pipelineId: 1,
@@ -212,7 +212,7 @@ describe("input lifecycle: transitions", () => {
     observe(stream());
     tick(90 * SEC);
     const seen = observe(undefined);
-    assert.deepEqual(seen, { live: false, connected: false, isSrt: false });
+    assert.deepEqual(seen, { connected: false, isSrt: false });
     assert.equal(logs.at(-1)?.event, "offline");
     assert.match(
       logs.at(-1)?.message ?? "",
@@ -228,7 +228,7 @@ describe("input lifecycle: transitions", () => {
     const before = logs.length;
     const seen = observe(undefined, false);
     // Shown as not live, but not treated as a disconnect.
-    assert.deepEqual(seen, { live: false, connected: false, isSrt: false });
+    assert.deepEqual(seen, { connected: false, isSrt: false });
     assert.equal(logs.length, before);
     assert.equal(restarts.length, 1);
     assert.equal(inputState.isLive(1), true);

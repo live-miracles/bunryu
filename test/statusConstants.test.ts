@@ -33,7 +33,6 @@ function inputAt(recvBitrateKbps: number, uptimeMs: number): InputHealth {
   };
   return {
     connected: true,
-    live: true,
     isSrt: false,
     mediaOk: true,
     mediaProbeStartedAt: null,
@@ -91,11 +90,11 @@ describe("what the dashboard repeats from the server", () => {
     assert.equal(inputHealth(input(LOW_BITRATE_KBPS)).status, "good");
     const output = runningOutput;
     assert.equal(
-      outputHealth(output(LOW_BITRATE_KBPS - 1), { live: true }).status,
+      outputHealth(output(LOW_BITRATE_KBPS - 1), { connected: true }).status,
       "warn",
     );
     assert.equal(
-      outputHealth(output(LOW_BITRATE_KBPS), { live: true }).status,
+      outputHealth(output(LOW_BITRATE_KBPS), { connected: true }).status,
       "good",
     );
   });

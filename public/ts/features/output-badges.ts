@@ -80,7 +80,7 @@ export function outputMetricsBadge(
   const offRealtime = speed !== null && (slow || speed > SPEED_BADGE_HIGH);
   const copiesVideo = output.videoEncoding === "copy";
   const expected =
-    copiesVideo && input?.live && input.recvBitrateKbps
+    copiesVideo && input?.connected && input.recvBitrateKbps
       ? input.recvBitrateKbps
       : null;
   const bitrateAsExpected =

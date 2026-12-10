@@ -119,7 +119,7 @@ export function inputBitrateStatsReady(input: InputHealth): boolean {
 // have a meaningful one.
 export function displayInputBitrateKbps(input: InputHealth): number | null {
   if (
-    input.live &&
+    input.connected &&
     input.recvBitrateKbps === 0 &&
     !inputBitrateStatsReady(input)
   ) {

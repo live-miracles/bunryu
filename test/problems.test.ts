@@ -36,7 +36,6 @@ const NOW = 1_000_000;
 
 const rtmpInput = (over: Partial<InputHealth> = {}): Partial<InputHealth> => ({
   connected: true,
-  live: true,
   isSrt: false,
   mediaOk: true,
   mediaProbeStartedAt: null,
@@ -55,8 +54,7 @@ const rtmpInput = (over: Partial<InputHealth> = {}): Partial<InputHealth> => ({
   audioTracks: [{} as AudioTrackInfo],
   ...over,
 });
-const offInput = () =>
-  rtmpInput({ connected: false, live: false, mediaOk: null });
+const offInput = () => rtmpInput({ connected: false, mediaOk: null });
 
 const output = (
   id: string,

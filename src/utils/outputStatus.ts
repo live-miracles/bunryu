@@ -192,7 +192,7 @@ export function sharedEncodeIssue(
 // shows on its own side of the dot.
 export function outputHealth(
   o: OutputStatusView,
-  input: { live: boolean },
+  input: { connected: boolean },
   includeInput = true,
 ): { status: OutStatus; issues: OutputIssue[] } {
   if (o.desiredState === "stopped") return { status: "off", issues: [] };
@@ -234,7 +234,7 @@ export function outputHealth(
   }
 
   if (o.status === "running") {
-    if (includeInput && !input.live)
+    if (includeInput && !input.connected)
       return warn("Output is running but input is not live.");
     if (o.warningReason !== null) return warn(o.warningReason);
     if (o.bitrateKbps !== null && o.bitrateKbps >= LOW_BITRATE_KBPS) {
@@ -269,7 +269,7 @@ export interface ReportedState {
 // dashboard shows it as a yellow line on the card only.
 export function reportedState(
   o: OutputStatusView,
-  input: { live: boolean },
+  input: { connected: boolean },
 ): ReportedState {
   if (o.desiredState === "stopped") {
     // Only a stop after repeated failures keeps its error while stopped.

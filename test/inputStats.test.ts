@@ -149,7 +149,6 @@ describe("renderInputStats", () => {
   const input = (over: Partial<PipelineView["input"]>) =>
     withInputVerdict({
       connected: true,
-      live: true,
       mediaOk: true,
       mediaError: null,
       mediaCheckedAt: Date.now() - 125_000,
@@ -204,18 +203,10 @@ describe("renderInputStats", () => {
       waiting,
       /Waiting for ffprobe[^<]*<span[^>]*>since 4 min ago<\/span>/,
     );
-    const notLive = renderInputStats(
-      input({ live: false, mediaCheckedAt: ago }),
-      {},
-    );
+    // No start known: how far ffprobe got.
     assert.match(
-      notLive,
-      /waiting for valid media\. <span[^>]*>since 4 min ago<\/span>/,
-    );
-    // No time known: how far ffprobe got, as before.
-    assert.match(
-      renderInputStats(input({ live: false, mediaCheckedAt: null }), {}),
-      /Input connected, waiting for valid media\. <span class="text-muted">ffprobe not run yet/,
+      renderInputStats(input({ mediaOk: null, mediaCheckedAt: ago }), {}),
+      /Waiting for ffprobe[^<]*<span class="text-muted">Last ffprobe 4 min ago/,
     );
   });
 
@@ -309,7 +300,7 @@ describe("renderInputStats", () => {
   });
 
   test("an input still being probed shows its notice once, not also as an issue", () => {
-    const html = renderInputStats(input({ mediaOk: null, live: true }), {});
+    const html = renderInputStats(input({ mediaOk: null }), {});
     assert.equal(html.match(/Waiting for ffprobe/g)?.length, 1);
   });
 

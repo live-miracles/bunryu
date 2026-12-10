@@ -10,7 +10,6 @@ export function pipelineDiagnosticsOf(
     result[pipelineId] = {
       input: {
         connected: pipelineHealth.input.connected,
-        live: pipelineHealth.input.live,
         isSrt: pipelineHealth.input.isSrt,
         mediaOk: pipelineHealth.input.mediaOk,
         recvBitrateKbps: pipelineHealth.input.recvBitrateKbps,

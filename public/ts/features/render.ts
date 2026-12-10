@@ -417,7 +417,7 @@ function renderPipelineList(): void {
     );
 
     const uptimeSpan =
-      p.input.live && p.input.uptimeMs !== null
+      p.input.connected && p.input.uptimeMs !== null
         ? `<span class="tabular-nums text-xs text-muted shrink-0">${formatUptime(p.input.uptimeMs)}</span>`
         : "";
     const inputTypeBadge = p.input.connected
@@ -787,7 +787,7 @@ function renderOverview(): void {
             <td${rowspan}>${overviewStatusBadge(inputSt)}</td>
             <td${rowspan}>${overviewStatusBadge(outputSt)}</td>
             <td${rowspan}>${renderOverviewIssues(relayIssueList(relay))}</td>
-            <td class="tabular-nums text-xs"${rowspan}>${p.input.live ? formatUptime(p.input.uptimeMs) : "—"}</td>`;
+            <td class="tabular-nums text-xs"${rowspan}>${p.input.connected ? formatUptime(p.input.uptimeMs) : "—"}</td>`;
     const inputFigure = recentFigure(
       p.srtBonding.input.recent,
       aggregateStatsAreDropOnly,
@@ -832,7 +832,7 @@ function renderOverview(): void {
                 <td class="overview-name-col font-semibold cursor-pointer hover:underline js-select-pipeline" data-id="${p.id}">${escapeHtml(p.name)}</td>
                 <td>${overviewStatusBadge(st)}</td>
                 <td>${renderOverviewIssues(affected > 0 ? [{ severity: "warning", message: `No publisher is connected; ${affected} output${affected === 1 ? "" : "s"} affected.` }] : inp.verdict.issues)}</td>
-                <td class="tabular-nums text-xs">${inp.live ? formatUptime(inp.uptimeMs) : "—"}</td>
+                <td class="tabular-nums text-xs">${inp.connected ? formatUptime(inp.uptimeMs) : "—"}</td>
                 <td class="tabular-nums text-xs">${inp.connected ? formatBitrate(displayInputBitrateKbps(inp)) : "—"}</td>
                 <td>${typeBadge(protocolLabel)}</td>
                 <td class="font-mono text-xs">${spec}</td>
