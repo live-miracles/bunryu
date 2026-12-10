@@ -1281,22 +1281,22 @@
             </div>
             <div
               id="outputs-toolbar"
-              class="mt-2 hidden flex-wrap items-center gap-2"
+              class="mt-2 hidden flex-nowrap items-center gap-2"
             >
-              <input
-                id="outputs-search"
-                type="search"
-                class="input input-xs max-w-48 min-w-16 flex-1 basis-20"
-                placeholder="Filter outputs"
-                aria-label="Filter outputs by name or destination"
-                autocomplete="off"
-                data-input="outputs-search"
-              >
               <div
                 id="outputs-tabs"
                 role="tablist"
                 class="tabs tabs-xs flex-nowrap"
               ></div>
+              <input
+                id="outputs-search"
+                type="search"
+                class="input input-xs ml-auto w-44 min-w-0 shrink"
+                placeholder="Filter outputs"
+                aria-label="Filter outputs by name or destination"
+                autocomplete="off"
+                data-input="outputs-search"
+              >
             </div>
           </div>
           <div class="flex flex-col gap-1.5 pb-4" id="outputs-list"></div>
