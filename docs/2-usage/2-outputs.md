@@ -176,13 +176,13 @@ were added and how many skipped. An output that would publish back into the pipe
 input (or into another pipeline that leads back to it) is added too, with a yellow line on
 its card.
 
-With many outputs, use the bar above the list: the filter box matches an output's name
-or destination as you type, and **Issues** keeps only outputs with a line on their card: an error,
-a warning or advice (see below). The badges count the pipeline's
-outputs: running and stopped are every output (so they add up to the total), while errors
-and warnings count the outputs with one, stopped or not. "8 of 44" shows how many the
-filter leaves. Drag a card anywhere to reorder the outputs. Its History, Edit and Delete buttons show when you hover the card (a touch screen shows them always). The filter is per browser, starts empty
-for each pipeline you select, and only changes what is listed: **Start all**, **Stop all**
+With many outputs, use the tabs and the bar above the list. **All**, **Active** and
+**Issues** work as on the Overview: Active keeps the outputs set to run (even those waiting
+for the input), those with a warning or an error and those stopped after repeated failures,
+so the ones you stopped yourself are out of the way; Issues keeps the outputs with a line on
+their card: an error, a warning or advice (see below). Each tab shows how many it keeps. The
+filter box matches an output's name or destination as you type. Drag a card anywhere to reorder the outputs. Its History, Edit and Delete buttons show when you hover the card (a touch screen shows them always). The filter is per browser, starts on All
+with an empty box for each pipeline you select, and only changes what is listed: **Start all**, **Stop all**
 and Copy still act on every output of the pipeline. While it hides outputs the cards can't be
 dragged, because the saved order covers all of them.
 

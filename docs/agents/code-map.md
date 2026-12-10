@@ -189,7 +189,7 @@ only: correct an entry when a change makes it stale, and add one only for a new 
   yellow outline round the output's dot on the Status view and the Overview, the lines in its
   tooltip and Issues cell): it tints neither the card nor a dot's colour and reaches no pipeline
   badge, count or Problem;
-  `core/outputs-filter.ts` has the Outputs list's filter, "Issues" test and summary
+  `core/outputs-filter.ts` has the Outputs list's filter, All / Active / Issues tabs and their
   counts (`outputProblem` in `core/problems.ts` says what counts as a problem);
   `core/pending-outputs.ts` keeps an output's Start/Stop button disabled from the click until the
   operation and its refresh end, however they end (`whilePending`);

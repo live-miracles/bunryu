@@ -7,6 +7,7 @@ import type {
   StreamKey,
   SystemMetrics,
 } from "../types.ts";
+import type { OutputsFilter } from "./outputs-filter.ts";
 
 export type OverviewFilter = "all" | "active" | "issues";
 
@@ -31,7 +32,7 @@ export interface AppState {
   // The Outputs list's filter box and "Issues" button for the selected
   // pipeline; per-browser, and reset when another pipeline is selected.
   outputsListSearch: string;
-  outputsListIssuesOnly: boolean;
+  outputsListFilter: OutputsFilter;
   // Which pipeline groups are collapsed in the left-column list. Per-browser
   // only (localStorage, see saveCollapsedGroups) — intentionally not stored
   // server-side, so it doesn't sync across viewers.
@@ -78,7 +79,7 @@ export const state: AppState = {
   inputSearch: "",
   outputSearch: "",
   outputsListSearch: "",
-  outputsListIssuesOnly: false,
+  outputsListFilter: "all",
   collapsedGroupIds: loadCollapsedGroups(),
 };
 

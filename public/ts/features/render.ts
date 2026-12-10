@@ -13,10 +13,10 @@ import {
 } from "../core/output-advice.ts";
 import { deriveOutputMedia } from "../core/output-media.ts";
 import {
-  countOutputs,
   matchesOutputFilter,
   noMatchingOutputsText,
-  outputSummaryHtml,
+  type OutputsFilter,
+  outputTabsHtml,
 } from "../core/outputs-filter.ts";
 import { countLabel, searchBoxHtml } from "../core/overview-filter.ts";
 import {
@@ -29,6 +29,8 @@ import { pipelineBusyHint, srtPassphraseResetBlock } from "../core/pipeline.ts";
 import { pipelineSections } from "../core/pipeline-sections.ts";
 import {
   groupProblems,
+  outputHasIssue,
+  outputIsActive,
   pipelineProblems,
   tallyStatuses,
   worstOfTally,
@@ -1614,7 +1616,7 @@ function renderOutputsList(pipeline: PipelineView): void {
   if (outputsListPipelineId !== pipeline.id) {
     outputsListPipelineId = pipeline.id;
     state.outputsListSearch = "";
-    state.outputsListIssuesOnly = false;
+    state.outputsListFilter = "all";
   }
   const toolbar = document.getElementById("outputs-toolbar");
   toolbar?.classList.toggle("hidden", pipeline.outs.length === 0);
@@ -1633,50 +1635,35 @@ function renderOutputsList(pipeline: PipelineView): void {
     relayProcessRunning: state.health.srtRelay?.status === "running",
     nowMs: healthNowMs(),
   };
-  const rows = pipelineProblems(pipeline, ctx).outputs.map(
-    ({ output, status, severity }) => ({
-      output,
-      status,
-      severity,
-      // The Issues button also keeps an output whose card only has advice.
-      hasMessage:
-        severity !== null ||
-        outputAdvice(output, pipeline.input, dupUrls, loops).length > 0,
+  const advice = new Map(
+    pipeline.outs.map((o) => [
+      o.id,
+      outputAdvice(o, pipeline.input, dupUrls, loops),
+    ]),
+  );
+  const rows = pipelineProblems(pipeline, { ...ctx, advice }).outputs.map(
+    (found) => ({
+      output: found.output,
+      hasIssue: outputHasIssue(found),
+      active: outputIsActive(found),
     }),
   );
-  const { outputsListSearch: query, outputsListIssuesOnly: issuesOnly } = state;
+  const { outputsListSearch: query, outputsListFilter: filter } = state;
   const visible = rows.filter((row) =>
-    matchesOutputFilter(row.output, row.hasMessage, query, issuesOnly),
+    matchesOutputFilter(row.output, row, query, filter),
   );
   outputsListFiltered =
-    visible.length !== rows.length || query.trim() !== "" || issuesOnly;
+    visible.length !== rows.length || query.trim() !== "" || filter !== "all";
 
   const searchBox = document.getElementById(
     "outputs-search",
   ) as HTMLInputElement | null;
   if (searchBox && searchBox.value !== query) searchBox.value = query;
-  const issuesBtn = document.getElementById("outputs-issues-btn");
-  issuesBtn?.classList.toggle("btn-accent", issuesOnly);
-  issuesBtn?.classList.toggle("btn-soft", issuesOnly);
-  issuesBtn?.classList.toggle("btn-outline", !issuesOnly);
-  issuesBtn?.setAttribute("aria-pressed", String(issuesOnly));
-  const summary = document.getElementById("outputs-summary");
-  if (summary) {
-    summary.innerHTML = outputSummaryHtml(
-      countOutputs(
-        rows.map(({ output, severity }) => ({
-          severity,
-          stopped: output.desiredState === "stopped",
-        })),
-      ),
-      visible.length,
-      rows.length,
-    );
-  }
-
+  const tabs = document.getElementById("outputs-tabs");
+  if (tabs) tabs.innerHTML = outputTabsHtml(filter, rows);
   listEl.innerHTML =
     visible.length === 0
-      ? `<p class="text-sm text-muted">${escapeHtml(noMatchingOutputsText(query, issuesOnly))}</p>`
+      ? `<p class="text-sm text-muted">${escapeHtml(noMatchingOutputsText(query, filter))}</p>`
       : visible
           .map(({ output }) =>
             renderOutputCard(output, pipeline.input, dupUrls, {
@@ -1759,14 +1746,13 @@ function renderOutputsList(pipeline: PipelineView): void {
   };
 }
 
-// The Outputs list's filter box and "Issues" button.
+// The Outputs list's filter box and All / Active / Issues tabs.
 export function setOutputsListFilter(change: {
   search?: string;
-  issuesOnly?: boolean;
+  filter?: OutputsFilter;
 }): void {
   if (change.search !== undefined) state.outputsListSearch = change.search;
-  if (change.issuesOnly !== undefined)
-    state.outputsListIssuesOnly = change.issuesOnly;
+  if (change.filter !== undefined) state.outputsListFilter = change.filter;
   const pipeline = state.pipelines.find((p) => p.id === getUrlParam("p"));
   if (pipeline) renderOutputsList(pipeline);
 }

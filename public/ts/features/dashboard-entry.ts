@@ -1,3 +1,4 @@
+import type { OutputsFilter } from "../core/outputs-filter.ts";
 import { state } from "../core/state.ts";
 import { getUrlParam, setUrlParam } from "../core/utils.ts";
 import { copyConfig, pasteConfig } from "./config-copy.ts";
@@ -211,8 +212,10 @@ const CLICK: Record<string, Handler> = {
     const btn = byId<HTMLButtonElement>("outputs-stop-all-btn");
     if (id && btn) await stopAllOutputs(id, btn);
   },
-  "outputs-issues": () =>
-    setOutputsListFilter({ issuesOnly: !state.outputsListIssuesOnly }),
+  "outputs-filter": (el) =>
+    setOutputsListFilter({
+      filter: el.dataset.outputsFilter as OutputsFilter,
+    }),
   "preview-toggle": () => togglePreview(),
   "preview-mute": () =>
     import("./preview.ts").then(({ togglePreviewMute }) => togglePreviewMute()),

@@ -1286,25 +1286,16 @@
               <input
                 id="outputs-search"
                 type="search"
-                class="input input-xs w-32 max-w-full"
+                class="input input-xs max-w-48 min-w-16 flex-1 basis-20"
                 placeholder="Filter outputs"
                 aria-label="Filter outputs by name or destination"
                 autocomplete="off"
                 data-input="outputs-search"
               >
-              <button
-                id="outputs-issues-btn"
-                type="button"
-                class="btn btn-xs btn-outline"
-                aria-pressed="false"
-                title="Show only outputs with an error, a warning or advice"
-                data-click="outputs-issues"
-              >
-                Issues
-              </button>
               <div
-                id="outputs-summary"
-                class="ml-auto flex flex-wrap items-center gap-1 text-xs"
+                id="outputs-tabs"
+                role="tablist"
+                class="tabs tabs-xs flex-nowrap"
               ></div>
             </div>
           </div>

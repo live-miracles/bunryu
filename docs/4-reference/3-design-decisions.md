@@ -1243,11 +1243,14 @@ refresh (focus, text and caret survive it).
 ### The Outputs list has a filter bar, and a pipeline's Issues filter means what the card shows
 
 **Decision (October 2026):** above a pipeline's outputs sit a filter box (name or
-destination URL), an **Issues** toggle and badges counting errors, warnings, running and
-stopped, with "8 of 44" while a filter hides outputs. **Issues** keeps an output with an
+destination URL), and the **All** / **Active** / **Issues** tabs of the Overview, each with
+its count. **Active** keeps what the Overview's Active tab keeps (an output set to run, one
+with a warning or an error, one stopped after repeated failures), so outputs stopped by hand
+(backups, old platforms) can be put out of sight; it replaced a lone Issues toggle in
+December 2026 so the three pages filter alike. **Issues** keeps an output with an
 error or any warning its card shows: a crash being retried, a stop after repeated
 failures, a warning from the running output, "Same destination as …" and the encoding
-advice. The filter is per browser, starts empty for each pipeline, and cards cannot be
+advice. The filter is per browser, starts on All with an empty box for each pipeline, and cards cannot be
 dragged while it hides any.
 
 **Why:**
@@ -1257,18 +1260,18 @@ dragged while it hides any.
   warnings.
 - **The sidebar's counts are not enough.** They count each output's live status, so they
   leave out the card-only warnings (a same-destination warning on a running output, advice
-  on a stopped one). The badges and the filter use the card's rule, so what is yellow or
-  red is what Issues keeps. The two sets of counts differ for that reason.
-- **Running and stopped are the outputs' own state, and errors and warnings overlap
-  them.** A first version put each output in its most severe bucket only, so the badges
-  added up to the total, but a stopped output with a warning was missing from "stopped".
-  That read as lost outputs; the overlap is easier to read than the sum.
+  on a stopped one). The filter uses the card's rule, so what is yellow or red is what
+  Issues keeps, and the Issues count can differ from the sidebar's for that reason.
 - **No dragging while filtered:** the saved order lists every output, so a drag of only
   the visible cards would drop the hidden ones from it.
 
 **Not adopted:** a one-line row mode (a healthy output is already one row in a normal
 width; the height is in warning lines), and a sort that puts problems first (the saved
-manual order stays).
+manual order stays), and badges counting errors, warnings, running and stopped beside the
+tabs. They repeated the sidebar's counts and the Issues count, and could not be read at a
+glance: one bucket per output dropped a stopped output with a warning from "stopped", and
+overlapping buckets showed a green "1 running" for an output whose only state was a
+warning. They were removed in December 2026.
 
 **Revisit when:** repeated warnings across many outputs keep filling the list (grouping
 identical warning lines was left out), or the sidebar counts confuse operators.

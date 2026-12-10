@@ -1,106 +1,95 @@
 import assert from "node:assert/strict";
 import { describe, test } from "node:test";
 import {
-  countOutputs,
   matchesOutputFilter,
   noMatchingOutputsText,
-  outputSummaryHtml,
+  outputTabsHtml,
 } from "../public/ts/core/outputs-filter.ts";
-
-describe("countOutputs", () => {
-  test("running and stopped are every output, whatever is wrong with it; errors and warnings overlap", () => {
-    const counts = countOutputs([
-      { severity: "error", stopped: true }, // stopped after repeated failures
-      { severity: "error", stopped: false }, // crashing and being retried
-      { severity: "warning", stopped: false }, // running, with a shared-destination warning
-      { severity: "warning", stopped: true }, // stopped, with an encoding warning
-      { severity: null, stopped: false },
-      { severity: null, stopped: false },
-      { severity: null, stopped: true },
-    ]);
-
-    assert.deepEqual(counts, { error: 2, warning: 2, running: 4, stopped: 3 });
-    assert.equal(
-      counts.running + counts.stopped,
-      7,
-      "together they are all the outputs",
-    );
-  });
-});
 
 describe("matchesOutputFilter", () => {
   const youtube = {
     name: "YouTube EN",
     url: "rtmp://a.rtmp.youtube.com/live2/key",
   };
+  const plain = { hasIssue: false, active: false };
 
   test("matches the name or the destination, ignoring case", () => {
     assert.equal(
-      matchesOutputFilter(youtube, false, "youtube en", false),
+      matchesOutputFilter(youtube, plain, "youtube en", "all"),
       true,
     );
     assert.equal(
-      matchesOutputFilter(youtube, false, "RTMP.YOUTUBE", false),
+      matchesOutputFilter(youtube, plain, "RTMP.YOUTUBE", "all"),
       true,
     );
-    assert.equal(matchesOutputFilter(youtube, false, "twitch", false), false);
+    assert.equal(matchesOutputFilter(youtube, plain, "twitch", "all"), false);
   });
 
   test("an output without a destination is found by name only", () => {
     const rendition = { name: "Shared", url: null };
-    assert.equal(matchesOutputFilter(rendition, false, "shared", false), true);
-    assert.equal(matchesOutputFilter(rendition, false, "null", false), false);
+    assert.equal(matchesOutputFilter(rendition, plain, "shared", "all"), true);
+    assert.equal(matchesOutputFilter(rendition, plain, "null", "all"), false);
   });
 
-  test("Problems only drops outputs with nothing on their card, keeps any with a line", () => {
-    assert.equal(matchesOutputFilter(youtube, false, "", true), false);
-    assert.equal(matchesOutputFilter(youtube, true, "", true), true);
-    assert.equal(matchesOutputFilter(youtube, false, "", false), true);
+  test("Issues keeps an output with an issue, Active one that is active", () => {
+    const parkedWithAdvice = { hasIssue: true, active: false };
+    const running = { hasIssue: false, active: true };
+    assert.equal(
+      matchesOutputFilter(youtube, parkedWithAdvice, "", "issues"),
+      true,
+    );
+    assert.equal(
+      matchesOutputFilter(youtube, parkedWithAdvice, "", "active"),
+      false,
+    );
+    assert.equal(matchesOutputFilter(youtube, running, "", "issues"), false);
+    assert.equal(matchesOutputFilter(youtube, running, "", "active"), true);
+    assert.equal(matchesOutputFilter(youtube, plain, "", "all"), true);
   });
 
-  test("Problems only and a query must both match", () => {
-    assert.equal(matchesOutputFilter(youtube, true, "twitch", true), false);
-    assert.equal(matchesOutputFilter(youtube, true, "youtube", true), true);
+  test("the tab and the query must both match", () => {
+    const failing = { hasIssue: true, active: true };
+    assert.equal(
+      matchesOutputFilter(youtube, failing, "twitch", "issues"),
+      false,
+    );
+    assert.equal(
+      matchesOutputFilter(youtube, failing, "youtube", "active"),
+      true,
+    );
   });
 });
 
-describe("outputSummaryHtml", () => {
-  test("leaves out empty buckets and says nothing about hidden outputs when all show", () => {
-    const html = outputSummaryHtml(
-      { error: 0, warning: 1, running: 97, stopped: 0 },
-      98,
-      98,
-    );
-
-    assert.match(html, /1 warning</);
-    assert.match(html, /97 running/);
-    assert.ok(!/error/.test(html));
-    assert.ok(!/stopped/.test(html));
-    assert.ok(!/showing/.test(html));
-  });
-
-  test("says how many are shown while a filter hides outputs", () => {
-    const html = outputSummaryHtml(
-      { error: 2, warning: 0, running: 8, stopped: 0 },
-      2,
-      10,
-    );
-
-    assert.match(html, />2 of 10</);
-    assert.match(html, /2 errors/);
+describe("outputTabsHtml", () => {
+  test("counts what each tab keeps and marks the chosen one", () => {
+    const html = outputTabsHtml("active", [
+      { hasIssue: true, active: true },
+      { hasIssue: true, active: false },
+      { hasIssue: false, active: true },
+      { hasIssue: false, active: false },
+    ]);
+    assert.match(html, /All <span[^>]*>4</);
+    assert.match(html, /Active <span[^>]*>2</);
+    assert.match(html, /Issues <span[^>]*>2</);
+    assert.match(html, /data-outputs-filter="active" aria-selected="true"/);
+    assert.match(html, /data-outputs-filter="issues" aria-selected="false"/);
   });
 });
 
 describe("noMatchingOutputsText", () => {
   test("names the filter that hid everything", () => {
     assert.equal(
-      noMatchingOutputsText(" yt ", false),
+      noMatchingOutputsText(" yt ", "all"),
       "No outputs match “yt”.",
     );
-    assert.equal(noMatchingOutputsText("", true), "No outputs with issues.");
     assert.equal(
-      noMatchingOutputsText("yt", true),
+      noMatchingOutputsText("", "issues"),
+      "No outputs with issues.",
+    );
+    assert.equal(
+      noMatchingOutputsText("yt", "issues"),
       "No outputs with issues match “yt”.",
     );
+    assert.equal(noMatchingOutputsText("", "active"), "No active outputs.");
   });
 });

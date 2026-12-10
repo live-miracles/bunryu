@@ -561,6 +561,17 @@
     color: var(--ink);
   }
 
+  /* A smaller control, for a toolbar row beside an input-xs. */
+  .tabs-xs {
+    padding: 1px;
+  }
+
+  .tabs-xs .tab {
+    height: 1.375rem;
+    padding: 0 0.5rem;
+    font-size: 0.75rem;
+  }
+
   .tab-active {
     background: light-dark(var(--panel), #1c1d1f);
     box-shadow: 0 0 0 1px var(--line);

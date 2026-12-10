@@ -105,7 +105,7 @@ One line saying something needs a look: a reason behind a warning or error (a lo
 _Avoid_: problem (for one line; a Problem is the input or output)
 
 **Active**:
-On the Overview and Status filters: an output the operator wants running or that has something wrong with it (a Problem, or the error it was stopped after), and a pipeline whose input is connected, that has an active output, or that has a Problem. Advice alone does not make anything active. An output set to run that waits for its input is active.
+On the Overview, Status view and Outputs list filters: an output the operator wants running or that has something wrong with it (a Problem, or the error it was stopped after), and a pipeline whose input is connected, that has an active output, or that has a Problem. Advice alone does not make anything active. An output set to run that waits for its input is active.
 _Avoid_: idle (say "not active"), running (that is a status)
 
 **Diagnostics**:
