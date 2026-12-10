@@ -208,7 +208,7 @@ describe("outputProblem", () => {
     assert.equal(p.message, "");
   });
 
-  test("an error status or a current error line is an error", () => {
+  test("an error status, or a crash not yet recovered from, is an error", () => {
     assert.equal(problem({ status: "failed" }).severity, "error");
     assert.equal(
       problem({ lastError: "boom", lastErrorAt: 1 }).severity,
@@ -246,7 +246,7 @@ describe("outputProblem", () => {
       lastErrorAt: 1,
     });
     assert.equal(p.severity, "error");
-    assert.equal(p.message, "x");
+    assert.equal(p.message, "boom");
   });
 });
 

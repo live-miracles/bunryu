@@ -5,7 +5,6 @@ import assert from "node:assert/strict";
 import { describe, test } from "node:test";
 import {
   currentErrorLine,
-  hasCurrentError,
   type OutputStatusView,
   outputHealth,
   reportedState,
@@ -108,7 +107,7 @@ describe("outputHealth", () => {
     );
   });
 
-  test("between retries: the error while one is current, waiting otherwise", () => {
+  test("between retries: the current crash is an error, waiting otherwise", () => {
     const between: Partial<OutputStatusView> = {
       status: "stopped",
       startedAtMs: null,
@@ -118,15 +117,25 @@ describe("outputHealth", () => {
         .status,
       "error",
     );
-    // A manual start that has not spawned yet must not resurrect an old error.
-    const fresh = verdict({
-      ...between,
-      failures: 0,
-      lastError: "old",
-      lastErrorAt: 1,
-    });
+    // A stop writes a record that ends the crash (db currentCrashRecord), so a manual start
+    // that has not spawned yet has no current error.
+    const fresh = verdict(between);
     assert.equal(fresh.status, "warn");
     assert.match(fresh.issues[0].message, /waiting to start or retry/);
+  });
+
+  test("a crash stays an error after the restart until the output recovers", () => {
+    const restarted = verdict({
+      lastError: "crashed\nbroken pipe",
+      lastErrorAt: 500,
+      startedAtMs: 1000,
+      failures: 1,
+    });
+    assert.equal(restarted.status, "error");
+    assert.equal(
+      restarted.issues[0].message,
+      "1 error since last start. broken pipe",
+    );
   });
 
   test("an output waiting for its shared encode is a warning, not an error", () => {
@@ -160,11 +169,7 @@ describe("outputHealth", () => {
         for (const bitrateKbps of [null, 100, 4000])
           for (const warningReason of [null, "Timestamps are jumping"])
             for (const startedAtMs of [null, T])
-              for (const lastError of [
-                null,
-                "old crash",
-                "fresh crash\nrefused",
-              ])
+              for (const lastError of [null, "crashed\nrefused"])
                 for (const failures of [0, 2])
                   for (const live of [true, false])
                     yield {
@@ -175,11 +180,7 @@ describe("outputHealth", () => {
                         warningReason,
                         startedAtMs,
                         lastError,
-                        lastErrorAt: lastError
-                          ? lastError.startsWith("old")
-                            ? T - 5000
-                            : T + 5000
-                          : null,
+                        lastErrorAt: lastError ? T - 5000 : null,
                         failures,
                       }),
                       live,
@@ -214,9 +215,10 @@ describe("outputHealth", () => {
         assert.ok((o.bitrateKbps ?? 0) >= 200, label);
       }
       if (v.status === "error") {
-        assert.ok(o.status === "failed" || hasCurrentError(o), label);
+        assert.ok(o.status === "failed" || currentErrorLine(o) !== "", label);
       }
-      // Leaving the input out changes the verdict only for a running output whose input is down.
+      // Leaving the input out changes the verdict only for a running output whose input is
+      // down and that has no current crash (which outranks it).
       const without = outputHealth(o, { live }, false);
       const differs = JSON.stringify(without) !== JSON.stringify(v);
       assert.equal(
@@ -224,46 +226,17 @@ describe("outputHealth", () => {
         o.desiredState === "running" &&
           o.status === "running" &&
           !live &&
-          !o.sharedEncode,
+          !o.sharedEncode &&
+          currentErrorLine(o) === "",
         label,
       );
       n++;
     }
-    assert.ok(n > 800);
+    assert.equal(n, 576);
   });
 });
 
 describe("the error helpers", () => {
-  test("an error is current in its own run, or while waiting to retry after a failure", () => {
-    assert.equal(
-      hasCurrentError(output({ lastError: "x", lastErrorAt: 2000 })),
-      true,
-    );
-    assert.equal(
-      hasCurrentError(output({ lastError: "x", lastErrorAt: 500 })),
-      false,
-      "earlier run",
-    );
-    assert.equal(
-      hasCurrentError(
-        output({ lastError: "x", lastErrorAt: 1, startedAtMs: null }),
-      ),
-      false,
-    );
-    assert.equal(
-      hasCurrentError(
-        output({
-          lastError: "x",
-          lastErrorAt: 1,
-          startedAtMs: null,
-          failures: 1,
-        }),
-      ),
-      true,
-    );
-    assert.equal(hasCurrentError(output({ lastError: null })), false);
-  });
-
   test("currentErrorLine is the last non-empty line of an error with a time, else nothing", () => {
     assert.equal(
       currentErrorLine(output({ lastError: "a\nb\n\n", lastErrorAt: 1 })),
@@ -311,7 +284,7 @@ describe("reportedState: the status Key Vault gets", () => {
     assert.equal(failed.message, "boom");
   });
 
-  test("a running output with an unresolved crash is an error even when the dot is not", () => {
+  test("a running output with an unresolved crash is an error", () => {
     const state = reportedState(
       output({
         lastError: "crashed\nbroken pipe",

@@ -814,6 +814,8 @@ would have taken a slot per episode for no information the crash does not carry.
 and later ones are in the diagnostics events; `lastTs` is what the card shows as the
 time of the error. 60 s is the limit that already ends a failed-attempt streak, so an
 output that crashes again seconds after restarting does not flash normal in between.
+The output's verdict is an error for as long as the crash is current, so the dot, the
+card, the Issues filter and Key Vault all turn red and back at the same moment.
 The retry count starts over at recovery. A crash after a recovery is a new record even
 with the same text, so a flapping output is still visible as separate episodes.
 

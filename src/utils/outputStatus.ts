@@ -136,19 +136,13 @@ function lastErrorLine(output: OutputStatusView): string {
   );
 }
 
-// The last line of the output's current error, or '' when it has none (a stopped
-// output keeps one only when it was stopped after repeated failed attempts).
+// The last line of the output's current error, or '' when it has none. A crash stays current
+// until the output has run cleanly for a minute after it (STABLE_RUN_MS in services/outputs.ts),
+// so an output that crashes again seconds after restarting does not flash healthy in between;
+// a stopped output keeps one only when it was stopped after repeated failed attempts.
 export function currentErrorLine(output: OutputStatusView): string {
   if (!output.lastError || output.lastErrorAt === null) return "";
   return lastErrorLine(output);
-}
-
-// True while the most recent error belongs to what is happening now, not to an
-// earlier run (see hasCurrentError in public/ts/core/status.ts for the reasoning).
-export function hasCurrentError(o: OutputStatusView): boolean {
-  if (o.lastError === null || o.lastErrorAt === null) return false;
-  if (o.startedAtMs === null) return o.failures > 0;
-  return o.lastErrorAt >= o.startedAtMs;
 }
 
 export function summarizeOutputError(
@@ -184,7 +178,7 @@ export function sharedEncodeIssue(
     return null;
   }
   if (rendition.ready) return null;
-  if (rendition.status === "failed" || hasCurrentError(rendition)) {
+  if (rendition.status === "failed" || currentErrorLine(rendition)) {
     const line = lastErrorLine(rendition);
     return {
       severity: "warning",
@@ -226,6 +220,18 @@ export function outputHealth(
   if (o.status === "failed") {
     return error(summarizeOutputError(o.lastError, "Output process failed."));
   }
+  // A crash not yet followed by a minute of clean running: retrying, or back up but not yet
+  // trusted. Red on every view until then.
+  if (currentErrorLine(o)) {
+    return error(
+      summarizeOutputError(
+        o.lastError,
+        o.status === "running"
+          ? "Output restarted after an error."
+          : "Output failed and is waiting to retry.",
+      ),
+    );
+  }
 
   if (o.status === "running") {
     if (includeInput && !input.live)
@@ -234,14 +240,6 @@ export function outputHealth(
     if (o.bitrateKbps !== null && o.bitrateKbps >= LOW_BITRATE_KBPS) {
       return { status: "good", issues: [] };
     }
-    if (o.bitrateKbps === null && hasCurrentError(o)) {
-      return error(
-        summarizeOutputError(
-          o.lastError,
-          "Output has no bitrate after an error.",
-        ),
-      );
-    }
     if (o.bitrateKbps === null)
       return warn("Output is running but no bitrate is reported yet.");
     return warn(
@@ -249,15 +247,7 @@ export function outputHealth(
     );
   }
 
-  // status === 'stopped' but desiredState === 'running': between retries
-  if (hasCurrentError(o)) {
-    return error(
-      summarizeOutputError(
-        o.lastError,
-        "Output failed and is waiting to retry.",
-      ),
-    );
-  }
+  // status === 'stopped' but desiredState === 'running': waiting for its input or a retry
   return warn("Output is waiting to start or retry.");
 }
 
@@ -295,16 +285,10 @@ export function reportedState(
       : { status: "stopped", message: "", stoppedAfterFailures: false };
   }
   const health = outputHealth(o, input);
-  if (health.status === "error" || currentErrorLine(o)) {
+  if (health.status === "error") {
     return {
       status: "error",
-      message:
-        health.status === "error"
-          ? health.issues[0].message
-          : summarizeOutputError(
-              o.lastError,
-              "Output has an unresolved error.",
-            ),
+      message: health.issues[0].message,
       stoppedAfterFailures: false,
     };
   }

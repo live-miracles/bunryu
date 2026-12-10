@@ -90,8 +90,8 @@ export interface OutputProblem {
 }
 
 // An output's own error line, which an output keeps while stopped only after repeated
-// failures (the server clears it otherwise). While it runs it is a crash being retried; while
-// stopped it is not a Problem.
+// failures (the server clears it otherwise). While it is wanted running the verdict is already
+// red for it; while stopped it is not a Problem, only the stop's notice.
 function hasErrorLine(output: OutputView): boolean {
   return output.lastErrorAt !== null && lastErrorLine(output) !== "";
 }
@@ -103,7 +103,7 @@ export function outputProblem(
   const status = output.verdict.status;
   const errorLine = hasErrorLine(output);
   const severity: ProblemSeverity | null =
-    status === "error" || (errorLine && output.desiredState !== "stopped")
+    status === "error"
       ? "error"
       : status === "warn" || output.warningReason
         ? "warning"

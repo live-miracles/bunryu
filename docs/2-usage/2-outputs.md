@@ -245,11 +245,12 @@ together with every stop and every start you make with **Start** (a "started" re
 Both this history and the pipeline's **Log** list the oldest entry first and open scrolled to the newest, like the logs.
 A crash that repeats the same way (a different pid or uptime does not count as
 different) is one record with a count ("×19"), its first and latest time and the
-detail of the first. The History button and the card are red while the latest record
-is a crash or watchdog restart. When the output has then run for a minute and is
-writing data, the crash is marked **recovered** (with the time), the card and the
-button return to the normal color and the retry count starts over; the record stays in
-the History. A record that holds a long FFmpeg log shows only its error line (the last
+detail of the first. While the latest record is a crash or watchdog restart the output
+is an error: its status dot, card and History button are red, it is listed under
+**Issues**, and Key Vault gets it as an error. When the output has then run for a minute
+and is writing data, the crash is marked **recovered** (with the time), the output turns
+back to its normal color and the retry count starts over; the record stays in the
+History. A record that holds a long FFmpeg log shows only its error line (the last
 line, as on the card) with **Show full log** to expand it, and its copy button puts the
 whole log on the clipboard. After a stop, or with only warnings, the button keeps the normal color. The exception is an
 output you stop after 5 failed attempts in a row: its card keeps a yellow "Stopped

@@ -221,15 +221,12 @@ export function renderOutputCard(
            </div>`,
     )
     .join("");
-  // The card takes the colour of its most severe current problem: red for an
-  // error (a crash being retried), yellow for warnings alone, none otherwise. A stop
-  // after repeated failures is neither: its advice line is yellow and the card stays plain.
+  // The card takes the colour of its most severe current problem: red for an error (the
+  // verdict's, which counts a crash until a minute of clean running), yellow for warnings
+  // alone, none otherwise. A stop after repeated failures is neither: its advice line is
+  // yellow and the card stays plain.
   const tintColor =
-    status === "error" || lastErrorLine
-      ? "error"
-      : warningsHtml
-        ? "warning"
-        : null;
+    status === "error" ? "error" : warningsHtml ? "warning" : null;
   const cardTint = tintColor
     ? `style="background:color-mix(in oklab, var(--${tintColor === "error" ? "dot-bad" : "dot-warn"}) 12%, var(--panel))"`
     : "";
