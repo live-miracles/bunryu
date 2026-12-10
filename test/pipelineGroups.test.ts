@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { createRequire } from "node:module";
 import { afterEach, beforeEach, describe, test } from "node:test";
-import type { Output, Pipeline } from "../public/ts/types.ts";
+import type { PipelineView } from "../public/ts/types.ts";
 
 const require = createRequire(import.meta.url);
 
@@ -265,23 +265,29 @@ describe("pipeline groups save as soon as they change", () => {
   function fillGroupMembers(desiredState: "running" | "stopped") {
     const { state } =
       require("../public/ts/core/state.ts") as typeof import("../public/ts/core/state.ts");
-    const pipe = (id: string, name: string, groupId: number) =>
-      ({ id, name, groupId }) as Pipeline;
-    state.config.pipelines = [
-      pipe("1", "Stage", 1),
-      pipe("2", "Hall", 1),
-      pipe("3", "Spare", 2),
-    ];
-    const out = (
-      pipelineId: string,
-      state_: "running" | "stopped",
-      url: string,
-    ) => ({ pipelineId, desiredState: state_, url }) as Output;
-    state.config.outputs = [
-      out("1", "stopped", "rtmp://a/1"),
-      out("2", desiredState, "rtmp://a/2"),
-      // A shared encode still winding down does not block the delete.
-      out("1", "running", "rtmp://127.0.0.1:21935/internal/r1_720p_a0"),
+    const out = (state_: "running" | "stopped") => ({
+      desiredState: state_,
+      status: state_,
+    });
+    const pipe = (
+      id: string,
+      name: string,
+      groupId: number,
+      outState: "running" | "stopped",
+      renditions: ReturnType<typeof out>[] = [],
+    ) =>
+      ({
+        id,
+        name,
+        groupId,
+        outs: [out(outState)],
+        renditions,
+      }) as unknown as PipelineView;
+    state.pipelines = [
+      // A shared encode that has stopped is not one of the outputs and blocks nothing.
+      pipe("1", "Stage", 1, "stopped", [out("stopped")]),
+      pipe("2", "Hall", 1, desiredState),
+      pipe("3", "Spare", 2, "running"),
     ];
   }
 
