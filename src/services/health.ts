@@ -643,7 +643,7 @@ export function createHealthService(
       srtAlertHolds.set(pipeline.id, intervalHold);
       if (rawBondingStatus.inputActive) {
         const fresh = previousRelaySample
-          ? srtIntervalAlerts(previousRelaySample, currentRelaySample, now)
+          ? srtIntervalAlerts(previousRelaySample, currentRelaySample)
           : [];
         alerts.push(...intervalHold.apply(fresh));
       } else {
@@ -672,7 +672,6 @@ export function createHealthService(
             severity: "error",
             code: STREAM_NOT_SERVED_CODE,
             message: notServedAlertMessage(finding),
-            sinceMs: now,
           });
         }
       }
@@ -743,10 +742,9 @@ export function createHealthService(
       pipelinesHealth[String(pipeline.id)] = {
         input,
         outputs: outputsHealth,
-        alerts,
+        alerts: alertEpisodes.track(pipeline.id, alerts, now),
         srtBonding,
       };
-      alertEpisodes.track(pipeline.id, alerts, Date.now());
     }
 
     snapshot = {

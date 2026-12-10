@@ -2,8 +2,13 @@ export interface PipelineAlert {
   severity: "warning" | "error";
   code: string;
   message: string;
+  // When the alert's episode began: set only by alertEpisodes, so every alert's "since" is
+  // worked out the same way.
   sinceMs: number;
 }
+
+// An alert as a rule raises it, before alertEpisodes gives it its episode's start.
+export type RaisedAlert = Omit<PipelineAlert, "sinceMs">;
 
 // One health interval of an SRT input, as the relay reports it: counters since the
 // relay stream started (they only grow, and restart from zero when it does).
@@ -123,9 +128,8 @@ function formatKbps(kbps: number): string {
 export function srtIntervalAlerts(
   previous: RelayInputSample,
   current: RelayInputSample,
-  now: number,
-): PipelineAlert[] {
-  const alerts: PipelineAlert[] = [];
+): RaisedAlert[] {
+  const alerts: RaisedAlert[] = [];
   const growth = linkGrowth(
     {
       received: current.recvUniquePacketsTotal,
@@ -160,14 +164,12 @@ export function srtIntervalAlerts(
         received > 0
           ? `SRT input packet drops are ${formatPercent((dropped / received) * 100)}% (${dropped} packet${dropped === 1 ? "" : "s"}) in the last health interval.`
           : `SRT input dropped ${dropped} packet${dropped === 1 ? "" : "s"} in the last health interval.`,
-      sinceMs: now,
     });
   } else if (lossRatio >= 0.01) {
     alerts.push({
       severity: lossRatio >= SRT_LOSS_ERROR_RATIO ? "error" : "warning",
       code: "srt-packet-loss",
       message: `SRT input packet loss is ${(lossRatio * 100).toFixed(1)}% in the last health interval.`,
-      sinceMs: now,
     });
   }
   if (
@@ -179,7 +181,6 @@ export function srtIntervalAlerts(
       severity: "warning",
       code: "srt-retransmissions",
       message: `SRT retransmissions reached ${((retransmitted / received) * 100).toFixed(1)}% in the last health interval.`,
-      sinceMs: now,
     });
   }
   const belated = growth.belated ?? 0;
@@ -192,7 +193,6 @@ export function srtIntervalAlerts(
       severity: "warning",
       code: "srt-belated-packets",
       message: `SRT belated packets are ${formatPercent((belated / received) * 100)}% (${belated} packets) in the last health interval.`,
-      sinceMs: now,
     });
   }
   if (
@@ -203,7 +203,6 @@ export function srtIntervalAlerts(
       severity: "warning",
       code: "srt-high-latency",
       message: `SRT latency is ${Math.round(current.latencyMs)} ms, above ${SRT_HIGH_LATENCY_WARN_MS} ms.`,
-      sinceMs: now,
     });
   }
   if (
@@ -221,7 +220,6 @@ export function srtIntervalAlerts(
           : "warning",
       code: "input-bitrate-collapse",
       message: `Input bitrate dropped from ${formatKbps(previous.recvBitrateKbps)} to ${formatKbps(current.recvBitrateKbps)}.`,
-      sinceMs: now,
     });
   }
   if (received > 0 && forwarded === 0) {
@@ -230,7 +228,6 @@ export function srtIntervalAlerts(
       code: "relay-forwarding-stalled",
       message:
         "Relay is receiving SRT packets but forwarding no packets to SRS.",
-      sinceMs: now,
     });
   }
   return alerts;

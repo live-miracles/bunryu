@@ -4,13 +4,12 @@ import {
   createAlertHold,
   SRT_ALERT_HOLD_POLLS,
 } from "../src/utils/alertHold.ts";
-import type { PipelineAlert } from "../src/utils/srtLinkAlerts.ts";
+import type { RaisedAlert } from "../src/utils/srtLinkAlerts.ts";
 
-const alert = (over: Partial<PipelineAlert> = {}): PipelineAlert => ({
+const alert = (over: Partial<RaisedAlert> = {}): RaisedAlert => ({
   severity: "warning",
   code: "srt-packet-loss",
   message: "loss 2%",
-  sinceMs: 0,
   ...over,
 });
 
@@ -40,13 +39,6 @@ describe("alert hold", () => {
     for (let i = 0; i < SRT_ALERT_HOLD_POLLS; i++)
       assert.equal(hold.apply([]).length, 1);
     assert.equal(hold.apply([]).length, 0);
-  });
-
-  test("the episode keeps the time it began", () => {
-    const hold = createAlertHold();
-    hold.apply([alert({ sinceMs: 111 })]);
-    const [held] = hold.apply([alert({ sinceMs: 999 })]);
-    assert.equal(held.sinceMs, 111);
   });
 
   test("alerts with different codes are held separately, and clear() forgets them all", () => {

@@ -65,7 +65,8 @@ only: correct an entry when a change makes it stale, and add one only for a new 
   - `utils/alertHold.ts` keeps each SRT interval alert in the payload for 30 s, so the status
     it sets stays on screen.
   - `utils/alertEpisodes.ts` turns each pipeline alert's run of polls into one started and one
-    ended diagnostics event (it ends after 6 quiet polls) and stamps the alert's `sinceMs`.
+    ended diagnostics event (it ends after 6 quiet polls) and gives the alert its `sinceMs`, the
+    episode's start; the rules raise alerts without one.
   - `healthDiagnostics.ts` trims each pipeline's health for the per-minute snapshot event.
   - `utils/healthVerdicts.ts` works out the verdict (status and issues) of every saved input
     and output for `/api/health`, from the rules in `utils/outputStatus.ts` and

@@ -135,12 +135,7 @@ describe("leg group", () => {
       severity: "warning",
       code: "bonded-leg-down",
       message: "1 of 2 bonded legs is down.",
-      sinceMs: 21_000,
     });
-
-    // The alert keeps the time the leg went missing.
-    obs = tracker.observe(1, one, true, 26_000);
-    assert.equal(obs.alerts[0].sinceMs, 21_000);
 
     obs = tracker.observe(1, both, true, 31_000);
     assert.deepEqual(codes(obs), []);
@@ -330,7 +325,6 @@ describe("leg health", () => {
     const stalled = at(100, 16_000);
     const noFlow = stalled.alerts.find((a) => a.code === "bonded-leg-no-flow");
     assert.ok(noFlow);
-    assert.equal(noFlow.sinceMs, 6000);
     assert.equal(
       noFlow.message,
       "Bonded leg 10.0.0.1:4000 is connected but has stopped delivering packets.",

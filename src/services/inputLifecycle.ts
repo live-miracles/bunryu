@@ -4,7 +4,7 @@ import { formatDuration } from "../utils/duration.ts";
 import { appendPipelineLogSafe } from "../utils/pipelineLog.ts";
 import { createPipelineMaps } from "../utils/pipelineMaps.ts";
 import type { SrsStream, SrsStreamVideo } from "../utils/srs.ts";
-import type { PipelineAlert } from "../utils/srtLinkAlerts.ts";
+import type { RaisedAlert } from "../utils/srtLinkAlerts.ts";
 import type { InputProtocol, InputState } from "./inputState.ts";
 import {
   interlacedScan,
@@ -318,8 +318,8 @@ export function createInputLifecycle({
       pipelineId: number,
       sources: InputAlertSources,
       now: number,
-    ): PipelineAlert[] {
-      const alerts: PipelineAlert[] = [];
+    ): RaisedAlert[] {
+      const alerts: RaisedAlert[] = [];
       const inputFps = measureFps(pipelineId, sources.fpsStream, now);
       const { nominalFps, keyframes } = sources;
       if (inputFps !== null && nominalFps) {
@@ -329,7 +329,6 @@ export function createInputLifecycle({
             severity: "warning",
             code: low ? "input-low-framerate" : "input-high-framerate",
             message: `Input is delivering ${inputFps.toFixed(1)} fps; ffprobe reports ${nominalFps} fps.`,
-            sinceMs: now,
           });
         }
       }
@@ -342,7 +341,6 @@ export function createInputLifecycle({
           severity: "warning",
           code: "input-keyframe-interval",
           message: `Input keyframes are too far apart: ${keyframeSummary(keyframes)}`,
-          sinceMs: keyframes.checkedAt,
         });
       }
       // YouTube's help page calls interlaced video unsupported (artifacts).
@@ -352,7 +350,6 @@ export function createInputLifecycle({
           severity: "warning",
           code: "input-interlaced",
           message: `Input is interlaced (${scan}).`,
-          sinceMs: now,
         });
       }
       const recentDisconnects = (disconnectsAt.get(pipelineId) ?? []).filter(
@@ -366,7 +363,6 @@ export function createInputLifecycle({
           severity: "warning",
           code: "input-flapping",
           message: `Input disconnected ${recentDisconnects.length} times in the last 5 minutes.`,
-          sinceMs: recentDisconnects[0],
         });
       }
       const changedAt = publisherChangedAt.get(pipelineId);
@@ -375,7 +371,6 @@ export function createInputLifecycle({
           severity: "warning",
           code: "publisher-reconnected",
           message: "SRT publisher reconnected; input timing may be recovering.",
-          sinceMs: changedAt,
         });
       } else if (changedAt) {
         publisherChangedAt.delete(pipelineId);

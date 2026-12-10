@@ -1,4 +1,4 @@
-import type { PipelineAlert } from "./srtLinkAlerts.ts";
+import type { RaisedAlert } from "./srtLinkAlerts.ts";
 
 // How long an interval alert stays in the health payload after it was last raised, in polls.
 // The SRT interval alerts (dropped packets, loss, latency, ...) are worked out from one 5 s
@@ -14,31 +14,22 @@ export const SRT_ALERT_HOLD_POLLS = 6;
 // latest wording and severity of each. Nothing here is a status: the verdict is read from
 // the alerts that come out.
 export interface AlertHold {
-  apply(alerts: PipelineAlert[]): PipelineAlert[];
+  apply(alerts: RaisedAlert[]): RaisedAlert[];
   clear(): void;
 }
 
 export function createAlertHold(
   holdPolls: number = SRT_ALERT_HOLD_POLLS,
 ): AlertHold {
-  const held = new Map<string, { alert: PipelineAlert; quietPolls: number }>();
+  const held = new Map<string, { alert: RaisedAlert; quietPolls: number }>();
   return {
     apply(alerts) {
       const raised = new Set<string>();
       for (const alert of alerts) {
         raised.add(alert.code);
-        const previous = held.get(alert.code);
-        // The episode keeps the time it began, so "since" does not restart on every
-        // poll that raises it again.
-        held.set(alert.code, {
-          alert: {
-            ...alert,
-            sinceMs: previous?.alert.sinceMs ?? alert.sinceMs,
-          },
-          quietPolls: 0,
-        });
+        held.set(alert.code, { alert, quietPolls: 0 });
       }
-      const current: PipelineAlert[] = [];
+      const current: RaisedAlert[] = [];
       for (const [code, entry] of held) {
         if (!raised.has(code)) entry.quietPolls += 1;
         if (entry.quietPolls > holdPolls) held.delete(code);

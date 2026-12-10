@@ -18,8 +18,8 @@ import {
   type LegHealth,
   legQualityHealth,
   linkGrowth,
-  type PipelineAlert,
   percentOfReceived,
+  type RaisedAlert,
 } from "../utils/srtLinkAlerts.ts";
 import type { SrtRelayInputStatus, SrtRelayLegState } from "./srtRelay.ts";
 
@@ -59,7 +59,7 @@ export interface LegObservation {
   // Health by `ip:port`.
   legHealth: Map<string, LegHealth>;
   // bonded-leg-down, then bonded-leg-no-flow and bonded-leg-quality per leg.
-  alerts: PipelineAlert[];
+  alerts: RaisedAlert[];
 }
 
 interface LegSample {
@@ -215,7 +215,7 @@ export function createLegTracker(options: LegTrackerOptions) {
       inputActive: boolean,
       now: number,
     ): LegObservation {
-      const alerts: PipelineAlert[] = [];
+      const alerts: RaisedAlert[] = [];
       let expectedLegs = input.legs.length;
       if (inputActive && input.bonded) {
         // A group with no legs is gone (the encoder restarted), even while the relay
@@ -248,7 +248,6 @@ export function createLegTracker(options: LegTrackerOptions) {
             severity: "warning",
             code: "bonded-leg-down",
             message: `${down} of ${group.expected} bonded legs ${down === 1 ? "is" : "are"} down.`,
-            sinceMs: group.shortSinceMs,
           });
         }
       } else {
@@ -310,7 +309,6 @@ export function createLegTracker(options: LegTrackerOptions) {
             severity: "warning",
             code: "bonded-leg-no-flow",
             message: `${linkAlertPrefix(transportKey)} is connected but has stopped delivering packets.`,
-            sinceMs: noFlowSinceMs,
           });
         }
         legHealth.set(transportKey, { health, reason });
@@ -416,7 +414,6 @@ export function createLegTracker(options: LegTrackerOptions) {
             severity: health === "error" ? "error" : "warning",
             code: "bonded-leg-quality",
             message: `${linkAlertPrefix(transportKey)}: ${reason}`,
-            sinceMs: windowSamples[0]?.ts ?? now,
           });
         }
         if (series.samples.length > historyMaxSamples) series.samples.shift();

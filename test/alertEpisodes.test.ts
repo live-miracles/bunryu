@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { describe, test } from "node:test";
 import { createAlertEpisodes } from "../src/utils/alertEpisodes.ts";
 import type { DiagnosticsLogger } from "../src/utils/diagnostics.ts";
-import type { PipelineAlert } from "../src/utils/srtLinkAlerts.ts";
+import type { RaisedAlert } from "../src/utils/srtLinkAlerts.ts";
 
 function recorder() {
   const events: Array<{ event: string } & Record<string, unknown>> = [];
@@ -13,18 +13,17 @@ function recorder() {
   return { events, diagnostics };
 }
 
-const alert = (code: string, message = code): PipelineAlert => ({
+const alert = (code: string, message = code): RaisedAlert => ({
   severity: "warning",
   code,
   message,
-  sinceMs: 0,
 });
 
 describe("alert episodes", () => {
   test("a flickering alert is one episode that keeps its start, ending after the quiet polls", () => {
     const { events, diagnostics } = recorder();
     const episodes = createAlertEpisodes(diagnostics, 3);
-    const polls: PipelineAlert[][] = [
+    const polls: RaisedAlert[][] = [
       [alert("loss", "first")],
       [],
       [alert("loss", "last")],
@@ -34,8 +33,8 @@ describe("alert episodes", () => {
     ];
     const since: number[] = [];
     polls.forEach((alerts, i) => {
-      episodes.track(1, alerts, 1000 + i * 5000);
-      for (const a of alerts) since.push(a.sinceMs);
+      for (const a of episodes.track(1, alerts, 1000 + i * 5000))
+        since.push(a.sinceMs);
     });
 
     assert.deepEqual(since, [1000, 1000]);

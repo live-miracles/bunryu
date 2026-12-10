@@ -6,8 +6,8 @@ import {
   type LegHealth,
   legQualityHealth,
   linkGrowth,
-  type PipelineAlert,
   percentOfReceived,
+  type RaisedAlert,
   type RelayInputSample,
   srtIntervalAlerts,
 } from "../src/utils/srtLinkAlerts.ts";
@@ -37,9 +37,8 @@ const interval = (
       forwardedPackets: 11_000,
       ...current,
     }),
-    5000,
   );
-const codes = (alerts: PipelineAlert[]) => alerts.map((a) => a.code);
+const codes = (alerts: RaisedAlert[]) => alerts.map((a) => a.code);
 
 describe("counterDelta", () => {
   test("grows normally, restarts from zero with the relay stream, and needs both ends", () => {
@@ -233,9 +232,8 @@ describe("srtIntervalAlerts", () => {
     assert.match(alerts[0].message, /drops are 0\.8% \(4 packets\)/);
   });
 
-  test("every alert carries the time it was raised", () => {
+  test("small counts are warnings", () => {
     for (const alert of interval({ recvDropTotal: 3, retransTotal: 100 })) {
-      assert.equal(alert.sinceMs, 5000);
       assert.equal(alert.severity, "warning");
     }
   });
@@ -251,7 +249,6 @@ describe("srtIntervalAlerts after the relay stream restarted", () => {
         forwardedPackets: 1_000,
         recvLossTotal: 20,
       }),
-      5000,
     );
     assert.deepEqual(codes(alerts), ["srt-packet-loss"]);
   });
@@ -260,7 +257,6 @@ describe("srtIntervalAlerts after the relay stream restarted", () => {
     const alerts = srtIntervalAlerts(
       sample(),
       sample({ recvUniquePacketsTotal: 1_000, forwardedPackets: 1_000 }),
-      5000,
     );
     assert.deepEqual(alerts, []);
   });
@@ -269,7 +265,6 @@ describe("srtIntervalAlerts after the relay stream restarted", () => {
     const alerts = srtIntervalAlerts(
       sample({ forwardedPackets: 500 }),
       sample({ recvUniquePacketsTotal: 1_000, forwardedPackets: 500 }),
-      5000,
     );
     assert.deepEqual(codes(alerts), ["relay-forwarding-stalled"]);
   });
@@ -282,7 +277,6 @@ describe("srtIntervalAlerts after the relay stream restarted", () => {
         recvUniquePacketsTotal: 1_000,
         forwardedPackets: 1_000,
       }),
-      5000,
     );
     assert.deepEqual(alerts, []);
   });
@@ -379,7 +373,7 @@ describe("legQualityHealth", () => {
 });
 
 describe("srtIntervalAlerts severity", () => {
-  const severityOf = (alerts: PipelineAlert[], code: string) =>
+  const severityOf = (alerts: RaisedAlert[], code: string) =>
     alerts.find((a) => a.code === code)?.severity;
 
   test("dropped packets are an error from 5% of the interval or 1000 packets, else a warning", () => {

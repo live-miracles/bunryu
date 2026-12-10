@@ -1,5 +1,5 @@
 import type { DiagnosticsLogger } from "./diagnostics.ts";
-import type { PipelineAlert } from "./srtLinkAlerts.ts";
+import type { PipelineAlert, RaisedAlert } from "./srtLinkAlerts.ts";
 
 // An alert absent for this many polls in a row (~30 s) ends its episode, so a condition that
 // flickers poll to poll is one episode, not dozens.
@@ -7,10 +7,14 @@ export const ALERT_EPISODE_QUIET_POLLS = 6;
 
 // Alerts are rebuilt every poll; an episode turns one condition's run of polls into one
 // `pipeline-alert-started` and one `pipeline-alert-ended` diagnostics event. `track` is called
-// once per poll for each pipeline with that poll's alerts, and stamps each alert's `sinceMs`
-// with the time its episode began. `keepOnly` ends the episodes of pipelines that are gone.
+// once per poll for each pipeline with that poll's alerts, and returns them with `sinceMs`, the
+// time each one's episode began. `keepOnly` ends the episodes of pipelines that are gone.
 export interface AlertEpisodes {
-  track(pipelineId: number, alerts: PipelineAlert[], nowMs: number): void;
+  track(
+    pipelineId: number,
+    alerts: readonly RaisedAlert[],
+    nowMs: number,
+  ): PipelineAlert[];
   keepOnly(pipelineIds: Set<number>): void;
 }
 
@@ -48,12 +52,13 @@ export function createAlertEpisodes(
   return {
     track(pipelineId, alerts, nowMs) {
       const seen = new Set<string>();
+      const stamped: PipelineAlert[] = [];
       for (const alert of alerts) {
         const key = `${pipelineId}:${alert.code}`;
         seen.add(key);
         const episode = episodes.get(key);
         if (episode) {
-          alert.sinceMs = episode.startedAtMs;
+          stamped.push({ ...alert, sinceMs: episode.startedAtMs });
           episode.lastSeenMs = nowMs;
           episode.activePolls += 1;
           episode.absentPolls = 0;
@@ -69,7 +74,7 @@ export function createAlertEpisodes(
           absentPolls: 0,
           lastMessage: alert.message,
         });
-        alert.sinceMs = nowMs;
+        stamped.push({ ...alert, sinceMs: nowMs });
         diagnostics?.event("pipeline-alert-started", {
           pipelineId,
           code: alert.code,
@@ -82,6 +87,7 @@ export function createAlertEpisodes(
         episode.absentPolls += 1;
         if (episode.absentPolls >= quietPolls) end(key, "cleared");
       }
+      return stamped;
     },
 
     keepOnly(pipelineIds) {
