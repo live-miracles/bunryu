@@ -154,8 +154,8 @@ export interface SrtBondingLeg {
   undecryptTotal: number | null;
   reorderDistance: number | null;
   rcvBufMs: number | null;
-  health?: "ok" | "warn" | "error";
-  healthReason?: string | null;
+  health: "ok" | "warn" | "error";
+  healthReason: string | null;
   recent: SrtRecent | null;
 }
 

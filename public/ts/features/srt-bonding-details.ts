@@ -3,6 +3,7 @@ import {
   createLegHistory,
   type LegHistoryRequest,
 } from "../core/leg-history.ts";
+import { legHealthLabel } from "../core/relay-status.ts";
 import { state } from "../core/state.ts";
 import { escapeHtml, fmtMbpsValue, fmtMs, NO_VALUE } from "../core/utils.ts";
 import type { LegHistoryData, LegHistorySample } from "../types.ts";
@@ -453,12 +454,7 @@ function renderSrtStatsSections(pipelineId: string): string {
             const legRows = [
               srtDetailRow("IP", escapeHtml(leg.ip)),
               srtDetailRow("Port", String(leg.port)),
-              srtDetailRow(
-                "Health",
-                (
-                  leg.health ?? (leg.state === "running" ? "ok" : "warn")
-                ).toUpperCase(),
-              ),
+              srtDetailRow("Health", legHealthLabel(leg)),
               ...(leg.healthReason
                 ? [srtDetailRow("Health issue", escapeHtml(leg.healthReason))]
                 : []),

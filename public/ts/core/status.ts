@@ -75,9 +75,9 @@ export function errorTone(
   return output.desiredState === "stopped" ? "warning" : "error";
 }
 
-export function lastErrorLine(output: OutputView): string {
+export function lastErrorLine(source: { lastError: string | null }): string {
   return (
-    (output.lastError ?? "")
+    (source.lastError ?? "")
       .split("\n")
       .filter((line) => line.trim())
       .slice(-1)[0] ?? ""

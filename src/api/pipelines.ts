@@ -9,6 +9,7 @@ import { parseName } from "../utils/inputLimits.ts";
 import { parseId } from "../utils/parseId.ts";
 import { splitOutputs } from "../utils/renditions.ts";
 import { createRestreamLoopChecker } from "../utils/restreamLoop.ts";
+import { srtPublishStreamId } from "../utils/srs.ts";
 
 export function registerPipelineApi(
   app: Express,
@@ -56,7 +57,7 @@ export function registerPipelineApi(
     if (id === null) return res.status(400).json({ error: "invalid id" });
     const pipeline = db.getPipeline(id);
     if (!pipeline) return res.status(404).json({ error: "Pipeline not found" });
-    const streamId = `#!::r=live/${pipeline.streamKey},m=publish`;
+    const streamId = srtPublishStreamId(pipeline.streamKey);
     return res.json({
       ...pipeline,
       srtRelay: srtRelayService.getStats(),

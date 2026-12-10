@@ -50,6 +50,7 @@ import {
   type SrsStream,
   type SrsStreamAudio,
   type SrsStreamVideo,
+  srtPublishStreamId,
 } from "../utils/srs.ts";
 import { readSrsConfigValues } from "../utils/srsConfig.ts";
 import {
@@ -608,7 +609,7 @@ export function createHealthService(
         displayConnected ? (displayVideo?.width ?? null) : null,
         displayConnected ? (displayVideo?.height ?? null) : null,
       );
-      const bondingStreamId = `#!::r=live/${pipeline.streamKey},m=publish`;
+      const bondingStreamId = srtPublishStreamId(pipeline.streamKey);
       const rawBondingStatus = srtRelayService.getStreamStatus(bondingStreamId);
       const now = Date.now();
       const previousRelaySample = relayInputSamples.get(pipeline.id);

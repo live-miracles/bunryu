@@ -150,9 +150,7 @@ export function legHealthColor(leg: SrtBondingLeg): string {
 }
 
 export function legHealthLabel(leg: SrtBondingLeg): string {
-  return (
-    leg.health ?? (leg.state === "running" ? "ok" : "warn")
-  ).toUpperCase();
+  return leg.health.toUpperCase();
 }
 
 function hasRecentFlow(lastPacketAt: number | null, nowMs: number): boolean {
@@ -220,7 +218,7 @@ function inputReasons(
   const reasons: string[] = [];
 
   for (const leg of legs) {
-    if (leg.health && leg.health !== "ok" && leg.healthReason) {
+    if (leg.health !== "ok" && leg.healthReason) {
       reasons.push(
         `${bonded ? "Leg " : "Input "}${leg.ip}: ${leg.healthReason}`,
       );

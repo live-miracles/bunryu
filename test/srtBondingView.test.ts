@@ -77,6 +77,8 @@ function leg(over: Partial<SrtBondingLeg> = {}): SrtBondingLeg {
     recvLossTotal: 10_140,
     retransTotal: 10_215,
     recvDropTotal: 3_070,
+    health: "ok",
+    healthReason: null,
     recent: recent({ loss: 2, retrans: 3, drop: 0 }),
     ...over,
   } as SrtBondingLeg; // a leg with only the fields these tests read

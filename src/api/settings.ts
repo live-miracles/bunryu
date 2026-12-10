@@ -19,7 +19,6 @@ import {
 } from "../utils/srtPassphrase.ts";
 
 const MAX_PIPELINE_GROUPS = 50;
-const MAX_PIPELINE_GROUP_NAME_LENGTH = 80;
 
 // Custom pipeline/output display order: [{id: <pipelineId>, outs: [<outputId>, ...]}].
 // This is a pure UI concern — the backend only stores and returns it verbatim;
@@ -64,8 +63,9 @@ function normalizePipelineGroups(
   for (const item of value) {
     if (!item || typeof item !== "object") return null;
     const row = item as Record<string, unknown>;
-    const name = typeof row.name === "string" ? row.name.trim() : "";
-    if (!name || name.length > MAX_PIPELINE_GROUP_NAME_LENGTH) return null;
+    const parsed = parseName(row.name);
+    if ("error" in parsed) return null;
+    const { name } = parsed;
 
     if (row.id === undefined) {
       groups.push({ name });

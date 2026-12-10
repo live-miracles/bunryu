@@ -239,12 +239,17 @@ export function rtmpPublishUrl(streamKey: string, host: string): string {
   return `rtmp://${host}:${readSrsConfigValues().rtmpPort}/live/${streamKey}`;
 }
 
+// The SRT stream id an encoder publishes a stream key with, to SRS or to the relay.
+export function srtPublishStreamId(streamKey: string): string {
+  return `#!::r=live/${streamKey},m=publish`;
+}
+
 export function srtPublishUrl(
   streamKey: string,
   host: string,
   passphrase?: string | null,
 ): string {
-  const url = `srt://${host}:${readSrsConfigValues().srtPort}?streamid=#!::r=live/${streamKey},m=publish`;
+  const url = `srt://${host}:${readSrsConfigValues().srtPort}?streamid=${srtPublishStreamId(streamKey)}`;
   if (!passphrase) return url;
   return `${url}&passphrase=${encodeURIComponent(passphrase)}&pbkeylen=16`;
 }

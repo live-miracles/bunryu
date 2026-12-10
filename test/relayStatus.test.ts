@@ -326,14 +326,7 @@ describe("relayIssueList", () => {
 describe("leg health", () => {
   test("colours and labels a leg by its reported health", () => {
     assert.equal(legHealthLabel(leg({ health: "warn" })), "WARN");
-    assert.equal(
-      legHealthLabel(leg({ health: undefined, state: "running" })),
-      "OK",
-    );
-    assert.equal(
-      legHealthLabel(leg({ health: undefined, state: "broken" })),
-      "WARN",
-    );
+    assert.equal(legHealthLabel(leg()), "OK");
     assert.notEqual(
       legHealthColor(leg({ health: "error" })),
       legHealthColor(leg()),

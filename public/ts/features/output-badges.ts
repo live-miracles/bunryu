@@ -38,12 +38,19 @@ export const ICON_STOP = `<svg xmlns="http://www.w3.org/2000/svg" width="14" hei
 export const ICON_RESTART = `<svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12a9 9 0 0 1 9-9 9.75 9.75 0 0 1 6.74 2.74L21 8"/><path d="M21 3v5h-5"/><path d="M21 12a9 9 0 0 1-9 9 9.75 9.75 0 0 1-6.74-2.74L3 16"/><path d="M8 16H3v5"/></svg>`;
 export const ICON_ITERATION_CW = `<svg xmlns="http://www.w3.org/2000/svg" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a9 9 0 1 1-9-9c2.52 0 4.93 1 6.74 2.74L21 8"/><path d="M21 3v5h-5"/></svg>`;
 
-function outputMemoryPercent(output: OutputView): number | null {
+// How full an output's memory is against its limit: a warning from 70 %, an error from
+// 90 %. The badge and the Outputs table colour it the same way.
+export function outputMemoryLevel(
+  output: OutputView,
+): "warning" | "error" | null {
   if (output.memoryUsageBytes == null || !output.memoryLimitBytes) return null;
-  return (output.memoryUsageBytes / output.memoryLimitBytes) * 100;
+  const percent = (output.memoryUsageBytes / output.memoryLimitBytes) * 100;
+  if (percent >= METRIC_ERROR_PERCENT) return "error";
+  if (percent >= METRIC_WARN_PERCENT) return "warning";
+  return null;
 }
 
-function formatOutputMemory(output: OutputView): string | null {
+export function formatOutputMemory(output: OutputView): string | null {
   if (output.memoryUsageBytes == null) return null;
   return formatBytes(output.memoryUsageBytes);
 }
@@ -68,13 +75,7 @@ export function outputMetricsBadge(
   ) {
     return "";
   }
-  const memPercent = outputMemoryPercent(output);
-  const memCls =
-    memPercent !== null && memPercent >= METRIC_ERROR_PERCENT
-      ? "badge-error"
-      : memPercent !== null && memPercent >= METRIC_WARN_PERCENT
-        ? "badge-warning"
-        : "";
+  const memoryLevel = outputMemoryLevel(output);
   const speed = output.speed ?? null;
   const slow = speed !== null && speed < SPEED_BADGE_LOW;
   const offRealtime = speed !== null && (slow || speed > SPEED_BADGE_HIGH);
@@ -101,10 +102,6 @@ export function outputMetricsBadge(
   const cpuShown =
     output.cpuPercent !== null &&
     (!copiesVideo || output.cpuPercent >= CPU_BADGE_PERCENT);
-  const memoryOff =
-    output.memoryUsageBytes !== null &&
-    memPercent !== null &&
-    memPercent >= METRIC_WARN_PERCENT;
   const shown: Array<{ text: string | null; label: string; cls: string }> = [
     {
       text: bitrateOff ? formatBitrate(output.bitrateKbps as number) : null,
@@ -117,9 +114,9 @@ export function outputMetricsBadge(
       cls: "",
     },
     {
-      text: memoryOff ? formatOutputMemory(output) : null,
+      text: memoryLevel ? formatOutputMemory(output) : null,
       label: "memory",
-      cls: memCls,
+      cls: memoryLevel ? `badge-${memoryLevel}` : "",
     },
     {
       text: offRealtime ? `${speed.toFixed(2)}x` : null,

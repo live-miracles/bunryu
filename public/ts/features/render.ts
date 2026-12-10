@@ -41,6 +41,7 @@ import {
   PUBLISH_MODES,
   type PublishMode,
   publishRows,
+  srtPublishStreamId,
 } from "../core/publish-modes.ts";
 import { rejectedVia, rejectedWhy } from "../core/rejected.ts";
 import {
@@ -55,6 +56,7 @@ import {
   displayInputBitrateKbps,
   errorTone,
   type InputStatus,
+  lastErrorLine,
   type OutStatus,
   type StatusIssue,
   statusColor,
@@ -98,7 +100,13 @@ import {
   renderMetrics as renderMetricsView,
   renderPreview,
 } from "./metrics-view.ts";
-import { ICON_HISTORY, ICON_PENCIL, ICON_TRASH } from "./output-badges.ts";
+import {
+  formatOutputMemory,
+  ICON_HISTORY,
+  ICON_PENCIL,
+  ICON_TRASH,
+  outputMemoryLevel,
+} from "./output-badges.ts";
 import { formatOutputName, renderOutputCard } from "./output-card.ts";
 import { renderSharedEncodes, sharedEncodeUsage } from "./shared-encodes.ts";
 import {
@@ -142,8 +150,6 @@ const reprobing = new Map<
   string,
   { checkedAt: number | null; until: number }
 >();
-const METRIC_WARN_PERCENT = 70;
-const METRIC_ERROR_PERCENT = 90;
 
 // ── Drag-and-drop reordering ───────────────────────────
 //
@@ -235,22 +241,9 @@ async function persistOutputOrder(
   await refreshAfterMutation();
 }
 
-function outputMemoryPercent(o: OutputView): number | null {
-  if (o.memoryUsageBytes == null || !o.memoryLimitBytes) return null;
-  return (o.memoryUsageBytes / o.memoryLimitBytes) * 100;
-}
-
-function formatOutputMemory(o: OutputView): string | null {
-  if (o.memoryUsageBytes == null) return null;
-  return formatBytes(o.memoryUsageBytes);
-}
-
-function memorySeverityClass(percent: number | null): string {
-  if (percent !== null && percent >= METRIC_ERROR_PERCENT)
-    return "text-error font-semibold";
-  if (percent !== null && percent >= METRIC_WARN_PERCENT)
-    return "text-warning font-semibold";
-  return "";
+function memorySeverityClass(o: OutputView): string {
+  const level = outputMemoryLevel(o);
+  return level ? `text-${level} font-semibold` : "";
 }
 
 function setMetricSeverity(
@@ -866,7 +859,7 @@ function renderOverview(): void {
             <td class="tabular-nums text-xs">${outUptimeMs !== null ? formatUptime(outUptimeMs) : "—"}</td>
             ${td(formatBitrate(o.bitrateKbps))}
             <td class="tabular-nums text-xs">${o.cpuPercent != null ? formatCpuPercent(o.cpuPercent) : "—"}</td>
-            <td class="tabular-nums text-xs ${memorySeverityClass(outputMemoryPercent(o))}">${formatOutputMemory(o) ?? "—"}</td>
+            <td class="tabular-nums text-xs ${memorySeverityClass(o)}">${formatOutputMemory(o) ?? "—"}</td>
             <td>${typeBadge(protocolLabel)}</td>
             <td class="font-mono text-xs">${spec}</td>
         </tr>`;
@@ -893,7 +886,7 @@ function renderOverview(): void {
             <td class="tabular-nums text-xs">${uptimeMs !== null ? formatUptime(uptimeMs) : "—"}</td>
             ${td(formatBitrate(r.bitrateKbps))}
             <td class="tabular-nums text-xs">${r.cpuPercent != null ? formatCpuPercent(r.cpuPercent) : "—"}</td>
-            <td class="tabular-nums text-xs ${memorySeverityClass(outputMemoryPercent(r))}">${formatOutputMemory(r) ?? "—"}</td>
+            <td class="tabular-nums text-xs ${memorySeverityClass(r)}">${formatOutputMemory(r) ?? "—"}</td>
             <td class="tabular-nums text-xs">${sharedEncodeUsage(r)}</td>
             <td class="font-mono text-xs">${streamSpec(media?.video ?? null, null, media?.audio ?? null)}</td>
         </tr>`;
@@ -1355,7 +1348,7 @@ function renderPipelineInfo(selectedId: string | null): void {
   const relayProcessRunning = state.health.srtRelay?.status === "running";
   const bondingHost = state.config.publicHost || "localhost";
   const bondingPortValue = state.health.srtRelay?.port ?? 10081;
-  const bondingStreamId = `#!::r=live/${pipeline.streamKey},m=publish`;
+  const bondingStreamId = srtPublishStreamId(pipeline.streamKey);
   const relayUrlTail =
     `&streamid=${bondingStreamId}` +
     (state.config.srtPassphrase
@@ -1404,22 +1397,18 @@ function renderPipelineInfo(selectedId: string | null): void {
     setHtmlKeepScroll(bondingLegs, renderBondedLegs(pipeline.srtBonding.input));
   }
   if (bondingErrWrap && bondingErr && bondingErrTs) {
-    const msg = pipeline.srtBonding.lastError;
     const currentError = hasCurrentRelayError(pipeline.srtBonding);
-    const lastErrorLine = msg
-      ? (msg
-          .split("\n")
-          .filter((l) => l.trim())
-          .slice(-1)[0] ?? "")
-      : "";
     bondingErrWrap.classList.toggle("hidden", !currentError);
     const errorAt = pipeline.srtBonding.lastErrorAt;
     bondingErrTs.textContent = errorAt ? formatAgo(errorAt, healthNowMs()) : "";
     bondingErrTs.title = errorAt ? formatLocalDateTime(errorAt) : "";
-    bondingErr.textContent = lastErrorLine;
+    bondingErr.textContent = lastErrorLine(pipeline.srtBonding);
     // Always there once the relay has recorded an error; red only while it is unresolved.
     if (bondingHistoryBtn) {
-      bondingHistoryBtn.classList.toggle("hidden", !msg);
+      bondingHistoryBtn.classList.toggle(
+        "hidden",
+        !pipeline.srtBonding.lastError,
+      );
       bondingHistoryBtn.classList.toggle("text-error", currentError);
       bondingHistoryBtn.onclick = () => {
         void import("../features/editor.ts").then((ed) =>

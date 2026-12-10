@@ -16,7 +16,6 @@ import { refreshAfterMutation } from "./dashboard.ts";
 
 // The sidebar's group controls: add, rename and delete. Reordering groups and moving
 // pipelines between them is drag-and-drop in render.ts.
-const MAX_PIPELINE_GROUP_NAME_LENGTH = MAX_NAME_LENGTH;
 
 type GroupDraft = { id?: number; name: string };
 
@@ -96,11 +95,9 @@ export async function submitPipelineGroupForm(
     api.showError("Group name is required.");
     return;
   }
-  if (name.length > MAX_PIPELINE_GROUP_NAME_LENGTH) {
+  if (name.length > MAX_NAME_LENGTH) {
     nameEl.classList.add("input-error");
-    api.showError(
-      `Group name must be at most ${MAX_PIPELINE_GROUP_NAME_LENGTH} characters.`,
-    );
+    api.showError(`Group name must be at most ${MAX_NAME_LENGTH} characters.`);
     return;
   }
 
