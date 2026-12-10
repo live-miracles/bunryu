@@ -41,7 +41,7 @@ def main():
         n = out_cpu = out_rss = ingest = 0.0
         for p in d['pipelines'].values():
             i = p['input']
-            if i.get('live'):
+            if i.get('connected'):
                 ingest += (i.get('recvBitrateKbps') or 0) / 1000
             for oid, o in p['outputs'].items():
                 if oid not in meta or o.get('status') != 'running':

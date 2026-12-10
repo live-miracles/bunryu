@@ -2,6 +2,7 @@
 // Runs with plain `node`. Drives headless Chrome (CDP 9333)
 // against the scenario proxy and writes one clipped PNG per shot plus a manifest with the text seen.
 import fs from "node:fs";
+import { connectPage, login, screenshot, sleep } from "../../scripts/cdp.ts";
 import { catalog, type Entry, type Shot } from "./scenarios.mts";
 
 // Where the manifest and the shots go (REVIEW_DIR) and where the proxy reads the scenario name (WORK).
@@ -12,38 +13,11 @@ const SCEN_FILE = `${WORK}/scenario.txt`;
 const OUT = `${S}/shots`;
 const only = process.argv.slice(2);
 
-const targets = await (await fetch("http://127.0.0.1:9333/json")).json();
-const page = targets.find((t: any) => t.type === "page");
-const ws = new WebSocket(page.webSocketDebuggerUrl);
-await new Promise((r) => (ws.onopen = r));
-let id = 0;
-const pending = new Map<number, (d: any) => void>();
-ws.onmessage = (m) => {
-  const d = JSON.parse(String(m.data));
-  if (d.id && pending.has(d.id)) pending.get(d.id)!(d);
-};
-const send = (method: string, params: any = {}): Promise<any> =>
-  new Promise((res, rej) => {
-    const i = ++id;
-    const t = setTimeout(() => rej(new Error(`CDP timeout: ${method}`)), 20000);
-    pending.set(i, (d) => {
-      clearTimeout(t);
-      res(d);
-    });
-    ws.send(JSON.stringify({ id: i, method, params }));
-  });
-const ev = async (expression: string): Promise<any> =>
-  (
-    await send("Runtime.evaluate", {
-      expression,
-      awaitPromise: true,
-      returnByValue: true,
-    })
-  ).result?.result?.value;
-const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+const page = await connectPage();
+const send = page.send;
+const ev = (expression: string): Promise<any> => page.evalJs(expression);
 const setScenario = (name: string) => fs.writeFileSync(SCEN_FILE, name);
 
-await send("Page.enable");
 await send("Emulation.setDeviceMetricsOverride", {
   width: 1500,
   height: 2200,
@@ -51,11 +25,7 @@ await send("Emulation.setDeviceMetricsOverride", {
   mobile: false,
 });
 setScenario("baseline");
-await send("Page.navigate", { url: `${APP}/login.html` });
-await sleep(1200);
-await ev(
-  `fetch('/api/auth/login',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({password:'admin'})}).then(r=>r.status)`,
-);
+await login(page, APP);
 
 type Rect = { x: number; y: number; w: number; h: number };
 const PAD = 10;
@@ -65,14 +35,7 @@ async function clip(name: string, r: Rect): Promise<string> {
   const y = Math.max(0, Math.floor(r.y - PAD));
   const w = Math.min(1500 - x, Math.ceil(r.w + 2 * PAD));
   const h = Math.min(2200 - y, Math.ceil(r.h + 2 * PAD));
-  const shot = await send("Page.captureScreenshot", {
-    format: "png",
-    clip: { x, y, width: w, height: h, scale: 1 },
-  });
-  fs.writeFileSync(
-    `${OUT}/${name}.png`,
-    Buffer.from(shot.result.data, "base64"),
-  );
+  await screenshot(page, `${OUT}/${name}.png`, { x, y, width: w, height: h });
   return `${name}.png`;
 }
 
@@ -343,7 +306,7 @@ for (const e of catalog) {
   }
 }
 setScenario("baseline");
-ws.close();
+page.close();
 
 async function captureEntry(e: Entry): Promise<void> {
   const results: { file: string; text: string; kind: string }[] = [];

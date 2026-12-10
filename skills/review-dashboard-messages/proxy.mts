@@ -75,7 +75,7 @@ function neutralise(ctx: Ctx): void {
   // runs at about 0.9 Mb/s: every copy output would get the yellow "bitrate: input is ..." badge.
   // Give each live input the outputs' rate, as a real copy output would send.
   for (const p of Object.values<any>(h.pipelines)) {
-    if (p.input?.live && p.input.recvBitrateKbps)
+    if (p.input?.connected && p.input.recvBitrateKbps)
       p.input.recvBitrateKbps = 4000;
   }
   ctx.config.publicHost = "live.example.test";

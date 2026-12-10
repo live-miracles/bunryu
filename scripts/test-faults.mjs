@@ -887,7 +887,7 @@ async function publisherDrop(ctx) {
     );
   };
   const inputLive = async () =>
-    (await api("GET", "/api/health")).pipelines[PIPELINE]?.input.live;
+    (await api("GET", "/api/health")).pipelines[PIPELINE]?.input.connected;
 
   for (const { seconds, signal, strict } of [
     { seconds: 3, signal: "SIGTERM", strict: true },
@@ -994,7 +994,7 @@ async function srsCrash(ctx) {
     );
   };
   const inputLive = async () =>
-    (await api("GET", "/api/health")).pipelines[PIPELINE]?.input.live;
+    (await api("GET", "/api/health")).pipelines[PIPELINE]?.input.connected;
 
   for (const { downSeconds, longOutage } of [
     { downSeconds: 2, longOutage: false },

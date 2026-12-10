@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Isolated Bunryu test stack: own SRS, own control plane, fresh DB, fake
 # output ffmpeg. Never touches a developer's own `npm run dev` (8080/1985).
-# Usage: scripts/test-stack.sh start | status | flood on|off | shot <png> [js] [waitMs] | stop
+# Usage: scripts/test-stack.sh start | status | flood on|off | shot <png> [js] [waitMs] | eval <js> [waitMs] | stop
 set -euo pipefail
 HERE=$(cd "$(dirname "$0")" && pwd)
 REPO=$(cd "$HERE/.." && pwd)
@@ -31,12 +31,34 @@ bg() {
 
 listener() { lsof -ti:"$1" -sTCP:LISTEN 2> /dev/null || true; }
 
+# public/js and public/output.css are gitignored build output; package.json owns the build.
+# Quiet unless the build fails.
+build_frontend() {
+  local log
+  log=$(cd "$REPO" && npm run -s build:frontend 2>&1) || {
+    echo "$log"
+    return 1
+  }
+}
+
+# Rebuilds the dashboard, starts the headless Chrome if needed, then loads the page afresh,
+# so a shot always shows the current source.
+cdp() {
+  build_frontend
+  if [ -z "$(listener $CDP_PORT)" ]; then
+    bg "$WORK/chrome.log" google-chrome --headless=new --no-sandbox --disable-gpu --remote-debugging-port=$CDP_PORT \
+      --user-data-dir="$WORK/chrome-profile" --window-size=1500,1000 about:blank
+    sleep 3
+  fi
+  node "$HERE/test-stack-cdp.ts" "$@"
+}
+
 health() {
   curl -s -m 5 -b "$WORK/cj" "$B/api/health" | python3 -c "
 import sys,json
 d=json.load(sys.stdin)
 for pid,p in d['pipelines'].items():
-    print('pipeline',pid,'input',{k:p['input'][k] for k in ('connected','live')})
+    print('pipeline',pid,'input',{k:p['input'][k] for k in ('connected',)})
     for k,v in p['outputs'].items():
         if v.get('role')=='rendition': print('  shared encode',k,v['status'],'ready',v.get('ready'),'readers',v.get('readers'),(v['warningReason'] or '')[:100])
         else: print(' ',k,v['status'],v['bitrateKbps'],(v['warningReason'] or '')[:100]+(' (reads '+v['renditionId']+')' if v.get('renditionId') else ''))
@@ -56,7 +78,7 @@ case "${1:-}" in
       echo "only ${avail}MB available; the stack needs ~1GB (FORCE=1 to override)"
       exit 1
     }
-    (cd "$REPO" && npx tsc -p tsconfig.json) # public/js is gitignored build output
+    build_frontend
     # FAST_WATCHDOG=1 shortens the stall watchdog (20 s warm-up, 15 s stall) so the
     # fault scenarios of test-faults.mjs finish in minutes, not tens of minutes.
     if [ -n "${FAST_WATCHDOG:-}" ]; then
@@ -177,15 +199,8 @@ SHIM
     if [ "${2:-}" = on ]; then touch "$WORK/flood"; else rm -f "$WORK/flood"; fi
     echo "flood ${2:-off}"
     ;;
-  shot)
-    out=${2:?png path}
-    if [ -z "$(listener $CDP_PORT)" ]; then
-      bg "$WORK/chrome.log" google-chrome --headless=new --no-sandbox --disable-gpu --remote-debugging-port=$CDP_PORT \
-        --user-data-dir="$WORK/chrome-profile" --window-size=1500,1000 about:blank
-      sleep 3
-    fi
-    node "$HERE/test-stack-cdp.ts" "$out" "${3:-}" "${4:-3000}"
-    ;;
+  shot) cdp "${2:?png path}" "${3:-}" "${4:-3000}" ;;
+  eval) cdp - "${2:?js}" "${3:-3000}" ;;
   stop)
     rm -f "$WORK/flood" "$WORK/real-outputs"
     for port in $APP_PORT $API_PORT $CDP_PORT; do

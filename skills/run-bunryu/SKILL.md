@@ -17,14 +17,14 @@ on demand. [Shared encodes](../../docs/2-usage/2-outputs.md#shared-encodes) are
 real: the shared encode's FFmpeg (it publishes to the `internal` app) runs the
 real `objs/ffmpeg`, and an output that reads one runs the real FFmpeg too, writing
 to `/dev/null`, so reader counts, fan-out through SRS and restarts are genuine. The dashboard is driven with headless Chrome over CDP
-(`scripts/test-stack-cdp.ts`) because `chromium-cli`/playwright are not installed here.
+(`scripts/test-stack-cdp.ts` on the CDP client `scripts/cdp.ts`) because `chromium-cli`/playwright are not installed here.
 
 ## Prerequisites
 
 Repo-local binaries `objs/ffmpeg`, `objs/ffprobe`, `objs/srs` (the repo's normal
 dev setup; `objs/ffmpeg` is the same pinned build prod installs, currently
 `n7.1.4-7-gadcf20da26` — check with `objs/ffmpeg -version | head -1`, not the
-system ffmpeg), `node` 22+, `google-chrome`, `lsof`, `python3`, `curl`, and
+system ffmpeg), `node` 26+, `google-chrome`, `lsof`, `python3`, `curl`, and
 `npm install` done. The harness refuses to start with <1.5 GB of available
 memory (`FORCE=1` overrides) — see Gotchas.
 
@@ -34,7 +34,7 @@ memory (`FORCE=1` overrides) — see Gotchas.
 export WORK=/tmp/bunryu-ui          # optional; any writable dir
 H=scripts/test-stack.sh
 
-$H start          # builds public/js, starts SRS+app, logs in, creates pipeline
+$H start          # builds the dashboard, starts SRS+app, logs in, creates pipeline
                   # "Test_Live" with 4 outputs, publishes a test stream, starts
                   # outputs, prints health (~20 s). Safe to pipe through tail.
 $H status         # per-output status/warning, shared encodes (status, ready, readers)
@@ -44,16 +44,26 @@ $H flood off
 $H shot $WORK/shot.png "history.replaceState({},'','/?p=1')" 1500
 MOVE=46,194 $H shot $WORK/hover.png "history.replaceState({},'','/?p=1')" 1500
 VIEWPORT=390x844 $H shot $WORK/phone.png "window.selectPipeline('1')" 2500   # phone-sized screen
+CLIP='#outputs-toolbar' $H shot $WORK/bar.png "window.selectPipeline('1')" 2500 # one element only
+$H eval "document.querySelector('#outputs-toolbar').offsetHeight"           # prints, no PNG
 $H stop           # kills app, SRS, Chrome, publisher; prints "all test ports closed"
 ```
 
-`shot <png> [js] [waitMs]` logs in (the stack seeds the fresh DB with the password `admin`), loads the
-dashboard, optionally evals `js`, and writes the PNG; `MOVE=x,y` hovers first
+`shot <png> [js] [waitMs]` rebuilds the dashboard (`npm run build:frontend`, about 1 s), logs in
+(the stack seeds the fresh DB with the password `admin`), loads the dashboard afresh, optionally
+evals `js` and prints its result, and writes the PNG, so it always shows the current source. `eval
+<js> [waitMs]` does the same without the PNG. `CLIP=<css selector>` shoots one element; `MOVE=x,y` hovers first
 (46,194 is the pipeline status icon in the sidebar, whose tooltip lists every
 issue). `VIEWPORT=WxH` resizes the screen (default 1500x1000; widths under 1024
 emulate a phone, where the columns stack). `SCALE=2` doubles the pixel density for
 README images. **Look at the PNG.** Open `/?p=1` for the pipeline detail view with the
 output cards.
+
+Checking a UI change: a screenshot costs far more context than a number, so measure sizes, wraps
+and computed styles with `eval`, and shoot only what a number can't show, clipped to the changed
+element. For a layout change, shoot or measure that element **before** editing, at the widths you
+will check after (1280 and 390 cover the desktop and phone breakpoints), and compare its height
+after: a change that makes it taller is a regression unless asked for.
 
 Typical timestamp-fault check: `start`, `flood on`, wait ~12 s, `status` shows
 each output's warning ("FFmpeg reported: … timestamp discontinuity") and no pipeline
