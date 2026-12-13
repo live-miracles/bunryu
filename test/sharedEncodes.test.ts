@@ -27,6 +27,7 @@ import type {
 import type { Pipeline as ServerPipeline } from "../src/types.ts";
 import { buildHealthVerdicts } from "../src/utils/healthVerdicts.ts";
 import { sharedEncodeIssue } from "../src/utils/outputStatus.ts";
+import { noInputUrls } from "./helpers/inputUrls.ts";
 
 const ENCODINGS = ["copy", "720p", "1080p", "vertical_rotate"];
 const R720 = "rtmp://127.0.0.1:21935/internal/r1_720p_a1";
@@ -142,10 +143,14 @@ function parse({
       name: "P1",
       streamKey: "key01",
       groupId: null,
+      backup: false,
+      autoSwitch: false,
+      onAir: "main",
       rtmpPublishUrl: "",
       srtPublishUrl: "",
       rtmpPublishUrlLocal: "",
       srtPublishUrlLocal: "",
+      inputs: noInputUrls,
     },
   ];
   const pipelineHealth = pipelineHealthOf(health);

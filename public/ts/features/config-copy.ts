@@ -7,6 +7,7 @@ import {
   planConfigPaste,
   planHasWork,
 } from "../core/config-payload.ts";
+import { pipelineBusyHint } from "../core/pipeline.ts";
 import { state } from "../core/state.ts";
 import { copyText, showNotice, withBusy } from "../core/utils.ts";
 import { refreshAfterMutation } from "./dashboard.ts";
@@ -26,8 +27,10 @@ export async function copyConfig(): Promise<void> {
 }
 
 // Adds what the clipboard has and this instance lacks; nothing that exists is changed except
-// that a pipeline with no group gets the pasted one, so it works while outputs run. The server
-// answers one pipeline at a time, so a step it refuses is counted and shown and the rest go on.
+// that a pipeline with no group gets the pasted one and an idle pipeline gets the pasted backup
+// input settings, so it works while outputs run (a pipeline whose outputs are in use keeps its
+// settings, and the message says so). The server answers one pipeline at a time, so a step it
+// refuses is counted and shown and the rest go on.
 export async function pasteConfig(btn: HTMLButtonElement): Promise<void> {
   let text: string;
   try {
@@ -49,6 +52,9 @@ export async function pasteConfig(btn: HTMLButtonElement): Promise<void> {
       name: p.name,
       groupId: p.groupId,
       urls: p.outs.map((o) => o.url),
+      backup: p.backup,
+      autoSwitch: p.autoSwitch,
+      inUse: pipelineBusyHint(p, "in use") !== null,
     })),
   });
   if ("error" in plan) {
@@ -56,14 +62,15 @@ export async function pasteConfig(btn: HTMLButtonElement): Promise<void> {
     return;
   }
   if (!planHasWork(plan)) {
-    const skipped = plan.pipelines.reduce(
-      (sum, p) => sum + p.skippedOutputs,
-      0,
-    );
-    showNotice(
-      configPasteMessage({ ...emptyResult(), outputsSkipped: skipped }).text,
-      "warning",
-    );
+    const message = configPasteMessage({
+      ...emptyResult(),
+      outputsSkipped: plan.pipelines.reduce(
+        (sum, p) => sum + p.skippedOutputs,
+        0,
+      ),
+      backupSkipped: plan.pipelines.filter((p) => p.backupSkipped).length,
+    });
+    showNotice(message.text, "warning");
     return;
   }
 
@@ -97,6 +104,7 @@ export async function pasteConfig(btn: HTMLButtonElement): Promise<void> {
         const created = await api.createPipeline({
           name: item.name,
           groupId: groupId(item.setGroup),
+          backup: item.backup ?? { backup: false, autoSwitch: false },
         });
         if (!created) {
           result.failed++;
@@ -113,6 +121,16 @@ export async function pasteConfig(btn: HTMLButtonElement): Promise<void> {
         if (grouped) result.pipelinesGrouped++;
         else result.failed++;
       }
+      if (item.existingId !== null && item.backup !== null) {
+        const saved = await api.updatePipelineBackup(
+          pipelineId,
+          item.name,
+          item.backup,
+        );
+        if (saved) result.backupChanged++;
+        else result.failed++;
+      }
+      if (item.backupSkipped) result.backupSkipped++;
       result.outputsSkipped += item.skippedOutputs;
       if (item.outputs.length > 0) {
         const added = await api.createOutputsBulk(pipelineId, item.outputs);
@@ -133,6 +151,8 @@ function emptyResult(): ConfigPasteResult {
     pipelinesGrouped: 0,
     outputsAdded: 0,
     outputsSkipped: 0,
+    backupChanged: 0,
+    backupSkipped: 0,
     failed: 0,
   };
 }

@@ -13,6 +13,7 @@ import {
   toStatusVerdict,
 } from "../public/ts/core/status.ts";
 import type { ConfigData, OutputView } from "../public/ts/types.ts";
+import { noInputUrls } from "./helpers/inputUrls.ts";
 
 // lastErrorLine reads only lastError, so the rest of an OutputView is left out.
 function outputWith(lastError: string | null): OutputView {
@@ -107,10 +108,14 @@ describe("parsePipelines attaches the server verdicts", () => {
         name: "Hindi",
         streamKey: "k",
         groupId: null,
+        backup: false,
+        autoSwitch: false,
+        onAir: "main",
         rtmpPublishUrl: "",
         srtPublishUrl: "",
         rtmpPublishUrlLocal: "",
         srtPublishUrlLocal: "",
+        inputs: noInputUrls,
       },
     ],
     outputs: [

@@ -1,6 +1,9 @@
 import assert from "node:assert/strict";
 import { describe, test } from "node:test";
-import type { ConfigPastePlan } from "../public/ts/core/config-payload.ts";
+import type {
+  ConfigPastePlan,
+  ExistingPipeline,
+} from "../public/ts/core/config-payload.ts";
 import {
   configPasteMessage,
   configToCopy,
@@ -18,6 +21,7 @@ const out = (url: string, name = "Out") => ({
 });
 
 const none = { groups: [], pipelines: [] };
+const plainBackup = { backup: false, autoSwitch: false };
 
 // planConfigPaste and parseConfigPayload answer with a value or { error }. A test that
 // expects the value gets it narrowed here, and one that expects the refusal reads its text.
@@ -28,6 +32,21 @@ const planOf = (
   assert.ok(!("error" in plan), "the paste was refused");
   return plan;
 };
+// A pipeline this instance has: no group, no outputs, backup off and idle unless a test says.
+const existing = (
+  id: string,
+  name: string,
+  over: Partial<ExistingPipeline> = {},
+): ExistingPipeline => ({
+  id,
+  name,
+  groupId: null,
+  urls: [],
+  backup: false,
+  autoSwitch: false,
+  inUse: false,
+  ...over,
+});
 const errorOf = (result: object): string =>
   "error" in result && typeof result.error === "string" ? result.error : "";
 
@@ -39,8 +58,8 @@ describe("configToCopy", () => {
         { id: 1, name: "Morning", position: 0 },
       ],
       [
-        { name: "A", groupId: 1, outs: [out("rtmp://h/a")] },
-        { name: "B", groupId: null, outs: [] },
+        { name: "A", groupId: 1, ...plainBackup, outs: [out("rtmp://h/a")] },
+        { name: "B", groupId: null, ...plainBackup, outs: [] },
       ],
     );
     assert.deepEqual(config.groups, ["Morning", "Evening"]);
@@ -56,6 +75,7 @@ describe("configToCopy", () => {
         {
           name: "A",
           groupId: null,
+          ...plainBackup,
           outs: [
             out("rtmp://h/a"),
             out("rtmp://127.0.0.1:31935/internal/r1_720p_a1"),
@@ -74,9 +94,75 @@ describe("parseConfigPayload", () => {
   test("round-trips what Copy makes", () => {
     const config = configToCopy(
       [{ id: 1, name: "Morning", position: 0 }],
-      [{ name: "A", groupId: 1, outs: [out("rtmp://h/a")] }],
+      [{ name: "A", groupId: 1, ...plainBackup, outs: [out("rtmp://h/a")] }],
     );
     assert.deepEqual(parseConfigPayload(JSON.stringify(config)), { config });
+  });
+
+  test("round-trips the backup input settings, and a pipeline without them has backup off", () => {
+    const config = configToCopy(
+      [],
+      [
+        {
+          name: "A",
+          groupId: null,
+          backup: true,
+          autoSwitch: true,
+          outs: [],
+        },
+        { name: "B", groupId: null, ...plainBackup, outs: [] },
+      ],
+    );
+    assert.deepEqual(
+      config.pipelines.map((p) => [p.backup, p.autoSwitch]),
+      [
+        [true, true],
+        [false, false],
+      ],
+    );
+    assert.deepEqual(parseConfigPayload(JSON.stringify(config)), { config });
+    const bare = parseConfigPayload(
+      JSON.stringify({ pipelines: [{ name: "A" }] }),
+    );
+    assert.ok("config" in bare);
+    assert.deepEqual(
+      [bare.config.pipelines[0].backup, bare.config.pipelines[0].autoSwitch],
+      [false, false],
+    );
+  });
+
+  test("the on-air input is not part of a copy, and auto-switch without backup is dropped", () => {
+    const parsed = parseConfigPayload(
+      JSON.stringify({
+        pipelines: [
+          { name: "A", backup: false, autoSwitch: true, onAir: "backup" },
+        ],
+      }),
+    );
+    assert.ok("config" in parsed);
+    assert.deepEqual(parsed.config.pipelines[0], {
+      name: "A",
+      group: null,
+      backup: false,
+      autoSwitch: false,
+      outputs: [],
+    });
+  });
+
+  test("refuses a backup setting that is not true or false", () => {
+    for (const bad of [
+      { backup: "yes" },
+      { backup: 1 },
+      { backup: true, autoSwitch: "on" },
+    ]) {
+      assert.ok(
+        "error" in
+          parseConfigPayload(
+            JSON.stringify({ pipelines: [{ name: "A", ...bad }] }),
+          ),
+        JSON.stringify(bad),
+      );
+    }
   });
 
   test("adds a pipeline's group that the list leaves out", () => {
@@ -128,10 +214,16 @@ describe("planConfigPaste", () => {
       {
         name: "Main",
         group: "Morning",
+        ...plainBackup,
         outputs: [out("rtmp://h/1"), out("rtmp://h/2")],
       },
-      { name: "Side", group: "Evening", outputs: [out("rtmp://h/3")] },
-      { name: "Plain", group: null, outputs: [] },
+      {
+        name: "Side",
+        group: "Evening",
+        ...plainBackup,
+        outputs: [out("rtmp://h/3")],
+      },
+      { name: "Plain", group: null, ...plainBackup, outputs: [] },
     ],
   };
 
@@ -152,6 +244,7 @@ describe("planConfigPaste", () => {
         pipelines: Array.from({ length: 150 }, (_, i) => ({
           name: `P${i}`,
           group: null,
+          ...plainBackup,
           outputs: [],
         })),
       },
@@ -164,7 +257,7 @@ describe("planConfigPaste", () => {
   test("matches groups and pipelines by name ignoring case and creates only the rest", () => {
     const plan = planOf(config, {
       groups: [{ id: 7, name: "morning" }],
-      pipelines: [{ id: "p1", name: "MAIN", groupId: 7, urls: [] }],
+      pipelines: [existing("p1", "MAIN", { groupId: 7 })],
     });
     assert.deepEqual(plan.newGroups, ["Evening"]);
     assert.equal(plan.pipelines[0].existingId, "p1");
@@ -182,8 +275,8 @@ describe("planConfigPaste", () => {
         { id: 2, name: "Evening" },
       ],
       pipelines: [
-        { id: "p1", name: "Main", groupId: 1, urls: [] },
-        { id: "p2", name: "Side", groupId: null, urls: [] },
+        existing("p1", "Main", { groupId: 1 }),
+        existing("p2", "Side"),
       ],
     });
     assert.equal(plan.pipelines[0].setGroup, null);
@@ -193,15 +286,61 @@ describe("planConfigPaste", () => {
   test("adds only outputs with a destination the existing pipeline lacks, counting the rest", () => {
     const plan = planOf(config, {
       groups: [],
-      pipelines: [
-        { id: "p1", name: "Main", groupId: null, urls: ["rtmp://h/1"] },
-      ],
+      pipelines: [existing("p1", "Main", { urls: ["rtmp://h/1"] })],
     });
     assert.deepEqual(
       plan.pipelines[0].outputs.map((o) => o.url),
       ["rtmp://h/2"],
     );
     assert.equal(plan.pipelines[0].skippedOutputs, 1);
+  });
+
+  describe("backup input settings", () => {
+    const pasted = (backup: boolean, autoSwitch: boolean) => ({
+      groups: [],
+      pipelines: [{ name: "A", group: null, backup, autoSwitch, outputs: [] }],
+    });
+
+    test("a new pipeline is created with the pasted settings", () => {
+      const plan = planOf(pasted(true, true), none);
+      assert.deepEqual(plan.pipelines[0].backup, {
+        backup: true,
+        autoSwitch: true,
+      });
+    });
+
+    test("an existing pipeline that is idle gets the pasted settings when they differ", () => {
+      const plan = planOf(pasted(true, false), {
+        groups: [],
+        pipelines: [existing("p", "A")],
+      });
+      assert.deepEqual(plan.pipelines[0].backup, {
+        backup: true,
+        autoSwitch: false,
+      });
+      assert.equal(plan.pipelines[0].backupSkipped, false);
+      assert.equal(planHasWork(plan), true);
+    });
+
+    test("an existing pipeline with the same settings is left alone", () => {
+      const plan = planOf(pasted(true, true), {
+        groups: [],
+        pipelines: [existing("p", "A", { backup: true, autoSwitch: true })],
+      });
+      assert.equal(plan.pipelines[0].backup, null);
+      assert.equal(plan.pipelines[0].backupSkipped, false);
+      assert.equal(planHasWork(plan), false);
+    });
+
+    test("an existing pipeline whose outputs are in use keeps its settings, and the paste says so", () => {
+      const plan = planOf(pasted(true, false), {
+        groups: [],
+        pipelines: [existing("p", "A", { inUse: true })],
+      });
+      assert.equal(plan.pipelines[0].backup, null);
+      assert.equal(plan.pipelines[0].backupSkipped, true);
+      assert.equal(planHasWork(plan), false);
+    });
   });
 
   test("refuses a paste that would pass the group limit, before changing anything", () => {
@@ -218,11 +357,18 @@ describe("planHasWork and configPasteMessage", () => {
     const plan = planOf(
       {
         groups: ["G"],
-        pipelines: [{ name: "A", group: "G", outputs: [out("rtmp://h/1")] }],
+        pipelines: [
+          {
+            name: "A",
+            group: "G",
+            ...plainBackup,
+            outputs: [out("rtmp://h/1")],
+          },
+        ],
       },
       {
         groups: [{ id: 1, name: "G" }],
-        pipelines: [{ id: "p", name: "A", groupId: 1, urls: ["rtmp://h/1"] }],
+        pipelines: [existing("p", "A", { groupId: 1, urls: ["rtmp://h/1"] })],
       },
     );
     assert.equal(planHasWork(plan), false);
@@ -235,6 +381,8 @@ describe("planHasWork and configPasteMessage", () => {
       pipelinesGrouped: 0,
       outputsAdded: 0,
       outputsSkipped: 0,
+      backupChanged: 0,
+      backupSkipped: 0,
       failed: 0,
     };
     const ok = configPasteMessage({
@@ -256,6 +404,15 @@ describe("planHasWork and configPasteMessage", () => {
     assert.match(
       configPasteMessage({ ...base, failed: 1 }).text,
       /1 step failed/,
+    );
+    const changed = configPasteMessage({ ...base, backupChanged: 2 });
+    assert.equal(changed.tone, "success");
+    assert.match(changed.text, /changed the backup input of 2 pipelines/);
+    const kept = configPasteMessage({ ...base, backupSkipped: 1 });
+    assert.equal(kept.tone, "warning");
+    assert.match(
+      kept.text,
+      /Left the backup input of 1 pipeline as it is because its outputs are in use/,
     );
   });
 });

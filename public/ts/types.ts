@@ -1,14 +1,37 @@
 import type { StatusIssue } from "./core/status.ts";
 
+// The two inputs of a pipeline with backup on (src/types.ts PipelineInput).
+export type PipelineInput = "main" | "backup";
+
+// A pipeline's backup input settings (see GLOSSARY.md). Which input is on air is not one of
+// them: it is changed by switching, and a copied configuration starts on the main input.
+export interface BackupSettings {
+  backup: boolean;
+  autoSwitch: boolean;
+}
+
+// Where an encoder publishes one input of a pipeline with backup on.
+export interface InputPublishUrls {
+  rtmpPublishUrl: string;
+  srtPublishUrl: string;
+}
+
 export interface Pipeline {
   id: string;
   name: string;
   streamKey: string;
   groupId: number | null;
+  // Backup input (see GLOSSARY.md): set only while no output is in use. `onAir` is always
+  // "main" while it is off.
+  backup: boolean;
+  autoSwitch: boolean;
+  onAir: PipelineInput;
   rtmpPublishUrl: string;
   srtPublishUrl: string;
   rtmpPublishUrlLocal: string;
   srtPublishUrlLocal: string;
+  // The publish URLs of the main and backup inputs; the server refuses them while backup is off.
+  inputs: Record<PipelineInput, InputPublishUrls>;
 }
 
 // A collapsible section pipelines can be assigned to (see the pipeline edit
@@ -488,11 +511,15 @@ export interface PipelineView {
   name: string;
   streamKey: string;
   groupId: number | null;
+  backup: boolean;
+  autoSwitch: boolean;
+  onAir: PipelineInput;
   srtBonding: SrtBondingStatus;
   rtmpPublishUrl: string;
   srtPublishUrl: string;
   rtmpPublishUrlLocal: string;
   srtPublishUrlLocal: string;
+  inputs: Record<PipelineInput, InputPublishUrls>;
   input: InputHealth & { verdict: StatusVerdict };
   alerts: PipelineAlert[];
   // Your outputs. Shared-encode rows are kept apart in `renditions` so every

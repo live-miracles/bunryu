@@ -1,5 +1,6 @@
 import type {
   ActivityEvent,
+  BackupSettings,
   ConfigData,
   HealthData,
   KeyVaultStatusData,
@@ -198,6 +199,7 @@ export const deletePipelineGroup = (id: number) =>
 export const createPipeline = (opts?: {
   name: string;
   groupId: number | null;
+  backup: BackupSettings;
 }) =>
   apiRequest<{ id: string }>("/api/pipelines", {
     method: "POST",
@@ -206,6 +208,8 @@ export const createPipeline = (opts?: {
           body: {
             name: opts.name,
             ...(opts.groupId !== null ? { groupId: opts.groupId } : {}),
+            // Off is what the server makes of a pipeline anyway.
+            ...(opts.backup.backup ? opts.backup : {}),
           },
         }
       : {}),
@@ -222,6 +226,17 @@ export const updatePipeline = (
       name,
       ...(groupId !== undefined ? { groupId } : {}),
     },
+  });
+
+// Sets the pipeline's backup input settings; the server refuses while an output is in use.
+export const updatePipelineBackup = (
+  id: string,
+  name: string,
+  backup: BackupSettings,
+) =>
+  apiRequest(`/api/pipelines/${id}`, {
+    method: "POST",
+    body: { name, ...backup },
   });
 
 export const deletePipeline = (id: string) =>

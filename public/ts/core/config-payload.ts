@@ -1,3 +1,4 @@
+import type { BackupSettings } from "../types.ts";
 import {
   type OutputPayloadFields,
   outputsToCopy,
@@ -14,7 +15,8 @@ import {
 export const MAX_NAME_LENGTH = 80;
 export const MAX_PIPELINE_GROUPS = 50;
 
-export interface ConfigPipeline {
+// The backup input settings are copied; which input is on air is not (a paste starts on main).
+export interface ConfigPipeline extends BackupSettings {
   name: string;
   group: string | null;
   outputs: OutputPayloadFields[];
@@ -27,7 +29,7 @@ export interface ConfigPayload {
 
 const key = (name: string) => name.trim().toLowerCase();
 
-export interface CopyablePipeline {
+export interface CopyablePipeline extends BackupSettings {
   name: string;
   groupId: number | null;
   outs: readonly OutputPayloadFields[];
@@ -46,6 +48,8 @@ export function configToCopy(
     pipelines: pipelines.map((p) => ({
       name: p.name,
       group: p.groupId === null ? null : (nameOf.get(p.groupId) ?? null),
+      backup: p.backup,
+      autoSwitch: p.autoSwitch,
       outputs: outputsToCopy(p.outs),
     })),
   };
@@ -69,6 +73,18 @@ function parseLabel(
     return { error: `A ${what} name contains control characters.` };
   }
   return { name };
+}
+
+// A true or false setting, false when the copy leaves it out.
+function parseSetting(
+  value: unknown,
+  pipeline: string,
+): boolean | { error: string } {
+  if (value === undefined) return false;
+  if (typeof value === "boolean") return value;
+  return {
+    error: `The backup input settings of "${pipeline}" must be true or false.`,
+  };
 }
 
 export function parseConfigPayload(
@@ -134,6 +150,10 @@ export function parseConfigPayload(
       group = parsedGroup.name;
       addGroup(group);
     }
+    const backup = parseSetting(item.backup, name.name);
+    if (typeof backup !== "boolean") return backup;
+    const autoSwitch = parseSetting(item.autoSwitch, name.name);
+    if (typeof autoSwitch !== "boolean") return autoSwitch;
     if (item.outputs !== undefined && !Array.isArray(item.outputs)) {
       return { error: `The outputs of "${name.name}" must be a list.` };
     }
@@ -141,7 +161,14 @@ export function parseConfigPayload(
       (item.outputs as unknown[] | undefined) ?? [],
     );
     if ("error" in outputs) return outputs;
-    pipelines.push({ name: name.name, group, outputs: outputs.outputs });
+    pipelines.push({
+      name: name.name,
+      group,
+      // Auto-switch exists only with backup on.
+      backup,
+      autoSwitch: backup && autoSwitch,
+      outputs: outputs.outputs,
+    });
   }
   if (pipelines.length === 0 && groups.length === 0) {
     return { error: "No pipelines or groups found in clipboard." };
@@ -149,12 +176,14 @@ export function parseConfigPayload(
   return { config: { groups, pipelines } };
 }
 
-export interface ExistingPipeline {
+export interface ExistingPipeline extends BackupSettings {
   id: string;
   name: string;
   groupId: number | null;
   // The destinations it has already.
   urls: readonly string[];
+  // An output of it is in use (the server then refuses to change its backup input settings).
+  inUse: boolean;
 }
 
 export interface PipelinePastePlan {
@@ -164,6 +193,11 @@ export interface PipelinePastePlan {
   // The group to put it in: a new pipeline's own, or the group of an existing one that has
   // none. Null leaves it as it is (an existing pipeline in a group keeps that group).
   setGroup: string | null;
+  // The backup input settings to give it: a new pipeline's own, or those of an existing one
+  // that has others and no output in use. Null leaves them as they are.
+  backup: BackupSettings | null;
+  // An existing pipeline has other settings but outputs in use, so they were not applied.
+  backupSkipped: boolean;
   outputs: OutputPayloadFields[];
   skippedOutputs: number;
 }
@@ -175,8 +209,8 @@ export interface ConfigPastePlan {
 
 // What a paste does on this instance. Groups and pipelines are matched by name, ignoring
 // case. An existing pipeline gets the pasted outputs it does not have yet (the same rule as
-// pasting outputs into a pipeline) and a group only when it has none; a pipeline that is not
-// here is created.
+// pasting outputs into a pipeline), a group only when it has none, and the pasted backup input
+// settings unless an output of it is in use; a pipeline that is not here is created.
 export function planConfigPaste(
   config: ConfigPayload,
   existing: {
@@ -201,10 +235,18 @@ export function planConfigPaste(
     const match = byName.get(key(pasted.name));
     if (match) {
       const { fresh, skipped } = splitNewOutputs(match.urls, pasted.outputs);
+      const differs =
+        match.backup !== pasted.backup ||
+        match.autoSwitch !== pasted.autoSwitch;
       pipelines.push({
         name: match.name,
         existingId: match.id,
         setGroup: match.groupId === null ? pasted.group : null,
+        backup:
+          differs && !match.inUse
+            ? { backup: pasted.backup, autoSwitch: pasted.autoSwitch }
+            : null,
+        backupSkipped: differs && match.inUse,
         outputs: fresh,
         skippedOutputs: skipped.length,
       });
@@ -214,6 +256,8 @@ export function planConfigPaste(
       name: pasted.name,
       existingId: null,
       setGroup: pasted.group,
+      backup: { backup: pasted.backup, autoSwitch: pasted.autoSwitch },
+      backupSkipped: false,
       outputs: pasted.outputs,
       skippedOutputs: 0,
     });
@@ -227,7 +271,10 @@ export function planHasWork(plan: ConfigPastePlan): boolean {
     plan.newGroups.length > 0 ||
     plan.pipelines.some(
       (p) =>
-        p.existingId === null || p.setGroup !== null || p.outputs.length > 0,
+        p.existingId === null ||
+        p.setGroup !== null ||
+        p.backup !== null ||
+        p.outputs.length > 0,
     )
   );
 }
@@ -238,6 +285,10 @@ export interface ConfigPasteResult {
   pipelinesGrouped: number;
   outputsAdded: number;
   outputsSkipped: number;
+  // Existing pipelines whose backup input settings were changed, and those left as they were
+  // because an output of theirs is in use.
+  backupChanged: number;
+  backupSkipped: number;
   // Steps the server refused (its message was shown).
   failed: number;
 }
@@ -256,6 +307,8 @@ export function configPasteMessage(r: ConfigPasteResult): {
   if (r.groupsCreated > 0) done.push(`created ${n(r.groupsCreated, "group")}`);
   if (r.pipelinesGrouped > 0)
     done.push(`put ${n(r.pipelinesGrouped, "pipeline")} in a group`);
+  if (r.backupChanged > 0)
+    done.push(`changed the backup input of ${n(r.backupChanged, "pipeline")}`);
   if (r.outputsAdded > 0) done.push(`added ${n(r.outputsAdded, "output")}`);
   const parts = [
     done.length > 0 ? `Pasted: ${done.join(", ")}.` : "Nothing was added.",
@@ -265,10 +318,15 @@ export function configPasteMessage(r: ConfigPasteResult): {
       `Skipped ${n(r.outputsSkipped, "output")} with a destination the pipeline already uses.`,
     );
   }
+  if (r.backupSkipped > 0) {
+    parts.push(
+      `Left the backup input of ${n(r.backupSkipped, "pipeline")} as it is because ${r.backupSkipped === 1 ? "its outputs are" : "their outputs are"} in use; stop them and paste again.`,
+    );
+  }
   if (r.pipelinesCreated > 0) {
     parts.push("Each new pipeline has a stream key of its own.");
   }
   if (r.failed > 0) parts.push(`${n(r.failed, "step")} failed.`);
-  const warn = r.outputsSkipped > 0 || r.failed > 0;
+  const warn = r.outputsSkipped > 0 || r.backupSkipped > 0 || r.failed > 0;
   return { text: parts.join(" "), tone: warn ? "warning" : "success" };
 }

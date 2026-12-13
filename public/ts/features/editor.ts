@@ -354,7 +354,11 @@ export async function submitPipelineForm(
   const groupId = groupRaw === "" ? null : parseInt(groupRaw, 10);
   await withBusy(btn, async () => {
     if (id === "") {
-      const created = await api.createPipeline({ name, groupId });
+      const created = await api.createPipeline({
+        name,
+        groupId,
+        backup: { backup: false, autoSwitch: false },
+      });
       if (!created) return;
       setUrlParam("p", String(created.id));
     } else if (!(await api.updatePipeline(id, name, groupId))) {
