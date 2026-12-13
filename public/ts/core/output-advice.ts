@@ -2,7 +2,7 @@ import type { InputHealth, OutputView, PipelineView } from "../types.ts";
 import { lastErrorLine } from "./status.ts";
 
 // Advice about how an output or pipeline is configured, as opposed to what is happening to
-// it: a destination another output also uses, a stream key two pipelines share, audio
+// it: a destination another output also uses, audio
 // settings that do not suit the input. It is worked out here, in the browser, because only
 // the dashboard shows it and its wording is the dashboard's to change; what is happening
 // (the verdict) is the server's. None of it changes a status dot, and Key Vault never sees it.
@@ -43,19 +43,6 @@ export function duplicateDestinations(
   }
   for (const [url, refs] of byUrl) if (refs.length < 2) byUrl.delete(url);
   return byUrl;
-}
-
-// The names of the other pipelines that use this pipeline's stream key: they cannot both
-// publish. Empty when the key is its own.
-export function otherPipelinesOnKey(
-  pipelines: readonly PipelineView[],
-  pipeline: PipelineView,
-): string[] {
-  return pipelines
-    .filter(
-      (p) => p.id !== pipeline.id && p.streamKeyId === pipeline.streamKeyId,
-    )
-    .map((p) => p.name);
 }
 
 // Audio settings that do not suit the input and the output's protocol.
@@ -150,13 +137,13 @@ function ingestParts(
 // address (a decimal IP, a name of this machine); this reads the destination as the form and
 // a copied output write it: this server's RTMP or SRT host and port as the pipelines' publish
 // URLs show them (the public host or the loopback one, `localhost` and `127.0.0.1` alike) and
-// a pipeline's stream key. Keys decide it, as on the server, because pipelines may share a key.
+// a pipeline's stream key, which names the one pipeline it feeds.
 export function restreamLoops(
   pipelines: readonly PipelineView[],
 ): Map<string, string> {
   const loopback = new Set(["localhost", "127.0.0.1"]);
   const endpoints = new Set<string>();
-  const keys = new Set(pipelines.map((p) => p.streamKey));
+  const pipelineByKey = new Map(pipelines.map((p) => [p.streamKey, p]));
   for (const p of pipelines) {
     for (const url of [
       p.rtmpPublishUrl,
@@ -171,58 +158,45 @@ export function restreamLoops(
       }
     }
   }
-  // The key of the pipeline a destination publishes into, or undefined.
-  const targetKey = (url: string): string | undefined => {
+  // The pipeline a destination publishes into, or undefined.
+  const targetPipeline = (url: string): PipelineView | undefined => {
     const parts = ingestParts(url);
-    if (!parts || !keys.has(parts.key)) return undefined;
-    return endpoints.has(`${parts.proto}:${parts.host}:${parts.port}`)
-      ? parts.key
+    const target = parts ? pipelineByKey.get(parts.key) : undefined;
+    return parts && endpoints.has(`${parts.proto}:${parts.host}:${parts.port}`)
+      ? target
       : undefined;
   };
-  // The outputs of each pipeline, by the key that pipeline reads.
-  const byKey = new Map<
-    string,
-    { pipelineId: string; pipelineName: string; url: string }[]
-  >();
-  for (const p of pipelines) {
-    for (const o of p.outs) {
-      const list = byKey.get(p.streamKey) ?? [];
-      list.push({ pipelineId: p.id, pipelineName: p.name, url: o.url });
-      byKey.set(p.streamKey, list);
-    }
-  }
 
   const loops = new Map<string, string>();
   for (const p of pipelines) {
     for (const o of p.outs) {
-      const first = targetKey(o.url);
+      const first = targetPipeline(o.url);
       if (first === undefined) continue;
-      if (first === p.streamKey) {
+      if (first.id === p.id) {
         loops.set(
           o.id,
           "Loops back into this pipeline's own input, so it cannot work",
         );
         continue;
       }
-      // This pipeline's own outputs never need following: reaching its key is the loop.
-      const seen = new Set([first]);
+      // This pipeline's own outputs never need following: reaching it is the loop.
+      const seen = new Set([first.id]);
       const queue = [first];
-      for (let key = queue.shift(); key !== undefined; key = queue.shift()) {
-        for (const next of byKey.get(key) ?? []) {
-          if (next.pipelineId === p.id) continue;
-          const nextKey = targetKey(next.url);
-          if (nextKey === undefined) continue;
-          if (nextKey === p.streamKey) {
+      for (let hop = queue.shift(); hop !== undefined; hop = queue.shift()) {
+        for (const out of hop.outs) {
+          const next = targetPipeline(out.url);
+          if (next === undefined) continue;
+          if (next.id === p.id) {
             loops.set(
               o.id,
-              `Loops back into this pipeline's input through "${next.pipelineName}", so it cannot work`,
+              `Loops back into this pipeline's input through "${hop.name}", so it cannot work`,
             );
             queue.length = 0;
             break;
           }
-          if (!seen.has(nextKey)) {
-            seen.add(nextKey);
-            queue.push(nextKey);
+          if (!seen.has(next.id)) {
+            seen.add(next.id);
+            queue.push(next);
           }
         }
       }

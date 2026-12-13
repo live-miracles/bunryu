@@ -146,16 +146,6 @@ export function formatClockTime(ts: number): string {
   return `${d.getHours().toString().padStart(2, "0")}:${d.getMinutes().toString().padStart(2, "0")}`;
 }
 
-export function maskStreamKey(key: string | null | undefined): string {
-  const k = String(key ?? "");
-  const idx = k.indexOf("_");
-  if (idx < 0) return k;
-  const name = k.slice(0, idx);
-  const secret = k.slice(idx + 1);
-  if (secret.length <= 4) return `${name}_${secret}`;
-  return `${name}_${secret.slice(0, 2)}...${secret.slice(-2)}`;
-}
-
 // Replaces el's HTML on a periodic re-render without losing the horizontal
 // scroll position of its tables (mobile). Scrollers are matched by index; if
 // their number changed (a section appeared or disappeared) nothing is restored.

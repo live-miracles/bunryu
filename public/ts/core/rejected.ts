@@ -18,11 +18,9 @@ export function rejectedWhy(r: RejectedPublish): string {
   const keyWhy =
     r.reason === "assigned"
       ? "The key is assigned to a pipeline"
-      : r.reason === "unassigned"
-        ? "Key is valid but not assigned to a pipeline"
-        : r.reason === "unknown"
-          ? "Key not recognized (wrong secret or key was regenerated)"
-          : "Stream name is empty or not a stream key (e.g. a typo or a missing keyNN_ prefix)";
+      : r.reason === "unknown"
+        ? "Key not recognized (wrong secret, or the key was regenerated or its pipeline deleted)"
+        : "Stream name is empty or not a stream key (e.g. a typo or a missing keyNN_ prefix)";
   return r.kind === "play"
     ? `SRS treated this as a play request, and plays from outside are refused. If this is an encoder, its SRT stream id is probably missing m=publish (e.g. #!::r=live/keyNN_...,m=publish). ${keyWhy}`
     : keyWhy;

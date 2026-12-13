@@ -17,13 +17,7 @@ const out = (url: string, name = "Out") => ({
   watchUrl: "",
 });
 
-const keys = (n: number, taken: number[] = []) =>
-  Array.from({ length: n }, (_, i) => ({
-    id: i + 1,
-    taken: taken.includes(i + 1),
-  }));
-
-const none = { groups: [], pipelines: [], streamKeys: keys(3) };
+const none = { groups: [], pipelines: [] };
 
 // planConfigPaste and parseConfigPayload answer with a value or { error }. A test that
 // expects the value gets it narrowed here, and one that expects the refusal reads its text.
@@ -141,37 +135,43 @@ describe("planConfigPaste", () => {
     ],
   };
 
-  test("creates the groups and pipelines an empty instance lacks, on free keys", () => {
+  test("creates the groups and pipelines an empty instance lacks, however many", () => {
     const plan = planOf(config, none);
     assert.deepEqual(plan.newGroups, ["Morning", "Evening"]);
     assert.deepEqual(
-      plan.pipelines.map((p) => [
-        p.name,
-        p.existingId,
-        p.setGroup,
-        p.streamKeyId,
-        p.sharedKey,
-      ]),
+      plan.pipelines.map((p) => [p.name, p.existingId, p.setGroup]),
       [
-        ["Main", null, "Morning", 1, false],
-        ["Side", null, "Evening", 2, false],
-        ["Plain", null, null, 3, false],
+        ["Main", null, "Morning"],
+        ["Side", null, "Evening"],
+        ["Plain", null, null],
       ],
     );
+    const many = planOf(
+      {
+        groups: [],
+        pipelines: Array.from({ length: 150 }, (_, i) => ({
+          name: `P${i}`,
+          group: null,
+          outputs: [],
+        })),
+      },
+      none,
+    );
+    assert.equal(many.pipelines.length, 150);
+    assert.ok(many.pipelines.every((p) => p.existingId === null));
   });
 
   test("matches groups and pipelines by name ignoring case and creates only the rest", () => {
     const plan = planOf(config, {
       groups: [{ id: 7, name: "morning" }],
       pipelines: [{ id: "p1", name: "MAIN", groupId: 7, urls: [] }],
-      streamKeys: keys(3, [1]),
     });
     assert.deepEqual(plan.newGroups, ["Evening"]);
     assert.equal(plan.pipelines[0].existingId, "p1");
     assert.equal(plan.pipelines[0].name, "MAIN");
     assert.deepEqual(
-      plan.pipelines.slice(1).map((p) => p.streamKeyId),
-      [2, 3],
+      plan.pipelines.slice(1).map((p) => p.existingId),
+      [null, null],
     );
   });
 
@@ -185,7 +185,6 @@ describe("planConfigPaste", () => {
         { id: "p1", name: "Main", groupId: 1, urls: [] },
         { id: "p2", name: "Side", groupId: null, urls: [] },
       ],
-      streamKeys: keys(5, [1, 2]),
     });
     assert.equal(plan.pipelines[0].setGroup, null);
     assert.equal(plan.pipelines[1].setGroup, "Evening");
@@ -197,29 +196,12 @@ describe("planConfigPaste", () => {
       pipelines: [
         { id: "p1", name: "Main", groupId: null, urls: ["rtmp://h/1"] },
       ],
-      streamKeys: keys(3, [1]),
     });
     assert.deepEqual(
       plan.pipelines[0].outputs.map((o) => o.url),
       ["rtmp://h/2"],
     );
     assert.equal(plan.pipelines[0].skippedOutputs, 1);
-  });
-
-  test("gives new pipelines the last key, shared, once the free keys run out", () => {
-    const plan = planOf(config, {
-      groups: [],
-      pipelines: [],
-      streamKeys: keys(3, [1, 2]),
-    });
-    assert.deepEqual(
-      plan.pipelines.map((p) => [p.streamKeyId, p.sharedKey]),
-      [
-        [3, false],
-        [3, true],
-        [3, true],
-      ],
-    );
   });
 
   test("refuses a paste that would pass the group limit, before changing anything", () => {
@@ -241,20 +223,18 @@ describe("planHasWork and configPasteMessage", () => {
       {
         groups: [{ id: 1, name: "G" }],
         pipelines: [{ id: "p", name: "A", groupId: 1, urls: ["rtmp://h/1"] }],
-        streamKeys: keys(2, [1]),
       },
     );
     assert.equal(planHasWork(plan), false);
   });
 
-  test("warns about skipped outputs, shared keys and failures, and says what was done", () => {
+  test("warns about skipped outputs and failures, and says what was done and that new pipelines have their own keys", () => {
     const base = {
       groupsCreated: 0,
       pipelinesCreated: 0,
       pipelinesGrouped: 0,
       outputsAdded: 0,
       outputsSkipped: 0,
-      sharedKeys: 0,
       failed: 0,
     };
     const ok = configPasteMessage({
@@ -268,13 +248,7 @@ describe("planHasWork and configPasteMessage", () => {
       ok.text,
       /created 2 pipelines, created 1 group, added 3 outputs/,
     );
-    const shared = configPasteMessage({
-      ...base,
-      pipelinesCreated: 2,
-      sharedKeys: 2,
-    });
-    assert.equal(shared.tone, "warning");
-    assert.match(shared.text, /2 new pipelines share the last stream key/);
+    assert.match(ok.text, /Each new pipeline has a stream key of its own/);
     assert.equal(
       configPasteMessage({ ...base, outputsSkipped: 1 }).tone,
       "warning",

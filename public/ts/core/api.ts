@@ -194,10 +194,9 @@ export const updatePipelineGroups = (groups: { id?: number; name: string }[]) =>
 export const deletePipelineGroup = (id: number) =>
   apiRequest(`/api/settings/pipeline-groups/${id}`, { method: "DELETE" });
 
-// With no options the server picks the name and the next free stream key.
+// With no options the server picks the name. It always makes the pipeline's stream key.
 export const createPipeline = (opts?: {
   name: string;
-  streamKeyId: number | null;
   groupId: number | null;
 }) =>
   apiRequest<{ id: string }>("/api/pipelines", {
@@ -206,9 +205,6 @@ export const createPipeline = (opts?: {
       ? {
           body: {
             name: opts.name,
-            ...(opts.streamKeyId !== null
-              ? { streamKeyId: opts.streamKeyId }
-              : {}),
             ...(opts.groupId !== null ? { groupId: opts.groupId } : {}),
           },
         }
@@ -218,14 +214,12 @@ export const createPipeline = (opts?: {
 export const updatePipeline = (
   id: string,
   name: string,
-  streamKeyId?: number,
   groupId?: number | null,
 ) =>
   apiRequest(`/api/pipelines/${id}`, {
     method: "POST",
     body: {
       name,
-      ...(streamKeyId !== undefined ? { streamKeyId } : {}),
       ...(groupId !== undefined ? { groupId } : {}),
     },
   });
@@ -344,13 +338,9 @@ export const changePassword = (currentPassword: string, newPassword: string) =>
     body: { currentPassword, newPassword },
   });
 
-export const regenerateStreamKeys = () =>
-  apiRequest<{ streamKeys: unknown[] }>(
-    "/api/settings/regenerate-stream-keys",
-    {
-      method: "POST",
-    },
-  );
+// Replaces the random part of the pipeline's stream key and disconnects its publisher.
+export const regeneratePipelineKey = (id: string) =>
+  apiRequest(`/api/pipelines/${id}/regenerate-key`, { method: "POST" });
 
 export const resetSrtPassphrase = () =>
   apiRequest<{ ok: boolean }>("/api/settings/reset-srt-passphrase", {

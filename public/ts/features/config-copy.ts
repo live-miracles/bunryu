@@ -42,7 +42,6 @@ export async function pasteConfig(btn: HTMLButtonElement): Promise<void> {
     return;
   }
 
-  const takenKeys = new Set(state.pipelines.map((p) => p.streamKeyId));
   const plan = planConfigPaste(parsed.config, {
     groups: state.config.groups ?? [],
     pipelines: state.pipelines.map((p) => ({
@@ -51,9 +50,6 @@ export async function pasteConfig(btn: HTMLButtonElement): Promise<void> {
       groupId: p.groupId,
       urls: p.outs.map((o) => o.url),
     })),
-    streamKeys: [...(state.config.streamKeys ?? [])]
-      .sort((a, b) => a.slot - b.slot)
-      .map((k) => ({ id: k.id, taken: takenKeys.has(k.id) })),
   });
   if ("error" in plan) {
     api.showError(plan.error);
@@ -100,7 +96,6 @@ export async function pasteConfig(btn: HTMLButtonElement): Promise<void> {
       if (pipelineId === null) {
         const created = await api.createPipeline({
           name: item.name,
-          streamKeyId: item.streamKeyId,
           groupId: groupId(item.setGroup),
         });
         if (!created) {
@@ -109,12 +104,10 @@ export async function pasteConfig(btn: HTMLButtonElement): Promise<void> {
         }
         pipelineId = String(created.id);
         result.pipelinesCreated++;
-        if (item.sharedKey) result.sharedKeys++;
       } else if (item.setGroup !== null) {
         const grouped = await api.updatePipeline(
           pipelineId,
           item.name,
-          undefined,
           groupId(item.setGroup),
         );
         if (grouped) result.pipelinesGrouped++;
@@ -140,7 +133,6 @@ function emptyResult(): ConfigPasteResult {
     pipelinesGrouped: 0,
     outputsAdded: 0,
     outputsSkipped: 0,
-    sharedKeys: 0,
     failed: 0,
   };
 }

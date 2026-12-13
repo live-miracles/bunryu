@@ -113,27 +113,16 @@ describe("isDestinationUrl", () => {
 });
 
 describe("restreamChoices", () => {
-  const p = (id: number, streamKeyId: number) => ({
-    id: String(id),
-    name: `P${id}`,
-    streamKeyId,
-  });
+  const p = (id: number) => ({ id: String(id), name: `P${id}` });
 
   test("leaves out the pipeline itself", () => {
     assert.deepEqual(
-      restreamChoices([p(1, 1), p(2, 2), p(3, 3)], "2").map((x) => x.id),
+      restreamChoices([p(1), p(2), p(3)], "2").map((x) => x.id),
       ["1", "3"],
     );
   });
 
-  test("leaves out a pipeline on the same stream key, which is the same stream", () => {
-    assert.deepEqual(
-      restreamChoices([p(1, 1), p(2, 1), p(3, 3)], "1").map((x) => x.id),
-      ["3"],
-    );
-  });
-
   test("lists every pipeline when the form has none of its own yet", () => {
-    assert.equal(restreamChoices([p(1, 1), p(2, 2)], "").length, 2);
+    assert.equal(restreamChoices([p(1), p(2)], "").length, 2);
   });
 });

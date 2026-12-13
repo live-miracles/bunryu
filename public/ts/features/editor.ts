@@ -37,7 +37,6 @@ import {
   formatBytes,
   formatLocalDateTime,
   getUrlParam,
-  maskStreamKey,
   setUrlParam,
   showNotice,
   withBusy,
@@ -47,7 +46,6 @@ import type {
   AudioTrackInfo,
   OutputView,
   ServerLogTail,
-  StreamKey,
 } from "../types.ts";
 import { refreshAfterMutation } from "./dashboard.ts";
 import { refreshKeyVaultStatus } from "./key-vault-status.ts";
@@ -84,15 +82,6 @@ export function openSettings(): void {
   (
     document.getElementById("confirm-password-input") as HTMLInputElement
   ).classList.remove("input-error");
-  const hasPipelines = (state.config.pipelines?.length ?? 0) > 0;
-  const regenBtn = document.getElementById(
-    "regen-stream-keys-btn",
-  ) as HTMLButtonElement;
-  const regenHint = document.getElementById(
-    "regen-stream-keys-hint",
-  ) as HTMLElement;
-  regenBtn.disabled = hasPipelines;
-  regenHint.classList.toggle("hidden", !hasPipelines);
   renderSrtPassphraseReset();
   void api.getVersion().then((v) => {
     if (!v) return;
@@ -269,22 +258,6 @@ export async function logoutUser(): Promise<void> {
   window.location.href = "/login";
 }
 
-export async function regenerateStreamKeysBtn(
-  btn?: HTMLButtonElement,
-): Promise<void> {
-  const confirmed = await confirmDialog({
-    title: "Regenerate stream keys?",
-    message: "All existing stream key values will be replaced with new ones.",
-    confirmLabel: "Regenerate All",
-    danger: true,
-  });
-  if (!confirmed) return;
-  await withBusy(btn, async () => {
-    const result = await api.regenerateStreamKeys();
-    if (result) await refreshAfterMutation();
-  });
-}
-
 export async function resetSrtPassphraseBtn(
   btn?: HTMLButtonElement,
 ): Promise<void> {
@@ -309,19 +282,6 @@ function pipeModal(): HTMLDialogElement {
   return document.getElementById("edit-pipe-modal") as HTMLDialogElement;
 }
 
-function populateKeySelect(currentKeyId: number): void {
-  const select = document.getElementById(
-    "pipe-key-select",
-  ) as HTMLSelectElement;
-  const options: string[] = [];
-  for (const k of state.streamKeys as StreamKey[]) {
-    const label = maskStreamKey(k.key);
-    const selected = k.id === currentKeyId ? " selected" : "";
-    options.push(`<option value="${k.id}"${selected}>${label}</option>`);
-  }
-  select.innerHTML = options.join("");
-}
-
 function populateGroupSelect(currentGroupId: number | null): void {
   const select = document.getElementById(
     "pipe-group-select",
@@ -339,17 +299,8 @@ function populateGroupSelect(currentGroupId: number | null): void {
   select.innerHTML = options.join("");
 }
 
-// The "+" opens the same dialog as Edit, empty. The stream key starts on the one the server
-// would have picked (the lowest free slot); when every key is taken it starts on the first,
-// which the dashboard then flags as shared.
-function nextFreeStreamKeyId(): number {
-  const keys = [...(state.streamKeys as StreamKey[])].sort(
-    (a, b) => a.slot - b.slot,
-  );
-  const used = new Set(state.pipelines.map((p) => p.streamKeyId));
-  return (keys.find((k) => !used.has(k.id)) ?? keys[0])?.id ?? 0;
-}
-
+// The "+" opens the same dialog as Edit, empty. The stream key is made when the pipeline is
+// saved, so the key section is only in the Edit dialog.
 export function openAddPipeline(): void {
   const nameEl = document.getElementById("pipe-name-input") as HTMLInputElement;
   nameEl.value = "";
@@ -357,12 +308,7 @@ export function openAddPipeline(): void {
   (document.getElementById("pipe-id-input") as HTMLInputElement).value = "";
   (document.getElementById("pipe-modal-title") as HTMLElement).textContent =
     "Add Pipeline";
-  populateKeySelect(nextFreeStreamKeyId());
-  const keySelect = document.getElementById(
-    "pipe-key-select",
-  ) as HTMLSelectElement;
-  keySelect.disabled = false;
-  keySelect.title = "";
+  document.getElementById("pipe-key-fieldset")?.classList.add("hidden");
   populateGroupSelect(null);
   pipeModal().showModal();
   nameEl.focus();
@@ -378,16 +324,16 @@ export function openEditPipeline(id: string): void {
   (document.getElementById("pipe-id-input") as HTMLInputElement).value = id;
   (document.getElementById("pipe-modal-title") as HTMLElement).textContent =
     "Edit Pipeline";
-  populateKeySelect(pipeline.streamKeyId);
-  const keySelect = document.getElementById(
-    "pipe-key-select",
-  ) as HTMLSelectElement;
+  document.getElementById("pipe-key-fieldset")?.classList.remove("hidden");
+  const regenBtn = document.getElementById(
+    "pipe-regenerate-key-btn",
+  ) as HTMLButtonElement;
   const busy = pipelineBusyHint(
     pipeline,
-    "Stop all outputs before changing stream key",
+    "Stop all outputs before regenerating the stream key",
   );
-  keySelect.disabled = busy !== null;
-  keySelect.title = busy ?? "";
+  regenBtn.disabled = busy !== null;
+  regenBtn.title = busy ?? "";
   populateGroupSelect(pipeline.groupId);
   modal.showModal();
 }
@@ -402,22 +348,42 @@ export async function submitPipelineForm(
   const name = nameEl.value.trim();
   nameEl.classList.toggle("input-error", !name);
   if (!name) return;
-  const streamKeyId = parseInt(
-    (document.getElementById("pipe-key-select") as HTMLSelectElement).value,
-    10,
-  );
   const groupRaw = (
     document.getElementById("pipe-group-select") as HTMLSelectElement
   ).value;
   const groupId = groupRaw === "" ? null : parseInt(groupRaw, 10);
   await withBusy(btn, async () => {
     if (id === "") {
-      const created = await api.createPipeline({ name, streamKeyId, groupId });
+      const created = await api.createPipeline({ name, groupId });
       if (!created) return;
       setUrlParam("p", String(created.id));
-    } else if (!(await api.updatePipeline(id, name, streamKeyId, groupId))) {
+    } else if (!(await api.updatePipeline(id, name, groupId))) {
       return;
     }
+    pipeModal().close();
+    await refreshAfterMutation();
+  });
+}
+
+// The Edit dialog's "Regenerate key": the pipeline gets a new stream key and whoever publishes
+// on the old one is disconnected, so the confirmation says the encoder needs the new key.
+export async function regeneratePipelineKeyBtn(
+  btn?: HTMLButtonElement,
+): Promise<void> {
+  const id = (
+    document.getElementById("pipe-id-input") as HTMLInputElement
+  ).value.trim();
+  const pipeline = state.pipelines.find((p) => p.id === id);
+  if (!pipeline) return;
+  const confirmed = await confirmDialog({
+    title: "Regenerate stream key?",
+    message: `Pipeline "${pipeline.name}" gets a new stream key and the old one stops working. Whoever is publishing with the old key is disconnected now, and cannot publish again until its encoder is given the new key.`,
+    confirmLabel: "Regenerate",
+    danger: true,
+  });
+  if (!confirmed) return;
+  await withBusy(btn, async () => {
+    if (!(await api.regeneratePipelineKey(id))) return;
     pipeModal().close();
     await refreshAfterMutation();
   });
@@ -433,8 +399,8 @@ export async function confirmDeletePipeline(
   const confirmed = await confirmDialog({
     title: "Delete pipeline?",
     message: pipeline
-      ? `Pipeline "${pipeline.name}" and all its outputs will be deleted.`
-      : "This pipeline and all its outputs will be deleted.",
+      ? `Pipeline "${pipeline.name}" and all its outputs will be deleted, and its stream key stops working: whoever is publishing with it is disconnected.`
+      : "This pipeline and all its outputs will be deleted, and its stream key stops working: whoever is publishing with it is disconnected.",
     confirmLabel: "Delete",
     danger: true,
   });

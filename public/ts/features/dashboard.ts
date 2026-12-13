@@ -120,9 +120,6 @@ async function fetchAndRender(): Promise<void> {
   if (configResult) {
     state.config = configResult;
     loadedConfigRev = configResult.configRev ?? loadedConfigRev;
-    if (configResult.streamKeys?.length) {
-      state.streamKeys = configResult.streamKeys;
-    }
     if (configResult.serverName) {
       const el = document.getElementById("server-name-display");
       if (el) el.textContent = configResult.serverName;

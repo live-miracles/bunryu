@@ -5,7 +5,6 @@ import assert from "node:assert/strict";
 import { describe, test } from "node:test";
 import {
   duplicateDestinations,
-  otherPipelinesOnKey,
   outputAdvice,
   refLabel,
   restreamLoops,
@@ -32,16 +31,10 @@ const out = (
     audioEncoding: "copy",
     ...over,
   }) as OutputView;
-const pipeline = (
-  id: number,
-  name: string,
-  outs: OutputView[],
-  streamKeyId = id,
-) =>
+const pipeline = (id: number, name: string, outs: OutputView[]) =>
   ({
     id: String(id),
     name,
-    streamKeyId,
     outs,
   }) as PipelineView;
 
@@ -96,24 +89,6 @@ describe("duplicateDestinations", () => {
       ]),
     ]);
     assert.equal(dups.size, 0);
-  });
-});
-
-describe("otherPipelinesOnKey", () => {
-  const all = [
-    pipeline(1, "Hindi", [], 7),
-    pipeline(2, "Tamil", [], 7),
-    pipeline(3, "Telugu", [], 8),
-    pipeline(4, "Kannada", [], 7),
-  ];
-
-  test("names the other pipelines on the same key, never the pipeline itself", () => {
-    assert.deepEqual(otherPipelinesOnKey(all, all[0]), ["Tamil", "Kannada"]);
-    assert.deepEqual(otherPipelinesOnKey(all, all[1]), ["Hindi", "Kannada"]);
-  });
-
-  test("is empty for a key of its own", () => {
-    assert.deepEqual(otherPipelinesOnKey(all, all[2]), []);
   });
 });
 

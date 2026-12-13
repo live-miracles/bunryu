@@ -7,7 +7,6 @@ import {
 import { audioSpecLines, videoSpec } from "../core/media-spec.ts";
 import {
   duplicateDestinations,
-  otherPipelinesOnKey,
   outputAdvice,
   restreamLoops,
 } from "../core/output-advice.ts";
@@ -208,7 +207,7 @@ async function persistPipelineDrop(
   if (pipeline) {
     const newGroupId = newGroupKey === "ungrouped" ? null : Number(newGroupKey);
     if (newGroupId !== pipeline.groupId) {
-      await updatePipeline(movedId, pipeline.name, undefined, newGroupId);
+      await updatePipeline(movedId, pipeline.name, newGroupId);
     }
   }
   const { refreshAfterMutation } = await import("./dashboard.ts");
@@ -1371,7 +1370,6 @@ function renderPipelineInfo(selectedId: string | null): void {
     relayUrl: relayUrlBase + relayUrlTail,
     relayBondedUrl: `${relayUrlBase}&grouptype=broadcast${relayUrlTail}`,
   });
-  renderSharedKeyWarning(pipeline);
   // Shown whenever relay input is arriving, whichever Publish mode is selected.
   bondingCard?.classList.toggle("hidden", !bondingInputActive);
   bondingCard?.classList.remove("text-muted");
@@ -1443,20 +1441,6 @@ let publishCardPipelineId: string | null = null;
 // Secret rows revealed with the eye button, until the time given.
 const PUBLISH_REVEAL_MS = 15_000;
 const publishRevealUntil = new Map<string, number>();
-
-// Pipelines sharing a stream key cannot both publish. It may be meant (a primary and its
-// backup), so it is one yellow line with the Publish card, not a mark on the pipeline list.
-function renderSharedKeyWarning(pipeline: PipelineView): void {
-  const el = document.getElementById("publish-key-warning");
-  if (!el) return;
-  const others = otherPipelinesOnKey(state.pipelines, pipeline);
-  el.classList.toggle("hidden", others.length === 0);
-  el.classList.toggle("flex", others.length > 0);
-  el.innerHTML =
-    others.length === 0
-      ? ""
-      : `<span class="shrink-0">${ICON_WARN}</span><span>This stream key is also used by ${others.map(escapeHtml).join(", ")}: only one of them can publish at a time.</span>`;
-}
 
 function renderPublishCard(
   pipeline: PipelineView,

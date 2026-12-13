@@ -50,6 +50,8 @@ describe("the Add Pipeline form", () => {
   let refused: boolean;
   let modalOpened: number;
   let modalClosed: number;
+  let confirmAnswer: "confirm" | "cancel";
+  let confirmClosed: () => void = () => {};
   const realDocument = globals.document;
   const realFetch = globals.fetch;
   const realWindow = globals.window;
@@ -63,7 +65,8 @@ describe("the Add Pipeline form", () => {
       "pipe-id-input": fakeElement("7"),
       "pipe-name-input": Object.assign(fakeElement("Leftover"), { focus() {} }),
       "pipe-modal-title": fakeElement(),
-      "pipe-key-select": fakeElement(),
+      "pipe-key-fieldset": fakeElement(),
+      "pipe-regenerate-key-btn": fakeElement(),
       "pipe-group-select": fakeElement(),
       "error-msg": fakeElement(),
       "error-alert": fakeElement(),
@@ -75,6 +78,25 @@ describe("the Add Pipeline form", () => {
       showModal: () => modalOpened++,
       close: () => modalClosed++,
     });
+    // The confirmation dialog: opening it answers at once, as `confirmAnswer` says.
+    confirmAnswer = "confirm";
+    const confirmModal = {
+      ...fakeElement(),
+      open: false,
+      returnValue: "cancel",
+      addEventListener(_event: string, onClose: () => void) {
+        confirmClosed = onClose;
+      },
+      showModal() {
+        confirmModal.returnValue = confirmAnswer;
+        confirmClosed();
+      },
+    };
+    elements["confirm-modal"] = confirmModal as unknown as FakeElement;
+    for (const id of ["ok", "cancel", "title", "message"])
+      elements[`confirm-modal-${id}`] = Object.assign(fakeElement(), {
+        focus() {},
+      });
     globals.document = {
       getElementById: (id: string) => elements[id] ?? null,
       querySelectorAll: () => [],
@@ -99,7 +121,10 @@ describe("the Add Pipeline form", () => {
       opts: { method?: string; body?: string },
     ) => {
       const path = String(url);
-      if (opts.method !== "POST" || !/^\/api\/pipelines(\/\d+)?$/.test(path)) {
+      if (
+        opts.method !== "POST" ||
+        !/^\/api\/pipelines(\/\d+(\/regenerate-key)?)?$/.test(path)
+      ) {
         return new Promise(() => {});
       }
       requests.push({
@@ -124,12 +149,7 @@ describe("the Add Pipeline form", () => {
     };
     const { state } =
       require("../public/ts/core/state.ts") as typeof import("../public/ts/core/state.ts");
-    state.streamKeys = [
-      { id: 31, slot: 3, key: "key03_abcdef" },
-      { id: 11, slot: 1, key: "key01_abcdef" },
-      { id: 21, slot: 2, key: "key02_abcdef" },
-    ];
-    state.pipelines = [{ id: "1", streamKeyId: 11 }] as typeof state.pipelines;
+    state.pipelines = [{ id: "1" }] as typeof state.pipelines;
     state.config.groups = [{ id: 5, name: "Main", position: 0 }];
   });
 
@@ -139,42 +159,21 @@ describe("the Add Pipeline form", () => {
     globals.window = realWindow;
   });
 
-  test("the + button opens an empty form on the next free stream key, with no group", () => {
+  test("the + button opens an empty form with no group and no key section: the key is made on Save", () => {
     editor().openAddPipeline();
 
     assert.equal(modalOpened, 1);
     assert.equal(elements["pipe-modal-title"].textContent, "Add Pipeline");
     assert.equal(elements["pipe-id-input"].value, "");
     assert.equal(elements["pipe-name-input"].value, "");
-    // Slot 1 is in use, so the lowest free slot (2) is selected.
-    assert.match(elements["pipe-key-select"].innerHTML, /value="21" selected/);
-    assert.doesNotMatch(
-      elements["pipe-key-select"].innerHTML,
-      /value="11" selected/,
-    );
     assert.match(elements["pipe-group-select"].innerHTML, /value="" selected/);
-    assert.equal(elements["pipe-key-select"].disabled, false);
+    assert.ok(elements["pipe-key-fieldset"].classList.contains("hidden"));
     assert.equal(requests.length, 0);
   });
 
-  test("with every key taken the form starts on the first key", () => {
-    const { state } =
-      require("../public/ts/core/state.ts") as typeof import("../public/ts/core/state.ts");
-    state.pipelines = [
-      { id: "1", streamKeyId: 11 },
-      { id: "2", streamKeyId: 21 },
-      { id: "3", streamKeyId: 31 },
-    ] as typeof state.pipelines;
-
-    editor().openAddPipeline();
-
-    assert.match(elements["pipe-key-select"].innerHTML, /value="11" selected/);
-  });
-
-  test("Save creates the pipeline with the name, key and group, selects it and closes the form", async () => {
+  test("Save creates the pipeline with the name and group only, selects it and closes the form", async () => {
     editor().openAddPipeline();
     elements["pipe-name-input"].value = "  Stage ";
-    elements["pipe-key-select"].value = "21";
     elements["pipe-group-select"].value = "5";
 
     void editor().submitPipelineForm();
@@ -184,7 +183,7 @@ describe("the Add Pipeline form", () => {
       {
         url: "/api/pipelines",
         method: "POST",
-        body: { name: "Stage", streamKeyId: 21, groupId: 5 },
+        body: { name: "Stage", groupId: 5 },
       },
     ]);
     assert.deepEqual(urlParams, ["?p=12"]);
@@ -205,7 +204,6 @@ describe("the Add Pipeline form", () => {
   test("the server's refusal is shown and the form stays open for another name", async () => {
     editor().openAddPipeline();
     elements["pipe-name-input"].value = "Stage";
-    elements["pipe-key-select"].value = "21";
     refused = true;
 
     await editor().submitPipelineForm();
@@ -222,7 +220,6 @@ describe("the Add Pipeline form", () => {
       {
         id: "7",
         name: "Hall",
-        streamKeyId: 11,
         groupId: null,
         outs: [],
         renditions: [],
@@ -231,7 +228,6 @@ describe("the Add Pipeline form", () => {
     editor().openEditPipeline("7");
     assert.equal(elements["pipe-modal-title"].textContent, "Edit Pipeline");
     elements["pipe-name-input"].value = "Hall 2";
-    elements["pipe-key-select"].value = "11";
     elements["pipe-group-select"].value = "";
 
     void editor().submitPipelineForm();
@@ -239,7 +235,64 @@ describe("the Add Pipeline form", () => {
 
     assert.equal(requests.length, 1);
     assert.equal(requests[0].url, "/api/pipelines/7");
+    assert.deepEqual(requests[0].body, { name: "Hall 2", groupId: null });
     assert.equal(modalClosed, 1);
+  });
+
+  describe("Regenerate key", () => {
+    const hall = (outs: unknown[] = []) => {
+      const { state } =
+        require("../public/ts/core/state.ts") as typeof import("../public/ts/core/state.ts");
+      state.pipelines = [
+        { id: "7", name: "Hall", groupId: null, outs, renditions: [] },
+      ] as unknown as typeof state.pipelines;
+    };
+
+    test("is in the Edit form, enabled while no output is in use", () => {
+      hall();
+      editor().openEditPipeline("7");
+      assert.ok(!elements["pipe-key-fieldset"].classList.contains("hidden"));
+      assert.equal(elements["pipe-regenerate-key-btn"].disabled, false);
+    });
+
+    test("is disabled, with the reason, while an output is in use", () => {
+      hall([{ desiredState: "running", status: "running" }]);
+      editor().openEditPipeline("7");
+      assert.equal(elements["pipe-regenerate-key-btn"].disabled, true);
+      assert.match(
+        elements["pipe-regenerate-key-btn"].title,
+        /Stop all outputs/,
+      );
+    });
+
+    test("asks first, warning that the encoder needs the new key, then regenerates and closes the form", async () => {
+      hall();
+      editor().openEditPipeline("7");
+
+      void editor().regeneratePipelineKeyBtn();
+      await settle();
+
+      assert.match(
+        elements["confirm-modal-message"].textContent,
+        /disconnected now.*given the new key/,
+      );
+      assert.deepEqual(
+        requests.map((r) => [r.method, r.url]),
+        [["POST", "/api/pipelines/7/regenerate-key"]],
+      );
+      assert.equal(modalClosed, 1);
+    });
+
+    test("declining changes nothing", async () => {
+      hall();
+      editor().openEditPipeline("7");
+      confirmAnswer = "cancel";
+
+      await editor().regeneratePipelineKeyBtn();
+
+      assert.deepEqual(requests, []);
+      assert.equal(modalClosed, 0);
+    });
   });
 
   describe("pipeline dropdowns follow the sidebar", () => {

@@ -8,7 +8,7 @@ function entry(overrides: Partial<RejectedPublish>): RejectedPublish {
   return {
     label: "key01",
     kind: "publish",
-    reason: "unassigned",
+    reason: "unknown",
     protocol: "rtmp",
     ip: null,
     attempts: 1,
@@ -49,10 +49,13 @@ describe("rejected attempt source", () => {
 describe("rejected attempt explanation", () => {
   test("explains each publish rejection reason", () => {
     assert.match(
-      rejectedWhy(entry({ reason: "unassigned" })),
-      /not assigned to a pipeline/,
+      rejectedWhy(entry({ reason: "assigned" })),
+      /assigned to a pipeline/,
     );
-    assert.match(rejectedWhy(entry({ reason: "unknown" })), /wrong secret/);
+    assert.match(
+      rejectedWhy(entry({ reason: "unknown" })),
+      /wrong secret, or the key was regenerated or its pipeline deleted/,
+    );
     assert.match(
       rejectedWhy(entry({ reason: "unrecognized" })),
       /keyNN_ prefix/,

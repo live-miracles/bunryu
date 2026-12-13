@@ -1,16 +1,9 @@
 import type { StatusIssue } from "./core/status.ts";
 
-export interface StreamKey {
-  id: number;
-  slot: number;
-  key: string;
-}
-
 export interface Pipeline {
   id: string;
   name: string;
   streamKey: string;
-  streamKeyId: number;
   groupId: number | null;
   rtmpPublishUrl: string;
   srtPublishUrl: string;
@@ -416,7 +409,7 @@ export interface HealthData {
 export interface RejectedPublish {
   label: string;
   kind: "publish" | "play";
-  reason: "assigned" | "unassigned" | "unknown" | "unrecognized";
+  reason: "assigned" | "unknown" | "unrecognized";
   protocol: "rtmp" | "srt";
   ip: string | null;
   attempts: number;
@@ -437,7 +430,6 @@ export interface ConfigData {
   outputs: Output[];
   groups: PipelineGroup[];
   encodings: string[];
-  streamKeys: StreamKey[];
   serverName: string;
   srtPassphrase: string | null;
   // A passphrase reset is waiting for the server or container to restart.
@@ -495,7 +487,6 @@ export interface PipelineView {
   id: string;
   name: string;
   streamKey: string;
-  streamKeyId: number;
   groupId: number | null;
   srtBonding: SrtBondingStatus;
   rtmpPublishUrl: string;

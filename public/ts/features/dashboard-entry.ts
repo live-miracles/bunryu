@@ -14,7 +14,7 @@ import {
   openSettings,
   pasteOutputIntoForm,
   pasteOutputs,
-  regenerateStreamKeysBtn,
+  regeneratePipelineKeyBtn,
   resetSrtPassphraseBtn,
   showSrsLogs,
   startAllOutputs,
@@ -184,6 +184,7 @@ const CLICK: Record<string, Handler> = {
   "refresh-logs": () => showSrsLogs(),
   "add-pipeline": () => openAddPipeline(),
   "pipeline-form": (el) => submitPipelineForm(button(el)),
+  "regenerate-pipeline-key": (el) => regeneratePipelineKeyBtn(button(el)),
   "add-pipeline-group": () => addPipelineGroup(),
   "pipeline-group-form": (el) => submitPipelineGroupForm(button(el)),
   "add-output": () => {
@@ -230,7 +231,6 @@ const CLICK: Record<string, Handler> = {
   "settings-password-form": (el) => submitPasswordForm(button(el)),
   "copy-config": () => copyConfig(),
   "paste-config": (el) => pasteConfig(button(el)),
-  "regenerate-stream-keys": (el) => regenerateStreamKeysBtn(button(el)),
   "reset-srt-passphrase": (el) => resetSrtPassphraseBtn(button(el)),
   logout: () => logoutUser(),
   "toggle-secret": (el) => {

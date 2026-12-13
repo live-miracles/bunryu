@@ -4,7 +4,6 @@ import type {
   MetricSample,
   PipelineView,
   RejectedPublish,
-  StreamKey,
   SystemMetrics,
 } from "../types.ts";
 import type { OutputsFilter } from "./outputs-filter.ts";
@@ -17,7 +16,6 @@ export interface AppState {
   pipelines: PipelineView[];
   metrics: Partial<SystemMetrics>;
   metricsHistory: MetricSample[];
-  streamKeys: StreamKey[];
   // Recent publish/play attempts SRS refused (from the on_publish/on_play hooks).
   rejectedPublishes: RejectedPublish[];
   rejectedOmitted: number;
@@ -71,7 +69,6 @@ export const state: AppState = {
   pipelines: [],
   metrics: {},
   metricsHistory: [],
-  streamKeys: [],
   rejectedPublishes: [],
   rejectedOmitted: 0,
   chartOffsetMs: 0,

@@ -106,7 +106,6 @@ describe("parsePipelines attaches the server verdicts", () => {
         id: "1",
         name: "Hindi",
         streamKey: "k",
-        streamKeyId: 1,
         groupId: null,
         rtmpPublishUrl: "",
         srtPublishUrl: "",

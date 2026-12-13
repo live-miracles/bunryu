@@ -164,10 +164,6 @@ export interface PipelinePastePlan {
   // The group to put it in: a new pipeline's own, or the group of an existing one that has
   // none. Null leaves it as it is (an existing pipeline in a group keeps that group).
   setGroup: string | null;
-  // For a new pipeline: the key it takes, the next free one or, once those are used up,
-  // the last key (`sharedKey`).
-  streamKeyId: number | null;
-  sharedKey: boolean;
   outputs: OutputPayloadFields[];
   skippedOutputs: number;
 }
@@ -186,8 +182,6 @@ export function planConfigPaste(
   existing: {
     groups: readonly { id: number; name: string }[];
     pipelines: readonly ExistingPipeline[];
-    // Every stream key, in slot order, with whether a pipeline has it.
-    streamKeys: readonly { id: number; taken: boolean }[];
   },
 ): ConfigPastePlan | { error: string } {
   const haveGroup = new Set(existing.groups.map((g) => key(g.name)));
@@ -201,8 +195,6 @@ export function planConfigPaste(
   const byName = new Map<string, ExistingPipeline>();
   for (const p of existing.pipelines)
     if (!byName.has(key(p.name))) byName.set(key(p.name), p);
-  const freeKeys = existing.streamKeys.filter((k) => !k.taken).map((k) => k.id);
-  const lastKey = existing.streamKeys.at(-1)?.id ?? null;
 
   const pipelines: PipelinePastePlan[] = [];
   for (const pasted of config.pipelines) {
@@ -213,20 +205,15 @@ export function planConfigPaste(
         name: match.name,
         existingId: match.id,
         setGroup: match.groupId === null ? pasted.group : null,
-        streamKeyId: null,
-        sharedKey: false,
         outputs: fresh,
         skippedOutputs: skipped.length,
       });
       continue;
     }
-    const free = freeKeys.shift();
     pipelines.push({
       name: pasted.name,
       existingId: null,
       setGroup: pasted.group,
-      streamKeyId: free ?? lastKey,
-      sharedKey: free === undefined,
       outputs: pasted.outputs,
       skippedOutputs: 0,
     });
@@ -251,14 +238,12 @@ export interface ConfigPasteResult {
   pipelinesGrouped: number;
   outputsAdded: number;
   outputsSkipped: number;
-  // New pipelines that got a key another pipeline already has.
-  sharedKeys: number;
   // Steps the server refused (its message was shown).
   failed: number;
 }
 
-// What the operator is told once a paste is done: a warning when anything was skipped, shares
-// a key or failed.
+// What the operator is told once a paste is done: a warning when anything was skipped or
+// failed. A new pipeline has a stream key of its own, which its encoder has to be given.
 export function configPasteMessage(r: ConfigPasteResult): {
   text: string;
   tone: "success" | "warning";
@@ -280,12 +265,10 @@ export function configPasteMessage(r: ConfigPasteResult): {
       `Skipped ${n(r.outputsSkipped, "output")} with a destination the pipeline already uses.`,
     );
   }
-  if (r.sharedKeys > 0) {
-    parts.push(
-      `${n(r.sharedKeys, "new pipeline")} share${r.sharedKeys === 1 ? "s" : ""} the last stream key because the keys ran out; give them their own.`,
-    );
+  if (r.pipelinesCreated > 0) {
+    parts.push("Each new pipeline has a stream key of its own.");
   }
   if (r.failed > 0) parts.push(`${n(r.failed, "step")} failed.`);
-  const warn = r.outputsSkipped > 0 || r.sharedKeys > 0 || r.failed > 0;
+  const warn = r.outputsSkipped > 0 || r.failed > 0;
   return { text: parts.join(" "), tone: warn ? "warning" : "success" };
 }
