@@ -9,7 +9,7 @@ One live input and the outputs that forward it, managed as a unit. It is created
 _Avoid_: stream, channel, feed
 
 **Stream key**:
-The secret, prefixed `keyNN_`, that names the pipeline an encoder publishes to. The number of keys is fixed by a setting.
+The secret that names the pipeline an encoder publishes to. Each pipeline has its own, made when the pipeline is created and gone when it is deleted. Regenerating it gives the pipeline a new one, and the old one stops working.
 _Avoid_: publish key, token
 
 **Publisher**:
