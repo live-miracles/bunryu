@@ -145,6 +145,38 @@ describe("Config API integration", () => {
     assert.doesNotMatch(pipeline.rtmpPublishUrlLocal, /stream\.example\.com/);
   });
 
+  test("each pipeline carries its backup settings and the publish URLs of its main and backup inputs", async () => {
+    const { db, get } = await loadHarness();
+    db.setSetting("publicHost", "stream.example.com");
+    const p = db.createPipeline({ backup: true, autoSwitch: true });
+
+    const [pipeline] = (await get()).body.pipelines;
+
+    assert.equal(pipeline.backup, true);
+    assert.equal(pipeline.autoSwitch, true);
+    assert.equal(pipeline.onAir, "main");
+    for (const input of ["main", "backup"]) {
+      const urls = pipeline.inputs[input];
+      assert.match(
+        urls.rtmpPublishUrl,
+        new RegExp(
+          `^rtmp://stream\\.example\\.com:\\d+/live/${p.streamKey}_${input}$`,
+        ),
+      );
+      assert.match(urls.srtPublishUrl, /^srt:\/\/stream\.example\.com:/);
+      assert.ok(
+        urls.srtPublishUrl.includes(
+          `streamid=#!::r=live/${p.streamKey}_${input},m=publish`,
+        ),
+      );
+      assert.match(urls.srtPublishUrl, /srs-secret-pass/);
+    }
+    assert.ok(
+      pipeline.rtmpPublishUrl.endsWith(`/live/${p.streamKey}`),
+      "the plain key's URL is unchanged",
+    );
+  });
+
   test("publish URLs fall back to localhost while the public host is unset", async () => {
     const { db, get } = await loadHarness();
     db.createPipeline();

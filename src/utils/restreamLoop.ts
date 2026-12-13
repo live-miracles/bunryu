@@ -1,10 +1,12 @@
 import type { Db } from "../types.ts";
 import { ownIngestKey } from "./destination.ts";
+import { matchStreamName } from "./inputKeys.ts";
 
 // An output that publishes into this server's own ingest feeds whichever pipelines read
 // that stream key. A loop is a chain of such outputs that comes back to the key the
 // output's own pipeline reads: A to itself, A to B to A, and so on. A key belongs to one
-// pipeline, so a destination's key names the pipeline it feeds.
+// pipeline, so a destination's key names the pipeline it feeds: its plain key or, with
+// backup on, its `_main` or `_backup` input (the Switcher puts either on the plain key).
 export interface RestreamLoopOptions {
   // An output that is being edited: its stored URL is about to be replaced.
   skipOutputId?: string;
@@ -36,7 +38,8 @@ export function createRestreamLoopChecker(
     if (!own) return null;
     const first = await targetKey(url);
     if (first === null) return null;
-    if (first === own.streamKey) {
+    const feeds = (key: string) => matchStreamName(pipelines, key)?.pipeline;
+    if (feeds(first)?.id === own.id) {
       return "destination publishes into this pipeline's own input, which would loop the stream back into itself";
     }
 
@@ -54,8 +57,7 @@ export function createRestreamLoopChecker(
       outputsOf.set(output.pipelineId, urls);
     }
 
-    const byKey = new Map(pipelines.map((p) => [p.streamKey, p]));
-    const start = byKey.get(first);
+    const start = feeds(first);
     if (!start) return null;
     const seen = new Set<number>([start.id]);
     const queue = [start];
@@ -64,10 +66,10 @@ export function createRestreamLoopChecker(
       for (const outputUrl of outputsOf.get(pipeline.id) ?? []) {
         const nextKey = await targetKey(outputUrl);
         if (nextKey === null) continue;
-        if (nextKey === own.streamKey) {
+        const next = feeds(nextKey);
+        if (next?.id === own.id) {
           return `destination loops back into this pipeline's input through pipeline "${pipeline.name}" (a restream loop)`;
         }
-        const next = byKey.get(nextKey);
         if (next && !seen.has(next.id)) {
           seen.add(next.id);
           queue.push(next);

@@ -208,6 +208,31 @@ describe("restream loop checker", () => {
     );
   });
 
+  test("a pipeline's _main and _backup inputs are its input too, whichever way the loop closes", async () => {
+    const { db, a, b, check } = setup();
+    for (const input of ["main", "backup"]) {
+      assert.match(
+        text(await check(a.id, ownUrl(`${a.streamKey}_${input}`))),
+        /own input/,
+        input,
+      );
+    }
+    db.createOutput({
+      pipelineId: b.id,
+      name: "B to A's backup",
+      url: ownUrl(`${a.streamKey}_backup`),
+    });
+    assert.match(
+      text(await check(a.id, ownUrl(`${b.streamKey}_main`))),
+      /restream loop/,
+    );
+    assert.equal(
+      await check(a.id, ownUrl(`${b.streamKey}_other`)),
+      null,
+      "a name that is not an input of B",
+    );
+  });
+
   test("shared encodes (renditions) never take part", async () => {
     const { db, a, check } = setup();
     db.createOutput({

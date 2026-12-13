@@ -7,9 +7,39 @@ import type { CreatePipelineOptions, Db } from "../types.ts";
 import { pipelineEventSeverity } from "../utils/activityFeed.ts";
 import type { KickStream } from "../utils/boundedKick.ts";
 import type { DiagnosticsLogger } from "../utils/diagnostics.ts";
+import { inputStreamName, PIPELINE_INPUTS } from "../utils/inputKeys.ts";
 import { parseName } from "../utils/inputLimits.ts";
 import { parseId } from "../utils/parseId.ts";
 import { srtPublishStreamId } from "../utils/srs.ts";
+
+interface BackupSettings {
+  backup: boolean;
+  autoSwitch: boolean;
+}
+
+// The backup input settings a request asks for, over the pipeline's current ones: a setting
+// left out stays. Auto-switch only exists with backup on, so turning backup off turns it off
+// too, and asking for it with backup off is an error.
+function parseBackupSettings(
+  body: Record<string, unknown>,
+  current: BackupSettings,
+): BackupSettings | { error: string } {
+  const read = (key: keyof BackupSettings): boolean | { error: string } => {
+    if (!Object.hasOwn(body, key)) return current[key];
+    const value = body[key];
+    return typeof value === "boolean"
+      ? value
+      : { error: `${key} must be true or false` };
+  };
+  const backup = read("backup");
+  if (typeof backup !== "boolean") return backup;
+  const autoSwitch = read("autoSwitch");
+  if (typeof autoSwitch !== "boolean") return autoSwitch;
+  if (autoSwitch && !backup && Object.hasOwn(body, "autoSwitch")) {
+    return { error: "autoSwitch needs the backup input to be on" };
+  }
+  return { backup, autoSwitch: backup && autoSwitch };
+}
 
 export function registerPipelineApi(
   app: Express,
@@ -22,13 +52,17 @@ export function registerPipelineApi(
 ): void {
   // Disconnects whoever publishes on a key the pipeline no longer has (replaced or
   // deleted): the key is no pipeline's by now, so the publisher's reconnect is refused
-  // as an unknown key.
+  // as an unknown key. That is the plain key and its _main and _backup inputs.
   const disconnectPublisher = (oldKey: string): void => {
     kickStream("live", oldKey);
+    for (const input of PIPELINE_INPUTS) {
+      kickStream("live", inputStreamName(oldKey, input));
+    }
   };
 
   // A pipeline always gets a stream key of its own. With no body it is named
-  // "Pipeline <id>"; the dashboard's configuration paste sends a name and a group.
+  // "Pipeline <id>"; the dashboard's configuration paste sends a name, a group and the
+  // backup input settings.
   app.post("/api/pipelines", (req, res) => {
     const body = (req.body ?? {}) as Record<string, unknown>;
     const opts: CreatePipelineOptions = {};
@@ -44,6 +78,14 @@ export function registerPipelineApi(
       }
       opts.groupId = body.groupId as number;
     }
+    const settings = parseBackupSettings(body, {
+      backup: false,
+      autoSwitch: false,
+    });
+    if ("error" in settings)
+      return res.status(400).json({ error: settings.error });
+    opts.backup = settings.backup;
+    opts.autoSwitch = settings.autoSwitch;
     try {
       return res.status(201).json(db.createPipeline(opts));
     } catch (error) {
@@ -102,8 +144,51 @@ export function registerPipelineApi(
       }
     }
 
+    const settings = parseBackupSettings(req.body, existing);
+    if ("error" in settings)
+      return res.status(400).json({ error: settings.error });
+    // The inputs encoders publish to, and what the Switcher does, change under running
+    // outputs: only with none in use. Saving the settings as they are always works, so a
+    // name or group edit does not depend on them.
+    const settingsChanged =
+      settings.backup !== existing.backup ||
+      settings.autoSwitch !== existing.autoSwitch;
+    if (settingsChanged) {
+      const busy = pipelineBusyReason(
+        db,
+        outputService,
+        id,
+        "Stop all outputs before changing the backup input",
+      );
+      if (busy) return res.status(409).json({ error: busy });
+    }
+
     try {
-      return res.json(db.updatePipeline(id, name, groupId));
+      const updated = db.updatePipeline(id, name, groupId);
+      if (!updated || !settingsChanged) return res.json(updated);
+      const saved = db.setPipelineBackup(
+        id,
+        settings.backup,
+        settings.autoSwitch,
+      );
+      // Whoever publishes to a name the pipeline no longer takes is disconnected, so its
+      // reconnect is refused with the reason: the plain key from outside when backup turns
+      // on, the inputs when it turns off.
+      if (settings.backup !== existing.backup) {
+        if (settings.backup) {
+          kickStream("live", existing.streamKey);
+        } else {
+          for (const input of PIPELINE_INPUTS) {
+            kickStream("live", inputStreamName(existing.streamKey, input));
+          }
+        }
+      }
+      diagnostics.event("pipeline-backup-changed", {
+        pipelineId: id,
+        backup: settings.backup,
+        autoSwitch: settings.autoSwitch,
+      });
+      return res.json(saved);
     } catch (error) {
       const message =
         error instanceof Error ? error.message : "could not save pipeline";

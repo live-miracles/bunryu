@@ -1,6 +1,7 @@
 import type { Express } from "express";
-import type { Db } from "../types.ts";
+import type { Db, PipelineInput } from "../types.ts";
 import { ENCODINGS } from "../utils/ffmpeg.ts";
+import { inputStreamName } from "../utils/inputKeys.ts";
 import {
   KEY_VAULT_SETTING,
   publicKeyVaultConfig,
@@ -59,6 +60,13 @@ export function registerConfigApi(app: Express, db: Db): void {
     // publish URLs fall back to localhost meanwhile.
     const publicHost = db.getSetting("publicHost") ?? "";
     const host = publicHost || "localhost";
+    const inputPublishUrls = (streamKey: string, input: PipelineInput) => {
+      const name = inputStreamName(streamKey, input);
+      return {
+        rtmpPublishUrl: rtmpPublishUrl(name, host),
+        srtPublishUrl: srtPublishUrl(name, host, srsSrtPassphrase),
+      };
+    };
     const pipelines = db.listPipelines().map((p) => ({
       ...p,
       rtmpPublishUrl: rtmpPublishUrl(p.streamKey, host),
@@ -71,6 +79,11 @@ export function registerConfigApi(app: Express, db: Db): void {
         "localhost",
         srsSrtPassphrase,
       ),
+      // Where encoders publish a backup pipeline's two inputs (refused while backup is off).
+      inputs: {
+        main: inputPublishUrls(p.streamKey, "main"),
+        backup: inputPublishUrls(p.streamKey, "backup"),
+      },
     }));
     res.json({
       configRev: db.getConfigRev(),

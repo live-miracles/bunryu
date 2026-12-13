@@ -46,6 +46,13 @@ function makeFakeSrtRelayService() {
   };
 }
 
+// The streams a key's publishers can be on: the plain key and its _main and _backup inputs.
+const streamsOfKey = (key: string) => [
+  `live/${key}`,
+  `live/${key}_main`,
+  `live/${key}_backup`,
+];
+
 function createHarness() {
   const app = express();
   const db = createDb(":memory:");
@@ -316,6 +323,233 @@ describe("Pipelines API integration", () => {
     });
   });
 
+  describe("backup input settings", () => {
+    const update = (
+      harness: ReturnType<typeof createHarness>,
+      id: number,
+      body: Record<string, unknown>,
+    ) => harness.request("POST", `/api/pipelines/${id}`, body);
+    const startOutput = (
+      harness: ReturnType<typeof createHarness>,
+      pipelineId: number,
+    ) => {
+      const o = harness.db.createOutput({
+        pipelineId,
+        name: "X",
+        url: "rtmp://x",
+      });
+      harness.db.setOutputDesiredState(o.id, "running");
+      return o;
+    };
+
+    test("turns backup and auto-switch on and off with no output in use", async () => {
+      const harness = createHarness();
+      const p = harness.db.createPipeline();
+
+      const on = await update(harness, p.id, {
+        name: p.name,
+        backup: true,
+        autoSwitch: true,
+      });
+      assert.equal(on.status, 200);
+      assert.equal(on.body.backup, true);
+      assert.equal(on.body.autoSwitch, true);
+      assert.equal(on.body.onAir, "main");
+      assert.equal(harness.db.getPipeline(p.id)?.backup, true);
+
+      const off = await update(harness, p.id, {
+        name: p.name,
+        backup: false,
+        autoSwitch: false,
+      });
+      assert.equal(off.body.backup, false);
+      assert.equal(off.body.autoSwitch, false);
+    });
+
+    test("an omitted setting stays as it is", async () => {
+      const harness = createHarness();
+      const p = harness.db.createPipeline({ backup: true, autoSwitch: true });
+
+      const res = await update(harness, p.id, { name: "Renamed" });
+
+      assert.equal(res.body.backup, true);
+      assert.equal(res.body.autoSwitch, true);
+      const auto = await update(harness, p.id, {
+        name: "Renamed",
+        autoSwitch: false,
+      });
+      assert.equal(auto.body.backup, true);
+      assert.equal(auto.body.autoSwitch, false);
+    });
+
+    test("turning backup off puts the main input on air, and keeps auto-switch off", async () => {
+      const harness = createHarness();
+      const p = harness.db.createPipeline({ backup: true, autoSwitch: true });
+      harness.db.setPipelineOnAir(p.id, "backup");
+
+      const res = await update(harness, p.id, { name: p.name, backup: false });
+
+      assert.equal(res.status, 200);
+      assert.equal(res.body.onAir, "main");
+      assert.equal(res.body.autoSwitch, false);
+    });
+
+    test("400s for a setting that is not a boolean, or auto-switch without backup, changing nothing", async () => {
+      const harness = createHarness();
+      const p = harness.db.createPipeline();
+      for (const body of [
+        { name: p.name, backup: "yes" },
+        { name: p.name, backup: 1 },
+        { name: p.name, backup: null },
+        { name: p.name, backup: true, autoSwitch: "on" },
+        { name: p.name, autoSwitch: true },
+        { name: p.name, backup: false, autoSwitch: true },
+      ]) {
+        const res = await update(harness, p.id, body);
+        assert.equal(res.status, 400, JSON.stringify(body));
+      }
+      assert.equal(harness.db.getPipeline(p.id)?.backup, false);
+      assert.equal(harness.db.getPipeline(p.id)?.autoSwitch, false);
+    });
+
+    test("409s a change while an output is in use, and changes and kicks nothing", async () => {
+      const harness = createHarness();
+      const p = harness.db.createPipeline();
+      startOutput(harness, p.id);
+
+      const turnOn = await update(harness, p.id, {
+        name: p.name,
+        backup: true,
+      });
+      assert.equal(turnOn.status, 409);
+      assert.equal(
+        turnOn.body.error,
+        "Stop all outputs before changing the backup input",
+      );
+      assert.equal(harness.db.getPipeline(p.id)?.backup, false);
+
+      harness.db.setPipelineBackup(p.id, true, false);
+      const auto = await update(harness, p.id, {
+        name: p.name,
+        autoSwitch: true,
+      });
+      const turnOff = await update(harness, p.id, {
+        name: p.name,
+        backup: false,
+      });
+      assert.equal(auto.status, 409);
+      assert.equal(turnOff.status, 409);
+      assert.equal(harness.db.getPipeline(p.id)?.backup, true);
+      assert.equal(harness.db.getPipeline(p.id)?.autoSwitch, false);
+      assert.deepEqual(harness.kicks, []);
+    });
+
+    test("a shared encode that is still stopping refuses a change with its own reason", async () => {
+      const harness = createHarness();
+      const p = harness.db.createPipeline();
+      const r = harness.db.createOutput({
+        pipelineId: p.id,
+        name: "Shared encode 720p · track 0",
+        url: "rtmp://127.0.0.1:21935/internal/r1_720p_a0",
+        videoEncoding: "720p",
+        audioEncoding: "0",
+      });
+      harness.db.setOutputDesiredState(r.id, "running");
+
+      const res = await update(harness, p.id, { name: p.name, backup: true });
+
+      assert.equal(res.status, 409);
+      assert.match(res.body.error, /shared encode is still stopping/);
+    });
+
+    test("while an output is in use, a name or group edit and the settings as they are still save", async () => {
+      const harness = createHarness();
+      const [group] = harness.db.replacePipelineGroups([{ name: "Main" }]);
+      const p = harness.db.createPipeline({ backup: true });
+      startOutput(harness, p.id);
+
+      const res = await update(harness, p.id, {
+        name: "Renamed",
+        groupId: group.id,
+        backup: true,
+        autoSwitch: false,
+      });
+
+      assert.equal(res.status, 200);
+      assert.equal(res.body.name, "Renamed");
+      assert.equal(res.body.groupId, group.id);
+      assert.equal(res.body.backup, true);
+      assert.deepEqual(harness.kicks, []);
+    });
+
+    test("a refused name changes no setting, and a refused setting changes no name", async () => {
+      const harness = createHarness();
+      harness.db.createPipeline({ name: "Taken" });
+      const p = harness.db.createPipeline();
+
+      const taken = await update(harness, p.id, {
+        name: "taken",
+        backup: true,
+      });
+
+      assert.equal(taken.status, 409);
+      assert.equal(harness.db.getPipeline(p.id)?.backup, false);
+      startOutput(harness, p.id);
+      const busy = await update(harness, p.id, { name: "New", backup: true });
+      assert.equal(busy.status, 409);
+      assert.equal(harness.db.getPipeline(p.id)?.name, p.name);
+    });
+
+    test("turning backup on disconnects the plain key's publishers, turning it off the inputs'", async () => {
+      const harness = createHarness();
+      const p = harness.db.createPipeline();
+
+      await update(harness, p.id, { name: p.name, backup: true });
+      assert.deepEqual(harness.kicks, [`live/${p.streamKey}`]);
+
+      harness.kicks.length = 0;
+      await update(harness, p.id, { name: p.name, backup: false });
+      assert.deepEqual(harness.kicks, [
+        `live/${p.streamKey}_main`,
+        `live/${p.streamKey}_backup`,
+      ]);
+
+      harness.kicks.length = 0;
+      await update(harness, p.id, { name: p.name, backup: false });
+      assert.deepEqual(harness.kicks, [], "no change, no kick");
+    });
+
+    test("a pipeline is created with the settings asked for", async () => {
+      const harness = createHarness();
+
+      const res = await harness.request("POST", "/api/pipelines", {
+        name: "Two inputs",
+        backup: true,
+        autoSwitch: true,
+      });
+
+      assert.equal(res.status, 201);
+      assert.equal(res.body.backup, true);
+      assert.equal(res.body.autoSwitch, true);
+      assert.equal(res.body.onAir, "main");
+      const plain = await harness.request("POST", "/api/pipelines");
+      assert.equal(plain.body.backup, false);
+    });
+
+    test("creating a pipeline 400s for a setting that is not a boolean, or auto-switch without backup", async () => {
+      const harness = createHarness();
+      for (const body of [
+        { backup: "yes" },
+        { backup: true, autoSwitch: 1 },
+        { autoSwitch: true },
+      ]) {
+        const res = await harness.request("POST", "/api/pipelines", body);
+        assert.equal(res.status, 400, JSON.stringify(body));
+      }
+      assert.equal(harness.db.listPipelines().length, 0);
+    });
+  });
+
   describe("POST /api/pipelines/:id/regenerate-key", () => {
     const regenerate = (
       harness: ReturnType<typeof createHarness>,
@@ -354,7 +588,7 @@ describe("Pipelines API integration", () => {
       const res = await regenerate(harness, a.id);
 
       assert.equal(res.status, 200);
-      assert.deepEqual(harness.kicks, [`live/${a.streamKey}`]);
+      assert.deepEqual(harness.kicks, streamsOfKey(a.streamKey));
       assert.notEqual(harness.kicks[0], `live/${res.body.streamKey}`);
       assert.deepEqual(harness.previewService.stopped, [a.id]);
       assert.equal(harness.db.getPipeline(b.id)?.streamKey, b.streamKey);
@@ -407,7 +641,7 @@ describe("Pipelines API integration", () => {
       harness.outputService.stillRunning.delete(r.id);
 
       assert.equal((await regenerate(harness, p.id)).status, 200);
-      assert.deepEqual(harness.kicks, [`live/${p.streamKey}`]);
+      assert.deepEqual(harness.kicks, streamsOfKey(p.streamKey));
     });
 
     test("an output the operator stopped blocks it until its process has exited", async () => {
@@ -533,7 +767,7 @@ describe("Pipelines API integration", () => {
       const res = await harness.request("DELETE", `/api/pipelines/${p.id}`);
 
       assert.equal(res.status, 200);
-      assert.deepEqual(harness.kicks, [`live/${p.streamKey}`]);
+      assert.deepEqual(harness.kicks, streamsOfKey(p.streamKey));
       assert.equal(
         harness.db.listPipelines().some((x) => x.streamKey === p.streamKey),
         false,
@@ -617,7 +851,7 @@ describe("Pipelines API integration", () => {
       assert.ok(harness.db.getPipeline(other.id));
       assert.deepEqual(
         new Set(harness.kicks),
-        new Set(pipelines.map((p) => `live/${p.streamKey}`)),
+        new Set(pipelines.flatMap((p) => streamsOfKey(p.streamKey))),
       );
     });
 
