@@ -1,0 +1,525 @@
+#!/usr/bin/env node
+// Backup input acceptance on the isolated test stack (scripts/test-stack.sh): a pipeline with
+// backup on, two real encoders on its `_main` and `_backup` names, real copy outputs and a
+// shared encode on the plain key, and the real Switcher between them.
+//
+//   switch    N manual switches (default 8) both ways between two inputs of one format:
+//             every output and the shared encode keep their FFmpeg (same pid, same start
+//             time), the plain key is absent from SRS for about a second per switch, and the
+//             pipeline log has the switches and no input offline/online lines (the hold rule)
+//   mismatch  a backup input of another resolution: the Advice shows, a switch is refused
+//             until confirmRestart, and the running outputs restart once
+//   srt       a backup input over SRT while main is RTMP: the same, for a protocol mismatch
+//
+// Usage:  scripts/test-stack.sh start
+//         node scripts/test-switch.mjs [switch|mismatch|srt|all] [--switches N]
+//         scripts/test-stack.sh stop
+//
+// The stack's own pipeline 1 is left alone; this creates its own. Exits 1 if a check fails.
+
+import { spawn } from "node:child_process";
+import fs from "node:fs";
+import path from "node:path";
+
+const WORK =
+  process.env.WORK ?? path.join(process.env.TMPDIR ?? "/tmp", "bunryu-ui");
+const REPO = path.resolve(import.meta.dirname, "..");
+const FFMPEG = path.join(REPO, "objs/ffmpeg");
+const APP = "http://127.0.0.1:18080";
+const SRS_API = "http://127.0.0.1:31985";
+const RTMP = "rtmp://127.0.0.1:31935";
+const SRT = "srt://127.0.0.1:31080";
+const PASSPHRASE = "bunryu-default-srt-passphrase";
+const POLL_WAIT_MS = 6000;
+
+const args = process.argv.slice(2);
+const scenario =
+  args.find((a, i) => !a.startsWith("--") && args[i - 1] !== "--switches") ??
+  "all";
+const switchesAt = args.indexOf("--switches");
+const switches = switchesAt >= 0 ? Number(args[switchesAt + 1]) : 8;
+
+const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+const results = [];
+function check(name, ok, detail = "") {
+  results.push(ok);
+  console.log(
+    `${ok ? "PASS" : "FAIL"}  ${name}${detail ? `  (${detail})` : ""}`,
+  );
+}
+
+async function waitFor(fn, timeoutMs, everyMs = 500) {
+  const until = Date.now() + timeoutMs;
+  for (;;) {
+    const value = await fn();
+    if (value) return value;
+    if (Date.now() > until) return null;
+    await sleep(everyMs);
+  }
+}
+
+// ── app API ─────────────────────────────────────────────────────────────────
+
+let cookie = "";
+
+async function api(method, route, body, okStatuses = []) {
+  const res = await fetch(`${APP}${route}`, {
+    method,
+    headers: { "content-type": "application/json", cookie },
+    body: body === undefined ? undefined : JSON.stringify(body),
+    signal: AbortSignal.timeout(15_000),
+  });
+  const text = await res.text();
+  const json = text ? JSON.parse(text) : null;
+  if (!res.ok && !okStatuses.includes(res.status))
+    throw new Error(
+      `${method} ${route} -> ${res.status} ${text.slice(0, 200)}`,
+    );
+  return { status: res.status, body: json };
+}
+
+async function login() {
+  const res = await fetch(`${APP}/api/auth/login`, {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ password: "admin" }),
+  });
+  if (!res.ok)
+    throw new Error(`login failed (${res.status}); is the stack running?`);
+  cookie = res.headers
+    .getSetCookie()
+    .map((c) => c.split(";")[0])
+    .join("; ");
+}
+
+// ── processes: the encoders ─────────────────────────────────────────────────
+
+const encoders = new Set();
+
+// An encoder publishing a test pattern to `name` on the stack's SRS. Same settings but the
+// pattern, size and protocol, so two of them match unless a test says otherwise.
+function encoder(name, { size = "640x360", pattern = "testsrc", srt = false }) {
+  const target = srt
+    ? `${SRT}?streamid=#!::r=live/${name},m=publish&passphrase=${PASSPHRASE}&pbkeylen=16`
+    : `${RTMP}/live/${name}`;
+  const proc = spawn(
+    FFMPEG,
+    [
+      "-nostats",
+      "-loglevel",
+      "warning",
+      "-re",
+      "-f",
+      "lavfi",
+      "-i",
+      `${pattern}=size=${size}:rate=25`,
+      "-f",
+      "lavfi",
+      "-i",
+      "sine=frequency=440:sample_rate=48000",
+      "-c:v",
+      "libx264",
+      "-preset",
+      "ultrafast",
+      "-tune",
+      "zerolatency",
+      "-pix_fmt",
+      "yuv420p",
+      "-g",
+      "50",
+      "-keyint_min",
+      "50",
+      "-sc_threshold",
+      "0",
+      "-b:v",
+      "800k",
+      "-c:a",
+      "aac",
+      "-b:a",
+      "64k",
+      "-ac",
+      "2",
+      "-f",
+      srt ? "mpegts" : "flv",
+      target,
+    ],
+    { stdio: ["ignore", "ignore", "ignore"] },
+  );
+  encoders.add(proc);
+  proc.once("exit", () => encoders.delete(proc));
+  return proc;
+}
+
+// Ends an encoder and waits for the health poll to see its input gone: until then the hook
+// still counts the input live, and refuses a publisher that arrives by another protocol.
+async function stopEncoder(proc) {
+  if (proc.exitCode === null) {
+    const exited = new Promise((resolve) => proc.once("exit", resolve));
+    proc.kill("SIGTERM");
+    await exited;
+  }
+  await sleep(POLL_WAIT_MS);
+}
+
+function stopEverything() {
+  for (const proc of encoders) proc.kill("SIGKILL");
+  fs.rmSync(path.join(WORK, "real-outputs"), { force: true });
+}
+process.on("exit", stopEverything);
+process.on("SIGINT", () => process.exit(130));
+
+// ── what the stack shows ────────────────────────────────────────────────────
+
+let pipelineId = 0;
+let streamKey = "";
+
+async function pipelineHealth() {
+  const { body } = await api("GET", "/api/health");
+  return body.pipelines[String(pipelineId)];
+}
+
+// Each output's FFmpeg (pid and start time), shared encodes included.
+function outputSnapshot(health) {
+  return Object.fromEntries(
+    Object.entries(health.outputs).map(([id, o]) => [
+      id,
+      { pid: o.pid, startedAtMs: o.startedAtMs, status: o.status },
+    ]),
+  );
+}
+
+function sameFfmpegs(before, after) {
+  return Object.keys(before).every(
+    (id) =>
+      after[id]?.pid === before[id].pid &&
+      after[id]?.startedAtMs === before[id].startedAtMs &&
+      after[id]?.status === "running",
+  );
+}
+
+async function settled(to) {
+  return waitFor(
+    async () => {
+      const h = await pipelineHealth();
+      const s = h.switcher;
+      return s?.input === to &&
+        s.state === "running" &&
+        h.input.connected &&
+        Object.values(h.outputs).every((o) => o.status === "running")
+        ? h
+        : null;
+    },
+    30_000,
+    500,
+  );
+}
+
+function diagnosticsEvents(event, sinceMs) {
+  const dir = path.join(WORK, "diagnostics");
+  if (!fs.existsSync(dir)) return [];
+  const events = [];
+  for (const file of fs.readdirSync(dir).filter((f) => f.endsWith(".jsonl"))) {
+    for (const line of fs
+      .readFileSync(path.join(dir, file), "utf8")
+      .split("\n")) {
+      if (!line.includes(event)) continue;
+      try {
+        const e = JSON.parse(line);
+        if (e.event === event && Date.parse(e.ts) >= sinceMs) events.push(e);
+      } catch {
+        /* a partial last line */
+      }
+    }
+  }
+  return events;
+}
+
+// How long the plain key was absent from SRS, each time (ms), sampled every 50 ms.
+function watchPlainKey() {
+  const gaps = [];
+  let absentSince = null;
+  let stopped = false;
+  const done = (async () => {
+    while (!stopped) {
+      try {
+        const res = await fetch(`${SRS_API}/api/v1/streams/`, {
+          signal: AbortSignal.timeout(2000),
+        });
+        const { streams } = await res.json();
+        const live = streams.some(
+          (s) => s.name === streamKey && s.publish?.active,
+        );
+        if (!live && absentSince === null) absentSince = Date.now();
+        if (live && absentSince !== null) {
+          gaps.push(Date.now() - absentSince);
+          absentSince = null;
+        }
+      } catch {
+        /* SRS API busy: skip a sample */
+      }
+      await sleep(50);
+    }
+  })();
+  return {
+    gaps,
+    async stop() {
+      stopped = true;
+      await done;
+    },
+  };
+}
+
+// ── set up ──────────────────────────────────────────────────────────────────
+
+async function setUp() {
+  await login();
+  const created = await api("POST", "/api/pipelines", {
+    name: `Switch_Test_${Date.now() % 100000}`,
+    backup: true,
+  });
+  pipelineId = created.body.id;
+  streamKey = created.body.streamKey;
+  // Every output runs the real FFmpeg and reads the plain key (the shim discards its output).
+  fs.writeFileSync(path.join(WORK, "real-outputs"), "");
+  for (const [i, videoEncoding] of [
+    "copy",
+    "copy",
+    "copy",
+    "720p",
+    "720p",
+  ].entries()) {
+    await api("POST", `/api/pipelines/${pipelineId}/outputs`, {
+      name: `Out_${i + 1}`,
+      url: `rtmp://192.0.2.10/live/switch${i + 1}`,
+      videoEncoding,
+    });
+  }
+  encoder(`${streamKey}_main`, { pattern: "testsrc" });
+  const backup = encoder(`${streamKey}_backup`, { pattern: "testsrc2" });
+  const live = await waitFor(async () => {
+    const h = await pipelineHealth();
+    return h?.switcher?.state === "running" && h.input.connected ? h : null;
+  }, 60_000);
+  check(
+    "the Switcher starts on the main input and the plain key goes live",
+    !!live,
+  );
+  await api("POST", `/api/pipelines/${pipelineId}/outputs/start-all`);
+  const running = await waitFor(async () => {
+    const h = await pipelineHealth();
+    const outs = Object.values(h.outputs);
+    return outs.length >= 5 && outs.every((o) => o.status === "running")
+      ? h
+      : null;
+  }, 60_000);
+  check(
+    "every output and the shared encode run on the plain key",
+    !!running,
+    running
+      ? `${Object.keys(running.outputs).length} FFmpegs`
+      : "outputs did not all start",
+  );
+  await sleep(10_000);
+  return { backup };
+}
+
+// ── scenarios ───────────────────────────────────────────────────────────────
+
+async function scenarioSwitch() {
+  console.log(`\n== ${switches} switches between inputs of one format ==`);
+  const since = Date.now();
+  const before = outputSnapshot(await pipelineHealth());
+  const watcher = watchPlainKey();
+  let to = "backup";
+  let failedSwitches = 0;
+  for (let i = 1; i <= switches; i++) {
+    const res = await api(
+      "POST",
+      `/api/pipelines/${pipelineId}/switch`,
+      { to },
+      [409],
+    );
+    if (res.status !== 200 || res.body.outputsRestart) failedSwitches++;
+    if (!(await settled(to))) failedSwitches++;
+    await sleep(POLL_WAIT_MS);
+    to = to === "backup" ? "main" : "backup";
+  }
+  await watcher.stop();
+  const health = await pipelineHealth();
+  const after = outputSnapshot(health);
+  check(
+    `${switches} switches answered 200 with no output restart, and each settled`,
+    failedSwitches === 0,
+    `${failedSwitches} failed`,
+  );
+  check(
+    "every output and the shared encode kept the same FFmpeg",
+    sameFfmpegs(before, after),
+    `${Object.keys(before).length} FFmpegs`,
+  );
+  const gaps = watcher.gaps;
+  console.log(
+    `     plain key absent from SRS per switch (ms): ${gaps.join(", ")}`,
+  );
+  check(
+    "the plain key was absent only briefly at each switch (max under 3 s)",
+    gaps.length > 0 && Math.max(...gaps) < 3000,
+    gaps.length ? `max ${Math.max(...gaps)} ms` : "no gap seen",
+  );
+  const logs = (await api("GET", `/api/pipelines/${pipelineId}/logs`)).body;
+  const count = (event) => logs.filter((l) => l.event === event).length;
+  check(
+    "the pipeline log records each switch",
+    count("switched") === switches,
+    `${count("switched")} switched`,
+  );
+  check(
+    "the input never went offline and came back (the hold rule)",
+    count("offline") === 0 && count("online") <= 1,
+    `${count("offline")} offline, ${count("online")} online`,
+  );
+  const holds = diagnosticsEvents("input-hold-started", since).length;
+  console.log(
+    `     polls that landed in a gap and were held: ${holds} of ${switches}`,
+  );
+  const exits = diagnosticsEvents("ffmpeg-exited", since).filter(
+    (e) => e.pipelineId === pipelineId || Object.hasOwn(before, e.outputId),
+  );
+  check("no output FFmpeg exited", exits.length === 0, `${exits.length} exits`);
+  check(
+    "the Switcher never failed",
+    health.switcher.failures === 0 &&
+      diagnosticsEvents("switcher-exited", since).length === 0,
+    `${health.switcher.starts} processes started`,
+  );
+  const history = (
+    await api("GET", `/api/pipelines/${pipelineId}/switcher/history`)
+  ).body.history;
+  check(
+    "the Switcher History holds the switches",
+    history.filter((e) => e.kind === "switched").length > 0,
+    `${history.length} entries`,
+  );
+}
+
+// Switch to the backup input with outputs running, which restarts them: refused without
+// confirmRestart, accepted with it, the outputs restarted once.
+async function mismatchSwitch(label) {
+  const advice = await waitFor(
+    async () => (await pipelineHealth()).inputMismatch,
+    40_000,
+  );
+  check(`${label}: the pipeline shows the Advice`, !!advice, advice ?? "none");
+  const before = outputSnapshot(await pipelineHealth());
+  const since = Date.now();
+  const refused = await api(
+    "POST",
+    `/api/pipelines/${pipelineId}/switch`,
+    { to: "backup" },
+    [409],
+  );
+  check(
+    `${label}: the switch is refused until confirmed`,
+    refused.status === 409 &&
+      refused.body.reason === "needs-confirmation" &&
+      refused.body.outputsRestart === true,
+    refused.body?.reason,
+  );
+  check(
+    `${label}: nothing changed while it was refused`,
+    (await pipelineHealth()).switcher.input === "main",
+  );
+  const done = await api("POST", `/api/pipelines/${pipelineId}/switch`, {
+    to: "backup",
+    confirmRestart: true,
+  });
+  check(
+    `${label}: the confirmed switch says outputs restart`,
+    done.status === 200 && done.body.outputsRestart === true,
+  );
+  const settledHealth = await settled("backup");
+  check(
+    `${label}: the backup input is on air and every output runs`,
+    !!settledHealth,
+  );
+  await sleep(POLL_WAIT_MS * 2);
+  const after = outputSnapshot(await pipelineHealth());
+  const ids = Object.keys(before);
+  const restarted = ids.filter((id) => after[id]?.pid !== before[id].pid);
+  const startsByOutput = {};
+  for (const e of diagnosticsEvents("ffmpeg-started", since)) {
+    startsByOutput[e.outputId] = (startsByOutput[e.outputId] ?? 0) + 1;
+  }
+  const maxStarts = Math.max(0, ...Object.values(startsByOutput));
+  console.log(
+    `     FFmpegs restarted: ${restarted.length} of ${ids.length}; starts per output: ${JSON.stringify(startsByOutput)}`,
+  );
+  check(
+    `${label}: the running outputs restarted, each once`,
+    restarted.length > 0 && maxStarts === 1,
+    `max ${maxStarts} starts`,
+  );
+  check(
+    `${label}: every output runs again`,
+    Object.values(after).every((o) => o.status === "running"),
+  );
+}
+
+// Main on air again, whatever the inputs: confirmed, since they may differ.
+async function returnToMain() {
+  await api("POST", `/api/pipelines/${pipelineId}/switch`, {
+    to: "main",
+    confirmRestart: true,
+  });
+  await settled("main");
+  await sleep(POLL_WAIT_MS);
+}
+
+async function scenarioMismatch(backup) {
+  console.log("\n== backup input of another resolution ==");
+  await returnToMain();
+  await stopEncoder(backup);
+  const other = encoder(`${streamKey}_backup`, {
+    size: "320x180",
+    pattern: "testsrc2",
+  });
+  await mismatchSwitch("format mismatch");
+  return other;
+}
+
+async function scenarioSrt(backup) {
+  console.log("\n== backup input over SRT while main is RTMP ==");
+  await returnToMain();
+  await stopEncoder(backup);
+  const other = encoder(`${streamKey}_backup`, {
+    pattern: "testsrc2",
+    srt: true,
+  });
+  await mismatchSwitch("protocol mismatch");
+  // And back to the RTMP main input: the protocol changes the other way.
+  const since = Date.now();
+  await returnToMain();
+  const health = await pipelineHealth();
+  const starts = diagnosticsEvents("ffmpeg-started", since).length;
+  check(
+    "protocol mismatch: switching back to RTMP leaves every output running",
+    Object.values(health.outputs).every((o) => o.status === "running") &&
+      !health.input.isSrt,
+    `${starts} FFmpeg starts`,
+  );
+  return other;
+}
+
+// ── main ────────────────────────────────────────────────────────────────────
+
+let { backup } = await setUp();
+if (scenario === "switch" || scenario === "all") await scenarioSwitch();
+if (scenario === "mismatch" || scenario === "all")
+  backup = await scenarioMismatch(backup);
+if (scenario === "srt" || scenario === "all")
+  backup = await scenarioSrt(backup);
+console.log(
+  `\n${results.filter(Boolean).length} of ${results.length} checks passed`,
+);
+stopEverything();
+process.exit(results.every(Boolean) ? 0 : 1);

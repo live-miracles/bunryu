@@ -71,6 +71,23 @@ alert, by design ([Reliability](../../docs/3-operations/4-reliability.md#input-t
 `flood off`, wait ~35 s, `status` is clean again. Events are in
 `$WORK/diagnostics/*.jsonl`.
 
+### Backup input switching (`scripts/test-switch.mjs`)
+
+`scripts/test-switch.mjs` creates its own pipeline with backup on, two real encoders on its `_main`
+and `_backup` names, three copy outputs plus two sharing a 720p encode with real FFmpeg, and
+the real Switcher (the shim runs the real `objs/ffmpeg` for the Switcher's command line only):
+
+```bash
+$H start
+node scripts/test-switch.mjs switch --switches 8   # outputs keep their FFmpeg across switches both ways
+node scripts/test-switch.mjs mismatch             # another resolution: advice, 409, confirmRestart, one restart
+node scripts/test-switch.mjs srt                  # an SRT backup next to an RTMP main, and back
+node scripts/test-switch.mjs all                  # the three (about 6 minutes)
+$H stop
+```
+
+It exits 1 on any failed check and prints, per switch, how long SRS lacked the plain key.
+
 ### Fault scenarios (`scripts/test-faults.mjs`)
 
 The default outputs are a shim and never touch the network, so a destination cannot

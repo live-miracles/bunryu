@@ -105,6 +105,8 @@ JSON
     # - an output that reads one (its input is an internal stream) runs the real
     #   ffmpeg with the destination replaced by /dev/null, so it really reads the
     #   shared encode from SRS (readers, fan-out, restarts are real);
+    # - a Switcher (a backup pipeline's republisher, recognised by -output_ts_offset) runs the
+    #   real ffmpeg, so a switch really changes what the plain key carries;
     # - while $WORK/real-outputs exists every output does that (CPU comparisons);
     # - an output to rtmp://192.0.2.<N>/<name> with $WORK/dest-<N>.port present really
     #   pushes to rtmp://127.0.0.1:<port>/dest/<name> (a destination that
@@ -115,6 +117,10 @@ JSON
     cat > "$WORK/ffmpeg-shim.sh" << SHIM
 #!/bin/bash
 last="\${@: -1}"
+# A Switcher (it shifts its output timestamps) is real: it carries a backup pipeline's feed.
+for a in "\$@"; do
+  [ "\$a" = -output_ts_offset ] && exec -a \$0 $REPO/objs/ffmpeg "\$@"
+done
 case "\$last" in
   rtmp://127.0.0.1:$RTMP_PORT/internal/*) exec -a \$0 $REPO/objs/ffmpeg "\$@" ;;
   rtmp://*|rtmps://*|srt://*) ;;
