@@ -992,13 +992,11 @@ pipeline's own input or the chain of such outputs leads back to it, can be creat
 pasted and edited. Its card shows a yellow advice line
 ("Loops back into this pipeline's own input, so it cannot work"); it is not an error in the
 output's History. The output form's restream dropdown does not
-offer the pipeline itself or one on its stream key; a custom RTMP/SRT URL or a pasted
-output is the way to get a loop. Start and Start all are not changed, moving a pipeline
-to another stream key is still refused when one of its outputs would then loop, and the
+offer the pipeline itself; a custom RTMP/SRT URL or a pasted
+output is the way to get a loop. Start and Start all are not changed, and the
 startup re-check still stops a loop (below), so a loop that runs does not survive a
-restart. It is decided by stream key, not pipeline id: pipelines may share a key (the
-dashboard warns but allows it), and then they read the same stream, so an output of
-either one publishing into that key still feeds itself.
+restart. A destination's stream key names the one pipeline it feeds, so the chain is followed
+from pipeline to pipeline.
 
 **Why saved, not refused:** pasting a pipeline's outputs into another pipeline failed
 as a whole ("Output 2: destination loops back into this pipeline's input through
@@ -1122,14 +1120,14 @@ They exclude previews.
 - People keep asking for an interactive tool: a spreadsheet linked from the page is
   the cheapest next step before a dashboard feature.
 
-### No hard cap on inputs or outputs; the stream key count is a setting
+### No hard cap on inputs or outputs
 
 **Decision:** the server refuses neither a pipeline nor an output because of a
 count. The 50 inputs and 500 outputs in the
 [introduction](../1-getting-started/1-introduction.md#capacity-and-limits) are the
-tested envelope, as a recommendation. The number of stream keys is
-`stream_key_count` in `bunryu.json` (default 100), and since each pipeline uses one
-key it is the most inputs there can be.
+tested envelope, as a recommendation. A pipeline's stream key is made when it is
+created ([ADR 0008](../adr/0008-each-pipeline-owns-its-stream-key.md)), so there is no
+fixed number of keys either.
 
 **Why:**
 
@@ -1140,16 +1138,11 @@ key it is the most inputs there can be.
 - **A cap refuses work during an event.** The old output limit (500, enforced in the
   database layer) answered the 501st with `409`, and the bulk create refused a
   request of more than 500 outputs, on a server that might have had room.
-- **The stream keys needed a number anyway.** 99 keys were generated whatever the
-  deployment; a setting lets a small server have fewer and a large one more, and it
-  adds no API field or dashboard control.
+- **A fixed set of keys would be a second cap.** A number of keys is the most inputs there
+  could be, and nobody can size it from the machine, so a key is made with its pipeline.
 
-**Behavior:** on startup the missing keys up to the count are generated. Lowering
-the count removes the keys above it that no pipeline uses; a key a pipeline already
-uses stays, and new pipelines only get keys within the count. A value that is not a
-whole number from 1 to 10,000 falls back to 100: the upper bound only stops a typo
-from generating a million keys at startup. A request body is still limited to 1 MB,
-which bounds a bulk create.
+**Behavior:** a request body is limited to 1 MB, which bounds a bulk create. An old
+`bunryu.json` that still sets `stream_key_count` starts as before: unknown keys are ignored.
 
 **Costs:** nothing stops an operator from adding more than the host can run. The
 protection against that is the sizing guidance and the output and host-memory
@@ -1521,8 +1514,7 @@ that generates a second copy at build time avoids that but still leaves the join
 **Tradeoffs:** a dashboard tab left open across a server upgrade shows each status as unknown
 until it is reloaded. The relay path's verdict (`relayHealth`) is still worked out in the
 browser. So is the advice about how an output or pipeline is configured (a destination
-another output uses, audio settings that do not suit the input, a stream key two pipelines
-share, which shows as a yellow line in the pipeline's Publish card): it is not a status, only the dashboard shows it, and its wording is the dashboard's to
+another output uses, audio settings that do not suit the input): it is not a status, only the dashboard shows it, and its wording is the dashboard's to
 change, so it is a pure dashboard module (`public/ts/core/output-advice.ts`) and a change to
 it needs no server change. Every line is the same: one yellow line on the output's card (the
 same destination as another output, a loop, a track selection the input cannot supply, Track 1
@@ -2355,13 +2347,8 @@ which is why pipeline names are now unique (creating or renaming to a taken name
 saving a pipeline's own name is never refused). An existing pipeline keeps its group, or
 gets the pasted one when it has none; its outputs are added by the same rule as pasting
 outputs (a destination it already uses is skipped). Stream keys are not copied: every
-server has its own, and a new pipeline takes the next free one.
-
-**Why the last key when the keys run out:** skipping the pipelines would drop outputs
-silently, and refusing the whole paste leaves the operator with nothing. A new pipeline
-on a key another pipeline already has is allowed on purpose (see the stream key rule in
-the pipeline API) and the dashboard flags the two pipelines, so the operator sees it and
-decides; the paste's message says how many pipelines were affected.
+server has its own, and every new pipeline gets a key of its own, so a paste never runs out of
+keys; the encoders are given the new keys after it.
 
 **Why the dashboard applies it:** every step is an existing call (save groups, create a
 pipeline, bulk-create outputs), so the server has no new endpoint beyond an optional body

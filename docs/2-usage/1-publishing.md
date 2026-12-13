@@ -1,7 +1,7 @@
 # Publishing to a pipeline
 
 A **pipeline** is one live input. The **+** at the top of the sidebar opens a form for its
-name, stream key (the next free one is selected) and group, and saving it creates the pipeline.
+name and group, and saving it creates the pipeline with a stream key of its own.
 The pipeline panel's **Publish to this input** card shows one input mode at a
 time (**RTMP** or **SRT**), chosen with the buttons at its top. It
 follows the encoder: when a publisher connects the card switches to the mode it is
@@ -12,9 +12,23 @@ copy button (two overlapping squares): server URL, key, stream ID or passphrase 
 that ask for them in separate fields, and the full publish URL (SRT has two: **Single-link URL** for an ordinary encoder, and **Bonded URL** for one that sends over several links). The stream key and
 stream ID are masked after their `keyNN_` prefix (`key01_••••••••`) and the passphrase
 entirely; the eye button beside each shows the real value for 15 s, for typing it
-into an encoder by hand. Copy always copies the real value. When another pipeline uses the
-same stream key (a primary and its backup, say), a yellow line under the rows names it:
-only one of them can publish at a time.
+into an encoder by hand. Copy always copies the real value.
+
+## The stream key
+
+Each pipeline has its own stream key, made when the pipeline is created, such as
+`key07_<32 random hex characters>`: the number is the pipeline's, and the rest is the secret
+that lets an encoder publish to it. Two pipelines never share a key, and a key goes away with
+its pipeline (a pipeline created later never gets it back).
+
+To retire a key (an encoder was misconfigured, or the key leaked), open the pipeline's **Edit**
+dialog and press **Regenerate key**. The pipeline keeps its number and gets a new random part,
+and whoever is still publishing with the old key is disconnected at once. Its reconnects are
+refused (the **Rejected publishers** list shows them as an unknown key) until the encoder is
+given the new key, so have the new URL ready. The input may be live, but regenerating is
+refused while any output of the pipeline is running, shared encodes included, because every
+output pulls the input by its key: stop them first, then start them again. Deleting a pipeline
+disconnects its publisher the same way.
 
 | Protocol          | Port      | URL shape                                                                                                                                  |
 | ----------------- | --------- | ------------------------------------------------------------------------------------------------------------------------------------------ |
@@ -97,7 +111,7 @@ next line, and every change is in the diagnostics.
 ## Pipeline buttons
 
 Hover a pipeline in the sidebar to show its **Log** (clock icon: input online and offline,
-probe results, legs joining or leaving), **Edit** (name, stream key, group)
+probe results, legs joining or leaving), **Edit** (name, group, Regenerate key)
 and **Delete** buttons. Delete is greyed out while any of its outputs is running. A touch
 screen does not show them.
 
@@ -126,16 +140,14 @@ the sidebar's order, under a heading per group once groups are in use.
 this server and add them to another one, to set up a second Bunryu without retyping:
 
 - **Copy configuration** puts the groups, each pipeline with its group, and its outputs on
-  the clipboard. Stream keys are not copied: every server has its own.
+  the clipboard. Stream keys are not copied: every pipeline gets its own where it is created.
 - **Paste configuration** adds what the clipboard has and this server lacks. Groups and
   pipelines are matched by name, ignoring case. A pipeline that exists gets the pasted
   outputs it does not have yet (an output whose destination it already uses is skipped, as
   when pasting outputs) and, only if it is in no group, the pasted group; one that is in a
   group stays there. A pipeline that does not exist is created, in its group (which is created
-  too if missing), with the next free stream key. When the keys run out, the remaining new
-  pipelines take the last key, and the message says so: they then share a key, which the
-  dashboard flags, so give each its own. The pasted outputs start stopped, and nothing
-  running is touched.
+  too if missing), with a new stream key of its own. The pasted outputs start stopped, and
+  nothing running is touched.
 
 Point each encoder at the new server's pipeline key and URL after pasting.
 
@@ -257,8 +269,8 @@ copied unchanged, and only the audio is re-encoded to AAC.
   own about 20 s after nobody is watching (see
   [Security](../3-operations/1-security.md)).
 
-Publishes with an unknown stream key, or to any app other than `live`, are
-rejected by SRS before any output starts. Recent rejected attempts are listed under the pipeline list ("Rejected
+Publishes with an unknown stream key (a typo, or the old key of a regenerated or deleted
+pipeline), or to any app other than `live`, are rejected by SRS before any output starts. Recent rejected attempts are listed under the pipeline list ("Rejected
 publish attempts"), which helps when an encoder is configured with a stale key. The **Status** page,
 which hides that list, shows one red "Rejected publishers" card with their number; click it to open the Overview.
 An entry is forgotten five minutes after its last attempt;

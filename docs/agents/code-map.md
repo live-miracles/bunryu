@@ -104,8 +104,7 @@ only: correct an entry when a change makes it stale, and add one only for a new 
 - `src/utils/destination.ts` is the output destination policy (blocked and loopback hosts,
   the reserved `internal` app, `ownIngestKey`: the stream key a destination publishes into on
   this server); `restreamLoop.ts` uses it to find an output that feeds its own pipeline's
-  input, directly or through other pipelines (key reassignment refuses the move; the startup
-  re-check stops a running one). The outputs API does not refuse it: the dashboard marks it
+  input, directly or through other pipelines (the startup re-check stops a running one). The outputs API does not refuse it: the dashboard marks it
   on the card (`restreamLoops` in `core/output-advice.ts`).
 - `src/utils/ffmpeg.ts` builds FFmpeg arguments and the minimal environment every
   FFmpeg/ffprobe child gets (`ffmpegEnv`); `ffmpegCheck.ts` is the startup check of the
@@ -118,6 +117,10 @@ only: correct an entry when a change makes it stale, and add one only for a new 
   takes, so a test says which streams and clients SRS has instead of faking `fetch`.
 - `src/db/` - SQLite schema and access (output History lives in
   `outputs.last_error` as JSON).
+  A pipeline's stream key (`keyNN_<32 hex>`) is a column of `pipelines`, made when it is created and
+  replaced by `POST /api/pipelines/:id/regenerate-key`; when a key stops being a pipeline's (replaced or
+  deleted), `api/pipelines.ts` disconnects its publisher with `utils/boundedKick.ts`, the bounded kick
+  (one sweep at a time, one kick per stream per window) the SRS hooks also use for refused publishers.
 - `public/input.css` - the dashboard's design tokens (`light-dark()` pairs, in the style of
   Linear) and its few components (`btn`, `badge`, `input`, `modal`, `tabs`, `table`, `banner`),
   compiled by Tailwind to untracked `public/output.css`; there is no component library.
@@ -162,7 +165,7 @@ only: correct an entry when a change makes it stale, and add one only for a new 
   (each saved at once through the bulk groups endpoint; reordering is drag-and-drop in `render.ts`).
   `core/config-payload.ts` and `features/config-copy.ts` are Settings' Copy / Paste configuration
   (every group, pipeline and output to another instance): the clipboard format, the plan (match by
-  name, an existing pipeline keeps its group, new ones take free keys and then share the last) and
+  name, an existing pipeline keeps its group, new ones are created with keys of their own) and
   the calls that apply it.
   `core/publish-modes.ts` has the Publish card's modes (which one the live input is on) and
   its rows, with the secrets masked.
@@ -185,8 +188,7 @@ only: correct an entry when a change makes it stale, and add one only for a new 
   `core/audio-meter.ts` has the preview meter's level maths (peak dBFS, release
   fall-off), ported from live-gallery.
   `core/output-advice.ts` is the advice about how an output or pipeline is configured (a
-  destination another output uses, audio settings that do not suit the input, a stream key
-  two pipelines share): pure, dashboard-only, never part of a status or of the Key Vault report.
+  destination another output uses, audio settings that do not suit the input): pure, dashboard-only, never part of a status or of the Key Vault report.
   Every line is one yellow line on the output card, and a "notice" elsewhere (`adviceByOutput`: a
   yellow outline round the output's dot on the Status view and the Overview, the lines in its
   tooltip and Issues cell): it tints neither the card nor a dot's colour and reaches no pipeline

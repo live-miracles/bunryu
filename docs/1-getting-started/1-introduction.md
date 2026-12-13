@@ -39,12 +39,12 @@ enforced: Bunryu does not refuse an output or a pipeline because of a count, so
 size the machine for your load ([Sizing a server](4-sizing.md)) and treat these as
 the tested ceiling, not a target to exceed.
 
-| Recommended ceiling                   | Tested up to                                                                                                                                          |
-| ------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Inputs (pipelines)                    | up to **50**. The most the server accepts is its number of stream keys, **100** by default ([`stream_key_count`](../3-operations/3-configuration.md)) |
-| Outputs (forwards)                    | up to **500** in total (shared encodes are not counted)                                                                                               |
-| Distinct custom (transcoding) encodes | only **a few** at a time — see below                                                                                                                  |
-| Parallel dashboard clients            | up to **~10**                                                                                                                                         |
+| Recommended ceiling                   | Tested up to                                            |
+| ------------------------------------- | ------------------------------------------------------- |
+| Inputs (pipelines)                    | up to **50**                                            |
+| Outputs (forwards)                    | up to **500** in total (shared encodes are not counted) |
+| Distinct custom (transcoding) encodes | only **a few** at a time — see below                    |
+| Parallel dashboard clients            | up to **~10**                                           |
 
 Past these figures, expect host CPU/RAM/network and the number of concurrent
 FFmpeg processes (one per output, plus one per shared encode) to become the limiting factors well before the

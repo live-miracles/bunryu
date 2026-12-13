@@ -30,8 +30,7 @@ them with those inputs.
 These are the recommended operating ceilings described in
 `docs/1-getting-started/1-introduction.md`,
 not targets to exceed. None is enforced in code: the operator sizes the host, and
-only the stream key count (`stream_key_count` in `bunryu.json`, default 100) bounds
-the number of inputs:
+nothing caps the number of inputs or outputs:
 
 | Resource                                       |                           Intended maximum |
 | ---------------------------------------------- | -----------------------------------------: |

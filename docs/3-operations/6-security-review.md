@@ -113,21 +113,20 @@ forwarded. For links that cross an untrusted network the same input accepts SRT,
 encrypted with a per-server passphrase checked at the handshake. The RTMP port is a
 non-default one to keep scanner noise out of the logs.
 
-A leaked key is not revoked by moving its pipeline to another key or deleting the
-pipeline: a publisher already on the old key stays connected, and the old key goes back
-into the pool and is given to the next new pipeline. Disconnecting it on a move would
-have to check that no other pipeline shares the key (sharing is allowed), for a case the
-deployment already limits: the recommended setup accepts publishes only from the
-encoders' IPs ([Denial of service](#denial-of-service)), and a publisher on a key no
-pipeline uses feeds no outputs. To retire a leaked key, stop the encoder that holds it
-and leave its slot unused, or regenerate all keys in Settings when no pipelines exist.
+A leaked key is retired by regenerating it in the pipeline's Edit dialog. The old key stops
+working at once, whoever still publishes with it is disconnected (RTMP and SRT), and its
+reconnects are refused as an unknown key and listed in the rejected publishers. A key belongs
+to one pipeline and goes away with it; a pipeline created later gets a new random key, never
+a deleted one's. Regenerating is refused while the pipeline's outputs run, so the operator
+chooses the moment, and the encoder has to be given the new key. The recommended setup also
+accepts publishes only from the encoders' IPs ([Denial of service](#denial-of-service)).
 
 ### A publisher chooses the protocol it is labelled with
 
 The publish hook tells SRT from RTMP by the client's `tcUrl`, which an RTMP client sets
 itself. A wrong label changes only the protocol shown in the logs and the rejected
-publishers list, and whether a second publish with the same stream key is refused as a
-change of protocol, which is a reliability guard: that publisher already holds the key.
+publishers list, and whether a second publish on a pipeline that is already live is refused
+as a change of protocol, which is a reliability guard: that publisher already holds the key.
 It grants nothing, since the shared-encode app accepts only an RTMP publish from this host,
 and claiming SRT only gets such a publish refused.
 

@@ -24,8 +24,7 @@ second pipeline from an output of the first. See
 An output cannot send a pipeline back into itself. A destination on this server's
 own ingest (`live/<stream key>`) is refused when that key is the pipeline's own
 input, and when the pipeline it feeds leads back to it through other restreams
-(A to B and B to A). Pipelines that share a key read the same stream, so the same
-holds for them. The same rule applies when you move a pipeline to another stream key.
+(A to B and B to A).
 
 ## Watch link
 

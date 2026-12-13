@@ -108,8 +108,10 @@ and they're also hardened at the SRS/relay layer:
   before a connection is accepted at all. It can be replaced from Settings; see
   [SRS and SRT relay config](../1-getting-started/3-install.md#srs-and-srt-relay-config).
 - Every publish attempt (RTMP or SRT) is checked against a per-pipeline
-  stream key via SRS's `on_publish` hook; unknown keys, and any app other than
-  `live`, are rejected before any restream starts.
+  stream key via SRS's `on_publish` hook; unknown keys (a typo, or the old key of a
+  regenerated or deleted pipeline), and any app other than
+  `live`, are rejected before any restream starts. Regenerating a pipeline's key, or
+  deleting the pipeline, also disconnects whoever still publishes on the old key.
 - `on_play` rejects any playback request not from loopback, so the public
   ports are ingest-only — nothing can pull a stream back out through SRS
   directly.
@@ -120,10 +122,10 @@ and they're also hardened at the SRS/relay layer:
   to one line a minute),
   but this app does not install fail2ban; see [Don't ban abusive ingest clients with fail2ban](../4-reference/3-design-decisions.md#dont-ban-abusive-ingest-clients-with-fail2ban).
 - Rejected publishes also appear in the dashboard under the pipeline list
-  ("Rejected publish attempts", kept for 5 minutes): one row per `keyNN` label,
+  ("Rejected publish attempts", kept for 5 minutes): one row per `keyNN` label (the pipeline's number),
   plus one aggregate "Unrecognized" row per protocol for empty or non-key
   stream names. The row shows how many distinct names it combines (counted by
-  an in-memory hash, capped at 100); names are never shown or stored. An SRT encoder on a key with no pipeline
+  an in-memory hash, capped at 100); names are never shown or stored. An SRT encoder on a key that is no pipeline's
   still connects to the relay and can look healthy on its own side while SRS
   refuses the stream.
   Outside `on_play` rejections are listed too, marked "Play request": an SRT
