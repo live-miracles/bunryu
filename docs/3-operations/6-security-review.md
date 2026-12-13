@@ -113,6 +113,10 @@ forwarded. For links that cross an untrusted network the same input accepts SRT,
 encrypted with a per-server passphrase checked at the handshake. The RTMP port is a
 non-default one to keep scanner noise out of the logs.
 
+A pipeline with backup on takes two more names, `<key>_main` and `<key>_backup`, with the
+same secret and the same handling: refused unless the pipeline has backup on, disconnected and
+refused after a regenerate or a delete, and masked in the dashboard after the `keyNN_` prefix.
+
 A leaked key is retired by regenerating it in the pipeline's Edit dialog. The old key stops
 working at once, whoever still publishes with it is disconnected (RTMP and SRT), and its
 reconnects are refused as an unknown key and listed in the rejected publishers. A key belongs
@@ -203,6 +207,22 @@ SRS allows playback only from this host, and a connection that arrives through t
 relay comes from loopback, so the play check would let it through. The relay only carries
 streams into SRS, never out, and connecting to it needs the SRT passphrase, so no stream
 can be read through it.
+
+### With backup on, the plain stream key is accepted from loopback, not from the Switcher alone
+
+A pipeline with backup on takes the plain key only from this host, so that the process
+that copies the on-air input onto it (the Switcher) can publish and an encoder cannot. The
+publish hook sees the connection's address and nothing else, so it cannot tell the Switcher
+from any other publisher on this host: a connection that arrives through the Goryu relay
+comes from loopback too, and so does an output that restreams into this server on
+`localhost`. Someone who holds the plain key and the SRT passphrase can therefore still
+publish the plain key through the relay, and an output's destination can still name it. The
+plain key is a secret that backup mode no longer hands to encoders, is shown only in the
+dashboard behind its login, and is reachable only from the host or through a handshake that
+needs the passphrase. What such a publisher can do is what the
+holder of any stream key can do today: feed that one pipeline. Restream loop detection treats `_main` and `_backup` as the pipeline's
+own input, so an output cannot be pointed at them from the same pipeline. Revisit if the
+Switcher needs a credential of its own (a second key, or a source port the hook checks).
 
 ### The dashboard and FFmpeg share one user
 

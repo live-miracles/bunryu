@@ -61,6 +61,23 @@ describe("maskSecrets", () => {
     assert.equal(maskSecrets("x=pass%20phrase%2B1", secrets), `x=${MASK}`);
   });
 
+  test("the key inside an input's _main or _backup name is masked, the suffix stays readable", () => {
+    const secrets = [
+      { value: "key05_abcdef", masked: maskKey("key05_abcdef") },
+    ];
+    assert.equal(
+      maskSecrets("rtmp://h/live/key05_abcdef_main", secrets),
+      `rtmp://h/live/key05_${MASK}_main`,
+    );
+    assert.equal(
+      maskSecrets(
+        "srt://h?streamid=#!::r=live/key05_abcdef_backup,m=publish",
+        secrets,
+      ),
+      `srt://h?streamid=#!::r=live/key05_${MASK}_backup,m=publish`,
+    );
+  });
+
   test("a stream key keeps its keyNN_ prefix; one without a short prefix is masked whole", () => {
     assert.equal(maskKey("key01_abcdef"), `key01_${MASK}`);
     assert.equal(maskKey("abcdefghijkl"), MASK);

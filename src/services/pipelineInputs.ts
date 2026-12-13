@@ -3,8 +3,8 @@ import type { DiagnosticsLogger } from "../utils/diagnostics.ts";
 import { inputStreamName, PIPELINE_INPUTS } from "../utils/inputKeys.ts";
 import { createPipelineMaps } from "../utils/pipelineMaps.ts";
 import { type SrsStream, srtPublishStreamId } from "../utils/srs.ts";
-import type { InputProtocol } from "./inputState.ts";
 import type { PollStaggers } from "./inputLifecycle.ts";
+import type { InputProtocol } from "./inputState.ts";
 import type { ProbeScheduler, ProbeStatus } from "./probeScheduler.ts";
 import type { SrtRelayService, SrtRelayStreamStatus } from "./srtRelay.ts";
 

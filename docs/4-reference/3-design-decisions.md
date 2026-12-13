@@ -2361,6 +2361,34 @@ copy of one pipeline's outputs.
 **Revisit when:** a paste should also carry the pipelines' order, or a failure partway
 through shows up in practice.
 
+### The backup input settings and the two input names (the main input and the backup input)
+
+**Decision (December 2026):** a pipeline stores `backup`, `auto_switch` and `on_air` as
+columns (schema version 7). With backup on the publish hook takes `<key>_main` and
+`<key>_backup` and takes the plain key only from loopback; with it off the reverse. The
+setting alone decides, so what the hook does never depends on which input is live. The
+settings change only while no output is in use (the rule behind regenerating a key), because
+what the Switcher publishes and what encoders may publish to change with them; a name or group
+edit never depends on it, which a configuration paste relies on. A paste gives an idle existing
+pipeline the pasted settings and leaves one whose outputs run alone, saying so. Turning the
+setting on or off disconnects whoever publishes to a name the pipeline stops taking, so the
+refusal is visible at once and not at the encoder's next reconnect.
+
+**Why a module of its own for the inputs' state:** `pipelineInputs.ts` holds per (pipeline,
+input) what the plain key has in `inputState`, `inputLifecycle` and the probe scheduler,
+instead of adding an input dimension to them. Those three drive output restarts, verdicts and
+the input alerts from the plain key, and a change there would touch what every running event
+depends on; a separate module has no path to an output. The cost is a second small set of
+probe schedulers (no keyframe check, no pipeline log, only for pipelines with backup on, so
+the poll's ffprobe cost does not grow for pipelines without it).
+
+**Known limit:** loopback is not an identity: the relay's forwards and a local restream also
+arrive from loopback, so the hook cannot tell the Switcher from them. The security review has
+the reasoning; a credential of the Switcher's own is the way out if that is ever not enough.
+
+**Revisit when:** the Switcher exists and a second publisher on the plain key shows up in
+practice, or the inputs' state needs the plain key's restart rules.
+
 ## Ingest protection
 
 ### Don't ban abusive ingest clients with fail2ban

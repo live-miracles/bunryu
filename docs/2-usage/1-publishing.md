@@ -30,6 +30,24 @@ refused while any output of the pipeline is running, shared encodes included, be
 output pulls the input by its key: stop them first, then start them again. Deleting a pipeline
 disconnects its publisher the same way.
 
+## Backup input
+
+A pipeline can have a **main input** and a **backup input**, chosen by its `backup` setting
+(`POST /api/pipelines/:id`; the dashboard has no control for it yet). It changes only while no
+output of the pipeline is in use, as for a key, and turning it off puts the main input on air.
+Not usable yet: the **Switcher** that puts the on-air input on the plain key is not built, so a
+pipeline with backup on forwards nothing. Leave it off.
+
+With backup on, encoders publish to `<stream-key>_main` and `<stream-key>_backup` (the URLs in
+the table below with that name in place of the key), over RTMP or SRT, with the same secret as the
+key (masked as `key05_••••••••_main`). The plain `<stream-key>` then takes only a publisher on the
+server itself, the Switcher, and is refused from outside. With backup off `_main` and `_backup`
+are refused and the plain key works as it always has. The setting alone decides; the server never
+guesses from which key an encoder used. A refused attempt is listed under **Rejected publishers**
+with its reason, "backup is off for this pipeline" or "backup is on: publish to `_main` or
+`_backup`". Turning the setting on or off disconnects whoever publishes to a name the pipeline then
+stops taking, and regenerating the key or deleting the pipeline disconnects all three names.
+
 | Protocol          | Port      | URL shape                                                                                                                                  |
 | ----------------- | --------- | ------------------------------------------------------------------------------------------------------------------------------------------ |
 | RTMP              | 21935/tcp | `rtmp://<public-host>:21935/live/<stream-key>`                                                                                             |
@@ -139,14 +157,17 @@ the sidebar's order, under a heading per group once groups are in use.
 **Settings → Configuration** has two buttons that copy every group, pipeline and output of
 this server and add them to another one, to set up a second Bunryu without retyping:
 
-- **Copy configuration** puts the groups, each pipeline with its group, and its outputs on
-  the clipboard. Stream keys are not copied: every pipeline gets its own where it is created.
+- **Copy configuration** puts the groups, each pipeline with its group, its backup input
+  settings (`backup`, `autoSwitch`; not which input is on air) and its outputs on the
+  clipboard. Stream keys are not copied: every pipeline gets its own where it is created.
 - **Paste configuration** adds what the clipboard has and this server lacks. Groups and
   pipelines are matched by name, ignoring case. A pipeline that exists gets the pasted
   outputs it does not have yet (an output whose destination it already uses is skipped, as
   when pasting outputs) and, only if it is in no group, the pasted group; one that is in a
-  group stays there. A pipeline that does not exist is created, in its group (which is created
-  too if missing), with a new stream key of its own. The pasted outputs start stopped, and
+  group stays there. It also gets the pasted backup input settings, unless an output of it is
+  in use: it then keeps its settings and the paste says so. A pipeline that does not exist is
+  created, in its group (which is created too if missing) and with the pasted backup settings
+  (on the main input), with a new stream key of its own. The pasted outputs start stopped, and
   nothing running is touched.
 
 Point each encoder at the new server's pipeline key and URL after pasting.

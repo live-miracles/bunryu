@@ -39,7 +39,20 @@ only: correct an entry when a change makes it stale, and add one only for a new 
     for (`suspect()`, read from `outputs.ts`'s `takeInputFault` by `inputLifecycle.ts`), and
     cancelling it all when the publisher changes (`mediaProbe.ts` is the runner and parser).
   - `inputState.ts` holds per-input readiness and protocol and builds the pull URL
-    outputs read.
+    outputs read. It, `inputLifecycle.ts` and the probe scheduler describe the pipeline's
+    plain stream key only (what outputs, previews, verdicts and alerts follow).
+  - `pipelineInputs.ts` is the same for the two inputs of a pipeline with backup on
+    (`<key>_main`, `<key>_backup`): per (pipeline, input) whether SRS has a publisher, its
+    protocol, an ffprobe result and the relay's status for its stream id. It is a separate
+    module on purpose, so it cannot change what the plain-key observation does: it restarts
+    no output, sets no verdict and writes no pipeline log line. Its probes are two more
+    `probeScheduler` instances (`keyframeChecks: false`, no feed to the format-restart rule),
+    run only for pipelines with backup on. `health.ts` creates it, calls `observe` once per
+    pipeline per poll and exposes it as `pipelineInputs`; the publish hook reads its
+    `isLive`/`getProtocol` for the per-input protocol rule. `utils/inputKeys.ts` is the one
+    place that tells a stream name's three forms (plain, `_main`, `_backup`) apart
+    (`matchStreamName`): the hook, the key kicks, the restream loop check and the plays' key
+    labelling use it.
   - `legTracker.ts` keeps each pipeline's SRT legs between polls (the group's size, which
     legs stopped delivering, health, history, and the pipeline-log lines for a leg joining, leaving or
     changing health: `utils/legLog.ts` has their wording, rate limit and the 30 s recovery hold);
@@ -120,7 +133,10 @@ only: correct an entry when a change makes it stale, and add one only for a new 
   A pipeline's stream key (`keyNN_<32 hex>`) is a column of `pipelines`, made when it is created and
   replaced by `POST /api/pipelines/:id/regenerate-key`; when a key stops being a pipeline's (replaced or
   deleted), `api/pipelines.ts` disconnects its publisher with `utils/boundedKick.ts`, the bounded kick
-  (one sweep at a time, one kick per stream per window) the SRS hooks also use for refused publishers.
+  (one sweep at a time, one kick per stream per window) the SRS hooks also use for refused publishers;
+  it kicks the plain key and the `_main` and `_backup` names. A pipeline's backup input settings
+  (`backup`, `auto_switch`) and its on-air input (`on_air`) are columns too; `POST /api/pipelines/:id`
+  changes the settings only while no output is in use.
 - `public/input.css` - the dashboard's design tokens (`light-dark()` pairs, in the style of
   Linear) and its few components (`btn`, `badge`, `input`, `modal`, `tabs`, `table`, `banner`),
   compiled by Tailwind to untracked `public/output.css`; there is no component library.
