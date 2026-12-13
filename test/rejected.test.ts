@@ -60,6 +60,14 @@ describe("rejected attempt explanation", () => {
       rejectedWhy(entry({ reason: "unrecognized" })),
       /keyNN_ prefix/,
     );
+    assert.match(
+      rejectedWhy(entry({ reason: "backup-off" })),
+      /Backup is off for this pipeline.*plain key/,
+    );
+    assert.match(
+      rejectedWhy(entry({ reason: "backup-on" })),
+      /Backup is on for this pipeline.*_main or _backup/,
+    );
   });
 
   test("a play request points at the missing m=publish and keeps the key reason", () => {

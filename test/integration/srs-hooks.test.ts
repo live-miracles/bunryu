@@ -10,8 +10,9 @@ import {
 } from "../../src/api/srs.ts";
 import type { SrsEvent } from "../../src/services/health.ts";
 import { createInputState } from "../../src/services/inputState.ts";
+import type { PipelineInputs } from "../../src/services/pipelineInputs.ts";
 import { createRejectedPublishes } from "../../src/services/rejectedPublishes.ts";
-import type { Db, Output } from "../../src/types.ts";
+import type { Db, Output, PipelineInput } from "../../src/types.ts";
 import { createBoundedKicker } from "../../src/utils/boundedKick.ts";
 import { kickSrsClientsByStreams } from "../../src/utils/srs.ts";
 import { dispatch } from "../helpers/http.ts";
@@ -24,7 +25,12 @@ interface RejectedEntry {
   reason: string;
 }
 
-function createHarness(assignedKeys: string[], outputs: Output[] = []) {
+// `backupKeys` are the assigned keys whose pipeline has backup on.
+function createHarness(
+  assignedKeys: string[],
+  outputs: Output[] = [],
+  backupKeys: string[] = [],
+) {
   const app = express();
   const calls = { listPipelines: 0, listOutputs: 0 };
   let configRev = 1;
@@ -41,10 +47,19 @@ function createHarness(assignedKeys: string[], outputs: Output[] = []) {
         name: `Pipeline ${index + 1}`,
         streamKey,
         groupId: null,
+        backup: backupKeys.includes(streamKey),
+        autoSwitch: false,
+        onAir: "main" as const,
       }));
     },
   };
   const inputState = createInputState();
+  // What the health poll saw of each pipeline's main and backup inputs: a test sets it.
+  const liveInputs = new Map<string, "rtmp" | "srt">();
+  const pipelineInputs: Pick<PipelineInputs, "isLive" | "getProtocol"> = {
+    isLive: (id, input) => liveInputs.has(`${id}/${input}`),
+    getProtocol: (id, input) => liveInputs.get(`${id}/${input}`) ?? null,
+  };
   const rejectedPublishes = createRejectedPublishes();
   // `why` is the one field a test reads as text.
   const events: Array<
@@ -67,6 +82,7 @@ function createHarness(assignedKeys: string[], outputs: Output[] = []) {
     app,
     db as unknown as Db,
     inputState,
+    pipelineInputs,
     createBoundedKicker(kick),
     rejectedPublishes,
     diagnostics,
@@ -82,6 +98,11 @@ function createHarness(assignedKeys: string[], outputs: Output[] = []) {
     play: (body: Body) => dispatch(app, "POST", "/api/srs/on_play", body),
     ready: () => dispatch(app, "GET", "/api/ready"),
     inputState,
+    setInputLive: (
+      pipelineId: number,
+      input: PipelineInput,
+      protocol: "rtmp" | "srt",
+    ) => liveInputs.set(`${pipelineId}/${input}`, protocol),
     events,
     kicks,
     holdKicks: () => {
@@ -622,6 +643,200 @@ describe("SRS publish hook integration", () => {
       ["live/key99_bad"],
       ["live/key96_bad", "live/key97_bad", "live/key98_bad"],
     ]);
+  });
+});
+
+// Every stream name x backup setting x where it comes from x protocol. The relay forwards
+// SRT from loopback, so `loopback` is also how a bonded encoder arrives.
+describe("SRS publish hook: backup input keys", () => {
+  const KEY = "key01_good";
+  const FROM = {
+    outside: "203.0.113.5",
+    loopback: "127.0.0.1",
+    loopback6: "::1",
+  } as const;
+  const BACKUP_OFF_WHY = /backup is off for this pipeline/;
+  const BACKUP_ON_WHY = /backup is on: publish to `_main` or `_backup`/;
+
+  function body(
+    stream: string,
+    from: keyof typeof FROM,
+    protocol: "rtmp" | "srt",
+  ) {
+    return {
+      app: "live",
+      stream,
+      ip: FROM[from],
+      tcUrl: protocol === "srt" ? "srt://127.0.0.1/live" : "rtmp://x/live",
+    };
+  }
+
+  for (const protocol of ["rtmp", "srt"] as const) {
+    for (const from of ["outside", "loopback", "loopback6"] as const) {
+      const where = `${protocol} from ${from}`;
+
+      test(`backup off: the plain key is accepted, _main and _backup are refused (${where})`, async () => {
+        const harness = createHarness([KEY]);
+
+        assert.equal(
+          (await harness.publish(body(KEY, from, protocol))).status,
+          200,
+        );
+        for (const input of ["main", "backup"]) {
+          const res = await harness.publish(
+            body(`${KEY}_${input}`, from, protocol),
+          );
+          assert.equal(res.status, 403, input);
+        }
+        const refused = harness.events.filter(
+          (e) => e.event === "publish-rejected",
+        );
+        assert.equal(refused.length, 1, "one entry per key label, one log");
+        assert.match(refused[0].why ?? "", BACKUP_OFF_WHY);
+        const [entry] = (await harness.rejected()).body.rejected;
+        assert.equal(entry.reason, "backup-off");
+        assert.equal(entry.label, "key01");
+      });
+
+      test(`backup on: _main and _backup are accepted from anywhere (${where})`, async () => {
+        const harness = createHarness([KEY], [], [KEY]);
+
+        for (const input of ["main", "backup"]) {
+          const res = await harness.publish(
+            body(`${KEY}_${input}`, from, protocol),
+          );
+          assert.equal(res.status, 200, input);
+          assert.deepEqual(res.body, { code: 0 });
+        }
+        assert.deepEqual((await harness.rejected()).body.rejected, []);
+      });
+
+      test(`backup on: the plain key is accepted from loopback only (${where})`, async () => {
+        const harness = createHarness([KEY], [], [KEY]);
+
+        const res = await harness.publish(body(KEY, from, protocol));
+
+        if (from === "outside") {
+          assert.equal(res.status, 403);
+          const [entry] = (await harness.rejected()).body.rejected;
+          assert.equal(entry.reason, "backup-on");
+          assert.equal(entry.label, "key01");
+          const refused = harness.events.find(
+            (e) => e.event === "publish-rejected",
+          );
+          assert.match(refused?.why ?? "", BACKUP_ON_WHY);
+        } else {
+          assert.equal(res.status, 200);
+          assert.deepEqual((await harness.rejected()).body.rejected, []);
+        }
+      });
+    }
+  }
+
+  test("a publish with no ip is not loopback (fail closed)", async () => {
+    const harness = createHarness([KEY], [], [KEY]);
+
+    const res = await harness.publish({ app: "live", stream: KEY });
+
+    assert.equal(res.status, 403);
+  });
+
+  test("only the exact suffixes are inputs; anything else is an unknown key", async () => {
+    const harness = createHarness([KEY], [], [KEY]);
+
+    for (const stream of [
+      `${KEY}_`,
+      `${KEY}_other`,
+      `${KEY}_Main`,
+      `${KEY}_main_main`,
+      `${KEY}_main2`,
+    ]) {
+      const res = await harness.publish(body(stream, "outside", "rtmp"));
+      assert.equal(res.status, 403, stream);
+    }
+    const [entry] = (await harness.rejected()).body.rejected;
+    assert.equal(entry.reason, "unknown");
+  });
+
+  test("another pipeline's key with a suffix is not accepted for this one", async () => {
+    const harness = createHarness([KEY, "key02_other"], [], [KEY]);
+
+    const res = await harness.publish(
+      body("key02_other_main", "outside", "rtmp"),
+    );
+
+    assert.equal(res.status, 403, "pipeline 2 has backup off");
+  });
+
+  test("a refused backup publish is kicked like any other refused key", async () => {
+    const harness = createHarness([KEY]);
+
+    await harness.publish(body(`${KEY}_main`, "outside", "rtmp"));
+    await settleKicks();
+
+    assert.deepEqual(harness.kicks, [[`live/${KEY}_main`]]);
+  });
+
+  test("the protocol rule applies to each input on its own", async () => {
+    const harness = createHarness([KEY], [], [KEY]);
+    harness.setInputLive(1, "main", "rtmp");
+
+    const crossed = await harness.publish(
+      body(`${KEY}_main`, "outside", "srt"),
+    );
+    const sameProtocol = await harness.publish(
+      body(`${KEY}_main`, "outside", "rtmp"),
+    );
+    const otherInput = await harness.publish(
+      body(`${KEY}_backup`, "outside", "srt"),
+    );
+
+    assert.equal(crossed.status, 403);
+    assert.equal(sameProtocol.status, 200);
+    assert.equal(otherInput.status, 200, "backup is not live: any protocol");
+    const refused = harness.events.filter(
+      (e) => e.event === "publish-rejected",
+    );
+    assert.match(refused[0].why ?? "", /main input already live via rtmp/);
+  });
+
+  test("an input going live does not change the plain key's protocol rule", async () => {
+    const harness = createHarness([KEY], [], [KEY]);
+    harness.setInputLive(1, "main", "srt");
+    harness.inputState.setPipelineState(1, true, "rtmp");
+
+    const plain = await harness.publish(body(KEY, "loopback", "rtmp"));
+    const crossedPlain = await harness.publish(body(KEY, "loopback", "srt"));
+
+    assert.equal(plain.status, 200);
+    assert.equal(crossedPlain.status, 403);
+  });
+
+  test("a play of an input stream name from outside is listed against its pipeline's label", async () => {
+    const harness = createHarness([KEY], [], [KEY]);
+
+    await harness.play({
+      app: "live",
+      stream: `${KEY}_backup`,
+      ip: "203.0.113.5",
+    });
+
+    const [entry] = (await harness.rejected()).body.rejected;
+    assert.equal(entry.kind, "play");
+    assert.equal(entry.reason, "assigned");
+  });
+
+  test("allowed publishes of each input are logged on their own", async (t) => {
+    t.mock.timers.enable({ apis: ["Date"], now: 1_000_000 });
+    const harness = createHarness([KEY], [], [KEY]);
+    const lines: string[] = [];
+    t.mock.method(console, "log", (line: unknown) => lines.push(String(line)));
+
+    await harness.publish(body(`${KEY}_main`, "outside", "rtmp"));
+    await harness.publish(body(`${KEY}_backup`, "outside", "rtmp"));
+
+    const allowed = lines.filter((l) => l.includes("allowed publish"));
+    assert.equal(allowed.length, 2);
   });
 });
 

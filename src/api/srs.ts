@@ -3,6 +3,7 @@ import net from "node:net";
 import type { Express } from "express";
 import type { SrsEvent } from "../services/health.ts";
 import type { InputState } from "../services/inputState.ts";
+import type { PipelineInputs } from "../services/pipelineInputs.ts";
 import {
   createRejectedPublishes,
   isKeyShaped,
@@ -12,6 +13,11 @@ import {
 import type { Db } from "../types.ts";
 import type { KickStream } from "../utils/boundedKick.ts";
 import type { DiagnosticsLogger } from "../utils/diagnostics.ts";
+import {
+  inputStreamName,
+  matchStreamName,
+  PIPELINE_INPUTS,
+} from "../utils/inputKeys.ts";
 import { createLogThrottle } from "../utils/logThrottle.ts";
 import { isRenditionOutput, RENDITION_APP } from "../utils/renditions.ts";
 
@@ -97,6 +103,7 @@ export function registerSrsHooks(
   app: Express,
   db: Db,
   inputState: InputState,
+  pipelineInputs: Pick<PipelineInputs, "isLive" | "getProtocol">,
   kickRejected: KickStream,
   rejectedPublishes: RejectedPublishes = createRejectedPublishes(),
   diagnostics?: DiagnosticsLogger,
@@ -112,7 +119,16 @@ export function registerSrsHooks(
     if (!isKeyShaped(stream)) return "unknown";
     const rev = db.getConfigRev();
     if (rev !== keySetRev) {
-      assignedKeys = new Set(db.listPipelines().map((p) => p.streamKey));
+      assignedKeys = new Set(
+        db
+          .listPipelines()
+          .flatMap((p) => [
+            p.streamKey,
+            ...PIPELINE_INPUTS.map((input) =>
+              inputStreamName(p.streamKey, input),
+            ),
+          ]),
+      );
       keySetRev = rev;
     }
     return assignedKeys.has(stream) ? "assigned" : "unknown";
@@ -212,12 +228,14 @@ export function registerSrsHooks(
       return res.status(403).json({ code: 403 });
     }
 
-    const pipeline = db.listPipelines().find((p) => p.streamKey === stream);
-    if (!pipeline) {
+    // A pipeline's key, or its key with `_main` or `_backup` (see matchStreamName).
+    const match = matchStreamName(db.listPipelines(), stream);
+    if (!match) {
       noteRejection(stream, "unknown", "unknown stream key");
       if (hookApp) kickRejected(hookApp, stream);
       return res.status(403).json({ code: 403 });
     }
+    const { pipeline, form } = match;
 
     // Pipelines are published, read and probed only under live/<key>. A valid key
     // on another app would be allowed here and then never show up as the input.
@@ -227,6 +245,26 @@ export function registerSrsHooks(
         "assigned",
         `app ${JSON.stringify(hookApp === undefined ? null : loggedName(hookApp))} is not live`,
       );
+      return res.status(403).json({ code: 403 });
+    }
+
+    // The pipeline's backup setting decides which of its names take a publisher. With
+    // backup off only the plain key is an input. With backup on, `_main` and `_backup` are
+    // the inputs, and the plain key carries what the Switcher puts on air, so it takes only
+    // a publisher on this host. That cannot tell the Switcher from another local publisher
+    // (the SRT relay, a restream output): see the security review.
+    if (form !== "plain" && !pipeline.backup) {
+      noteRejection(stream, "backup-off", "backup is off for this pipeline");
+      if (hookApp) kickRejected(hookApp, stream);
+      return res.status(403).json({ code: 403 });
+    }
+    if (form === "plain" && pipeline.backup && !isLoopbackIp(ip)) {
+      noteRejection(
+        stream,
+        "backup-on",
+        "backup is on: publish to `_main` or `_backup`",
+      );
+      if (hookApp) kickRejected(hookApp, stream);
       return res.status(403).json({ code: 403 });
     }
 
@@ -240,13 +278,18 @@ export function registerSrsHooks(
     // after switching an already-live pipeline's publisher to SRT. Reject a
     // cross-protocol publish to an already-live pipeline outright so this
     // can't happen; the existing stream must be stopped first.
-    const currentProtocol = inputState.getProtocol(pipeline.id);
-    if (
-      inputState.isLive(pipeline.id) &&
-      currentProtocol &&
-      currentProtocol !== protocol
-    ) {
-      const why = `already live via ${currentProtocol}, attempted ${protocol}`;
+    // Each name is its own stream: the plain key as the pipeline's input, `_main` and
+    // `_backup` as the health poll saw them.
+    const live =
+      form === "plain"
+        ? inputState.isLive(pipeline.id)
+        : pipelineInputs.isLive(pipeline.id, form);
+    const currentProtocol =
+      form === "plain"
+        ? inputState.getProtocol(pipeline.id)
+        : pipelineInputs.getProtocol(pipeline.id, form);
+    if (live && currentProtocol && currentProtocol !== protocol) {
+      const why = `${form === "plain" ? "" : `${form} input `}already live via ${currentProtocol}, attempted ${protocol}`;
       if (
         crossProtocolLog.note(`${pipeline.id}|${why}`, Date.now()).shouldLog
       ) {
@@ -264,11 +307,13 @@ export function registerSrsHooks(
       return res.status(403).json({ code: 403 });
     }
 
-    const logged = allowedPublishLog.note(String(pipeline.id), Date.now());
+    const logKey =
+      form === "plain" ? String(pipeline.id) : `${pipeline.id}/${form}`;
+    const logged = allowedPublishLog.note(logKey, Date.now());
     if (logged.shouldLog) {
       const held =
         logged.suppressed > 0
-          ? ` (${logged.suppressed} more allowed publishes for pipeline ${pipeline.id} were not logged)`
+          ? ` (${logged.suppressed} more allowed publishes for pipeline ${logKey} were not logged)`
           : "";
       console.log(`[srs-hook] allowed publish from ${ip}: ${stream}${held}`);
       diagnostics?.event("publish-allowed", {

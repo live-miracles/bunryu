@@ -180,6 +180,7 @@ registerSrsHooks(
   hookApp,
   db,
   inputState,
+  healthService.pipelineInputs,
   kickStream,
   rejectedPublishes,
   diagnostics,

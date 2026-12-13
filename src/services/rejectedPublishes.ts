@@ -18,10 +18,16 @@
 import { createHash } from "node:crypto";
 import { createLogThrottle } from "../utils/logThrottle.ts";
 
-export type RejectedPublishReason = "assigned" | "unknown" | "unrecognized";
-// What the stream name matched: a key some pipeline uses, or no key at all (only
-// meaningful for key-shaped names).
-export type KeyState = "assigned" | "unknown";
+export type RejectedPublishReason =
+  | "assigned"
+  | "unknown"
+  | "unrecognized"
+  | "backup-off"
+  | "backup-on";
+// What the stream name matched: a key some pipeline uses (and for a refused publish, what
+// was wrong with using it: its backup setting), or no key at all (only meaningful for
+// key-shaped names).
+export type KeyState = "assigned" | "unknown" | "backup-off" | "backup-on";
 export type RejectedKind = "publish" | "play";
 
 export interface RejectedPublish {
@@ -31,9 +37,11 @@ export interface RejectedPublish {
   // 'publish': on_publish refused it. 'play': on_play refused a non-loopback
   // play request (a viewer, or an encoder whose SRT stream id lacks m=publish).
   kind: RejectedKind;
-  // 'assigned': the key belongs to a pipeline (only seen for plays).
-  // 'unknown': right label but the secret does not match any key (a stale key
+  // 'assigned': the key belongs to a pipeline (a play, or a publish to an app other than
+  // live). 'unknown': right label but the secret does not match any key (a stale key
   // after a regenerate or a delete, or a typo). 'unrecognized': not shaped like a key.
+  // 'backup-off': the pipeline's _main or _backup input, which has backup off.
+  // 'backup-on': the pipeline's plain key from outside, which has backup on.
   reason: RejectedPublishReason;
   protocol: "rtmp" | "srt";
   ip: string | null;

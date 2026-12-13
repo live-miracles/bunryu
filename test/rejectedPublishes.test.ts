@@ -31,6 +31,20 @@ describe("rejected publishes store", () => {
     assert.equal(list.find((e) => e.label === "key02")?.reason, "unknown");
   });
 
+  test("a refused _main or _backup name is listed by its key label with the backup reason, never its secret or suffix", () => {
+    const { store } = clockedStore();
+    store.record("key01_secret_main", "backup-off", "srt", "203.0.113.5");
+    store.record("key02_secret", "backup-on", "rtmp", "203.0.113.6");
+
+    const list = store.list();
+    assert.deepEqual(list.map((e) => [e.label, e.reason]).sort(), [
+      ["key01", "backup-off"],
+      ["key02", "backup-on"],
+    ]);
+    assert.ok(!JSON.stringify(list).includes("secret"));
+    assert.ok(!JSON.stringify(list).includes("main"));
+  });
+
   test("lists the most recent attempt first with its age", () => {
     const { store, advance } = clockedStore();
     store.record("key01_a", "unknown", "rtmp", null);
