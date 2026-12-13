@@ -3,6 +3,7 @@ import { pipelineBusyReason } from "../services/outputDesiredState.ts";
 import type { OutputService } from "../services/outputs.ts";
 import type { PreviewService } from "../services/preview.ts";
 import type { SrtRelayService } from "../services/srtRelay.ts";
+import type { Switcher } from "../services/switcher.ts";
 import type { CreatePipelineOptions, Db } from "../types.ts";
 import { pipelineEventSeverity } from "../utils/activityFeed.ts";
 import type { KickStream } from "../utils/boundedKick.ts";
@@ -49,6 +50,7 @@ export function registerPipelineApi(
   srtRelayService: SrtRelayService,
   kickStream: KickStream,
   diagnostics: DiagnosticsLogger,
+  switcher: Pick<Switcher, "requestSwitch" | "restart" | "history">,
 ): void {
   // Disconnects whoever publishes on a key the pipeline no longer has (replaced or
   // deleted): the key is no pipeline's by now, so the publisher's reconnect is refused
@@ -194,6 +196,62 @@ export function registerPipelineApi(
         error instanceof Error ? error.message : "could not save pipeline";
       return res.status(409).json({ error: message });
     }
+  });
+
+  // Puts the main or the backup input on air. The Switcher republishes it onto the plain key,
+  // which to the outputs is an encoder reconnecting. When the two inputs differ in protocol
+  // or format that restarts the running outputs, so it is refused (409, reason
+  // "needs-confirmation", outputsRestart true) until the request says confirmRestart.
+  app.post("/api/pipelines/:id/switch", (req, res) => {
+    const id = parseId(req.params.id);
+    if (id === null) return res.status(400).json({ error: "invalid id" });
+    const body = (req.body ?? {}) as Record<string, unknown>;
+    const to = body.to;
+    if (to !== "main" && to !== "backup") {
+      return res.status(400).json({ error: 'to must be "main" or "backup"' });
+    }
+    if (
+      Object.hasOwn(body, "confirmRestart") &&
+      typeof body.confirmRestart !== "boolean"
+    ) {
+      return res
+        .status(400)
+        .json({ error: "confirmRestart must be true or false" });
+    }
+    if (!db.getPipeline(id))
+      return res.status(404).json({ error: "Pipeline not found" });
+    const result = switcher.requestSwitch(id, to, body.confirmRestart === true);
+    if (result.ok) return res.json(result);
+    if (result.reason === "not-found")
+      return res.status(404).json({ error: result.error });
+    return res.status(409).json({
+      error: result.error,
+      reason: result.reason,
+      outputsRestart: result.outputsRestart,
+    });
+  });
+
+  // Replaces the pipeline's Switcher process by a new one on the same input. Nothing
+  // downstream restarts: to the outputs it is an encoder reconnecting.
+  app.post("/api/pipelines/:id/switcher/restart", (req, res) => {
+    const id = parseId(req.params.id);
+    if (id === null) return res.status(400).json({ error: "invalid id" });
+    if (!db.getPipeline(id))
+      return res.status(404).json({ error: "Pipeline not found" });
+    if (!switcher.restart(id, "restarted from the dashboard")) {
+      return res
+        .status(409)
+        .json({ error: "Backup input is off for this pipeline" });
+    }
+    return res.json({ ok: true });
+  });
+
+  app.get("/api/pipelines/:id/switcher/history", (req, res) => {
+    const id = parseId(req.params.id);
+    if (id === null) return res.status(400).json({ error: "invalid id" });
+    if (!db.getPipeline(id))
+      return res.status(404).json({ error: "Pipeline not found" });
+    return res.json({ history: switcher.history(id) });
   });
 
   // Replaces the random part of the pipeline's stream key. Every output and shared encode

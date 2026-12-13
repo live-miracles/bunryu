@@ -6,6 +6,11 @@ import { createDb } from "../../src/db/index.ts";
 import type { OutputService } from "../../src/services/outputs.ts";
 import type { PreviewService } from "../../src/services/preview.ts";
 import type { SrtRelayService } from "../../src/services/srtRelay.ts";
+import type {
+  Switcher,
+  SwitcherEvent,
+  SwitchResult,
+} from "../../src/services/switcher.ts";
 import type { DiagnosticsLogger } from "../../src/utils/diagnostics.ts";
 import { dispatch } from "../helpers/http.ts";
 
@@ -46,6 +51,41 @@ function makeFakeSrtRelayService() {
   };
 }
 
+// The Switcher as the routes see it: the calls it got, and the answers a test scripts.
+function makeFakeSwitcher() {
+  const calls: unknown[][] = [];
+  const answers: {
+    switchResult: SwitchResult;
+    restartable: boolean;
+    history: SwitcherEvent[];
+  } = {
+    switchResult: {
+      ok: true,
+      switched: true,
+      from: "main",
+      to: "backup",
+      outputsRestart: false,
+    },
+    restartable: true,
+    history: [],
+  };
+  const switcher: Pick<Switcher, "requestSwitch" | "restart" | "history"> = {
+    requestSwitch: (...args) => {
+      calls.push(["requestSwitch", ...args]);
+      return answers.switchResult;
+    },
+    restart: (...args) => {
+      calls.push(["restart", ...args]);
+      return answers.restartable;
+    },
+    history: (id) => {
+      calls.push(["history", id]);
+      return answers.history;
+    },
+  };
+  return { calls, answers, switcher };
+}
+
 // The streams a key's publishers can be on: the plain key and its _main and _backup inputs.
 const streamsOfKey = (key: string) => [
   `live/${key}`,
@@ -59,6 +99,7 @@ function createHarness() {
   const previewService = makeFakePreviewService();
   const outputService = makeFakeOutputService();
   const srtRelayService = makeFakeSrtRelayService();
+  const fakeSwitcher = makeFakeSwitcher();
   // The "app/stream" names the routes asked to disconnect, and the diagnostics events.
   const kicks: string[] = [];
   const events: { event: string; fields?: Record<string, unknown> }[] = [];
@@ -75,9 +116,11 @@ function createHarness() {
     srtRelayService as unknown as SrtRelayService,
     (hookApp, stream) => kicks.push(`${hookApp}/${stream}`),
     diagnostics,
+    fakeSwitcher.switcher,
   );
   return {
     db,
+    switcher: fakeSwitcher,
     kicks,
     events,
     previewService,
@@ -946,6 +989,166 @@ describe("Pipelines API integration", () => {
       const p = harness.db.createPipeline();
       const res = await harness.request("GET", `/api/pipelines/${p.id}/logs`);
       assert.deepEqual(res.body, []);
+    });
+  });
+
+  describe("the Switcher routes", () => {
+    const withPipeline = () => {
+      const harness = createHarness();
+      const pipeline = harness.db.createPipeline({ backup: true });
+      return { harness, id: pipeline.id };
+    };
+
+    test("POST /switch puts the input on air and returns the Switcher's answer", async () => {
+      const { harness, id } = withPipeline();
+      const res = await harness.request("POST", `/api/pipelines/${id}/switch`, {
+        to: "backup",
+      });
+      assert.equal(res.status, 200);
+      assert.deepEqual(res.body, {
+        ok: true,
+        switched: true,
+        from: "main",
+        to: "backup",
+        outputsRestart: false,
+      });
+      assert.deepEqual(harness.switcher.calls, [
+        ["requestSwitch", id, "backup", false],
+      ]);
+    });
+
+    test("confirmRestart is passed on, and only as true or false", async () => {
+      const { harness, id } = withPipeline();
+      await harness.request("POST", `/api/pipelines/${id}/switch`, {
+        to: "main",
+        confirmRestart: true,
+      });
+      assert.deepEqual(harness.switcher.calls, [
+        ["requestSwitch", id, "main", true],
+      ]);
+      const bad = await harness.request("POST", `/api/pipelines/${id}/switch`, {
+        to: "main",
+        confirmRestart: "yes",
+      });
+      assert.equal(bad.status, 400);
+      assert.match(bad.body.error, /confirmRestart/);
+    });
+
+    test("POST /switch rejects a body without main or backup, and an unknown pipeline", async () => {
+      const { harness, id } = withPipeline();
+      for (const body of [undefined, {}, { to: "plain" }, { to: 1 }]) {
+        const res = await harness.request(
+          "POST",
+          `/api/pipelines/${id}/switch`,
+          body,
+        );
+        assert.equal(res.status, 400, JSON.stringify(body));
+      }
+      assert.equal(harness.switcher.calls.length, 0);
+      const bad = await harness.request("POST", "/api/pipelines/x/switch", {
+        to: "main",
+      });
+      assert.equal(bad.status, 400);
+      harness.switcher.answers.switchResult = {
+        ok: false,
+        reason: "not-found",
+        error: "Pipeline not found",
+        outputsRestart: false,
+      };
+      const missing = await harness.request(
+        "POST",
+        "/api/pipelines/99/switch",
+        {
+          to: "main",
+        },
+      );
+      assert.equal(missing.status, 404);
+    });
+
+    test("a refused switch is a 409 that says why and whether confirming would restart outputs", async () => {
+      const { harness, id } = withPipeline();
+      harness.switcher.answers.switchResult = {
+        ok: false,
+        reason: "not-publishing",
+        error: "The backup input is not publishing",
+        outputsRestart: false,
+      };
+      const refused = await harness.request(
+        "POST",
+        `/api/pipelines/${id}/switch`,
+        { to: "backup" },
+      );
+      assert.equal(refused.status, 409);
+      assert.deepEqual(refused.body, {
+        error: "The backup input is not publishing",
+        reason: "not-publishing",
+        outputsRestart: false,
+      });
+
+      harness.switcher.answers.switchResult = {
+        ok: false,
+        reason: "needs-confirmation",
+        error: "Main and Backup differ. Confirm to switch",
+        outputsRestart: true,
+      };
+      const needs = await harness.request(
+        "POST",
+        `/api/pipelines/${id}/switch`,
+        { to: "backup" },
+      );
+      assert.equal(needs.status, 409);
+      assert.equal(needs.body.reason, "needs-confirmation");
+      assert.equal(needs.body.outputsRestart, true);
+    });
+
+    test("POST /switcher/restart restarts the Switcher and nothing else", async () => {
+      const { harness, id } = withPipeline();
+      const res = await harness.request(
+        "POST",
+        `/api/pipelines/${id}/switcher/restart`,
+      );
+      assert.deepEqual(res.body, { ok: true });
+      assert.deepEqual(harness.switcher.calls, [
+        ["restart", id, "restarted from the dashboard"],
+      ]);
+      assert.equal(harness.outputService.retired.length, 0);
+    });
+
+    test("restart is a 404 for an unknown pipeline and a 409 with backup off", async () => {
+      const { harness, id } = withPipeline();
+      const missing = await harness.request(
+        "POST",
+        "/api/pipelines/99/switcher/restart",
+      );
+      assert.equal(missing.status, 404);
+      harness.switcher.answers.restartable = false;
+      const off = await harness.request(
+        "POST",
+        `/api/pipelines/${id}/switcher/restart`,
+      );
+      assert.equal(off.status, 409);
+      assert.match(off.body.error, /backup/i);
+    });
+
+    test("GET /switcher/history lists the Switcher's History", async () => {
+      const { harness, id } = withPipeline();
+      const entry: SwitcherEvent = {
+        ts: 5,
+        kind: "switched",
+        input: "backup",
+        message: "Switched from main to backup",
+      };
+      harness.switcher.answers.history = [entry];
+      const res = await harness.request(
+        "GET",
+        `/api/pipelines/${id}/switcher/history`,
+      );
+      assert.deepEqual(res.body, { history: [entry] });
+      const missing = await harness.request(
+        "GET",
+        "/api/pipelines/99/switcher/history",
+      );
+      assert.equal(missing.status, 404);
     });
   });
 });

@@ -43,6 +43,12 @@ import { createRejectedPublishes } from "./services/rejectedPublishes.ts";
 import { createRenditionReconciler } from "./services/renditions.ts";
 import { createResourceUsage } from "./services/resourceUsage.ts";
 import { createSrtRelayService } from "./services/srtRelay.ts";
+import {
+  createSwitcher,
+  killOrphanedSwitchers,
+  spawnSwitcherFfmpeg,
+  srsSwitcherUrls,
+} from "./services/switcher.ts";
 import type { Db } from "./types.ts";
 import { readAppConfig } from "./utils/appConfig.ts";
 import { createBoundedKicker } from "./utils/boundedKick.ts";
@@ -54,6 +60,7 @@ import {
   readStoredKeyVault,
 } from "./utils/keyVaultConfig.ts";
 import { readUdpBufferCeilings } from "./utils/procStats.ts";
+import { httpSrsApi } from "./utils/srs.ts";
 import { readSrsConfigValues } from "./utils/srsConfig.ts";
 
 const app = express();
@@ -146,6 +153,23 @@ const renditionReconciler = createRenditionReconciler(
   outputService,
   diagnostics,
 );
+// The Switchers read which inputs publish from the health service, which in turn holds an
+// input connected while a Switcher swaps and reports each one's status: each is handed the
+// other through a call made after both exist.
+const switcher = createSwitcher({
+  db,
+  inputs: {
+    isLive: (pipelineId, input) =>
+      healthService.pipelineInputs.isLive(pipelineId, input),
+    getProtocol: (pipelineId, input) =>
+      healthService.pipelineInputs.getProtocol(pipelineId, input),
+    mismatch: (pipeline) => healthService.pipelineInputs.mismatch(pipeline),
+  },
+  urls: srsSwitcherUrls,
+  spawn: spawnSwitcherFfmpeg,
+  now: Date.now,
+  diagnostics,
+});
 const healthService = createHealthService(
   db,
   outputService,
@@ -153,6 +177,8 @@ const healthService = createHealthService(
   inputState,
   diagnostics,
   resourceUsage.processUsage,
+  httpSrsApi,
+  switcher,
 );
 const keyVaultReporter = createKeyVaultReporter({
   getInstance: () => serverNameOf(db),
@@ -207,6 +233,7 @@ registerPipelineApi(
   srtRelayService,
   kickStream,
   diagnostics,
+  switcher,
 );
 registerOutputApi(app, db, outputService);
 registerPreviewApi(app, previewService);
@@ -327,6 +354,10 @@ async function main(): Promise<void> {
   srtRelayService.start();
   renditionReconciler.start();
   healthService.start();
+  // After the health service: a Switcher runs on what its polls see publishing. One a previous
+  // instance left would hold its pipeline's key, so those are asked to end first.
+  killOrphanedSwitchers();
+  switcher.start();
   // After the health service: a report needs its first poll. Off until Key Vault is set up in Settings.
   keyVaultReporter.start();
 
@@ -368,6 +399,7 @@ function shutdown(signal: string): void {
   // uncaughtException handler would keep the process alive, ignoring a second signal.
   const step = <T>(name: string, fn: () => T): T | undefined =>
     runLogged(`shutdown-${name}`, fn, diagnostics);
+  step("switcher", () => switcher.shutdown());
   step("renditions", () => renditionReconciler.shutdown());
   const killedOutputIds = step("outputs", () => outputService.shutdown()) ?? [];
   step("key-vault", () => keyVaultReporter.shutdown());
