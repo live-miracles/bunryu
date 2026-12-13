@@ -14,12 +14,12 @@ session cookie.
 
 - **Production may be live.** Reads (`GET`) are always fine. Anything that
   stops, restarts, edits or deletes (stop, restart, update, delete, clear,
-  regenerate keys) interrupts a destination, so do it on production only when the
+  regenerate a pipeline's key) interrupts a destination, so do it on production only when the
   user asked for that action on that instance, and never during a live event
   unless they said so.
 - **Never print or store secrets**: the password, stream keys, SRT passphrase and
   destination URLs (they embed the platform's stream key). Read the password from
-  `$BUNRYU_PASSWORD`; when you summarize `/api/config`, drop `streamKeys`,
+  `$BUNRYU_PASSWORD`; when you summarize `/api/config`, drop
   `srtPassphrase`, each pipeline's `streamKey`/`*PublishUrl*` and each output's
   `url`.
 - **Log in once**, reuse the cookie. 5 wrong passwords in a minute lock the client
@@ -79,8 +79,9 @@ api GET /api/health | jq '.pipelines | map_values({connected: .input.connected, 
 
 | Task                                       | Call                                                                                                                                               |
 | ------------------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Create a pipeline                          | `api POST /api/pipelines` → `{ id, name, streamKey, … }` (key auto-assigned)                                                                       |
+| Create a pipeline                          | `api POST /api/pipelines` → `{ id, name, streamKey, … }` (a key of its own, `keyNN_…`)                                                             |
 | Rename it                                  | `api POST /api/pipelines/<id> '{"name":"Main"}'`                                                                                                   |
+| Replace its stream key                     | `api POST /api/pipelines/<id>/regenerate-key` (409 while an output is running; disconnects the old key's publisher, so ask first)                  |
 | Publish URLs                               | `api GET /api/config`, the pipeline's `rtmpPublishUrl`, `srtPublishUrl` (contain the key: give them to the user, don't log them)                   |
 | Add one output                             | `api POST /api/pipelines/<id>/outputs '{"name":"YouTube","url":"rtmp://…","videoEncoding":"copy","audioEncoding":"copy"}'` → `201` with the output |
 | Add many outputs                           | `api POST /api/pipelines/<id>/outputs/bulk '{"outputs":[{…},{…}]}'` (all validated before any is created)                                          |
@@ -109,7 +110,7 @@ Check `input.connected` before concluding anything is broken.
 ## Constraints that return 409 or 400
 
 - Updating a **running** output allows only `{ name }`; stop it first.
-- Deleting a pipeline, clearing its outputs or reassigning its stream key is
+- Deleting a pipeline, clearing its outputs or regenerating its stream key is
   refused while any of its outputs is running.
 - `restart` needs a running output and at least 5 s since its last restart.
 - A shared encode can't be created, edited, started, stopped or deleted.

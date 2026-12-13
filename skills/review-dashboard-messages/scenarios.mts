@@ -1126,7 +1126,7 @@ export const catalog: Entry[] = [
     id: "status-rejected",
     section: "Status page",
     title: "Rejected publishers (red card)",
-    when: "SRS refused a publish or play in the last 5 minutes (wrong or unassigned key, a play request, an unrecognised stream name). One red card with the count; click opens the Overview list. On the Overview page the same list is in the sidebar under the pipelines.",
+    when: "SRS refused a publish or play in the last 5 minutes (a key that is no pipeline’s, for instance after it was regenerated or its pipeline deleted, a play request, an unrecognised stream name). One red card with the count; click opens the Overview list. On the Overview page the same list is in the sidebar under the pipelines.",
     clears: "5 minutes after the last refused attempt.",
     shots: [{ kind: "status-top" }, { kind: "sidebar-rejected" }],
     apply: (c) => {
@@ -1147,7 +1147,7 @@ export const catalog: Entry[] = [
           {
             label: "key05_…",
             kind: "publish",
-            reason: "unassigned",
+            reason: "unknown",
             protocol: "srt",
             ip: "203.0.113.31",
             attempts: 3,
