@@ -18,7 +18,15 @@ const T = 1_700_000_000_000;
 const RENDITION_URL = "rtmp://127.0.0.1:21935/internal/r1_720p_acopy";
 
 const pipelines: Pipeline[] = [
-  { id: 1, name: "Hindi", streamKey: "k", groupId: null },
+  {
+    id: 1,
+    name: "Hindi",
+    streamKey: "k",
+    groupId: null,
+    backup: false,
+    autoSwitch: false,
+    onAir: "main",
+  },
 ];
 
 const row = (id: string, overrides: Partial<Output> = {}): Output => ({
@@ -242,6 +250,9 @@ describe("health verdicts", () => {
           name: "Tamil",
           streamKey: "k2",
           groupId: null,
+          backup: false,
+          autoSwitch: false,
+          onAir: "main",
         },
       ],
       outputs: [row("1-1"), row("1-2"), row("2-1", { pipelineId: 2 })],
@@ -278,6 +289,9 @@ describe("health verdicts: one that cannot be worked out", () => {
             name: "Tamil",
             streamKey: "k2",
             groupId: null,
+            backup: false,
+            autoSwitch: false,
+            onAir: "main",
           },
         ],
         outputs: [row("1-1"), row("1-2"), row("2-1", { pipelineId: 2 })],

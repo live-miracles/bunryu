@@ -8,13 +8,15 @@ import type {
   OutputErrorRecord,
   Pipeline,
   PipelineGroup,
+  PipelineInput,
   PipelineLog,
   PipelineLogEvent,
 } from "../types.ts";
 import { readAppConfig } from "../utils/appConfig.ts";
 import { setupDatabaseSchema } from "./schema.ts";
 
-const PIPELINE_SELECT = "SELECT id, name, stream_key, group_id FROM pipelines";
+const PIPELINE_SELECT =
+  "SELECT id, name, stream_key, group_id, backup, auto_switch, on_air FROM pipelines";
 
 // "key07_<32 hex>": the pipeline's id, padded to two digits (more once there are 100
 // pipelines), names the pipeline in logs and in the rejected publishers list; the random
@@ -157,6 +159,9 @@ function rowToPipeline(row: Record<string, unknown>): Pipeline {
     name: row.name as string,
     streamKey: row.stream_key as string,
     groupId: row.group_id as number | null,
+    backup: row.backup === 1,
+    autoSwitch: row.auto_switch === 1,
+    onAir: row.on_air === "backup" ? "backup" : "main",
   };
 }
 
@@ -464,9 +469,16 @@ export function createDb(dbPath?: string): Db {
       }
       sqlite
         .prepare(
-          "INSERT INTO pipelines (id, name, stream_key, group_id) VALUES (?, ?, ?, ?)",
+          "INSERT INTO pipelines (id, name, stream_key, group_id, backup, auto_switch) VALUES (?, ?, ?, ?, ?, ?)",
         )
-        .run(id, name, newStreamKey(id), opts.groupId ?? null);
+        .run(
+          id,
+          name,
+          newStreamKey(id),
+          opts.groupId ?? null,
+          opts.backup ? 1 : 0,
+          opts.autoSwitch ? 1 : 0,
+        );
       bumpConfigRev();
       return rowToPipeline(stmtGetPipeline.get(id) as Record<string, unknown>);
     },
@@ -514,6 +526,31 @@ export function createDb(dbPath?: string): Db {
         | Record<string, unknown>
         | undefined;
       return row ? rowToPipeline(row) : null;
+    },
+
+    setPipelineBackup(
+      id: number,
+      backup: boolean,
+      autoSwitch: boolean,
+    ): Pipeline | null {
+      // Backup off means the main input is the only one, so it is the one on air.
+      const result = sqlite
+        .prepare(
+          "UPDATE pipelines SET backup = ?, auto_switch = ?, on_air = CASE WHEN ? = 1 THEN on_air ELSE 'main' END WHERE id = ?",
+        )
+        .run(backup ? 1 : 0, autoSwitch ? 1 : 0, backup ? 1 : 0, id);
+      if (result.changes === 0) return null;
+      bumpConfigRev();
+      return rowToPipeline(stmtGetPipeline.get(id) as Record<string, unknown>);
+    },
+
+    setPipelineOnAir(id: number, onAir: PipelineInput): Pipeline | null {
+      const result = sqlite
+        .prepare("UPDATE pipelines SET on_air = ? WHERE id = ?")
+        .run(onAir, id);
+      if (result.changes === 0) return null;
+      bumpConfigRev();
+      return rowToPipeline(stmtGetPipeline.get(id) as Record<string, unknown>);
     },
 
     regeneratePipelineKey(id: number): Pipeline | null {

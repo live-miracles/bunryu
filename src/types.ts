@@ -1,13 +1,26 @@
+// The two inputs a pipeline with backup on has: encoders publish to `<streamKey>_main` and
+// `<streamKey>_backup`, and the Switcher puts the on-air one on the plain `<streamKey>`.
+export type PipelineInput = "main" | "backup";
+
 export interface Pipeline {
   id: number;
   name: string;
   streamKey: string;
   groupId: number | null;
+  // Backup input on: the pipeline has a main and a backup input (see GLOSSARY.md). Changes
+  // only while no output of the pipeline is in use.
+  backup: boolean;
+  // Switch to the other input by itself when the on-air one is down. Only with backup on.
+  autoSwitch: boolean;
+  // Which input is on air: always "main" while backup is off.
+  onAir: PipelineInput;
 }
 
 export interface CreatePipelineOptions {
   name?: string;
   groupId?: number | null;
+  backup?: boolean;
+  autoSwitch?: boolean;
 }
 
 export interface PipelineGroup {
@@ -123,6 +136,16 @@ export interface Db {
   // Replaces the random part of the pipeline's stream key, keeping its "keyNN_" prefix; null
   // when there is no such pipeline.
   regeneratePipelineKey(id: number): Pipeline | null;
+  // Sets the backup input and auto-switch settings; turning backup off puts the main input on
+  // air. The caller keeps auto-switch off while backup is off. Null when there is no such
+  // pipeline.
+  setPipelineBackup(
+    id: number,
+    backup: boolean,
+    autoSwitch: boolean,
+  ): Pipeline | null;
+  // Records which input is on air. Null when there is no such pipeline.
+  setPipelineOnAir(id: number, onAir: PipelineInput): Pipeline | null;
   deletePipeline(id: number): boolean;
 
   createOutput(params: {

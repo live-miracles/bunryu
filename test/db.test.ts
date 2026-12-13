@@ -103,6 +103,70 @@ describe("Stream keys", () => {
   });
 });
 
+// ── Backup input settings ─────────────────────────────
+
+describe("Backup input settings", () => {
+  test("a new pipeline has backup off, auto-switch off and the main input on air", () => {
+    const p = makeDb().createPipeline();
+    assert.equal(p.backup, false);
+    assert.equal(p.autoSwitch, false);
+    assert.equal(p.onAir, "main");
+  });
+
+  test("createPipeline can start with backup and auto-switch on", () => {
+    const db = makeDb();
+    const p = db.createPipeline({ backup: true, autoSwitch: true });
+    assert.equal(p.backup, true);
+    assert.equal(p.autoSwitch, true);
+    assert.equal(must(db.getPipeline(p.id)).backup, true);
+  });
+
+  test("setPipelineBackup stores both settings and bumps the config revision", () => {
+    const db = makeDb();
+    const p = db.createPipeline();
+    const rev = db.getConfigRev();
+    const saved = must(db.setPipelineBackup(p.id, true, true));
+    assert.equal(saved.backup, true);
+    assert.equal(saved.autoSwitch, true);
+    assert.ok(db.getConfigRev() > rev);
+    assert.equal(must(db.getPipeline(p.id)).autoSwitch, true);
+  });
+
+  test("turning backup off puts the main input on air", () => {
+    const db = makeDb();
+    const p = db.createPipeline({ backup: true });
+    must(db.setPipelineOnAir(p.id, "backup"));
+    assert.equal(must(db.getPipeline(p.id)).onAir, "backup");
+    const off = must(db.setPipelineBackup(p.id, false, false));
+    assert.equal(off.onAir, "main");
+  });
+
+  test("turning backup on keeps the on-air input", () => {
+    const db = makeDb();
+    const p = db.createPipeline({ backup: true });
+    must(db.setPipelineOnAir(p.id, "backup"));
+    assert.equal(must(db.setPipelineBackup(p.id, true, true)).onAir, "backup");
+  });
+
+  test("renaming or regrouping a pipeline keeps its backup settings", () => {
+    const db = makeDb();
+    const p = db.createPipeline({ backup: true, autoSwitch: true });
+    must(db.setPipelineOnAir(p.id, "backup"));
+    const renamed = must(db.updatePipeline(p.id, "Renamed"));
+    assert.equal(renamed.backup, true);
+    assert.equal(renamed.autoSwitch, true);
+    assert.equal(renamed.onAir, "backup");
+  });
+
+  test("the setters return null for an unknown pipeline and change nothing", () => {
+    const db = makeDb();
+    const rev = db.getConfigRev();
+    assert.equal(db.setPipelineBackup(9999, true, false), null);
+    assert.equal(db.setPipelineOnAir(9999, "backup"), null);
+    assert.equal(db.getConfigRev(), rev);
+  });
+});
+
 // ── Pipeline CRUD ─────────────────────────────────────
 
 describe("Pipeline CRUD", () => {

@@ -126,7 +126,15 @@ function parse({
 }): PipelineView {
   // The server and the dashboard type a pipeline differently (a number id, no URLs).
   const serverPipelines: ServerPipeline[] = [
-    { id: 1, name: "P1", streamKey: "key01", groupId: null },
+    {
+      id: 1,
+      name: "P1",
+      streamKey: "key01",
+      groupId: null,
+      backup: false,
+      autoSwitch: false,
+      onAir: "main",
+    },
   ];
   const pipelines: Pipeline[] = [
     {
