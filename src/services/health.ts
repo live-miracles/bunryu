@@ -19,7 +19,6 @@ import {
   displayedMedia,
   hasLocalSrtConflict,
   isLoopbackIp,
-  isSrtStream,
   localSrtTargets,
   type SrsPublisherInfo,
 } from "../utils/pipelineHealth.ts";
@@ -158,12 +157,13 @@ interface OutputHealth {
 // its process when the stream it publishes is not served.
 export type HealthSwitcher = Pick<
   Switcher,
-  "switchStartedAt" | "status" | "restart"
+  "switchStartedAt" | "publishProtocol" | "status" | "restart"
 >;
 
 // For a health service with no Switcher: no pipeline has backup on.
 const NO_SWITCHER: HealthSwitcher = {
   switchStartedAt: () => null,
+  publishProtocol: () => null,
   status: () => null,
   restart: () => false,
 };
@@ -665,7 +665,7 @@ export function createHealthService(
         };
       }
 
-      const srtStream = isSrtStream(displayConnected, s);
+      const srtStream = displayConnected && nowSrtInput;
       const mediaProbe = probes.status(pipeline.id);
       const { probed: probedMedia, video: displayVideo } = displayedMedia(
         mediaProbe,

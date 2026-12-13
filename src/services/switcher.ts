@@ -147,6 +147,8 @@ interface Slot {
   child: SwitcherProcess | null;
   // The input `child` reads.
   input: PipelineInput | null;
+  // The protocol of the latest process, which is the one the plain key is published with.
+  protocol: InputProtocol | null;
   // Resolves when `child` has closed.
   closed: Promise<void> | null;
   // Why the process was asked to stop; null while it was not (an exit then is a failure).
@@ -174,6 +176,7 @@ function newSlot(): Slot {
   return {
     child: null,
     input: null,
+    protocol: null,
     closed: null,
     stopWhy: null,
     killTimer: null,
@@ -233,6 +236,11 @@ export interface Switcher {
   // When the pipeline's publisher last began to be swapped (a switch, a restart, a crash), for
   // the input lifecycle's hold rule; null if never.
   switchStartedAt(pipelineId: number): number | null;
+  // The protocol the pipeline's plain key is published with: its latest process's, kept while
+  // there is none, null with backup off or before the first. SRS keeps the first publisher's
+  // protocol in its stream stats while the key has readers, so after a swap to an input of
+  // the other protocol its own report is stale (ADR 0009).
+  publishProtocol(pipelineId: number): InputProtocol | null;
   // Null when the pipeline has no Switcher (backup off).
   status(
     pipeline: Pick<Pipeline, "id" | "backup" | "onAir">,
@@ -433,6 +441,7 @@ export function createSwitcher({
     }
     slot.child = child;
     slot.input = input;
+    slot.protocol = protocol;
     slot.startedAtMs = at;
     slot.stderrTail = "";
     slot.stopWhy = null;
@@ -505,6 +514,7 @@ export function createSwitcher({
       for (;;) {
         const pipeline = db.getPipeline(pipelineId);
         const input = pipeline ? wanted(pipeline) : null;
+        if (!pipeline?.backup) slot.protocol = null;
         if (slot.child) {
           if (input === slot.input && !slot.restartRequested) {
             if (
@@ -670,6 +680,8 @@ export function createSwitcher({
 
     switchStartedAt: (pipelineId) =>
       slots.get(pipelineId)?.switchStartedAt ?? null,
+
+    publishProtocol: (pipelineId) => slots.get(pipelineId)?.protocol ?? null,
 
     status(pipeline) {
       if (!pipeline.backup) return null;

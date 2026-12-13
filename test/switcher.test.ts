@@ -153,6 +153,20 @@ describe("Switcher: what runs", () => {
     assert.equal(procs.length, 1, "a second pass starts nothing more");
   });
 
+  test("tells the protocol it publishes the plain key with, from its last process, until backup is off", async (t) => {
+    const h = setup(t, { onAir: "backup" });
+    assert.equal(h.switcher.publishProtocol(1), null, "nothing started yet");
+    h.live.set("backup", "srt");
+    await h.settle();
+    assert.equal(h.switcher.publishProtocol(1), "srt");
+    h.live.delete("backup");
+    await h.settle();
+    assert.equal(h.switcher.publishProtocol(1), "srt", "kept while idle");
+    h.pipeline.backup = false;
+    await h.settle();
+    assert.equal(h.switcher.publishProtocol(1), null);
+  });
+
   test("starts on the backup input when that is on air, over its protocol", async (t) => {
     const { settle, procs, live } = setup(t, { onAir: "backup" });
     live.set("backup", "srt");

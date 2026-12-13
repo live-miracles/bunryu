@@ -89,7 +89,7 @@ export interface InputLifecycleDeps {
   inputState: InputState;
   // When the pipeline's Switcher last started a swap of its publisher (a switch, a restart,
   // a crash and its restart), null if it never did: see SWITCH_HOLD_MS.
-  switcher: Pick<Switcher, "switchStartedAt">;
+  switcher: Pick<Switcher, "switchStartedAt" | "publishProtocol">;
   probes: Pick<ProbeScheduler, "ensure" | "clear" | "suspect">;
   diagnostics?: DiagnosticsLogger;
 }
@@ -200,7 +200,13 @@ export function createInputLifecycle({
       const prevConnected = connected.get(id) ?? false;
       const prevLive = inputState.isLive(id);
       const nowConnected = srsReachable ? !!stream : prevConnected;
-      const isSrt = !!stream?.tcUrl?.startsWith("srt://");
+      // A backup pipeline's stream is its Switcher's, and SRS keeps the first publisher's
+      // protocol in the stream while it has readers: the Switcher knows what it publishes.
+      const publishProtocol = switcher.publishProtocol(id);
+      const isSrt =
+        publishProtocol !== null
+          ? publishProtocol === "srt"
+          : !!stream?.tcUrl?.startsWith("srt://");
       // The Switcher swapping its publisher leaves the stream absent for a moment: keep the
       // input connected (nothing is logged, cleared or restarted) instead of treating the
       // swap as an input that went away and came back.

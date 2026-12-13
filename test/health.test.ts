@@ -4277,6 +4277,7 @@ describe("pipelines with a backup input: the Switcher feeds the plain key", () =
       restarts,
       report,
       switchStartedAt: () => null,
+      publishProtocol: () => null,
       status: () => report,
       restart(id: number, why: string) {
         restarts.push({ id, why });

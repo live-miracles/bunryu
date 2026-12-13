@@ -3,7 +3,10 @@ import type { TestContext } from "node:test";
 import { describe, test } from "node:test";
 import type { InputAlertSources } from "../src/services/inputLifecycle.ts";
 import { createInputLifecycle } from "../src/services/inputLifecycle.ts";
-import { createInputState } from "../src/services/inputState.ts";
+import {
+  createInputState,
+  type InputProtocol,
+} from "../src/services/inputState.ts";
 import type { ProbeResult } from "../src/services/mediaProbe.ts";
 import type { ProbeScheduler } from "../src/services/probeScheduler.ts";
 import type { SrsStream, SrsStreamVideo } from "../src/utils/srs.ts";
@@ -88,6 +91,8 @@ function setup(t: TestContext) {
   const inputState = createInputState();
   // When the Switcher last started a switch (or restart), by pipeline.
   const switches = new Map<number, number>();
+  // The protocol each pipeline's Switcher publishes its plain key with.
+  const published = new Map<number, InputProtocol>();
   const lifecycle = createInputLifecycle({
     db: {
       appendPipelineLog: (pipelineId, event, message) =>
@@ -105,7 +110,10 @@ function setup(t: TestContext) {
       takeInputFault: (id) => inputFaults.delete(id),
     },
     inputState,
-    switcher: { switchStartedAt: (id) => switches.get(id) ?? null },
+    switcher: {
+      switchStartedAt: (id) => switches.get(id) ?? null,
+      publishProtocol: (id) => published.get(id) ?? null,
+    },
     probes: {
       ensure: (...args: Parameters<ProbeScheduler["ensure"]>) => {
         probeCalls.push(["ensure", ...args]);
@@ -155,6 +163,7 @@ function setup(t: TestContext) {
     launches,
     inputFaults,
     switches,
+    published,
     observe,
     alerts,
     tick,
@@ -686,6 +695,21 @@ describe("input lifecycle: protocol change under a live input", () => {
       }),
     );
     assert.equal(formatRestarts.length, 1, "only on the change");
+  });
+
+  // SRS keeps the stream's tcUrl of the first publisher while any reader is connected: after
+  // the Switcher swaps RTMP for SRT the stream still says rtmp, so the Switcher's own protocol
+  // is the one that counts.
+  test("a backup pipeline's protocol is the Switcher's, not the stale tcUrl SRS reports", (t) => {
+    const { observe, formatRestarts, published, inputState } = setup(t);
+    published.set(1, "rtmp");
+    observe(stream());
+    published.set(1, "srt");
+    const seen = observe(stream({ publish: { active: true, cid: "cid-2" } }));
+    assert.equal(seen.isSrt, true);
+    assert.equal(inputState.getProtocol(1), "srt");
+    assert.equal(formatRestarts.length, 1);
+    assert.match(formatRestarts[0].why, /changed from rtmp to srt/);
   });
 
   test("a first connect, or the same protocol again, restarts nothing", (t) => {
