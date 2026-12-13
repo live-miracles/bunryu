@@ -166,6 +166,61 @@ export function isOutputFfmpegArgs(args: readonly string[]): boolean {
   );
 }
 
+// A Switcher reads its input from SRS on this host, so a stall is a stuck SRS session, not a
+// slow network: ten seconds without data ends the process, and its supervisor starts it
+// again. Microseconds, like -rw_timeout.
+const SWITCHER_INPUT_TIMEOUT_US = 10 * 1_000_000;
+
+// The command of a Switcher (services/switcher.ts): copy everything the input has onto the
+// pipeline's own stream key, with timestamps shifted by `offsetSec`, the time since the
+// pipeline's switch epoch, so they keep increasing across the swap of one Switcher for the
+// next and the readers of the key see no step back. `-progress pipe:1` is also the SIGPIPE
+// coupling that ends an orphan (see createOutputService). Over SRT the format probe is cut
+// short: with the default (over 5 s) the new publisher comes too late for the readers of
+// the key, which close (ADR 0009).
+export function buildSwitcherArgs(
+  inputUrl: string,
+  publishUrl: string,
+  offsetSec: number,
+): string[] {
+  const isSrt = inputUrl.startsWith("srt://");
+  return [
+    "-nostats",
+    "-loglevel",
+    "warning",
+    "-stats_period",
+    "3",
+    "-rw_timeout",
+    String(SWITCHER_INPUT_TIMEOUT_US),
+    ...(isSrt ? ["-analyzeduration", "1000000", "-probesize", "500000"] : []),
+    "-i",
+    inputUrl,
+    "-progress",
+    "pipe:1",
+    "-map",
+    "0",
+    "-c",
+    "copy",
+    "-output_ts_offset",
+    offsetSec.toFixed(3),
+    "-f",
+    isSrt ? "mpegts" : "flv",
+    publishUrl,
+  ];
+}
+
+// True for the command line of an FFmpeg that buildSwitcherArgs built: no other FFmpeg of
+// ours shifts its output timestamps. Used to find the ones a previous instance left behind,
+// which would hold the pipeline's key against the new Switcher.
+export function isSwitcherFfmpegArgs(args: readonly string[]): boolean {
+  const progressIdx = args.indexOf("-progress");
+  return (
+    progressIdx >= 0 &&
+    args[progressIdx + 1] === "pipe:1" &&
+    args.includes("-output_ts_offset")
+  );
+}
+
 // Build a single ffmpeg command that pulls the input once and pushes it to one
 // destination. The destination's audio track(s) are selected via -map; SRT
 // destinations use mpegts, everything else uses flv.

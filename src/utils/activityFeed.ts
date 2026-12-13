@@ -47,9 +47,12 @@ const PIPELINE_EVENT_SEVERITY: Record<
   publisher: "info",
   legs: "info",
   leg_health: "info",
+  switched: "info",
+  switcher_restarted: "info",
   online: "ok",
   probe_recovered: "ok",
   leg_recovered: "ok",
+  switcher_recovered: "ok",
   offline: "warning",
   keyframe_interval: "warning",
   leg_degraded: "warning",
@@ -57,6 +60,7 @@ const PIPELINE_EVENT_SEVERITY: Record<
   relay_error: "error",
   leg_failed: "error",
   stream_not_served: "error",
+  switcher_failed: "error",
 };
 
 // How serious a pipeline log line is: the colour of its badge in the Events table, the

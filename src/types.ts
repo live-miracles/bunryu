@@ -45,7 +45,11 @@ export type PipelineLogEvent =
   | "leg_health"
   | "leg_degraded"
   | "leg_failed"
-  | "leg_recovered";
+  | "leg_recovered"
+  | "switched"
+  | "switcher_restarted"
+  | "switcher_failed"
+  | "switcher_recovered";
 
 export interface PipelineLog {
   id: number;

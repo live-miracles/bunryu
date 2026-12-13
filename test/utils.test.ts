@@ -36,6 +36,8 @@ const {
   validateOutputUrl,
   validateAudioEncoding,
   isOutputFfmpegArgs,
+  buildSwitcherArgs,
+  isSwitcherFfmpegArgs,
   ENCODINGS,
   INPUT_TIMEOUT_US,
 } = await freshImport<typeof import("../src/utils/ffmpeg.ts")>(
@@ -366,6 +368,66 @@ describe("isOutputFfmpegArgs", () => {
       a === String(INPUT_TIMEOUT_US) ? "1000000" : a,
     );
     assert.equal(isOutputFfmpegArgs(other), false);
+  });
+});
+
+// ── buildSwitcherArgs ─────────────────────────────────
+
+describe("buildSwitcherArgs", () => {
+  const rtmpIn = "rtmp://127.0.0.1:21935/live/key01_aa_main";
+  const rtmpOut = "rtmp://127.0.0.1:21935/live/key01_aa";
+
+  test("RTMP: a copy of every stream, shifted by the offset, as FLV", () => {
+    const args = buildSwitcherArgs(rtmpIn, rtmpOut, 12.3456);
+    assert.deepEqual(args.slice(args.indexOf("-i")), [
+      "-i",
+      rtmpIn,
+      "-progress",
+      "pipe:1",
+      "-map",
+      "0",
+      "-c",
+      "copy",
+      "-output_ts_offset",
+      "12.346",
+      "-f",
+      "flv",
+      rtmpOut,
+    ]);
+    assert.ok(!args.includes("-analyzeduration"));
+  });
+
+  test("SRT: short probing, so the Switcher publishes within the hold, as MPEG-TS", () => {
+    const srtIn = "srt://127.0.0.1:10080?streamid=#!::r=live/k_main,m=request";
+    const srtOut = "srt://127.0.0.1:10080?streamid=#!::r=live/k,m=publish";
+    const args = buildSwitcherArgs(srtIn, srtOut, 0);
+    const before = args.slice(0, args.indexOf("-i"));
+    assert.deepEqual(
+      before.slice(before.indexOf("-analyzeduration")),
+      ["-analyzeduration", "1000000", "-probesize", "500000"],
+      "probe options are input options: before -i",
+    );
+    assert.deepEqual(args.slice(-3), ["-f", "mpegts", srtOut]);
+    assert.equal(args[args.indexOf("-output_ts_offset") + 1], "0.000");
+  });
+});
+
+// The sweep at startup finds a Switcher left by a previous instance by its command line,
+// and must not mistake an output for one (or the other way round).
+describe("isSwitcherFfmpegArgs", () => {
+  test("recognises what buildSwitcherArgs builds, and no output or preview", () => {
+    for (const [i, o] of [
+      ["rtmp://a/live/k_main", "rtmp://a/live/k"],
+      ["srt://a:1?streamid=x", "srt://a:1?streamid=y"],
+    ]) {
+      const args = buildSwitcherArgs(i, o, 5);
+      assert.equal(isSwitcherFfmpegArgs(args), true);
+      assert.equal(isOutputFfmpegArgs(args), false);
+    }
+    const output = buildFfmpegArgs("rtmp://in", "rtmp://out", "copy");
+    assert.equal(isSwitcherFfmpegArgs(output), false);
+    assert.equal(isSwitcherFfmpegArgs(["-i", "a.mp4", "b.mp4"]), false);
+    assert.equal(isSwitcherFfmpegArgs([]), false);
   });
 });
 

@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { describe, test } from "node:test";
+import type { ProbeResult } from "../src/services/mediaProbe.ts";
 import { createPipelineInputs } from "../src/services/pipelineInputs.ts";
 import type {
   ProbeScheduler,
@@ -216,5 +217,95 @@ describe("pipeline inputs (main and backup)", () => {
     inputs.shutdown();
     assert.ok(main.calls.includes("shutdown"));
     assert.ok(backup.calls.includes("shutdown"));
+  });
+});
+
+describe("mismatch between the main and the backup input", () => {
+  const probeOf = (width: number, sampleRate = 48000): ProbeStatus => {
+    const result: ProbeResult = {
+      video: {
+        codec: "h264",
+        profile: "High",
+        level: "4.0",
+        width,
+        height: 1080,
+      },
+      audio: null,
+      audioTracks: [
+        {
+          index: 0,
+          codec: "aac",
+          sampleRate,
+          channels: 2,
+          profile: "LC",
+          language: null,
+          title: null,
+          pid: null,
+        },
+      ],
+    };
+    return {
+      result,
+      startedAt: 0,
+      checkedAt: 0,
+      ok: true,
+      error: null,
+      failedAttempts: 0,
+      failingSince: null,
+    };
+  };
+  const both = (over: Partial<SrsStream> = {}) => [
+    srsStream("key01_aaaa_main"),
+    srsStream("key01_aaaa_backup", over),
+  ];
+
+  test("inputs that publish the same way and probe alike do not differ", () => {
+    const { inputs, main, backup, poll } = setup();
+    poll(both());
+    main.statuses.set(1, probeOf(1920));
+    backup.statuses.set(1, probeOf(1920));
+    assert.equal(inputs.mismatch(PIPELINE), null);
+  });
+
+  test("a different protocol is named, and says that switching restarts the outputs", () => {
+    const { inputs, poll } = setup();
+    poll(both({ tcUrl: "srt://x:10080" }));
+    assert.equal(
+      inputs.mismatch(PIPELINE),
+      "Main and Backup differ in protocol (rtmp vs srt): switching between them restarts the outputs",
+    );
+  });
+
+  test("a different format is named with both formats", () => {
+    const { inputs, main, backup, poll } = setup();
+    poll(both());
+    main.statuses.set(1, probeOf(1920));
+    backup.statuses.set(1, probeOf(1280, 44100));
+    assert.match(
+      inputs.mismatch(PIPELINE) ?? "",
+      /^Main and Backup differ in format \(h264 High 4\.0 1920x1080, 1 audio track \(aac LC 48000 Hz 2ch\) vs h264 High 4\.0 1280x1080, 1 audio track \(aac LC 44100 Hz 2ch\)\): switching between them restarts the outputs$/,
+    );
+  });
+
+  test("protocol and format together are one sentence", () => {
+    const { inputs, main, backup, poll } = setup();
+    poll(both({ tcUrl: "srt://x:10080" }));
+    main.statuses.set(1, probeOf(1920));
+    backup.statuses.set(1, probeOf(1280));
+    assert.match(
+      inputs.mismatch(PIPELINE) ?? "",
+      /differ in protocol \(.*\) and format \(/,
+    );
+  });
+
+  test("nothing is said while an input is down or not probed yet", () => {
+    const { inputs, main, backup, poll } = setup();
+    poll([srsStream("key01_aaaa_main")]);
+    assert.equal(inputs.mismatch(PIPELINE), null);
+    poll(both());
+    main.statuses.set(1, probeOf(1920));
+    assert.equal(inputs.mismatch(PIPELINE), null, "backup not probed");
+    backup.statuses.set(1, { ...probeOf(1280), ok: false, result: null });
+    assert.equal(inputs.mismatch(PIPELINE), null, "backup probe failed");
   });
 });

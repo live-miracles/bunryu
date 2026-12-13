@@ -3,7 +3,7 @@ import type { DiagnosticsLogger } from "../utils/diagnostics.ts";
 import { inputStreamName, PIPELINE_INPUTS } from "../utils/inputKeys.ts";
 import { createPipelineMaps } from "../utils/pipelineMaps.ts";
 import { type SrsStream, srtPublishStreamId } from "../utils/srs.ts";
-import type { PollStaggers } from "./inputLifecycle.ts";
+import { inputFormatOf, type PollStaggers } from "./inputLifecycle.ts";
 import type { InputProtocol } from "./inputState.ts";
 import type { ProbeScheduler, ProbeStatus } from "./probeScheduler.ts";
 import type { SrtRelayService, SrtRelayStreamStatus } from "./srtRelay.ts";
@@ -35,6 +35,10 @@ export interface PipelineInputs {
     srsReachable: boolean,
     staggers: Pick<PollStaggers, "ffprobe">,
   ): void;
+  // Why the on-air switch between the inputs would change what the outputs read (the inputs
+  // differ in protocol, or in the format the outputs' headers depend on): a sentence, or null
+  // when both publish and match, or one is not publishing or not yet probed.
+  mismatch(pipeline: { id: number; streamKey: string }): string | null;
   isLive(pipelineId: number, input: PipelineInput): boolean;
   getProtocol(pipelineId: number, input: PipelineInput): InputProtocol | null;
   status(
@@ -139,6 +143,35 @@ export function createPipelineInputs({
           staggers.ffprobe++;
         }
       }
+    },
+
+    mismatch(pipeline) {
+      const main = publishers.main.get(pipeline.id);
+      const backup = publishers.backup.get(pipeline.id);
+      if (!main || !backup) return null;
+      const differences: string[] = [];
+      if (main.protocol !== backup.protocol) {
+        differences.push(`protocol (${main.protocol} vs ${backup.protocol})`);
+      }
+      // The same comparison the format-change rule makes (inputLifecycle.ts), on probes that
+      // succeeded: an input that is not probed yet is not known to differ.
+      const mainProbe = probes.main.status(pipeline.id);
+      const backupProbe = probes.backup.status(pipeline.id);
+      if (
+        mainProbe?.result &&
+        backupProbe?.result &&
+        mainProbe.ok &&
+        backupProbe.ok
+      ) {
+        const mainFormat = inputFormatOf(mainProbe.result);
+        const backupFormat = inputFormatOf(backupProbe.result);
+        if (mainFormat !== backupFormat) {
+          differences.push(`format (${mainFormat} vs ${backupFormat})`);
+        }
+      }
+      return differences.length === 0
+        ? null
+        : `Main and Backup differ in ${differences.join(" and ")}: switching between them restarts the outputs`;
     },
 
     isLive: (pipelineId, input) => publishers[input].has(pipelineId),
