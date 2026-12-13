@@ -15,6 +15,7 @@ import {
 } from "./mediaProbe.ts";
 import type { OutputService } from "./outputs.ts";
 import type { ProbeScheduler } from "./probeScheduler.ts";
+import type { Switcher } from "./switcher.ts";
 
 // What the health poll keeps about each pipeline's input between polls: whether it is
 // connected and since when, which publisher is on it, how often it dropped, the
@@ -40,6 +41,11 @@ const INPUT_FPS_WINDOW_MS = 2 * 60 * 1000;
 const INPUT_FPS_TOLERANCE = 0.1;
 // How long "SRT publisher reconnected" stays an alert after the publisher changed.
 const PUBLISHER_RECONNECTED_ALERT_MS = 30_000;
+// How long the input of a pipeline whose Switcher is swapping stays connected without a
+// stream (ADR 0009). The Switcher's gap is 2 s at most (spike, ADR 0009); this is five times
+// that, and under the 7 s after which a destination such as SRS drops an idle publisher. A
+// swap that takes longer is an ordinary disconnect.
+export const SWITCH_HOLD_MS = 10_000;
 
 // The part of a probe that running outputs depend on, as one comparable string: what a
 // copy output writes into its codec headers once, at start (video codec, profile, level
@@ -48,7 +54,7 @@ const PUBLISHER_RECONNECTED_ALERT_MS = 30_000;
 // header can fail on (an encoder switching Main to High, or to a higher level). Frame rate
 // and bitrate are no part of a header (see the frame-rate alert); track tags and PIDs
 // neither. Identical tracks are shown once, so ten like tracks stay one short phrase.
-function inputFormatOf(result: ProbeResult): string {
+export function inputFormatOf(result: ProbeResult): string {
   const v = result.video;
   const video = v
     ? [v.codec, v.profile, v.level, `${v.width}x${v.height}`]
@@ -81,6 +87,9 @@ export interface InputLifecycleDeps {
     "restartPipelineOutputs" | "restartRunningOutputs" | "takeInputFault"
   >;
   inputState: InputState;
+  // When the pipeline's Switcher last started a swap of its publisher (a switch, a restart,
+  // a crash and its restart), null if it never did: see SWITCH_HOLD_MS.
+  switcher: Pick<Switcher, "switchStartedAt">;
   probes: Pick<ProbeScheduler, "ensure" | "clear" | "suspect">;
   diagnostics?: DiagnosticsLogger;
 }
@@ -114,6 +123,7 @@ export function createInputLifecycle({
   db,
   outputService,
   inputState,
+  switcher,
   probes,
   diagnostics,
 }: InputLifecycleDeps) {
@@ -134,6 +144,9 @@ export function createInputLifecycle({
     why: string;
     startedBeforeMs: number;
   }>();
+  // When the input of a pipeline stopped being seen during a switch and was kept connected
+  // regardless, until it came back or the hold ran out.
+  const holdStartedAt = pipelineMaps.map<number>();
   // When each pipeline's input disconnected, within INPUT_FLAP_WINDOW_MS.
   const disconnectsAt = pipelineMaps.map<number[]>();
   // Per-pipeline RTMP video-frame counter samples, one per poll, covering
@@ -188,6 +201,39 @@ export function createInputLifecycle({
       const prevLive = inputState.isLive(id);
       const nowConnected = srsReachable ? !!stream : prevConnected;
       const isSrt = !!stream?.tcUrl?.startsWith("srt://");
+      // The Switcher swapping its publisher leaves the stream absent for a moment: keep the
+      // input connected (nothing is logged, cleared or restarted) instead of treating the
+      // swap as an input that went away and came back.
+      if (srsReachable && prevConnected && !stream) {
+        const switchStartedAt = switcher.switchStartedAt(id);
+        const now = Date.now();
+        if (
+          switchStartedAt !== null &&
+          now - switchStartedAt < SWITCH_HOLD_MS
+        ) {
+          if (!holdStartedAt.has(id)) {
+            holdStartedAt.set(id, now);
+            diagnostics?.event("input-hold-started", {
+              pipelineId: id,
+              switchStartedMs: now - switchStartedAt,
+              holdMs: SWITCH_HOLD_MS,
+            });
+          }
+          return {
+            connected: true,
+            isSrt: inputState.getProtocol(id) === "srt",
+          };
+        }
+      }
+      const heldSince = holdStartedAt.get(id);
+      if (heldSince !== undefined && srsReachable) {
+        holdStartedAt.delete(id);
+        diagnostics?.event("input-hold-ended", {
+          pipelineId: id,
+          heldMs: Date.now() - heldSince,
+          outcome: stream ? "returned" : "expired",
+        });
+      }
       const prevPublisherCid = publisherCid.get(id) ?? null;
       const nowPublisherCid = stream?.publish?.cid ?? null;
       const publisherChanged =
@@ -222,6 +268,30 @@ export function createInputLifecycle({
       connected.set(id, nowConnected);
       if (nowConnected && stream) {
         if (nowPublisherCid) publisherCid.set(id, nowPublisherCid);
+        // The same live input now arriving by another protocol (a switch to an input that
+        // publishes the other one): the outputs pull it by the old protocol, which the
+        // stream no longer offers, so they restart on the new one.
+        const prevProtocol = inputState.getProtocol(id);
+        if (prevLive && prevProtocol && nowProtocol !== prevProtocol) {
+          const why = `input protocol changed from ${prevProtocol} to ${nowProtocol}`;
+          const restarted = outputService.restartRunningOutputs(
+            id,
+            why,
+            Date.now(),
+          );
+          diagnostics?.event("input-protocol-changed", {
+            pipelineId: id,
+            from: prevProtocol,
+            to: nowProtocol,
+            outputsRestarted: restarted,
+          });
+          appendPipelineLogSafe(
+            db,
+            id,
+            "format_changed",
+            `Input ${why}; restarting ${restarted} running ${restarted === 1 ? "output" : "outputs"}`,
+          );
+        }
         inputState.setPipelineState(id, nowConnected, nowProtocol);
         if (nowProtocol) {
           if (

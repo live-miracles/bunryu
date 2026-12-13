@@ -86,6 +86,8 @@ function setup(t: TestContext) {
   // Pipelines whose outputs' watchdogs found their input stuck since the last poll.
   const inputFaults = new Set<number>();
   const inputState = createInputState();
+  // When the Switcher last started a switch (or restart), by pipeline.
+  const switches = new Map<number, number>();
   const lifecycle = createInputLifecycle({
     db: {
       appendPipelineLog: (pipelineId, event, message) =>
@@ -103,6 +105,7 @@ function setup(t: TestContext) {
       takeInputFault: (id) => inputFaults.delete(id),
     },
     inputState,
+    switcher: { switchStartedAt: (id) => switches.get(id) ?? null },
     probes: {
       ensure: (...args: Parameters<ProbeScheduler["ensure"]>) => {
         probeCalls.push(["ensure", ...args]);
@@ -151,6 +154,7 @@ function setup(t: TestContext) {
     staggers,
     launches,
     inputFaults,
+    switches,
     observe,
     alerts,
     tick,
@@ -588,5 +592,111 @@ describe("input lifecycle: format changes", () => {
       events.find((e) => e.event === "input-format-changed")?.outputsRestarted,
       0,
     );
+  });
+});
+
+describe("input lifecycle: hold during a switch", () => {
+  test("an input that vanishes while the Switcher swaps stays connected, and its return restarts nothing", (t) => {
+    const { observe, switches, logs, restarts, events, inputState, tick } =
+      setup(t);
+    observe(stream());
+    restarts.length = 0;
+    logs.length = 0;
+
+    switches.set(1, Date.now());
+    tick(2 * SEC);
+    const seen = observe(undefined);
+    assert.deepEqual(seen, { connected: true, isSrt: false });
+    assert.equal(inputState.isLive(1), true);
+    assert.deepEqual(logs, [], "no offline line while held");
+    assert.deepEqual(
+      events.filter((e) => e.event === "input-hold-started").length,
+      1,
+    );
+
+    tick(5 * SEC);
+    observe(stream({ publish: { active: true, cid: "cid-2" } }));
+    assert.deepEqual(restarts, [], "the return is not a new input");
+    assert.deepEqual(logs, []);
+    const released = events.find((e) => e.event === "input-hold-ended");
+    assert.equal(released?.outcome, "returned");
+    assert.equal(released?.heldMs, 5 * SEC, "from the first held poll");
+  });
+
+  test("after 10 seconds the hold ends: an ordinary disconnect, and the return restarts the outputs", (t) => {
+    const { observe, switches, logs, restarts, events, inputState, tick } =
+      setup(t);
+    observe(stream());
+    restarts.length = 0;
+
+    switches.set(1, Date.now());
+    tick(4 * SEC);
+    assert.equal(observe(undefined).connected, true);
+    tick(7 * SEC);
+    assert.equal(observe(undefined).connected, false);
+    assert.equal(inputState.isLive(1), false);
+    assert.equal(logs.at(-1)?.event, "offline");
+    const ended = events.find((e) => e.event === "input-hold-ended");
+    assert.equal(ended?.outcome, "expired");
+
+    observe(stream({ publish: { active: true, cid: "cid-2" } }));
+    assert.equal(restarts.length, 1);
+  });
+
+  test("an input that goes away with no switch under way is not held", (t) => {
+    const { observe, logs, switches, tick } = setup(t);
+    observe(stream());
+    // A switch long over does not hold a later, unrelated disconnect.
+    switches.set(1, Date.now());
+    tick(30 * SEC);
+    assert.equal(observe(undefined).connected, false);
+    assert.equal(logs.at(-1)?.event, "offline");
+  });
+
+  test("a pipeline that was not connected is not held by a switch", (t) => {
+    const { observe, switches, inputState } = setup(t);
+    switches.set(1, Date.now());
+    assert.equal(observe(undefined).connected, false);
+    assert.equal(inputState.isLive(1), false);
+  });
+});
+
+describe("input lifecycle: protocol change under a live input", () => {
+  test("the input changing protocol restarts the running outputs once", (t) => {
+    const { observe, formatRestarts, restarts, tick } = setup(t);
+    observe(stream());
+    restarts.length = 0;
+    tick(3 * SEC);
+    const changedAt = Date.now();
+    observe(
+      stream({
+        tcUrl: "srt://x:10080",
+        publish: { active: true, cid: "cid-2" },
+      }),
+    );
+    assert.equal(formatRestarts.length, 1);
+    assert.equal(formatRestarts[0].since, changedAt);
+    assert.match(formatRestarts[0].why, /protocol changed from rtmp to srt/);
+    assert.equal(restarts.length, 0);
+
+    observe(
+      stream({
+        tcUrl: "srt://x:10080",
+        publish: { active: true, cid: "cid-2" },
+      }),
+    );
+    assert.equal(formatRestarts.length, 1, "only on the change");
+  });
+
+  test("a first connect, or the same protocol again, restarts nothing", (t) => {
+    const { observe, formatRestarts } = setup(t);
+    observe(stream({ tcUrl: "srt://x:10080" }));
+    observe(
+      stream({
+        tcUrl: "srt://x:10080",
+        publish: { active: true, cid: "cid-2" },
+      }),
+    );
+    assert.equal(formatRestarts.length, 0);
   });
 });
