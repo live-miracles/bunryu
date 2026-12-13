@@ -16,6 +16,22 @@ _Avoid_: publish key, token
 The encoder currently sending to a pipeline's stream key.
 _Avoid_: source, client, encoder (the device, not its connection)
 
+**Backup input**:
+A pipeline's second input, which encoders publish to under its stream key with `_backup` added, used when the main input fails. Only a pipeline with backup turned on has one.
+_Avoid_: backup feed, backup pipeline, secondary
+
+**Main input**:
+The input an encoder publishes to under a pipeline's stream key with `_main` added, when the pipeline has backup turned on.
+_Avoid_: primary, main feed
+
+**On-air input**:
+Whichever of the main input and the backup input the pipeline's outputs currently get.
+_Avoid_: active input, live input, program feed
+
+**Switcher**:
+The process that copies a pipeline's on-air input onto its stream key, so that its outputs keep reading the same stream when the operator switches between main and backup.
+_Avoid_: forwarder, program feed, shared encode (it encodes nothing)
+
 **Direct SRT**:
 An SRT input sent straight to SRS. It has no link statistics.
 _Avoid_: plain SRT (when the relay is also in play)
