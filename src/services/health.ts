@@ -1,6 +1,6 @@
 import path from "node:path";
 import type { Express } from "express";
-import type { Db, Output } from "../types.ts";
+import type { Db, Output, PipelineInput } from "../types.ts";
 import { createAlertEpisodes } from "../utils/alertEpisodes.ts";
 import { type AlertHold, createAlertHold } from "../utils/alertHold.ts";
 import { readAppConfig } from "../utils/appConfig.ts";
@@ -73,6 +73,7 @@ import type { InputState } from "./inputState.ts";
 import { createLegTracker } from "./legTracker.ts";
 import { isProbeUsable, type KeyframeStats } from "./mediaProbe.ts";
 import type { OutputService } from "./outputs.ts";
+import { createPipelineInputs } from "./pipelineInputs.ts";
 import { createProbeScheduler } from "./probeScheduler.ts";
 import type { ProcessUsages } from "./resourceUsage.ts";
 import type {
@@ -302,12 +303,32 @@ export function createHealthService(
     diagnostics,
     onUsableProbe: (pipelineId, result) =>
       inputLifecycle.noteProbe(pipelineId, result),
+    keyframeChecks: true,
   });
   const inputLifecycle = createInputLifecycle({
     db,
     outputService,
     inputState,
     probes,
+    diagnostics,
+  });
+  // What each pipeline's main and backup inputs are doing (only for pipelines with backup
+  // on). Their probes only say whether the input is usable: they write no pipeline log line,
+  // run no keyframe check and feed no restart rule, which stay with the plain key above.
+  const standbyProbes = (input: PipelineInput) =>
+    createProbeScheduler({
+      db: { appendPipelineLog: () => 0 },
+      diagnostics: diagnostics && {
+        event: (event, fields = {}) =>
+          diagnostics.event(event, { ...fields, input }),
+        close: () => diagnostics.close(),
+      },
+      onUsableProbe: () => {},
+      keyframeChecks: false,
+    });
+  const pipelineInputs = createPipelineInputs({
+    probes: { main: standbyProbes("main"), backup: standbyProbes("backup") },
+    relay: srtRelayService,
     diagnostics,
   });
 
@@ -447,6 +468,7 @@ export function createHealthService(
     srtRecent.keepOnly(activePipelineIds);
     relayErrorLog.keepOnly(activePipelineIds);
     probes.keepOnly(activePipelineIds);
+    pipelineInputs.keepOnly(activePipelineIds);
 
     const outputRows = db.listOutputs();
     const watchedStreams = new Set<string>();
@@ -568,6 +590,7 @@ export function createHealthService(
       const s = srsReachable ? liveByPath.get(path) : undefined;
       const { connected: displayConnected, isSrt: nowSrtInput } =
         inputLifecycle.observe(pipeline, s, srsReachable, staggers);
+      pipelineInputs.observe(pipeline, liveByPath, srsReachable, staggers);
 
       const outputsHealth: Record<string, OutputHealth> = {};
       for (const outId of outputsByPipeline.get(pipeline.id) ?? []) {
@@ -974,9 +997,11 @@ export function createHealthService(
     // No poll after the kill sweep: one could restart outputs the sweep just killed.
     clearInterval(pollTimer);
     probes.shutdown();
+    pipelineInputs.shutdown();
   }
 
   return {
+    pipelineInputs,
     start,
     registerRoutes,
     shutdown,

@@ -803,6 +803,64 @@ describe("createHealthService poll orchestration", () => {
     service.shutdown();
   });
 
+  test("the inputs of a pipeline with backup on are observed apart from its plain key", async (t) => {
+    const createHealthService = await loadHealthService(t);
+    const stream = (name: string) => ({
+      id: `id-${name}`,
+      name,
+      vhost: "__defaultVhost__",
+      app: "live",
+      tcUrl: "rtmp://x/live",
+      live_ms: 0,
+      publish: { active: true, cid: `cid-${name}` },
+      kbps: { recv_30s: 0, send_30s: 0 },
+      clients: 0,
+      frames: 0,
+      recv_bytes: 0,
+      send_bytes: 0,
+    });
+    const db = makeFakeDb([
+      { id: 1, name: "On", streamKey: "key01_a", backup: true },
+      { id: 2, name: "Off", streamKey: "key02_b", backup: false },
+    ]);
+    const service = createHealthService(
+      db,
+      makeFakeOutputService(),
+      makeFakeSrtRelay(),
+      makeFakeInputState(),
+      undefined,
+      undefined,
+      fakeSrs({
+        streams: [
+          stream("key01_a_main"),
+          stream("key02_b_main"),
+          stream("key02_b"),
+        ],
+      }),
+    );
+    const app = express();
+    service.registerRoutes(app);
+    service.start();
+    await sleep(20);
+
+    const snapshot = await getSnapshot(app);
+    assert.equal(service.pipelineInputs.isLive(1, "main"), true);
+    assert.equal(service.pipelineInputs.isLive(1, "backup"), false);
+    assert.equal(
+      service.pipelineInputs.isLive(2, "main"),
+      false,
+      "a pipeline with backup off has no inputs of its own",
+    );
+    assert.equal(
+      snapshot.pipelines["1"].input.connected,
+      false,
+      "the pipeline's own input is its plain key, which nothing published to",
+    );
+    assert.equal(snapshot.pipelines["2"].input.connected, true);
+
+    service.shutdown();
+  });
+
   // The fault of fail-reports/2026-11-30-srs-accepts-publisher-but-serves-no-media.md, with
   // its numbers: SRS receives the stream but sends its readers only the handshake. It
   // cannot be reproduced on scripts/test-stack.sh (it needs SRS 6.0's cleanup race).

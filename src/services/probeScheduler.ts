@@ -106,6 +106,9 @@ export interface ProbeSchedulerDeps {
   diagnostics?: DiagnosticsLogger;
   // Called with every successful probe, before its outcome is recorded.
   onUsableProbe: (pipelineId: number, result: ProbeResult) => void;
+  // False for a scheduler that only needs to know whether an input is usable (a standby
+  // input): it never starts the 12 s keyframe check.
+  keyframeChecks: boolean;
   // The ffprobe runners; tests script them instead of spawning ffprobe.
   runners?: {
     runFfprobe: typeof runFfprobe;
@@ -122,6 +125,7 @@ export function createProbeScheduler({
   db,
   diagnostics,
   onUsableProbe,
+  keyframeChecks,
   runners = { runFfprobe, runKeyframeProbe },
 }: ProbeSchedulerDeps): ProbeScheduler {
   const results = new Map<number, ProbeStatus>();
@@ -432,6 +436,7 @@ export function createProbeScheduler({
       }
       // Queues the keyframe check once the first successful probe is old enough.
       if (
+        keyframeChecks &&
         !keyframeScheduled.has(pipelineId) &&
         status?.ok &&
         Date.now() - status.checkedAt >= KEYFRAME_DELAY_MS

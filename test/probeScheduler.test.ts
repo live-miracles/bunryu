@@ -103,7 +103,11 @@ function setup(
   t: TestContext,
   {
     onUsableProbe,
-  }: { onUsableProbe?: ProbeSchedulerDeps["onUsableProbe"] } = {},
+    keyframeChecks = true,
+  }: {
+    onUsableProbe?: ProbeSchedulerDeps["onUsableProbe"];
+    keyframeChecks?: boolean;
+  } = {},
 ) {
   t.mock.timers.enable({ apis: ["setTimeout", "Date"], now: 1_000_000 });
   const ffprobe = makeRunner<ProbeFixture, ProbeResult>("ffprobe");
@@ -122,6 +126,7 @@ function setup(
     },
     onUsableProbe:
       onUsableProbe ?? ((id, result) => usable.push({ id, result })),
+    keyframeChecks,
     runners: { runFfprobe: ffprobe.run, runKeyframeProbe: keyframe.run },
   });
   const settle = () => new Promise((resolve) => setImmediate(resolve));
@@ -479,6 +484,22 @@ describe("probe scheduler", () => {
       1,
       "never re-measured for the same publisher",
     );
+  });
+
+  test("a scheduler made without keyframe checks never runs one", async (t) => {
+    const { scheduler, ffprobe, keyframe, settle } = setup(t, {
+      keyframeChecks: false,
+    });
+    scheduler.ensure(1, "key01", "srt", 0);
+    t.mock.timers.tick(0);
+    await settle();
+    ffprobe.calls[0].finish(USABLE);
+    await settle();
+
+    t.mock.timers.tick(120_000);
+    scheduler.ensure(1, "key01", "srt", 0);
+    assert.equal(keyframe.calls.length, 0);
+    assert.equal(scheduler.status(1)?.ok, true);
   });
 
   test("keyframe checks run four at a time and a cleared pipeline never runs its queued one", async (t) => {
