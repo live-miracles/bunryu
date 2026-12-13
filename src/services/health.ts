@@ -81,6 +81,7 @@ import type {
   SrtRelayStats,
   SrtRelayStreamStatus,
 } from "./srtRelay.ts";
+import type { Switcher, SwitcherStatus } from "./switcher.ts";
 
 export type { LegHistorySample, LegHistorySeries } from "./legTracker.ts";
 export type { HealthVerdicts, PipelineAlert };
@@ -152,10 +153,38 @@ interface OutputHealth {
   readers: number | null;
 }
 
+// What the health poll uses of the Switchers: whether a swap of a pipeline's publisher is
+// under way (the input lifecycle's hold rule), what each one is doing, and how to replace
+// its process when the stream it publishes is not served.
+export type HealthSwitcher = Pick<
+  Switcher,
+  "switchStartedAt" | "status" | "restart"
+>;
+
+// For a health service with no Switcher: no pipeline has backup on.
+const NO_SWITCHER: HealthSwitcher = {
+  switchStartedAt: () => null,
+  status: () => null,
+  restart: () => false,
+};
+
+// A stream the poll checks for being served: a pipeline's plain key, or a shared encode's
+// internal stream. `viaSwitcher`: its publisher is the pipeline's Switcher.
+interface ServedStream {
+  pipelineId: number;
+  renditionId: string | null;
+  viaSwitcher: boolean;
+}
+
 export interface PipelineHealth {
   input: InputHealth;
   outputs: Record<string, OutputHealth>;
   alerts: PipelineAlert[];
+  // The pipeline's Switcher; null with backup off.
+  switcher: SwitcherStatus | null;
+  // Advice, never a Problem and in no verdict: with both inputs publishing and differing in
+  // protocol or format, what switching between them does (see PipelineInputs.mismatch).
+  inputMismatch: string | null;
   srtBonding: SrtRelayStreamStatus & {
     acceptedBySrs: boolean;
     publishConflict: boolean;
@@ -202,6 +231,7 @@ export function createHealthService(
   diagnostics?: DiagnosticsLogger,
   getProcessUsage?: () => ProcessUsages,
   srs: SrsApi = httpSrsApi,
+  switcher: HealthSwitcher = NO_SWITCHER,
 ) {
   let snapshot: HealthSnapshot = {
     generatedAt: new Date().toISOString(),
@@ -309,6 +339,7 @@ export function createHealthService(
     db,
     outputService,
     inputState,
+    switcher,
     probes,
     diagnostics,
   });
@@ -340,7 +371,7 @@ export function createHealthService(
   // Records what was done about a stream that is not served. Never throws: it also runs
   // when a reconnect settles, outside the poll.
   function noteNotServed(
-    target: { pipelineId: number; renditionId: string | null },
+    target: ServedStream,
     finding: ServingFinding,
     kickError: string | null,
   ): void {
@@ -361,6 +392,7 @@ export function createHealthService(
         finding,
         target.renditionId ? `Shared encode ${target.renditionId}` : "Input",
         kickError,
+        target.viaSwitcher,
       );
       console.warn(`[srs] pipeline ${target.pipelineId}: ${line}`);
       db.appendPipelineLog(target.pipelineId, "stream_not_served", line);
@@ -374,7 +406,7 @@ export function createHealthService(
   // One poll of one watched stream. Call only when SRS's streams and clients were both read.
   // Reconnects the publisher when the tracker says so, without waiting for SRS's answer.
   function checkServing(
-    target: { pipelineId: number; renditionId: string | null },
+    target: ServedStream,
     stream: SrsStream | undefined,
     clients: SrsClient[],
     now: number,
@@ -386,8 +418,20 @@ export function createHealthService(
     if (!finding) return null;
     if (finding.action === "kick") {
       const publisherId = finding.notServed.publisherId;
+      // The publisher of a backup pipeline's plain key is its Switcher: it is replaced by a
+      // new process (the same new publisher session the kick makes) rather than kicked, which
+      // would end its FFmpeg as a failure.
+      const reconnect = target.viaSwitcher
+        ? () => {
+            const why =
+              "its stream was not served: SRS received it but sent nothing to its readers";
+            if (!switcher.restart(target.pipelineId, why)) {
+              throw new Error("the pipeline has no Switcher");
+            }
+          }
+        : () => srs.kick(publisherId);
       Promise.resolve()
-        .then(() => srs.kick(publisherId))
+        .then(reconnect)
         .then(
           () => noteNotServed(target, finding, null),
           (err: unknown) =>
@@ -604,7 +648,7 @@ export function createHealthService(
           : undefined;
         if (isRendition && srsReachable && clientsKnown) {
           checkServing(
-            { pipelineId: pipeline.id, renditionId: outId },
+            { pipelineId: pipeline.id, renditionId: outId, viaSwitcher: false },
             renditionStream,
             clients,
             Date.now(),
@@ -686,7 +730,11 @@ export function createHealthService(
       alerts.push(...legAlerts);
       if (srsReachable && clientsKnown) {
         const finding = checkServing(
-          { pipelineId: pipeline.id, renditionId: null },
+          {
+            pipelineId: pipeline.id,
+            renditionId: null,
+            viaSwitcher: pipeline.backup,
+          },
           s,
           clients,
           now,
@@ -711,6 +759,7 @@ export function createHealthService(
             describePublisherSource({
               protocol: nowSrtInput ? "srt" : "rtmp",
               ip: publisher?.ip ?? null,
+              switcherInput: pipeline.backup ? pipeline.onAir : null,
               loopback: isLoopbackIp(publisher?.ip),
               relay: {
                 active: rawBondingStatus.inputActive,
@@ -762,11 +811,16 @@ export function createHealthService(
           pipeline.id,
           pipeline.streamKey,
         ),
+        viaSwitcher: pipeline.backup,
       });
       pipelinesHealth[String(pipeline.id)] = {
         input,
         outputs: outputsHealth,
         alerts: alertEpisodes.track(pipeline.id, alerts, now),
+        switcher: switcher.status(pipeline),
+        inputMismatch: pipeline.backup
+          ? pipelineInputs.mismatch(pipeline)
+          : null,
         srtBonding,
       };
     }

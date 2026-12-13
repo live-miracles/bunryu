@@ -27,6 +27,7 @@ import type {
   SrtRelayService,
   SrtRelayStreamStatus,
 } from "../src/services/srtRelay.ts";
+import type { SwitcherStatus } from "../src/services/switcher.ts";
 import type { Db, Output, Pipeline } from "../src/types.ts";
 import type { DiagnosticsLogger } from "../src/utils/diagnostics.ts";
 import type { HealthVerdicts } from "../src/utils/healthVerdicts.ts";
@@ -4205,5 +4206,175 @@ describe("shared encodes (renditions) in the health snapshot", () => {
     assert.equal(outputs["1-1"].ready, true);
     assert.equal(outputs["1-2"].role, "output");
     assert.equal(outputs["1-2"].renditionId, "1-1");
+  });
+});
+
+describe("pipelines with a backup input: the Switcher feeds the plain key", () => {
+  beforeEach(() => {
+    process.chdir(tempDir);
+  });
+
+  afterEach(() => {
+    process.chdir(originalCwd);
+  });
+
+  const pipeline = {
+    id: 1,
+    name: "Track 5",
+    streamKey: "key11",
+    backup: true,
+    onAir: "main" as const,
+  };
+  const plainStream = (over: Record<string, unknown> = {}) => ({
+    id: "s11",
+    name: "key11",
+    vhost: "__defaultVhost__",
+    app: "live",
+    tcUrl: "rtmp://x/live",
+    live_ms: 0,
+    publish: { active: true, cid: "pub-11" },
+    kbps: { recv_30s: 8100, send_30s: 0 },
+    clients: 3,
+    frames: 0,
+    recv_bytes: 0,
+    send_bytes: 0,
+    ...over,
+  });
+  const publisherClient = (over: Record<string, unknown> = {}) => ({
+    id: "pub-11",
+    stream: "s11",
+    ip: "127.0.0.1",
+    publish: true,
+    type: "fmle-publish",
+    alive: 600,
+    send_bytes: 0,
+    ...over,
+  });
+  const starvedReader = (id: string) => ({
+    id,
+    stream: "s11",
+    ip: "127.0.0.1",
+    publish: false,
+    type: "rtmp-play",
+    alive: 12,
+    send_bytes: 4438,
+  });
+
+  function fakeSwitcher() {
+    const restarts: Array<{ id: number; why: string }> = [];
+    const report: SwitcherStatus = {
+      state: "running",
+      onAir: "main",
+      input: "main",
+      pid: 7,
+      startedAtMs: 1,
+      starts: 1,
+      failures: 0,
+      nextRetryAtMs: null,
+      lastError: null,
+    };
+    return {
+      restarts,
+      report,
+      switchStartedAt: () => null,
+      status: () => report,
+      restart(id: number, why: string) {
+        restarts.push({ id, why });
+        return true;
+      },
+    };
+  }
+
+  async function run(
+    t: TestContext,
+    srs: ReturnType<typeof fakeSrs>,
+    pipelines: Array<Partial<Pipeline>>,
+  ) {
+    t.mock.method(console, "warn", () => {});
+    t.mock.method(console, "log", () => {});
+    const createHealthService = await loadHealthService(t);
+    const db = makeFakeDb(pipelines);
+    const diagnostics = makeDiagnosticsSpy();
+    const switcher = fakeSwitcher();
+    const service = createHealthService(
+      db,
+      makeFakeOutputService(),
+      makeFakeSrtRelay(),
+      makeFakeInputState(),
+      diagnostics,
+      undefined,
+      srs,
+      switcher,
+    );
+    const app = express();
+    service.registerRoutes(app);
+    t.mock.timers.enable({ apis: ["setInterval"] });
+    service.start();
+    await sleep(20);
+    return { service, app, db, diagnostics, switcher };
+  }
+
+  test("a plain key that is not served is cured by restarting the Switcher, not by kicking it", async (t) => {
+    const srs = fakeSrs({
+      streams: [plainStream()],
+      clients: [publisherClient(), starvedReader("r1"), starvedReader("r2")],
+    });
+    const { service, app, db, switcher } = await run(t, srs, [pipeline]);
+    assert.deepEqual(srs.kicks, []);
+    assert.equal(switcher.restarts.length, 1);
+    assert.equal(switcher.restarts[0].id, 1);
+    assert.match(switcher.restarts[0].why, /not served/);
+    // The alert and the log line are those of any input.
+    const snap = await getSnapshot(app);
+    assert.ok(
+      snap.pipelines["1"].alerts.some((a) => a.code === "stream-not-served"),
+    );
+    assert.match(
+      db.logs.find((l) => l.event === "stream_not_served")?.message ?? "",
+      /restarted the Switcher/,
+    );
+    service.shutdown();
+  });
+
+  test("a pipeline without backup is still reconnected by kicking its publisher", async (t) => {
+    const srs = fakeSrs({
+      streams: [plainStream()],
+      clients: [publisherClient(), starvedReader("r1"), starvedReader("r2")],
+    });
+    const { service, switcher } = await run(t, srs, [
+      { ...pipeline, backup: false },
+    ]);
+    assert.deepEqual(srs.kicks, ["pub-11"]);
+    assert.deepEqual(switcher.restarts, []);
+    service.shutdown();
+  });
+
+  test("the Switcher's SRT publish is not the relay: not accepted as relay input, described as the Switcher", async (t) => {
+    const srs = fakeSrs({
+      streams: [plainStream({ tcUrl: "srt://127.0.0.1:10080/live" })],
+      clients: [publisherClient({ type: "srt-publish" })],
+    });
+    const { service, app, db } = await run(t, srs, [pipeline]);
+    const { srtBonding } = (await getSnapshot(app)).pipelines["1"];
+    assert.equal(srtBonding.acceptedBySrs, false);
+    assert.equal(srtBonding.publishConflict, false);
+    assert.equal(
+      db.logs.find((l) => l.event === "publisher")?.message,
+      "Publisher: Switcher on the main input (srt)",
+    );
+    service.shutdown();
+  });
+
+  test("the snapshot carries the Switcher's status and the inputs' mismatch, only with backup on", async (t) => {
+    const srs = fakeSrs({ streams: [plainStream()], clients: [] });
+    const { service, app, switcher } = await run(t, srs, [
+      pipeline,
+      { id: 2, name: "Plain", streamKey: "key12" },
+    ]);
+    const snap = await getSnapshot(app);
+    assert.deepEqual(snap.pipelines["1"].switcher, switcher.report);
+    assert.equal(snap.pipelines["1"].inputMismatch, null);
+    assert.equal(snap.pipelines["2"].inputMismatch, null);
+    service.shutdown();
   });
 });

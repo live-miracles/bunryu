@@ -240,6 +240,7 @@ export function notServedLogLine(
   finding: ServingFinding,
   stream: string,
   kickError: string | null,
+  viaSwitcher: boolean,
 ): string {
   const { recvKbps, starved } = finding.notServed;
   const what = `${stream}: SRS receives ${formatRate(recvKbps)} but sent nothing to ${readersText(starved.length)}`;
@@ -247,7 +248,7 @@ export function notServedLogLine(
     case "kick":
       return kickError
         ? `${what}; reconnecting its publisher failed: ${kickError}`
-        : `${what}; reconnected its publisher (${finding.kicksInARow} of ${MAX_KICKS_IN_A_ROW} in a row)`;
+        : `${what}; ${viaSwitcher ? "restarted the Switcher" : "reconnected its publisher"} (${finding.kicksInARow} of ${MAX_KICKS_IN_A_ROW} in a row)`;
     case "wait":
       return `${what}; its publisher was reconnected less than ${KICK_INTERVAL_MS / 60_000} minutes ago, waiting before the next try`;
     case "limit":

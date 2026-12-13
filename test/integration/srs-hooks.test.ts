@@ -800,16 +800,21 @@ describe("SRS publish hook: backup input keys", () => {
     assert.match(refused[0].why ?? "", /main input already live via rtmp/);
   });
 
-  test("an input going live does not change the plain key's protocol rule", async () => {
-    const harness = createHarness([KEY], [], [KEY]);
-    harness.setInputLive(1, "main", "srt");
-    harness.inputState.setPipelineState(1, true, "rtmp");
+  test("the Switcher may swap the plain key to the other protocol; without backup a live key may not", async () => {
+    // Backup on: the plain key is the Switcher's. Switching to an input that publishes the
+    // other protocol is a publish of the other protocol on a key the 5 s poll still shows
+    // live, which must not be refused.
+    const on = createHarness([KEY], [], [KEY]);
+    on.setInputLive(1, "main", "srt");
+    on.inputState.setPipelineState(1, true, "rtmp");
+    const swapped = await on.publish(body(KEY, "loopback", "srt"));
+    assert.equal(swapped.status, 200);
 
-    const plain = await harness.publish(body(KEY, "loopback", "rtmp"));
-    const crossedPlain = await harness.publish(body(KEY, "loopback", "srt"));
-
-    assert.equal(plain.status, 200);
-    assert.equal(crossedPlain.status, 403);
+    // Backup off: an encoder cannot take a live key over by another protocol.
+    const off = createHarness([KEY]);
+    off.inputState.setPipelineState(1, true, "rtmp");
+    const crossed = await off.publish(body(KEY, "loopback", "srt"));
+    assert.equal(crossed.status, 403);
   });
 
   test("a play of an input stream name from outside is listed against its pipeline's label", async () => {

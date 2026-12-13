@@ -288,7 +288,17 @@ export function registerSrsHooks(
       form === "plain"
         ? inputState.getProtocol(pipeline.id)
         : pipelineInputs.getProtocol(pipeline.id, form);
-    if (live && currentProtocol && currentProtocol !== protocol) {
+    // The one exception is the Switcher swapping a backup pipeline's plain key to an input that
+    // publishes the other protocol: the new publish arrives before the poll has seen the old
+    // one go, and refusing it would leave the key without a publisher.
+    const switcherSwap =
+      form === "plain" && pipeline.backup && isLoopbackIp(ip);
+    if (
+      !switcherSwap &&
+      live &&
+      currentProtocol &&
+      currentProtocol !== protocol
+    ) {
       const why = `${form === "plain" ? "" : `${form} input `}already live via ${currentProtocol}, attempted ${protocol}`;
       if (
         crossProtocolLog.note(`${pipeline.id}|${why}`, Date.now()).shouldLog
