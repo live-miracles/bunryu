@@ -109,7 +109,7 @@ export function buildStatusCards(
   });
 }
 
-// The rejected publishers (what SRS refused: a wrong or unassigned key, a play request) as the
+// The rejected publishers (what SRS refused: a key that is no pipeline's, a play request) as the
 // one red card the Status view shows, so a refused encoder is not missed there. `omitted` are
 // the entries beyond the API's row cap. 0 when nothing was refused lately (the server
 // forgets an entry five minutes after its last attempt).
