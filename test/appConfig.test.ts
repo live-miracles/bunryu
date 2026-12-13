@@ -161,30 +161,14 @@ describe("readAppConfig: BUNRYU_DASHBOARD_PASSWORD", () => {
   });
 });
 
-describe("readAppConfig: stream_key_count", () => {
-  test("defaults to 100 when absent", async () => {
-    assert.equal((await loadAppConfig({}))().streamKeyCount, 100);
+describe("readAppConfig: a setting that was removed", () => {
+  test("an old stream_key_count is ignored and the rest of the file still applies", async () => {
+    const config = (
+      await loadAppConfig({ stream_key_count: 250, port: 9090 })
+    )();
+    assert.equal(config.port, 9090);
+    assert.equal("streamKeyCount" in config, false);
   });
-
-  test("is used as given", async () => {
-    assert.equal(
-      (await loadAppConfig({ stream_key_count: 250 }))().streamKeyCount,
-      250,
-    );
-    assert.equal(
-      (await loadAppConfig({ stream_key_count: 10000 }))().streamKeyCount,
-      10000,
-    );
-  });
-
-  for (const bad of [0, -5, 10001, 12.5, NaN, "100", null, true, [100]]) {
-    test(`rejects ${JSON.stringify(bad)} and falls back to 100`, async () => {
-      assert.equal(
-        (await loadAppConfig({ stream_key_count: bad }))().streamKeyCount,
-        100,
-      );
-    });
-  }
 });
 
 describe("readAppConfig: port validation (asPort)", () => {

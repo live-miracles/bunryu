@@ -30,7 +30,6 @@ function parseWithAlerts(alerts: PipelineAlert[]) {
           id: 1,
           name: "P1",
           streamKey: "key01",
-          streamKeyId: 1,
           groupId: null,
         },
       ],
@@ -81,7 +80,7 @@ describe("input-level alerts", () => {
   test("a pipeline with no health yet has no input alerts", () => {
     const [p] = parsePipelines(
       fakeConfig({
-        pipelines: [{ id: 1, name: "P1", streamKey: "k", streamKeyId: 1 }],
+        pipelines: [{ id: 1, name: "P1", streamKey: "k" }],
         outputs: [],
       }),
       fakeHealth({ pipelines: {} }),

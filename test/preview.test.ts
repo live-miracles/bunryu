@@ -53,7 +53,6 @@ interface PipelineRow {
   id: number;
   name: string;
   streamKey: string;
-  streamKeyId: number;
 }
 
 // The preview service only reads pipelines, so the fake database has only getPipeline.
@@ -62,9 +61,7 @@ const dbWith = (getPipeline: (id: number) => PipelineRow | undefined): Db =>
 
 function makeDb() {
   return dbWith((id) =>
-    id === 1
-      ? { id: 1, name: "Live", streamKey: "stream-key", streamKeyId: 1 }
-      : undefined,
+    id === 1 ? { id: 1, name: "Live", streamKey: "stream-key" } : undefined,
   );
 }
 
@@ -355,10 +352,8 @@ describe("preview lifecycle", () => {
       return p;
     });
     const db = dbWith((id) => {
-      if (id === 1)
-        return { id: 1, name: "A", streamKey: "key1", streamKeyId: 1 };
-      if (id === 2)
-        return { id: 2, name: "B", streamKey: "key2", streamKeyId: 2 };
+      if (id === 1) return { id: 1, name: "A", streamKey: "key1" };
+      if (id === 2) return { id: 2, name: "B", streamKey: "key2" };
       return undefined;
     });
     const service = createPreviewService(db, makeInputState());

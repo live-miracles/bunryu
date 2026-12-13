@@ -10,10 +10,10 @@ import {
   type RejectedPublishes,
 } from "../services/rejectedPublishes.ts";
 import type { Db } from "../types.ts";
+import type { KickStream } from "../utils/boundedKick.ts";
 import type { DiagnosticsLogger } from "../utils/diagnostics.ts";
 import { createLogThrottle } from "../utils/logThrottle.ts";
 import { isRenditionOutput, RENDITION_APP } from "../utils/renditions.ts";
-import { kickSrsClientsByStreams } from "../utils/srs.ts";
 
 const MAX_LOG_READ_BYTES = 100 * 1024;
 const MAX_LOG_TAIL_LINES = 200;
@@ -68,20 +68,8 @@ async function readJournalOnlyTail(
   return { lines, source: lines.length > 0 ? "journal" : "none" };
 }
 
-// A rejected publisher that keeps retrying (misconfigured or stale encoder)
-// can hit on_publish far faster than any real publish/kick cycle needs — seen
-// in production hitting 10-40ms retry intervals indefinitely. Without this,
-// every single rejection fires its own kickSrsClientsByStream sweep against
-// SRS's client-list API, and those unthrottled sweeps pile up faster than
-// they resolve. Cap kicks to one per app/stream pair per window, and clear
-// the whole map each window so it can't grow unbounded under a flood of
-// distinct (attacker-controlled) stream names.
-const KICK_COOLDOWN_MS = 5000;
-// Anyone can send such a flood over public RTMP, and every sweep lists all of SRS's
-// clients, so only one sweep runs at a time: the names refused meanwhile wait and
-// share the next one. A name beyond this many waiting is not kicked; its publisher
-// is refused anyway and kicked on a later attempt.
-const MAX_WAITING_KICKS = 1000;
+// How often the throttled log lines that stopped repeating get their count logged.
+const LOG_FLUSH_INTERVAL_MS = 5000;
 // A refused cross-protocol publish is retried every second by the relay; log it
 // once per pipeline per window and count the rest.
 const CROSS_PROTOCOL_LOG_INTERVAL_MS = 60_000;
@@ -99,13 +87,6 @@ function safeIp(raw: unknown): string {
 }
 const MAX_LISTED_REJECTIONS = 25;
 
-// One sweep at a time (MAX_WAITING_KICKS), so this cannot flood.
-function logKickFailure(err: unknown): void {
-  console.warn(
-    `[srs-hook] kicking a rejected publisher failed: ${err instanceof Error ? err.message : String(err)}`,
-  );
-}
-
 // Any connection from this host (all of 127.0.0.0/8): who may use the internal app and
 // who is exempt from the play check. health.ts's isLoopbackIp is narrower on purpose.
 function isLoopbackIp(ip: string): boolean {
@@ -116,55 +97,27 @@ export function registerSrsHooks(
   app: Express,
   db: Db,
   inputState: InputState,
+  kickRejected: KickStream,
   rejectedPublishes: RejectedPublishes = createRejectedPublishes(),
   diagnostics?: DiagnosticsLogger,
-  // Disconnects SRS clients on the given "app/stream" names; tests pass a fake.
-  kick: (
-    streams: ReadonlySet<string>,
-  ) => Promise<void> = kickSrsClientsByStreams,
 ): void {
-  // Which keys exist / are assigned only decides how a rejected attempt is
-  // labelled in the dashboard (never whether it is accepted), so it is cached
-  // and rebuilt only when the config revision changes — a refused publisher can
-  // retry every 10-40ms and must not turn into a DB query per attempt. Names
-  // that are not key-shaped are never looked up at all.
-  let keySetsRev = -1;
-  let validKeys = new Set<string>();
+  // Whether a key is a pipeline's only decides how a rejected attempt is labelled in the
+  // dashboard (never whether it is accepted), so the set is cached and rebuilt only when
+  // the config revision changes — a refused publisher can retry every 10-40ms and must not
+  // turn into a DB query per attempt. Names that are not key-shaped are never looked up
+  // at all.
+  let keySetRev = -1;
   let assignedKeys = new Set<string>();
   const keyStateOf = (stream: string): KeyState => {
     if (!isKeyShaped(stream)) return "unknown";
     const rev = db.getConfigRev();
-    if (rev !== keySetsRev) {
-      validKeys = new Set(db.listStreamKeys().map((k) => k.key));
+    if (rev !== keySetRev) {
       assignedKeys = new Set(db.listPipelines().map((p) => p.streamKey));
-      keySetsRev = rev;
+      keySetRev = rev;
     }
-    return assignedKeys.has(stream)
-      ? "assigned"
-      : validKeys.has(stream)
-        ? "unassigned"
-        : "unknown";
+    return assignedKeys.has(stream) ? "assigned" : "unknown";
   };
 
-  let recentlyKicked = new Map<string, number>();
-  let waitingKicks = new Set<string>();
-  let sweeping = false;
-  const sweepKicks = async (): Promise<void> => {
-    sweeping = true;
-    while (waitingKicks.size > 0) {
-      const batch = waitingKicks;
-      waitingKicks = new Set();
-      await kick(batch).catch(logKickFailure);
-    }
-    sweeping = false;
-  };
-  const kickRejected = (hookApp: string, stream: string): void => {
-    const kickKey = `${hookApp}/${stream}`;
-    if (recentlyKicked.has(kickKey)) return;
-    recentlyKicked.set(kickKey, Date.now());
-    if (waitingKicks.size < MAX_WAITING_KICKS) waitingKicks.add(kickKey);
-    if (!sweeping) void sweepKicks();
-  };
   const crossProtocolLog = createLogThrottle({
     intervalMs: CROSS_PROTOCOL_LOG_INTERVAL_MS,
   });
@@ -172,7 +125,6 @@ export function registerSrsHooks(
     intervalMs: ALLOWED_PUBLISH_LOG_INTERVAL_MS,
   });
   setInterval(() => {
-    recentlyKicked = new Map();
     for (const { key, suppressed } of crossProtocolLog.flush(Date.now())) {
       const [pipelineId, why] = key.split("|");
       console.log(
@@ -184,7 +136,7 @@ export function registerSrsHooks(
         `[srs-hook] ${suppressed} more allowed publishes for pipeline ${key} were not logged`,
       );
     }
-  }, KICK_COOLDOWN_MS).unref();
+  }, LOG_FLUSH_INTERVAL_MS).unref();
 
   app.post("/api/srs/on_publish", (req, res) => {
     const stream = req.body?.stream as string | undefined;
@@ -262,12 +214,7 @@ export function registerSrsHooks(
 
     const pipeline = db.listPipelines().find((p) => p.streamKey === stream);
     if (!pipeline) {
-      const keyIsValid = keyStateOf(stream) !== "unknown";
-      noteRejection(
-        stream,
-        keyIsValid ? "unassigned" : "unknown",
-        keyIsValid ? "key not assigned to a pipeline" : "unknown stream key",
-      );
+      noteRejection(stream, "unknown", "unknown stream key");
       if (hookApp) kickRejected(hookApp, stream);
       return res.status(403).json({ code: 403 });
     }

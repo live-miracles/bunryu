@@ -30,50 +30,76 @@ function withDbFile(fn: (file: string) => void) {
 // ── Stream keys ───────────────────────────────────────
 
 describe("Stream keys", () => {
-  test("seeds 100 slots on init by default", () => {
-    assert.equal(makeDb().listStreamKeys().length, 100);
+  test("a new pipeline gets its own key, named for its id", () => {
+    const db = makeDb();
+    const first = db.createPipeline();
+    const second = db.createPipeline();
+    assert.match(first.streamKey, /^key01_[a-f0-9]{32}$/);
+    assert.match(second.streamKey, /^key02_[a-f0-9]{32}$/);
+    assert.notEqual(first.streamKey, second.streamKey);
   });
 
-  test("all keys match expected format", () => {
-    for (const k of makeDb().listStreamKeys()) {
-      assert.match(k.key, /^key\d{2,}_[a-f0-9]{32}$/);
-    }
+  test("a pipeline id of 100 or more makes a longer prefix, still unique", () => {
+    const db = makeDb();
+    const keys = new Set<string>();
+    for (let i = 0; i < 101; i++) keys.add(db.createPipeline().streamKey);
+    assert.equal(keys.size, 101);
+    assert.match(must(db.getPipeline(100)).streamKey, /^key100_[a-f0-9]{32}$/);
+    assert.match(must(db.getPipeline(101)).streamKey, /^key101_[a-f0-9]{32}$/);
   });
 
-  test("keys are ordered by slot 1–100", () => {
-    const keys = makeDb().listStreamKeys();
-    assert.equal(keys[0].slot, 1);
-    assert.equal(keys[99].slot, 100);
-    assert.match(keys[99].key, /^key100_/);
+  test("a deleted pipeline's id is reused with a different key, so the old key stays invalid", () => {
+    const db = makeDb();
+    const old = db.createPipeline();
+    db.createPipeline();
+    assert.ok(db.deletePipeline(old.id));
+    const reused = db.createPipeline();
+    assert.equal(reused.id, old.id);
+    assert.equal(reused.streamKey.slice(0, 5), old.streamKey.slice(0, 5));
+    assert.notEqual(reused.streamKey, old.streamKey);
+    assert.equal(
+      db.listPipelines().some((p) => p.streamKey === old.streamKey),
+      false,
+    );
   });
 
-  test("the count is a parameter", () => {
-    assert.equal(createDb(":memory:", 7).listStreamKeys().length, 7);
-    assert.equal(createDb(":memory:", 250).listStreamKeys().length, 250);
-  });
-
-  test("a larger count on restart adds keys and keeps the existing ones", () => {
+  test("the database refuses two pipelines with one key", () => {
     withDbFile((file) => {
-      const first = createDb(file, 3);
-      const before = first.listStreamKeys();
-      const after = createDb(file, 5).listStreamKeys();
-      assert.equal(after.length, 5);
-      assert.deepEqual(after.slice(0, 3), before);
-    });
-  });
-
-  test("a smaller count on restart removes unassigned keys above it and keeps assigned ones", () => {
-    withDbFile((file) => {
-      const first = createDb(file, 5);
-      for (let i = 0; i < 4; i++) first.createPipeline();
-      const second = createDb(file, 2);
-      assert.deepEqual(
-        second.listStreamKeys().map((k) => k.slot),
-        [1, 2, 3, 4],
+      const db = createDb(file);
+      const a = db.createPipeline();
+      const b = db.createPipeline();
+      const raw = new BetterSqlite3(file);
+      assert.throws(
+        () =>
+          raw
+            .prepare("UPDATE pipelines SET stream_key = ? WHERE id = ?")
+            .run(a.streamKey, b.id),
+        /UNIQUE/,
       );
-      // New pipelines only get keys within the count: 1 and 2 are taken.
-      assert.throws(() => second.createPipeline(), /No unassigned stream keys/);
+      raw.close();
     });
+  });
+
+  test("regeneratePipelineKey keeps the prefix, replaces the random part and bumps the config revision", () => {
+    const db = makeDb();
+    db.createPipeline();
+    const p = db.createPipeline();
+    const other = must(db.getPipeline(1)).streamKey;
+    const rev = db.getConfigRev();
+    const after = must(db.regeneratePipelineKey(p.id));
+    assert.equal(after.streamKey.slice(0, 5), "key02");
+    assert.match(after.streamKey, /^key02_[a-f0-9]{32}$/);
+    assert.notEqual(after.streamKey, p.streamKey);
+    assert.equal(must(db.getPipeline(p.id)).streamKey, after.streamKey);
+    assert.equal(must(db.getPipeline(1)).streamKey, other);
+    assert.ok(db.getConfigRev() > rev);
+  });
+
+  test("regeneratePipelineKey returns null for an unknown id, without a revision bump", () => {
+    const db = makeDb();
+    const rev = db.getConfigRev();
+    assert.equal(db.regeneratePipelineKey(9999), null);
+    assert.equal(db.getConfigRev(), rev);
   });
 });
 
@@ -84,7 +110,6 @@ describe("Pipeline CRUD", () => {
     const p = makeDb().createPipeline();
     assert.ok(p.id > 0);
     assert.ok(p.streamKey.startsWith("key"));
-    assert.ok(p.streamKeyId > 0);
   });
 
   test("getPipeline returns the created pipeline", () => {
@@ -113,17 +138,14 @@ describe("Pipeline CRUD", () => {
     assert.equal(db.getPipeline(p.id)?.name, "Renamed");
   });
 
-  test("createPipeline takes a name, a group and a key that another pipeline already has", () => {
+  test("createPipeline takes a name and a group", () => {
     const db = makeDb();
     const [group] = db.replacePipelineGroups([{ name: "Morning" }]);
-    const first = db.createPipeline();
     const second = db.createPipeline({
       name: "Camera 2",
-      streamKeyId: first.streamKeyId,
       groupId: group.id,
     });
     assert.equal(second.name, "Camera 2");
-    assert.equal(second.streamKeyId, first.streamKeyId);
     assert.equal(second.groupId, group.id);
   });
 
@@ -178,32 +200,11 @@ describe("Pipeline CRUD", () => {
     });
   });
 
-  test("two pipelines receive different stream keys", () => {
-    const db = makeDb();
-    const p1 = db.createPipeline();
-    const p2 = db.createPipeline();
-    assert.notEqual(p1.streamKey, p2.streamKey);
-  });
-
   test("deletePipeline removes the pipeline", () => {
     const db = makeDb();
     const p = db.createPipeline();
     assert.ok(db.deletePipeline(p.id));
     assert.equal(db.getPipeline(p.id), undefined);
-  });
-
-  test("deleted pipeline key becomes available for a new pipeline", () => {
-    const db = makeDb();
-    const p1 = db.createPipeline();
-    db.deletePipeline(p1.id);
-    // Fill all 100 slots — should succeed since one key was freed
-    for (let i = 0; i < 100; i++) db.createPipeline();
-  });
-
-  test("createPipeline throws when all 100 keys are assigned", () => {
-    const db = makeDb();
-    for (let i = 0; i < 100; i++) db.createPipeline();
-    assert.throws(() => db.createPipeline(), /No unassigned stream keys/);
   });
 
   test("deletePipeline returns false for an unknown id (no throw, no rev bump)", () => {
@@ -235,33 +236,6 @@ describe("Pipeline CRUD", () => {
     );
   });
 
-  test("updatePipeline can reassign the stream key, and the join reflects it immediately", () => {
-    const db = makeDb();
-    const p1 = db.createPipeline();
-    const p2 = db.createPipeline();
-    const updated = must(db.updatePipeline(p1.id, p1.name, p2.streamKeyId));
-    assert.equal(updated.streamKeyId, p2.streamKeyId);
-    assert.equal(updated.streamKey, p2.streamKey);
-  });
-
-  // The UI deliberately allows this and flags it with a "duplicate stream
-  // key" warning instead of rejecting it outright (same treatment as
-  // duplicate output destination URLs) — see public/ts/features/render.ts.
-  test("updatePipeline allows reassigning to a key another pipeline already holds", () => {
-    const db = makeDb();
-    const p1 = db.createPipeline();
-    const p2 = db.createPipeline();
-    db.updatePipeline(p1.id, p1.name, p2.streamKeyId);
-    assert.equal(must(db.getPipeline(p1.id)).streamKeyId, p2.streamKeyId);
-    assert.equal(must(db.getPipeline(p2.id)).streamKeyId, p2.streamKeyId);
-  });
-
-  test("updatePipeline rejects a stream key id that does not exist (FK constraint)", () => {
-    const db = makeDb();
-    const p = db.createPipeline();
-    assert.throws(() => db.updatePipeline(p.id, p.name, 999999), /FOREIGN KEY/);
-  });
-
   test("created pipelines start with no group", () => {
     assert.equal(makeDb().createPipeline().groupId, null);
   });
@@ -270,7 +244,7 @@ describe("Pipeline CRUD", () => {
     const db = makeDb();
     const [group] = db.replacePipelineGroups([{ name: "Main" }]);
     const p = db.createPipeline();
-    db.updatePipeline(p.id, p.name, undefined, group.id);
+    db.updatePipeline(p.id, p.name, group.id);
     const updated = must(db.updatePipeline(p.id, "Renamed"));
     assert.equal(updated.groupId, group.id);
   });
@@ -279,50 +253,15 @@ describe("Pipeline CRUD", () => {
     const db = makeDb();
     const [group] = db.replacePipelineGroups([{ name: "Main" }]);
     const p = db.createPipeline();
-    db.updatePipeline(p.id, p.name, undefined, group.id);
-    const updated = must(db.updatePipeline(p.id, p.name, undefined, null));
+    db.updatePipeline(p.id, p.name, group.id);
+    const updated = must(db.updatePipeline(p.id, p.name, null));
     assert.equal(updated.groupId, null);
   });
 
   test("updatePipeline rejects a group id that does not exist (FK constraint)", () => {
     const db = makeDb();
     const p = db.createPipeline();
-    assert.throws(
-      () => db.updatePipeline(p.id, p.name, undefined, 999999),
-      /FOREIGN KEY/,
-    );
-  });
-});
-
-describe("regenerateStreamKeys", () => {
-  test("replaces every key value but keeps slot count and ordering", () => {
-    const db = makeDb();
-    const before = db.listStreamKeys();
-    const after = db.regenerateStreamKeys();
-    assert.equal(after.length, 100);
-    for (let i = 0; i < 100; i++) {
-      assert.equal(after[i].slot, before[i].slot);
-      assert.equal(after[i].id, before[i].id);
-      assert.notEqual(after[i].key, before[i].key);
-      assert.match(after[i].key, /^key\d{2,}_[a-f0-9]{32}$/);
-    }
-  });
-
-  test("bumps the config revision", () => {
-    const db = makeDb();
-    const rev = db.getConfigRev();
-    db.regenerateStreamKeys();
-    assert.ok(db.getConfigRev() > rev);
-  });
-
-  test("an assigned pipeline sees its new key via the join, keeping the same streamKeyId", () => {
-    const db = makeDb();
-    const p = db.createPipeline();
-    const oldKey = p.streamKey;
-    db.regenerateStreamKeys();
-    const got = must(db.getPipeline(p.id));
-    assert.equal(got.streamKeyId, p.streamKeyId);
-    assert.notEqual(got.streamKey, oldKey);
+    assert.throws(() => db.updatePipeline(p.id, p.name, 999999), /FOREIGN KEY/);
   });
 });
 
@@ -1084,7 +1023,7 @@ describe("Pipeline groups", () => {
     const db = makeDb();
     const [group] = db.replacePipelineGroups([{ name: "Main" }]);
     const p = db.createPipeline();
-    db.updatePipeline(p.id, p.name, undefined, group.id);
+    db.updatePipeline(p.id, p.name, group.id);
     assert.equal(must(db.getPipeline(p.id)).groupId, group.id);
 
     db.replacePipelineGroups([]);

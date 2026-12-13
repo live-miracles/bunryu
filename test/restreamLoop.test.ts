@@ -141,13 +141,6 @@ describe("restream loop checker", () => {
     assert.equal(await check(a.id, ownUrl("nobody_reads_this")), null);
   });
 
-  test("a pipeline that shares the key still loops into itself", async () => {
-    const { db, a, b, check } = setup();
-    db.updatePipeline(b.id, "B", a.streamKeyId);
-    assert.match(text(await check(a.id, ownUrl(a.streamKey))), /own input/);
-    assert.match(text(await check(b.id, ownUrl(a.streamKey))), /own input/);
-  });
-
   test("A to B and B to A is a loop, found from either side", async () => {
     const { db, a, b, check } = setup();
     db.createOutput({
@@ -197,18 +190,6 @@ describe("restream loop checker", () => {
     assert.equal(await check(a.id, ownUrl(b.streamKey)), null);
   });
 
-  test("a pipeline that shares a key is followed through that key", async () => {
-    const { db, a, b, c, check } = setup();
-    // C reads B's key; C's output goes back to A.
-    db.updatePipeline(c.id, "C", b.streamKeyId);
-    db.createOutput({
-      pipelineId: c.id,
-      name: "C to A",
-      url: ownUrl(a.streamKey),
-    });
-    assert.match(text(await check(a.id, ownUrl(b.streamKey))), /restream loop/);
-  });
-
   test("the output being edited does not count against itself", async () => {
     const { db, a, b, check } = setup();
     const o = db.createOutput({
@@ -223,33 +204,6 @@ describe("restream loop checker", () => {
     });
     assert.equal(
       await check(a.id, ownUrl(b.streamKey), { skipOutputId: o.id }),
-      null,
-    );
-  });
-
-  test("a pipeline with a new key is checked against that key", async () => {
-    const { db, a, b, check } = setup();
-    db.createOutput({
-      pipelineId: a.id,
-      name: "A to B",
-      url: ownUrl(b.streamKey),
-    });
-    const spare = db
-      .listStreamKeys()
-      .find((k) => k.id !== a.streamKeyId && k.id !== b.streamKeyId);
-    assert.ok(spare);
-    db.createOutput({
-      pipelineId: b.id,
-      name: "B to spare",
-      url: ownUrl(spare.key),
-    });
-    // A moves onto the key B publishes into: A to B to A.
-    assert.match(
-      text(await check(a.id, ownUrl(b.streamKey), { streamKey: spare.key })),
-      /restream loop/,
-    );
-    assert.equal(
-      await check(a.id, ownUrl(b.streamKey), { streamKey: a.streamKey }),
       null,
     );
   });

@@ -62,7 +62,7 @@ async function readPassword(): Promise<string> {
 async function main(): Promise<void> {
   const password = await readPassword();
   const config = readAppConfig();
-  const db = createDb(config.databasePath, config.streamKeyCount);
+  const db = createDb(config.databasePath);
   const revoked = await setDashboardPassword(db, password);
   console.log(
     `Dashboard password set in ${config.databasePath}; ${revoked} session(s) signed out.`,

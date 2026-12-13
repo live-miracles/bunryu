@@ -122,7 +122,6 @@ function setup({
             id: 1,
             name: "Hindi",
             streamKey: "k",
-            streamKeyId: 1,
             groupId: null,
           },
         ];

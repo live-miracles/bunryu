@@ -261,7 +261,7 @@ describe("Settings API integration", () => {
       );
       const [main, backup] = first.body.groups;
       const pipeline = harness.db.createPipeline();
-      harness.db.updatePipeline(pipeline.id, pipeline.name, undefined, main.id);
+      harness.db.updatePipeline(pipeline.id, pipeline.name, main.id);
 
       const res = await harness.request(
         "POST",
@@ -470,40 +470,6 @@ describe("Settings API integration", () => {
         order: [{ id: 1.5, outs: [] }],
       });
       assert.equal(res.status, 400);
-    });
-  });
-
-  describe("POST /api/settings/regenerate-stream-keys", () => {
-    test("regenerates keys when no pipelines exist", async () => {
-      const harness = createHarness();
-      const before = harness.db.listStreamKeys();
-
-      const res = await harness.request(
-        "POST",
-        "/api/settings/regenerate-stream-keys",
-        {},
-      );
-
-      assert.equal(res.status, 200);
-      assert.equal(res.body.streamKeys.length, before.length);
-      assert.notEqual(res.body.streamKeys[0].key, before[0].key);
-    });
-
-    test("409s and leaves keys untouched when any pipeline exists", async () => {
-      const harness = createHarness();
-      const pipeline = harness.db.createPipeline();
-      const before = harness.db.listStreamKeys();
-
-      const res = await harness.request(
-        "POST",
-        "/api/settings/regenerate-stream-keys",
-        {},
-      );
-
-      assert.equal(res.status, 409);
-      assert.deepEqual(harness.db.listStreamKeys(), before);
-      // Sanity: the pipeline itself is unaffected too.
-      assert.ok(harness.db.getPipeline(pipeline.id));
     });
   });
 

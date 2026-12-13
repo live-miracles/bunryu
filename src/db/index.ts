@@ -10,16 +10,19 @@ import type {
   PipelineGroup,
   PipelineLog,
   PipelineLogEvent,
-  StreamKey,
 } from "../types.ts";
-import { DEFAULT_STREAM_KEY_COUNT, readAppConfig } from "../utils/appConfig.ts";
+import { readAppConfig } from "../utils/appConfig.ts";
 import { setupDatabaseSchema } from "./schema.ts";
 
-const PIPELINE_SELECT = `
-    SELECT p.id, p.name, p.stream_key_id, p.group_id, COALESCE(sk.key, '') as stream_key
-    FROM pipelines p
-    LEFT JOIN stream_keys sk ON sk.id = p.stream_key_id
-`;
+const PIPELINE_SELECT = "SELECT id, name, stream_key, group_id FROM pipelines";
+
+// "key07_<32 hex>": the pipeline's id, padded to two digits (more once there are 100
+// pipelines), names the pipeline in logs and in the rejected publishers list; the random
+// part is the secret. A deleted pipeline's id is reused by the next one, so it is the
+// random part that keeps an old key from working again.
+function newStreamKey(pipelineId: number): string {
+  return `key${String(pipelineId).padStart(2, "0")}_${crypto.randomBytes(16).toString("hex")}`;
+}
 
 const PIPELINE_LOG_CAP = 100;
 const LOG_RETENTION_LIMIT = 100;
@@ -153,7 +156,6 @@ function rowToPipeline(row: Record<string, unknown>): Pipeline {
     id: row.id as number,
     name: row.name as string,
     streamKey: row.stream_key as string,
-    streamKeyId: row.stream_key_id as number,
     groupId: row.group_id as number | null,
   };
 }
@@ -166,18 +168,7 @@ function rowToPipelineGroup(row: Record<string, unknown>): PipelineGroup {
   };
 }
 
-function rowToStreamKey(row: Record<string, unknown>): StreamKey {
-  return {
-    id: row.id as number,
-    slot: row.slot as number,
-    key: row.key as string,
-  };
-}
-
-export function createDb(
-  dbPath?: string,
-  streamKeyCount = DEFAULT_STREAM_KEY_COUNT,
-): Db {
+export function createDb(dbPath?: string): Db {
   const resolvedPath = dbPath ?? readAppConfig().databasePath;
   const sqlite = new BetterSqlite3(resolvedPath);
   // WAL mode not enabled: better-sqlite3 is synchronous with a single connection, so all
@@ -189,30 +180,10 @@ export function createDb(
     throw err;
   }
 
-  // Seed stream key slots 1..streamKeyCount if missing. Lowering the count later
-  // removes the unassigned keys above it; a key a pipeline still uses stays.
-  sqlite.transaction(() => {
-    sqlite
-      .prepare(
-        `DELETE FROM stream_keys WHERE slot > ?
-                 AND id NOT IN (SELECT stream_key_id FROM pipelines WHERE stream_key_id IS NOT NULL)`,
-      )
-      .run(streamKeyCount);
-    const hasSlot = sqlite.prepare("SELECT id FROM stream_keys WHERE slot = ?");
-    const insertKey = sqlite.prepare(
-      "INSERT INTO stream_keys (slot, key) VALUES (?, ?)",
-    );
-    for (let slot = 1; slot <= streamKeyCount; slot++) {
-      if (hasSlot.get(slot)) continue;
-      const key = `key${String(slot).padStart(2, "0")}_${crypto.randomBytes(16).toString("hex")}`;
-      insertKey.run(slot, key);
-    }
-  })();
-
   // Read prepared statements — load entire tables, combine in JS.
   // The dataset is small (~30 pipelines / 300+ outputs) so full-table reads
   // are cheaper and simpler than maintaining targeted per-entity queries.
-  const stmtLoadPipelines = sqlite.prepare(`${PIPELINE_SELECT} ORDER BY p.id`);
+  const stmtLoadPipelines = sqlite.prepare(`${PIPELINE_SELECT} ORDER BY id`);
   const stmtLoadOutputs = sqlite.prepare(
     "SELECT * FROM outputs ORDER BY pipeline_id, seq",
   );
@@ -222,18 +193,12 @@ export function createDb(
     "SELECT id, pipeline_id, desired_state, last_error FROM outputs ORDER BY pipeline_id, seq",
   );
   // Targeted single-row lookups for the hot retry / process-exit paths.
-  const stmtGetPipeline = sqlite.prepare(`${PIPELINE_SELECT} WHERE p.id = ?`);
+  const stmtGetPipeline = sqlite.prepare(`${PIPELINE_SELECT} WHERE id = ?`);
   const stmtGetOutput = sqlite.prepare("SELECT * FROM outputs WHERE id = ?");
   // Targeted per-pipeline lookups — avoids full-table scans in the hot restart
   // path where restartPipelineOutputs is called once per reconnecting pipeline.
   const stmtGetOutputsByPipeline = sqlite.prepare(
     "SELECT * FROM outputs WHERE pipeline_id = ? ORDER BY seq",
-  );
-  const stmtListStreamKeys = sqlite.prepare(
-    "SELECT id, slot, key FROM stream_keys WHERE slot IS NOT NULL ORDER BY slot",
-  );
-  const stmtListStreamKeySlots = sqlite.prepare(
-    "SELECT id, slot FROM stream_keys WHERE slot IS NOT NULL ORDER BY slot",
   );
   const stmtListPipelineGroups = sqlite.prepare(
     "SELECT id, name, position FROM pipeline_groups ORDER BY position",
@@ -246,9 +211,6 @@ export function createDb(
   );
 
   // Write prepared statements
-  const stmtUpdateStreamKey = sqlite.prepare(
-    "UPDATE stream_keys SET key = ? WHERE id = ?",
-  );
   const stmtInsertPipelineGroup = sqlite.prepare(
     "INSERT INTO pipeline_groups (name, position) VALUES (?, ?)",
   );
@@ -377,7 +339,7 @@ export function createDb(
   function nextPipelineId(): number {
     // Deliberately fills gaps: if existing IDs are [1, 2, 4, 5] the next
     // pipeline gets id=3, not 6. Pipelines are deleted and recreated often
-    // enough that leaving permanent holes would exhaust readable slot names.
+    // enough that leaving permanent holes would leave ids (and key prefixes) ever higher.
     const existing = loadAllPipelines();
     let id = 1;
     while (existing.some((p) => p.id === id)) id++;
@@ -494,53 +456,17 @@ export function createDb(
       );
     },
 
-    listStreamKeys(): StreamKey[] {
-      return (stmtListStreamKeys.all() as Record<string, unknown>[]).map(
-        rowToStreamKey,
-      );
-    },
-
-    regenerateStreamKeys(): StreamKey[] {
-      const rows = stmtListStreamKeySlots.all() as {
-        id: number;
-        slot: number;
-      }[];
-      sqlite.transaction(() => {
-        for (const row of rows) {
-          const newKey = `key${String(row.slot).padStart(2, "0")}_${crypto.randomBytes(16).toString("hex")}`;
-          stmtUpdateStreamKey.run(newKey, row.id);
-        }
-      })();
-      bumpConfigRev();
-      return (stmtListStreamKeys.all() as Record<string, unknown>[]).map(
-        rowToStreamKey,
-      );
-    },
-
     createPipeline(opts: CreatePipelineOptions = {}): Pipeline {
       const id = nextPipelineId();
       const name = opts.name ?? defaultPipelineName(id);
       if (opts.name !== undefined && pipelineNameTaken(name)) {
         throw new Error(`A pipeline named "${name}" already exists`);
       }
-      let streamKeyId = opts.streamKeyId;
-      if (streamKeyId === undefined) {
-        const keyRow = sqlite
-          .prepare(
-            `SELECT sk.id FROM stream_keys sk
-                         WHERE sk.slot IS NOT NULL AND sk.slot <= ?
-                         AND sk.id NOT IN (SELECT stream_key_id FROM pipelines WHERE stream_key_id IS NOT NULL)
-                         ORDER BY sk.slot LIMIT 1`,
-          )
-          .get(streamKeyCount) as { id: number } | undefined;
-        if (!keyRow) throw new Error("No unassigned stream keys available");
-        streamKeyId = keyRow.id;
-      }
       sqlite
         .prepare(
-          "INSERT INTO pipelines (id, name, stream_key_id, group_id) VALUES (?, ?, ?, ?)",
+          "INSERT INTO pipelines (id, name, stream_key, group_id) VALUES (?, ?, ?, ?)",
         )
-        .run(id, name, streamKeyId, opts.groupId ?? null);
+        .run(id, name, newStreamKey(id), opts.groupId ?? null);
       bumpConfigRev();
       return rowToPipeline(stmtGetPipeline.get(id) as Record<string, unknown>);
     },
@@ -563,11 +489,10 @@ export function createDb(
     updatePipeline(
       id: number,
       name: string,
-      streamKeyId?: number,
       groupId?: number | null,
     ): Pipeline | null {
       // A pipeline that already has this exact name (one saved before names were unique)
-      // can be saved again, so a key or group change is not blocked by it.
+      // can be saved again, so a group change is not blocked by it.
       const current = stmtGetPipeline.get(id) as
         | Record<string, unknown>
         | undefined;
@@ -576,10 +501,6 @@ export function createDb(
       }
       const columns = ["name = ?"];
       const values: (string | number | null)[] = [name];
-      if (streamKeyId !== undefined) {
-        columns.push("stream_key_id = ?");
-        values.push(streamKeyId);
-      }
       if (groupId !== undefined) {
         columns.push("group_id = ?");
         values.push(groupId);
@@ -593,6 +514,15 @@ export function createDb(
         | Record<string, unknown>
         | undefined;
       return row ? rowToPipeline(row) : null;
+    },
+
+    regeneratePipelineKey(id: number): Pipeline | null {
+      const result = sqlite
+        .prepare("UPDATE pipelines SET stream_key = ? WHERE id = ?")
+        .run(newStreamKey(id), id);
+      if (result.changes === 0) return null;
+      bumpConfigRev();
+      return rowToPipeline(stmtGetPipeline.get(id) as Record<string, unknown>);
     },
 
     deletePipeline(id: number): boolean {

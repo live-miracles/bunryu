@@ -17,9 +17,9 @@ function clockedStore() {
 describe("rejected publishes store", () => {
   test("keeps one entry per key label and counts attempts", () => {
     const { store, advance } = clockedStore();
-    store.record("key01_a", "unassigned", "srt", "127.0.0.1");
+    store.record("key01_a", "unknown", "srt", "127.0.0.1");
     advance(1000);
-    store.record("key01_a", "unassigned", "srt", "127.0.0.1");
+    store.record("key01_a", "unknown", "srt", "127.0.0.1");
     store.record("key02_b", "unknown", "rtmp", "203.0.113.1");
 
     const list = store.list();
@@ -27,15 +27,15 @@ describe("rejected publishes store", () => {
     const k1 = list.find((e) => e.label === "key01");
     assert.ok(k1);
     assert.equal(k1.attempts, 2);
-    assert.equal(k1.reason, "unassigned");
+    assert.equal(k1.reason, "unknown");
     assert.equal(list.find((e) => e.label === "key02")?.reason, "unknown");
   });
 
   test("lists the most recent attempt first with its age", () => {
     const { store, advance } = clockedStore();
-    store.record("key01_a", "unassigned", "rtmp", null);
+    store.record("key01_a", "unknown", "rtmp", null);
     advance(5000);
-    store.record("key02_b", "unassigned", "rtmp", null);
+    store.record("key02_b", "unknown", "rtmp", null);
     advance(2000);
 
     const list = store.list();
@@ -50,29 +50,29 @@ describe("rejected publishes store", () => {
 
   test("drops entries that have not retried within the retention window", () => {
     const { store, advance } = clockedStore();
-    store.record("key01_a", "unassigned", "rtmp", null);
+    store.record("key01_a", "unknown", "rtmp", null);
     advance(5 * 60_000 + 1);
     assert.deepEqual(store.list(), []);
   });
 
   test("throttles repeated log lines per label and reports the suppressed count", () => {
     const { store, advance } = clockedStore();
-    const first = store.record("key01_a", "unassigned", "srt", null);
+    const first = store.record("key01_a", "unknown", "srt", null);
     assert.equal(first.shouldLog, true);
     for (let i = 0; i < 5; i++) {
       advance(1000);
       assert.equal(
-        store.record("key01_a", "unassigned", "srt", null).shouldLog,
+        store.record("key01_a", "unknown", "srt", null).shouldLog,
         false,
       );
     }
     // A different key still logs immediately.
     assert.equal(
-      store.record("key02_a", "unassigned", "srt", null).shouldLog,
+      store.record("key02_a", "unknown", "srt", null).shouldLog,
       true,
     );
     advance(60_000);
-    const again = store.record("key01_a", "unassigned", "srt", null);
+    const again = store.record("key01_a", "unknown", "srt", null);
     assert.equal(again.shouldLog, true);
     assert.equal(again.suppressed, 5);
   });
@@ -124,9 +124,22 @@ describe("rejected publishes store", () => {
     assert.equal(entry.streams, 1);
   });
 
+  test("a label with three or more digits (pipeline 100 and up) is tracked by its own label", () => {
+    const { store } = clockedStore();
+    store.record("key100_a", "unknown", "rtmp", null);
+    store.record("key07_a", "unknown", "rtmp", null);
+    assert.deepEqual(
+      store
+        .list()
+        .map((e) => e.label)
+        .sort(),
+      ["key07", "key100"],
+    );
+  });
+
   test("a key label always counts as one stream", () => {
     const { store } = clockedStore();
-    store.record("key01_a", "unassigned", "srt", null);
+    store.record("key01_a", "unknown", "srt", null);
     store.record("key01_b", "unknown", "srt", null);
     const [entry] = store.list();
     assert.equal(entry.streams, 1);
@@ -135,7 +148,7 @@ describe("rejected publishes store", () => {
 
   test("keeps play and publish rejections of the same key as separate entries", () => {
     const { store } = clockedStore();
-    store.record("key01_a", "unassigned", "srt", null);
+    store.record("key01_a", "unknown", "srt", null);
     const play = store.record(
       "key01_a",
       "assigned",
@@ -147,7 +160,7 @@ describe("rejected publishes store", () => {
 
     const list = store.list();
     assert.equal(list.length, 2);
-    assert.equal(list.find((e) => e.kind === "publish")?.reason, "unassigned");
+    assert.equal(list.find((e) => e.kind === "publish")?.reason, "unknown");
     const playEntry = list.find((e) => e.kind === "play");
     assert.ok(playEntry);
     assert.equal(playEntry.reason, "assigned");

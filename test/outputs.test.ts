@@ -128,9 +128,7 @@ function makeDb() {
       throw new Error("outputs must not write to the pipeline log");
     },
     getPipeline(id: number) {
-      return id === 1
-        ? { id: 1, name: "Live", streamKey: "stream-key", streamKeyId: 1 }
-        : null;
+      return id === 1 ? { id: 1, name: "Live", streamKey: "stream-key" } : null;
     },
     getOutput(id: string) {
       return id === output.id ? output : null;
@@ -2530,7 +2528,7 @@ describe("restartPipelineOutputs", () => {
       lastErrorKind: null as string | null | undefined,
       getPipeline(id: number) {
         return id === 1
-          ? { id: 1, name: "Live", streamKey: "stream-key", streamKeyId: 1 }
+          ? { id: 1, name: "Live", streamKey: "stream-key" }
           : null;
       },
       getOutput(id: string) {
@@ -3315,9 +3313,7 @@ describe("shared renditions", async () => {
         throw new Error("outputs must not write to the pipeline log");
       },
       getPipeline: (id: number) =>
-        id === 1
-          ? { id: 1, name: "Live", streamKey: "stream-key", streamKeyId: 1 }
-          : null,
+        id === 1 ? { id: 1, name: "Live", streamKey: "stream-key" } : null,
       getOutput: (id: string) => outputs.get(id) ?? null,
       listOutputsForPipeline: () => [...outputs.values()],
       setOutputLastError(id: string, message: string, kind?: string | null) {

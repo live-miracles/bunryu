@@ -426,16 +426,13 @@ describe("Outputs API integration", () => {
       assert.equal(storedOutput(harness.db, o.id).url, own(p.streamKey));
     });
 
-    test("saves a loop through another pipeline, and a pipeline sharing the key", async () => {
+    test("saves a loop through another pipeline", async () => {
       const harness = createHarness();
       const a = harness.db.createPipeline();
       const b = harness.db.createPipeline();
-      const c = harness.db.createPipeline();
-      harness.db.updatePipeline(c.id, "C", a.streamKeyId);
       const links: [Pipeline, string][] = [
         [a, own(b.streamKey)],
         [b, own(a.streamKey)],
-        [c, own(a.streamKey)],
       ];
       for (const [pipeline, url] of links) {
         const res = await harness.request(

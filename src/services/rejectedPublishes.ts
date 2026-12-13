@@ -1,9 +1,9 @@
 // Remembers recent publish attempts that on_publish rejected because the stream
-// name is not a key assigned to a pipeline, and play attempts that on_play
+// name is not a pipeline's key, and play attempts that on_play
 // rejected from outside (an SRT stream id without "m=publish" is a play request
 // to SRS, so an encoder with a typo'd id lands there), so the dashboard can show
 // them. An
-// encoder on an unassigned key looks healthy on its side (SRT through
+// encoder on a key that is no longer a pipeline's (regenerated or deleted) looks healthy on its side (SRT through
 // Goryu even connects and streams at full bitrate until SRS refuses the
 // downstream publish), and without this the only trace is a journal line.
 //
@@ -18,14 +18,10 @@
 import { createHash } from "node:crypto";
 import { createLogThrottle } from "../utils/logThrottle.ts";
 
-export type RejectedPublishReason =
-  | "assigned"
-  | "unassigned"
-  | "unknown"
-  | "unrecognized";
-// What the stream name matched: a key some pipeline uses, a valid key no
-// pipeline uses, or no key at all (only meaningful for key-shaped names).
-export type KeyState = "assigned" | "unassigned" | "unknown";
+export type RejectedPublishReason = "assigned" | "unknown" | "unrecognized";
+// What the stream name matched: a key some pipeline uses, or no key at all (only
+// meaningful for key-shaped names).
+export type KeyState = "assigned" | "unknown";
 export type RejectedKind = "publish" | "play";
 
 export interface RejectedPublish {
@@ -36,9 +32,8 @@ export interface RejectedPublish {
   // play request (a viewer, or an encoder whose SRT stream id lacks m=publish).
   kind: RejectedKind;
   // 'assigned': the key belongs to a pipeline (only seen for plays).
-  // 'unassigned': the full key is a valid stream key that no pipeline uses.
-  // 'unknown': right label but the secret does not match any key (stale key
-  // after a regenerate, or a typo). 'unrecognized': not shaped like a key.
+  // 'unknown': right label but the secret does not match any key (a stale key
+  // after a regenerate or a delete, or a typo). 'unrecognized': not shaped like a key.
   reason: RejectedPublishReason;
   protocol: "rtmp" | "srt";
   ip: string | null;
@@ -58,7 +53,8 @@ export interface RecordResult {
   suppressed: number;
 }
 
-const KEY_LABEL_RE = /^(key\d{1,3})_/;
+// The digits are the pipeline id (two or more); bounded so a hostile name cannot make a long label.
+const KEY_LABEL_RE = /^(key\d{1,6})_/;
 const OTHER_BUCKET = "";
 const OTHER_LABEL = "";
 // A stuck encoder (or the relay retrying a refused SRT publish every second)
@@ -68,7 +64,7 @@ const RETENTION_MS = 5 * 60_000;
 // A refused publisher can retry every 10-40ms; walking every entry on each call
 // would be wasted work, and retention is minutes, so prune at most once a second.
 const PRUNE_INTERVAL_MS = 1000;
-// A deployment has 100 key slots by default; this only guards against malformed labels.
+// One label per pipeline plus the stale ones; this only guards against malformed labels.
 const MAX_ENTRIES = 200;
 // Distinct names tracked per aggregate entry; beyond this the count is "N+".
 const MAX_DISTINCT_NAMES = 100;

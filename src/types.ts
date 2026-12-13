@@ -1,20 +1,12 @@
-export interface StreamKey {
-  id: number;
-  slot: number;
-  key: string;
-}
-
 export interface Pipeline {
   id: number;
   name: string;
   streamKey: string;
-  streamKeyId: number;
   groupId: number | null;
 }
 
 export interface CreatePipelineOptions {
   name?: string;
-  streamKeyId?: number;
   groupId?: number | null;
 }
 
@@ -104,9 +96,6 @@ export interface Db {
   getSetting(key: string): string | null;
   setSetting(key: string, value: string): void;
 
-  listStreamKeys(): StreamKey[];
-  regenerateStreamKeys(): StreamKey[];
-
   listPipelineGroups(): PipelineGroup[];
   // Whole-collection replace, keyed by id (not by array position) so a
   // group that survives the save keeps the same id — pipelines reference
@@ -117,9 +106,8 @@ export interface Db {
     groups: { id?: number; name: string }[],
   ): PipelineGroup[];
 
-  // With no options: the next free key and the name "Pipeline <id>". `streamKeyId` may be a
-  // key another pipeline already has (a shared key is allowed, the dashboard warns about it).
-  // Throws when the name is taken or, with no `streamKeyId`, every key is assigned.
+  // With no options: the name "Pipeline <id>". The pipeline always gets a new stream key of
+  // its own. Throws when the name is taken.
   createPipeline(opts?: CreatePipelineOptions): Pipeline;
   // Pipeline names are unique, ignoring case; `exceptId` is a pipeline being renamed.
   isPipelineNameTaken(name: string, exceptId?: number): boolean;
@@ -130,9 +118,11 @@ export interface Db {
   updatePipeline(
     id: number,
     name: string,
-    streamKeyId?: number,
     groupId?: number | null,
   ): Pipeline | null;
+  // Replaces the random part of the pipeline's stream key, keeping its "keyNN_" prefix; null
+  // when there is no such pipeline.
+  regeneratePipelineKey(id: number): Pipeline | null;
   deletePipeline(id: number): boolean;
 
   createOutput(params: {

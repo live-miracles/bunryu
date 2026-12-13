@@ -184,17 +184,6 @@ export function registerSettingsApi(
     return res.json({ groups: saved });
   });
 
-  app.post("/api/settings/regenerate-stream-keys", (req, res) => {
-    const pipelines = db.listPipelines();
-    if (pipelines.length > 0) {
-      return res
-        .status(409)
-        .json({ error: "Cannot regenerate stream keys while pipelines exist" });
-    }
-    const streamKeys = db.regenerateStreamKeys();
-    return res.json({ streamKeys });
-  });
-
   // Rewrites the passphrase in srs.conf and goryu.json only: SRS and Goryu read
   // them at startup, so the new value is enforced after both restart (a reboot or
   // container restart), and the app keeps showing the value they run with until

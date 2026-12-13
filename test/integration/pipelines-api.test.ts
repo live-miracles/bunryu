@@ -6,6 +6,7 @@ import { createDb } from "../../src/db/index.ts";
 import type { OutputService } from "../../src/services/outputs.ts";
 import type { PreviewService } from "../../src/services/preview.ts";
 import type { SrtRelayService } from "../../src/services/srtRelay.ts";
+import type { DiagnosticsLogger } from "../../src/utils/diagnostics.ts";
 import { dispatch } from "../helpers/http.ts";
 
 function makeFakePreviewService() {
@@ -51,6 +52,13 @@ function createHarness() {
   const previewService = makeFakePreviewService();
   const outputService = makeFakeOutputService();
   const srtRelayService = makeFakeSrtRelayService();
+  // The "app/stream" names the routes asked to disconnect, and the diagnostics events.
+  const kicks: string[] = [];
+  const events: { event: string; fields?: Record<string, unknown> }[] = [];
+  const diagnostics: DiagnosticsLogger = {
+    event: (event, fields) => events.push({ event, fields }),
+    close: async () => {},
+  };
   // The fakes implement only the methods the pipeline routes call.
   registerPipelineApi(
     app,
@@ -58,9 +66,13 @@ function createHarness() {
     outputService as unknown as OutputService,
     previewService as unknown as PreviewService,
     srtRelayService as unknown as SrtRelayService,
+    (hookApp, stream) => kicks.push(`${hookApp}/${stream}`),
+    diagnostics,
   );
   return {
     db,
+    kicks,
+    events,
     previewService,
     outputService,
     srtRelayService,
@@ -79,15 +91,13 @@ describe("Pipelines API integration", () => {
       assert.ok(res.body.streamKey.startsWith("key"));
     });
 
-    test("409s with the reason when every stream key is already assigned", async () => {
+    test("every pipeline created gets a different key of its own, named for its id", async () => {
       const harness = createHarness();
-      for (const _key of harness.db.listStreamKeys())
-        harness.db.createPipeline();
-
-      const res = await harness.request("POST", "/api/pipelines");
-
-      assert.equal(res.status, 409);
-      assert.equal(res.body.error, "No unassigned stream keys available");
+      const first = await harness.request("POST", "/api/pipelines");
+      const second = await harness.request("POST", "/api/pipelines");
+      assert.match(first.body.streamKey, /^key01_[a-f0-9]{32}$/);
+      assert.match(second.body.streamKey, /^key02_[a-f0-9]{32}$/);
+      assert.equal("streamKeyId" in first.body, false);
     });
   });
 
@@ -104,19 +114,6 @@ describe("Pipelines API integration", () => {
       assert.equal(res.body.groupId, group.id);
     });
 
-    test("can share the key of another pipeline when every key is assigned", async () => {
-      const harness = createHarness();
-      const keys = harness.db.listStreamKeys();
-      for (const _key of keys) harness.db.createPipeline();
-      const last = keys[keys.length - 1];
-      const res = await harness.request("POST", "/api/pipelines", {
-        name: "Extra",
-        streamKeyId: last.id,
-      });
-      assert.equal(res.status, 201);
-      assert.equal(res.body.streamKeyId, last.id);
-    });
-
     test("409s for a name another pipeline has, in any case", async () => {
       const harness = createHarness();
       harness.db.createPipeline({ name: "Main Stage" });
@@ -128,14 +125,9 @@ describe("Pipelines API integration", () => {
       assert.equal(harness.db.listPipelines().length, 1);
     });
 
-    test("400s for a bad name, key or group, creating nothing", async () => {
+    test("400s for a bad name or group, creating nothing", async () => {
       const harness = createHarness();
-      for (const body of [
-        { name: "   " },
-        { name: 5 },
-        { streamKeyId: 99999 },
-        { groupId: 99999 },
-      ]) {
+      for (const body of [{ name: "   " }, { name: 5 }, { groupId: 99999 }]) {
         const res = await harness.request("POST", "/api/pipelines", body);
         assert.equal(res.status, 400, JSON.stringify(body));
       }
@@ -235,210 +227,7 @@ describe("Pipelines API integration", () => {
       assert.equal(harness.db.getPipeline(p.id)?.name, p.name);
     });
 
-    test("keeps the name when saved again with a key change", async () => {
-      const harness = createHarness();
-      const p1 = harness.db.createPipeline({ name: "A" });
-      const p2 = harness.db.createPipeline({ name: "B" });
-      const res = await harness.request("POST", `/api/pipelines/${p1.id}`, {
-        name: "A",
-        streamKeyId: p2.streamKeyId,
-      });
-      assert.equal(res.status, 200);
-    });
-
-    test("renames without touching the stream key when streamKeyId is omitted", async () => {
-      const harness = createHarness();
-      const p = harness.db.createPipeline();
-      const res = await harness.request("POST", `/api/pipelines/${p.id}`, {
-        name: "New",
-      });
-      assert.equal(res.status, 200);
-      assert.equal(res.body.name, "New");
-      assert.equal(res.body.streamKeyId, p.streamKeyId);
-      assert.deepEqual(harness.previewService.stopped, []);
-    });
-
-    test("reassigns the stream key when none of its outputs are active, and stops the preview", async () => {
-      const harness = createHarness();
-      const p1 = harness.db.createPipeline();
-      const p2 = harness.db.createPipeline();
-
-      const res = await harness.request("POST", `/api/pipelines/${p1.id}`, {
-        name: p1.name,
-        streamKeyId: p2.streamKeyId,
-      });
-
-      assert.equal(res.status, 200);
-      assert.equal(res.body.streamKeyId, p2.streamKeyId);
-      assert.deepEqual(harness.previewService.stopped, [p1.id]);
-    });
-
-    test("refuses a stream key that would make an output loop back into its pipeline", async () => {
-      const harness = createHarness();
-      const a = harness.db.createPipeline();
-      const b = harness.db.createPipeline();
-      const spare = harness.db
-        .listStreamKeys()
-        .find((k) => k.id !== a.streamKeyId && k.id !== b.streamKeyId);
-      assert.ok(spare);
-      // A feeds B, and B feeds the spare key. Putting A on the spare key closes the circle.
-      harness.db.createOutput({
-        pipelineId: a.id,
-        name: "A to B",
-        url: `rtmp://127.0.0.1:21935/live/${b.streamKey}`,
-      });
-      harness.db.createOutput({
-        pipelineId: b.id,
-        name: "B to spare",
-        url: `rtmp://127.0.0.1:21935/live/${spare.key}`,
-      });
-      const res = await harness.request("POST", `/api/pipelines/${a.id}`, {
-        name: a.name,
-        streamKeyId: spare.id,
-      });
-      assert.equal(res.status, 409);
-      assert.match(res.body.error, /restream loop/);
-      assert.equal(harness.db.getPipeline(a.id)?.streamKeyId, a.streamKeyId);
-      assert.equal(harness.previewService.stopped.length, 0);
-    });
-
-    test("rejects a streamKeyId that is not an existing key, before stopping anything", async () => {
-      const harness = createHarness();
-      const p = harness.db.createPipeline();
-      for (const streamKeyId of [null, "abc", 1.5, 99999]) {
-        const res = await harness.request("POST", `/api/pipelines/${p.id}`, {
-          name: p.name,
-          streamKeyId,
-        });
-        assert.equal(res.status, 400, String(streamKeyId));
-        assert.equal(res.body.error, "invalid streamKeyId");
-      }
-      assert.equal(harness.db.getPipeline(p.id)?.streamKeyId, p.streamKeyId);
-      assert.deepEqual(harness.previewService.stopped, []);
-    });
-
-    test("409s a stream key change while any output is running, and does not touch the preview or db", async () => {
-      const harness = createHarness();
-      const p1 = harness.db.createPipeline();
-      const p2 = harness.db.createPipeline();
-      const o = harness.db.createOutput({
-        pipelineId: p1.id,
-        name: "X",
-        url: "rtmp://x",
-      });
-      harness.db.setOutputDesiredState(o.id, "running");
-
-      const res = await harness.request("POST", `/api/pipelines/${p1.id}`, {
-        name: p1.name,
-        streamKeyId: p2.streamKeyId,
-      });
-
-      assert.equal(res.status, 409);
-      assert.equal(harness.db.getPipeline(p1.id)?.streamKeyId, p1.streamKeyId);
-      assert.deepEqual(harness.previewService.stopped, []);
-    });
-
-    test("a shared encode not yet stopped refuses a key change with its own reason, and the change goes through once it is", async () => {
-      const harness = createHarness();
-      const p1 = harness.db.createPipeline();
-      const p2 = harness.db.createPipeline();
-      harness.db.createOutput({
-        pipelineId: p1.id,
-        name: "U",
-        url: "rtmp://u",
-      });
-      const r = harness.db.createOutput({
-        pipelineId: p1.id,
-        name: "Shared encode 720p · track 0",
-        url: "rtmp://127.0.0.1:21935/internal/r1_720p_a0",
-        videoEncoding: "720p",
-        audioEncoding: "0",
-      });
-      harness.db.setOutputDesiredState(r.id, "running");
-      const change = () =>
-        harness.request("POST", `/api/pipelines/${p1.id}`, {
-          name: p1.name,
-          streamKeyId: p2.streamKeyId,
-        });
-
-      const refused = await change();
-      assert.equal(refused.status, 409);
-      assert.match(refused.body.error, /shared encode is still stopping/);
-      assert.equal(harness.db.getOutput(r.id)?.desiredState, "running");
-      assert.deepEqual(harness.previewService.stopped, []);
-
-      // The reconciler idle-stops it; its FFmpeg exits a moment later.
-      harness.db.setOutputDesiredState(r.id, "stopped");
-      harness.outputService.stillRunning.add(r.id);
-      assert.equal((await change()).status, 409);
-      harness.outputService.stillRunning.delete(r.id);
-
-      const res = await change();
-      assert.equal(res.status, 200);
-      assert.equal(res.body.streamKeyId, p2.streamKeyId);
-      assert.deepEqual(harness.previewService.stopped, [p1.id]);
-    });
-
-    test("an output the operator stopped blocks a key change until its process has exited", async () => {
-      const harness = createHarness();
-      const p1 = harness.db.createPipeline();
-      const p2 = harness.db.createPipeline();
-      const o = harness.db.createOutput({
-        pipelineId: p1.id,
-        name: "U",
-        url: "rtmp://u",
-      });
-      harness.outputService.stillRunning.add(o.id);
-      const change = () =>
-        harness.request("POST", `/api/pipelines/${p1.id}`, {
-          name: p1.name,
-          streamKeyId: p2.streamKeyId,
-        });
-
-      const refused = await change();
-      assert.equal(refused.status, 409);
-      assert.equal(
-        refused.body.error,
-        "Stop all outputs before changing the stream key",
-      );
-
-      harness.outputService.stillRunning.delete(o.id);
-      assert.equal((await change()).status, 200);
-    });
-
-    test("a rendition-only change of key still refuses while a user output runs, touching no encode", async () => {
-      const harness = createHarness();
-      const p1 = harness.db.createPipeline();
-      const p2 = harness.db.createPipeline();
-      const user = harness.db.createOutput({
-        pipelineId: p1.id,
-        name: "U",
-        url: "rtmp://u",
-      });
-      harness.db.setOutputDesiredState(user.id, "running");
-      const r = harness.db.createOutput({
-        pipelineId: p1.id,
-        name: "Shared encode 720p · track 0",
-        url: "rtmp://127.0.0.1:21935/internal/r1_720p_a0",
-        videoEncoding: "720p",
-        audioEncoding: "0",
-      });
-      harness.db.setOutputDesiredState(r.id, "running");
-
-      const res = await harness.request("POST", `/api/pipelines/${p1.id}`, {
-        name: p1.name,
-        streamKeyId: p2.streamKeyId,
-      });
-
-      assert.equal(res.status, 409);
-      assert.equal(
-        res.body.error,
-        "Stop all outputs before changing the stream key",
-      );
-      assert.equal(harness.db.getOutput(r.id)?.desiredState, "running");
-    });
-
-    test("renaming with an unchanged streamKeyId succeeds even with a running output", async () => {
+    test("renaming leaves the stream key and the preview alone, even with a running output", async () => {
       const harness = createHarness();
       const p = harness.db.createPipeline();
       const o = harness.db.createOutput({
@@ -449,21 +238,32 @@ describe("Pipelines API integration", () => {
       harness.db.setOutputDesiredState(o.id, "running");
 
       const res = await harness.request("POST", `/api/pipelines/${p.id}`, {
-        name: "Renamed",
-        streamKeyId: p.streamKeyId,
+        name: "New",
       });
 
       assert.equal(res.status, 200);
-      assert.equal(res.body.name, "Renamed");
-      // Key didn't actually change, so the active-output guard never applies.
+      assert.equal(res.body.name, "New");
+      assert.equal(res.body.streamKey, p.streamKey);
       assert.deepEqual(harness.previewService.stopped, []);
+      assert.deepEqual(harness.kicks, []);
+    });
+
+    test("ignores a streamKey in the body: a key is changed only by regenerating it", async () => {
+      const harness = createHarness();
+      const p = harness.db.createPipeline();
+      const res = await harness.request("POST", `/api/pipelines/${p.id}`, {
+        name: p.name,
+        streamKey: "key01_chosen",
+      });
+      assert.equal(res.status, 200);
+      assert.equal(harness.db.getPipeline(p.id)?.streamKey, p.streamKey);
     });
 
     test("leaves the group untouched when groupId is omitted", async () => {
       const harness = createHarness();
       const [group] = harness.db.replacePipelineGroups([{ name: "Main" }]);
       const p = harness.db.createPipeline();
-      harness.db.updatePipeline(p.id, p.name, undefined, group.id);
+      harness.db.updatePipeline(p.id, p.name, group.id);
 
       const res = await harness.request("POST", `/api/pipelines/${p.id}`, {
         name: "New",
@@ -491,7 +291,7 @@ describe("Pipelines API integration", () => {
       const harness = createHarness();
       const [group] = harness.db.replacePipelineGroups([{ name: "Main" }]);
       const p = harness.db.createPipeline();
-      harness.db.updatePipeline(p.id, p.name, undefined, group.id);
+      harness.db.updatePipeline(p.id, p.name, group.id);
 
       const res = await harness.request("POST", `/api/pipelines/${p.id}`, {
         name: p.name,
@@ -514,21 +314,116 @@ describe("Pipelines API integration", () => {
       assert.equal(res.status, 400);
       assert.equal(harness.db.getPipeline(p.id)?.groupId, null);
     });
+  });
 
-    test("a bad groupId stops no preview and changes nothing when the key changes too", async () => {
+  describe("POST /api/pipelines/:id/regenerate-key", () => {
+    const regenerate = (
+      harness: ReturnType<typeof createHarness>,
+      id: number | string,
+    ) => harness.request("POST", `/api/pipelines/${id}/regenerate-key`);
+
+    test("400s for a non-numeric id and 404s for an unknown pipeline", async () => {
       const harness = createHarness();
-      const p1 = harness.db.createPipeline();
-      const p2 = harness.db.createPipeline();
+      assert.equal((await regenerate(harness, "abc")).status, 400);
+      assert.equal((await regenerate(harness, 9999)).status, 404);
+      assert.deepEqual(harness.kicks, []);
+    });
 
-      const res = await harness.request("POST", `/api/pipelines/${p1.id}`, {
-        name: p1.name,
-        streamKeyId: p2.streamKeyId,
-        groupId: 999999,
+    test("replaces the random part of the key, keeping its prefix and every other pipeline's key", async () => {
+      const harness = createHarness();
+      const a = harness.db.createPipeline();
+      const b = harness.db.createPipeline();
+
+      const res = await regenerate(harness, b.id);
+
+      assert.equal(res.status, 200);
+      assert.match(res.body.streamKey, /^key02_[a-f0-9]{32}$/);
+      assert.notEqual(res.body.streamKey, b.streamKey);
+      assert.equal(harness.db.getPipeline(b.id)?.streamKey, res.body.streamKey);
+      assert.equal(harness.db.getPipeline(a.id)?.streamKey, a.streamKey);
+      assert.deepEqual(harness.events, [
+        { event: "pipeline-key-regenerated", fields: { pipelineId: b.id } },
+      ]);
+    });
+
+    test("disconnects whoever publishes on the old key, and only that key, and stops the preview", async () => {
+      const harness = createHarness();
+      const a = harness.db.createPipeline();
+      const b = harness.db.createPipeline();
+
+      const res = await regenerate(harness, a.id);
+
+      assert.equal(res.status, 200);
+      assert.deepEqual(harness.kicks, [`live/${a.streamKey}`]);
+      assert.notEqual(harness.kicks[0], `live/${res.body.streamKey}`);
+      assert.deepEqual(harness.previewService.stopped, [a.id]);
+      assert.equal(harness.db.getPipeline(b.id)?.streamKey, b.streamKey);
+    });
+
+    test("409s while any output is running, and changes, kicks and stops nothing", async () => {
+      const harness = createHarness();
+      const p = harness.db.createPipeline();
+      const o = harness.db.createOutput({
+        pipelineId: p.id,
+        name: "X",
+        url: "rtmp://x",
       });
+      harness.db.setOutputDesiredState(o.id, "running");
 
-      assert.equal(res.status, 400);
+      const res = await regenerate(harness, p.id);
+
+      assert.equal(res.status, 409);
+      assert.equal(
+        res.body.error,
+        "Stop all outputs before regenerating the stream key",
+      );
+      assert.equal(harness.db.getPipeline(p.id)?.streamKey, p.streamKey);
+      assert.deepEqual(harness.kicks, []);
       assert.deepEqual(harness.previewService.stopped, []);
-      assert.equal(harness.db.getPipeline(p1.id)?.streamKeyId, p1.streamKeyId);
+      assert.deepEqual(harness.events, []);
+    });
+
+    test("a shared encode that is still stopping refuses it with its own reason, and the key changes once it has exited", async () => {
+      const harness = createHarness();
+      const p = harness.db.createPipeline();
+      harness.db.createOutput({ pipelineId: p.id, name: "U", url: "rtmp://u" });
+      const r = harness.db.createOutput({
+        pipelineId: p.id,
+        name: "Shared encode 720p · track 0",
+        url: "rtmp://127.0.0.1:21935/internal/r1_720p_a0",
+        videoEncoding: "720p",
+        audioEncoding: "0",
+      });
+      harness.db.setOutputDesiredState(r.id, "running");
+
+      const refused = await regenerate(harness, p.id);
+      assert.equal(refused.status, 409);
+      assert.match(refused.body.error, /shared encode is still stopping/);
+      assert.equal(harness.db.getOutput(r.id)?.desiredState, "running");
+
+      harness.db.setOutputDesiredState(r.id, "stopped");
+      harness.outputService.stillRunning.add(r.id);
+      assert.equal((await regenerate(harness, p.id)).status, 409);
+      harness.outputService.stillRunning.delete(r.id);
+
+      assert.equal((await regenerate(harness, p.id)).status, 200);
+      assert.deepEqual(harness.kicks, [`live/${p.streamKey}`]);
+    });
+
+    test("an output the operator stopped blocks it until its process has exited", async () => {
+      const harness = createHarness();
+      const p = harness.db.createPipeline();
+      const o = harness.db.createOutput({
+        pipelineId: p.id,
+        name: "U",
+        url: "rtmp://u",
+      });
+      harness.outputService.stillRunning.add(o.id);
+
+      assert.equal((await regenerate(harness, p.id)).status, 409);
+
+      harness.outputService.stillRunning.delete(o.id);
+      assert.equal((await regenerate(harness, p.id)).status, 200);
     });
   });
 
@@ -629,6 +524,39 @@ describe("Pipelines API integration", () => {
       );
       assert.equal(harness.db.listOutputsForPipeline(p.id).length, 0);
     });
+
+    test("disconnects the publisher on the deleted pipeline's key, after the pipeline is gone", async () => {
+      const harness = createHarness();
+      const p = harness.db.createPipeline();
+      const other = harness.db.createPipeline();
+
+      const res = await harness.request("DELETE", `/api/pipelines/${p.id}`);
+
+      assert.equal(res.status, 200);
+      assert.deepEqual(harness.kicks, [`live/${p.streamKey}`]);
+      assert.equal(
+        harness.db.listPipelines().some((x) => x.streamKey === p.streamKey),
+        false,
+      );
+      assert.ok(harness.db.getPipeline(other.id));
+    });
+
+    test("a refused delete disconnects nobody", async () => {
+      const harness = createHarness();
+      const p = harness.db.createPipeline();
+      const o = harness.db.createOutput({
+        pipelineId: p.id,
+        name: "X",
+        url: "rtmp://x",
+      });
+      harness.db.setOutputDesiredState(o.id, "running");
+
+      assert.equal(
+        (await harness.request("DELETE", `/api/pipelines/${p.id}`)).status,
+        409,
+      );
+      assert.deepEqual(harness.kicks, []);
+    });
   });
 
   describe("DELETE /api/settings/pipeline-groups/:id", () => {
@@ -640,7 +568,7 @@ describe("Pipelines API integration", () => {
         harness.db.createPipeline(),
       ];
       const outputs = pipelines.map((p) => {
-        harness.db.updatePipeline(p.id, p.name, undefined, group.id);
+        harness.db.updatePipeline(p.id, p.name, group.id);
         return harness.db.createOutput({
           pipelineId: p.id,
           name: "X",
@@ -687,6 +615,10 @@ describe("Pipelines API integration", () => {
         new Set(pipelines.map((p) => p.id)),
       );
       assert.ok(harness.db.getPipeline(other.id));
+      assert.deepEqual(
+        new Set(harness.kicks),
+        new Set(pipelines.map((p) => `live/${p.streamKey}`)),
+      );
     });
 
     test("409s naming the pipelines with a running output and deletes nothing", async () => {

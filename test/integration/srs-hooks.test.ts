@@ -12,6 +12,7 @@ import type { SrsEvent } from "../../src/services/health.ts";
 import { createInputState } from "../../src/services/inputState.ts";
 import { createRejectedPublishes } from "../../src/services/rejectedPublishes.ts";
 import type { Db, Output } from "../../src/types.ts";
+import { createBoundedKicker } from "../../src/utils/boundedKick.ts";
 import { kickSrsClientsByStreams } from "../../src/utils/srs.ts";
 import { dispatch } from "../helpers/http.ts";
 
@@ -23,24 +24,12 @@ interface RejectedEntry {
   reason: string;
 }
 
-function createHarness(
-  assignedKeys: string[],
-  unassignedKeys: string[] = [],
-  outputs: Output[] = [],
-) {
+function createHarness(assignedKeys: string[], outputs: Output[] = []) {
   const app = express();
-  const calls = { listStreamKeys: 0, listPipelines: 0, listOutputs: 0 };
+  const calls = { listPipelines: 0, listOutputs: 0 };
   let configRev = 1;
   const db = {
     getConfigRev: () => configRev,
-    listStreamKeys: () => {
-      calls.listStreamKeys++;
-      return [...assignedKeys, ...unassignedKeys].map((key, index) => ({
-        id: index + 1,
-        slot: index + 1,
-        key,
-      }));
-    },
     listOutputs: () => {
       calls.listOutputs++;
       return outputs;
@@ -51,7 +40,6 @@ function createHarness(
         id: index + 1,
         name: `Pipeline ${index + 1}`,
         streamKey,
-        streamKeyId: index + 1,
         groupId: null,
       }));
     },
@@ -79,9 +67,9 @@ function createHarness(
     app,
     db as unknown as Db,
     inputState,
+    createBoundedKicker(kick),
     rejectedPublishes,
     diagnostics,
-    kick,
   );
   registerRejectedPublishesApi(app, rejectedPublishes);
   return {
@@ -183,7 +171,7 @@ describe("SRS publish hook integration", () => {
     assert.equal(entry.reason, "assigned");
   });
 
-  test("rejects an unassigned stream key", async () => {
+  test("rejects a stream key that is no pipeline's", async () => {
     const harness = createHarness(["key01_good"]);
 
     const res = await harness.publish({ app: "live", stream: "key99_bad" });
@@ -192,21 +180,21 @@ describe("SRS publish hook integration", () => {
     assert.deepEqual(res.body, { code: 403 });
   });
 
-  test("records a rejected unassigned key, listing only its label", async () => {
-    const harness = createHarness(["key01_good"], ["key02_spare"]);
+  test("records a rejected key, listing only its label", async () => {
+    const harness = createHarness(["key01_good"]);
     const logs: string[] = [];
     const origLog = console.log;
     console.log = (...args: unknown[]) => logs.push(args.join(" "));
     try {
       await harness.publish({
         app: "live",
-        stream: "key02_spare",
+        stream: "key02_old",
         tcUrl: "srt://127.0.0.1/live",
         ip: "127.0.0.1",
       });
       await harness.publish({
         app: "live",
-        stream: "key02_spare",
+        stream: "key02_old",
         ip: "127.0.0.1",
       });
     } finally {
@@ -217,17 +205,17 @@ describe("SRS publish hook integration", () => {
     assert.equal(res.body.rejected.length, 1);
     const [entry] = res.body.rejected;
     assert.equal(entry.label, "key02");
-    assert.equal(entry.reason, "unassigned");
+    assert.equal(entry.reason, "unknown");
     assert.equal(entry.protocol, "rtmp");
     assert.equal(entry.attempts, 2);
-    assert.ok(!JSON.stringify(res.body).includes("spare"));
+    assert.ok(!JSON.stringify(res.body).includes("old"));
     // Repeats are throttled; the logged line carries the full stream name.
     const rejectedLogs = logs.filter((l) => l.includes("rejected publish"));
     assert.equal(rejectedLogs.length, 1);
-    assert.ok(rejectedLogs[0].includes('"key02_spare"'));
+    assert.ok(rejectedLogs[0].includes('"key02_old"'));
   });
 
-  test("flags a stale key (right label, wrong secret) as unknown", async () => {
+  test("flags a stale key (right label, wrong secret) as unknown, a longer label too", async () => {
     const harness = createHarness(["key01_good"]);
 
     await harness.publish({
@@ -236,10 +224,15 @@ describe("SRS publish hook integration", () => {
       ip: "203.0.113.5",
     });
 
-    const [entry] = (await harness.rejected()).body.rejected;
-    assert.equal(entry.label, "key01");
-    assert.equal(entry.reason, "unknown");
-    assert.equal(entry.ip, "203.0.113.5");
+    await harness.publish({ app: "live", stream: "key100_old" });
+
+    const { rejected } = (await harness.rejected()).body as {
+      rejected: (RejectedEntry & { ip: string | null })[];
+    };
+    assert.deepEqual(rejected.map((e) => e.label).sort(), ["key01", "key100"]);
+    const stale = rejected.find((e) => e.label === "key01");
+    assert.equal(stale?.reason, "unknown");
+    assert.equal(stale?.ip, "203.0.113.5");
   });
 
   test("lists names that are not shaped like a stream key only as an aggregate", async () => {
@@ -380,42 +373,32 @@ describe("SRS publish hook integration", () => {
     });
   });
 
-  test("does not query the DB per rejected attempt for key labelling", async () => {
-    const harness = createHarness(["key01_good"], ["key02_spare"]);
-    const rejectionsBefore = harness.calls.listStreamKeys;
-    const pipelinesBefore = harness.calls.listPipelines;
+  test("does not query the DB per rejected play for key labelling", async () => {
+    const harness = createHarness(["key01_good"]);
 
     for (let i = 0; i < 50; i++) {
-      await harness.publish({
-        app: "live",
-        stream: "key02_spare",
-        ip: "203.0.113.5",
-      });
       await harness.play({
         app: "live",
-        stream: "key02_spare",
+        stream: "key01_good",
         ip: "203.0.113.5",
       });
     }
+    // One rebuild of the key set for all 50.
+    assert.equal(harness.calls.listPipelines, 1);
 
-    // One rebuild of the key sets; the authorization path itself still reads
-    // pipelines on every publish (unchanged behavior).
-    assert.equal(harness.calls.listStreamKeys - rejectionsBefore, 1);
-    assert.equal(harness.calls.listPipelines - pipelinesBefore, 50 + 1);
-
-    // A config change (e.g. regenerated keys) refreshes the labelling.
+    // A config change (e.g. a regenerated key) refreshes the labelling.
     harness.bumpConfigRev();
-    await harness.publish({
+    await harness.play({
       app: "live",
-      stream: "key02_spare",
+      stream: "key01_good",
       ip: "203.0.113.5",
     });
-    assert.equal(harness.calls.listStreamKeys - rejectionsBefore, 2);
+    assert.equal(harness.calls.listPipelines, 2);
   });
 
   test("names that are not key-shaped never trigger a key lookup", async () => {
     const harness = createHarness(["key01_good"]);
-    const before = harness.calls.listStreamKeys;
+    const before = harness.calls.listPipelines;
 
     for (let i = 0; i < 20; i++) {
       await harness.publish({
@@ -430,7 +413,8 @@ describe("SRS publish hook integration", () => {
       });
     }
 
-    assert.equal(harness.calls.listStreamKeys, before);
+    // Only the publish path's own pipeline lookup, once per publish.
+    assert.equal(harness.calls.listPipelines - before, 20);
   });
 
   test("caps the rows returned and reports how many were left out", async () => {
@@ -701,7 +685,7 @@ describe("SRS publish hook: internal app (shared encodes)", () => {
     });
 
   test("accepts a loopback publish for a running rendition", async () => {
-    const harness = createHarness(["key01_good"], [], [rendition()]);
+    const harness = createHarness(["key01_good"], [rendition()]);
 
     const res = await publish(harness);
 
@@ -710,7 +694,7 @@ describe("SRS publish hook: internal app (shared encodes)", () => {
   });
 
   test("accepts IPv6 and mapped-IPv4 loopback", async () => {
-    const harness = createHarness(["key01_good"], [], [rendition()]);
+    const harness = createHarness(["key01_good"], [rendition()]);
 
     for (const ip of ["::1", "::ffff:127.0.0.1", "127.0.0.5"]) {
       const res = await publish(harness, { ip });
@@ -719,7 +703,7 @@ describe("SRS publish hook: internal app (shared encodes)", () => {
   });
 
   test("rejects a publish from a non-loopback address without touching the DB", async () => {
-    const harness = createHarness(["key01_good"], [], [rendition()]);
+    const harness = createHarness(["key01_good"], [rendition()]);
 
     const res = await publish(harness, { ip: "203.0.113.9" });
 
@@ -728,7 +712,7 @@ describe("SRS publish hook: internal app (shared encodes)", () => {
   });
 
   test("rejects an unknown stream name", async () => {
-    const harness = createHarness(["key01_good"], [], [rendition()]);
+    const harness = createHarness(["key01_good"], [rendition()]);
 
     const res = await publish(harness, { stream: "r1_1080p_a0" });
 
@@ -739,7 +723,6 @@ describe("SRS publish hook: internal app (shared encodes)", () => {
   test("rejects a rendition whose desired state is stopped", async () => {
     const harness = createHarness(
       ["key01_good"],
-      [],
       [rendition({ desiredState: "stopped" })],
     );
 
@@ -751,7 +734,6 @@ describe("SRS publish hook: internal app (shared encodes)", () => {
   test("rejects a stream that is not a rendition row (a user output with the same URL tail)", async () => {
     const harness = createHarness(
       ["key01_good"],
-      [],
       [rendition({ url: "rtmp://example.com/internal/r1_720p_a0" })],
     );
 
@@ -761,7 +743,7 @@ describe("SRS publish hook: internal app (shared encodes)", () => {
   });
 
   test("rejects a pipeline key published under the internal app", async () => {
-    const harness = createHarness(["key01_good"], [], [rendition()]);
+    const harness = createHarness(["key01_good"], [rendition()]);
 
     const res = await publish(harness, { stream: "key01_good" });
 
@@ -769,7 +751,7 @@ describe("SRS publish hook: internal app (shared encodes)", () => {
   });
 
   test("rejects an SRT publish into the internal app even from loopback", async () => {
-    const harness = createHarness(["key01_good"], [], [rendition()]);
+    const harness = createHarness(["key01_good"], [rendition()]);
 
     const res = await publish(harness, { tcUrl: "srt://127.0.0.1:10080" });
 
@@ -777,7 +759,7 @@ describe("SRS publish hook: internal app (shared encodes)", () => {
   });
 
   test("a rejected internal publish is recorded and listed", async () => {
-    const harness = createHarness(["key01_good"], [], [rendition()]);
+    const harness = createHarness(["key01_good"], [rendition()]);
 
     await publish(harness, { stream: "bogus", ip: "203.0.113.9" });
     const list = await harness.rejected();
@@ -786,7 +768,7 @@ describe("SRS publish hook: internal app (shared encodes)", () => {
   });
 
   test("the live app behaves as before when renditions exist", async () => {
-    const harness = createHarness(["key01_good"], [], [rendition()]);
+    const harness = createHarness(["key01_good"], [rendition()]);
 
     const ok = await harness.publish({ app: "live", stream: "key01_good" });
     const bad = await harness.publish({ app: "live", stream: "r1_720p_a0" });

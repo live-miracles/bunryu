@@ -45,6 +45,7 @@ import { createResourceUsage } from "./services/resourceUsage.ts";
 import { createSrtRelayService } from "./services/srtRelay.ts";
 import type { Db } from "./types.ts";
 import { readAppConfig } from "./utils/appConfig.ts";
+import { createBoundedKicker } from "./utils/boundedKick.ts";
 import { EXIT_NEEDS_OPERATOR } from "./utils/configCheck.ts";
 import { createDiagnosticsLogger, runLogged } from "./utils/diagnostics.ts";
 import { checkFfmpeg } from "./utils/ffmpegCheck.ts";
@@ -83,7 +84,7 @@ app.use(express.json({ limit: "1mb" }));
 
 function openDatabase(): Db {
   try {
-    return createDb(undefined, readAppConfig().streamKeyCount);
+    return createDb();
   } catch (err) {
     if (err instanceof DatabaseSchemaError) {
       console.error(`[server] ${err.message}`);
@@ -172,7 +173,17 @@ const keyVaultReporter = createKeyVaultReporter({
 const hookApp = express();
 hookApp.disable("x-powered-by");
 hookApp.use(express.json());
-registerSrsHooks(hookApp, db, inputState, rejectedPublishes, diagnostics);
+// One bounded kicker for the hooks (a refused publisher) and the pipeline routes (a key
+// that was replaced or deleted), so they share its cooldown and its single sweep at a time.
+const kickStream = createBoundedKicker();
+registerSrsHooks(
+  hookApp,
+  db,
+  inputState,
+  kickStream,
+  rejectedPublishes,
+  diagnostics,
+);
 hookApp.use(jsonErrorHandler);
 
 // Readiness only: the installer's SRS unit waits on this before starting.
@@ -187,7 +198,15 @@ registerAuthApi(app, db);
 app.use("/api", requireAuth);
 
 registerConfigApi(app, db);
-registerPipelineApi(app, db, outputService, previewService, srtRelayService);
+registerPipelineApi(
+  app,
+  db,
+  outputService,
+  previewService,
+  srtRelayService,
+  kickStream,
+  diagnostics,
+);
 registerOutputApi(app, db, outputService);
 registerPreviewApi(app, previewService);
 registerSettingsApi(

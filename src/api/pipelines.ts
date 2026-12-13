@@ -5,10 +5,10 @@ import type { PreviewService } from "../services/preview.ts";
 import type { SrtRelayService } from "../services/srtRelay.ts";
 import type { CreatePipelineOptions, Db } from "../types.ts";
 import { pipelineEventSeverity } from "../utils/activityFeed.ts";
+import type { KickStream } from "../utils/boundedKick.ts";
+import type { DiagnosticsLogger } from "../utils/diagnostics.ts";
 import { parseName } from "../utils/inputLimits.ts";
 import { parseId } from "../utils/parseId.ts";
-import { splitOutputs } from "../utils/renditions.ts";
-import { createRestreamLoopChecker } from "../utils/restreamLoop.ts";
 import { srtPublishStreamId } from "../utils/srs.ts";
 
 export function registerPipelineApi(
@@ -17,10 +17,18 @@ export function registerPipelineApi(
   outputService: OutputService,
   previewService: PreviewService,
   srtRelayService: SrtRelayService,
+  kickStream: KickStream,
+  diagnostics: DiagnosticsLogger,
 ): void {
-  // With no body the pipeline gets the next free key and "Pipeline <id>". The dashboard's
-  // configuration paste sends a name, a group and, once the free keys are used up, the key
-  // of another pipeline (a shared key is allowed: the dashboard warns about it).
+  // Disconnects whoever publishes on a key the pipeline no longer has (replaced or
+  // deleted): the key is no pipeline's by now, so the publisher's reconnect is refused
+  // as an unknown key.
+  const disconnectPublisher = (oldKey: string): void => {
+    kickStream("live", oldKey);
+  };
+
+  // A pipeline always gets a stream key of its own. With no body it is named
+  // "Pipeline <id>"; the dashboard's configuration paste sends a name and a group.
   app.post("/api/pipelines", (req, res) => {
     const body = (req.body ?? {}) as Record<string, unknown>;
     const opts: CreatePipelineOptions = {};
@@ -29,12 +37,6 @@ export function registerPipelineApi(
       if ("error" in parsedName)
         return res.status(400).json({ error: parsedName.error });
       opts.name = parsedName.name;
-    }
-    if (body.streamKeyId !== undefined) {
-      if (!db.listStreamKeys().some((key) => key.id === body.streamKeyId)) {
-        return res.status(400).json({ error: "invalid streamKeyId" });
-      }
-      opts.streamKeyId = body.streamKeyId as number;
     }
     if (body.groupId !== undefined && body.groupId !== null) {
       if (!db.listPipelineGroups().some((g) => g.id === body.groupId)) {
@@ -45,7 +47,7 @@ export function registerPipelineApi(
     try {
       return res.status(201).json(db.createPipeline(opts));
     } catch (error) {
-      // Expected when every stream key is taken or the name is, so not a server error.
+      // Expected when the name is taken, so not a server error.
       const message =
         error instanceof Error ? error.message : "could not create pipeline";
       return res.status(409).json({ error: message });
@@ -65,7 +67,7 @@ export function registerPipelineApi(
     });
   });
 
-  app.post("/api/pipelines/:id", async (req, res) => {
+  app.post("/api/pipelines/:id", (req, res) => {
     const id = parseId(req.params.id);
     if (id === null) return res.status(400).json({ error: "invalid id" });
     const existing = db.getPipeline(id);
@@ -75,21 +77,11 @@ export function registerPipelineApi(
     if ("error" in parsedName)
       return res.status(400).json({ error: parsedName.error });
     const name = parsedName.name;
-    // Checked here, before the key-change side effects below; saving the name a pipeline
-    // already has is always fine.
+    // Saving the name a pipeline already has is always fine.
     if (name !== existing.name && db.isPipelineNameTaken(name, id)) {
       return res
         .status(409)
         .json({ error: `A pipeline named "${name}" already exists` });
-    }
-    // The streamKeyId and groupId checks come before the key-change side effects below:
-    // a bad one would otherwise stop the shared encodes and the preview and then
-    // fail to save.
-    if (
-      req.body?.streamKeyId !== undefined &&
-      !db.listStreamKeys().some((key) => key.id === req.body.streamKeyId)
-    ) {
-      return res.status(400).json({ error: "invalid streamKeyId" });
     }
     // groupId is tri-state: the key may be absent (leave the pipeline's
     // group untouched), explicit null (clear it), or a number (reassign).
@@ -110,57 +102,48 @@ export function registerPipelineApi(
       }
     }
 
-    const streamKeyId = req.body?.streamKeyId as number | undefined;
-    const keyChanged =
-      streamKeyId !== undefined && streamKeyId !== existing.streamKeyId;
-
-    if (keyChanged) {
-      // Every output and shared encode pulls the input by its key: with none in use,
-      // the next start of each reads the new key.
-      const busy = pipelineBusyReason(
-        db,
-        outputService,
-        id,
-        "Stop all outputs before changing the stream key",
-      );
-      if (busy) return res.status(409).json({ error: busy });
-      const { outputs } = splitOutputs(db.listOutputsForPipeline(id));
-      // The pipeline's outputs were checked against the key it had. On the new key
-      // one of them may publish into a pipeline that leads back to it.
-      const newKey = db.listStreamKeys().find((k) => k.id === streamKeyId)?.key;
-      const checkLoop = createRestreamLoopChecker(db);
-      for (const o of outputs) {
-        const loop = newKey
-          ? await checkLoop(id, o.url, {
-              streamKey: newKey,
-              skipOutputId: o.id,
-            })
-          : null;
-        if (loop) {
-          return res.status(409).json({
-            error: `Output "${o.name}" would loop back into this pipeline on that stream key: ${loop}`,
-          });
-        }
-      }
-      // The preview pulls a fixed stream key and has no retry loop, so a
-      // key reassignment would leave it pinned to the old key. Stop it;
-      // the user can replay against the new key.
-      previewService.stop(id);
-    }
-
     try {
-      return res.json(db.updatePipeline(id, name, streamKeyId, groupId));
+      return res.json(db.updatePipeline(id, name, groupId));
     } catch (error) {
-      // Another rename took the name while this request waited for outputs to stop.
       const message =
         error instanceof Error ? error.message : "could not save pipeline";
       return res.status(409).json({ error: message });
     }
   });
 
+  // Replaces the random part of the pipeline's stream key. Every output and shared encode
+  // pulls the input by its key: with none in use, the next start of each reads the new
+  // one. The input may be live: its publisher is disconnected, and its reconnect is refused
+  // until the encoder is given the new key.
+  app.post("/api/pipelines/:id/regenerate-key", (req, res) => {
+    const id = parseId(req.params.id);
+    if (id === null) return res.status(400).json({ error: "invalid id" });
+    const existing = db.getPipeline(id);
+    if (!existing) return res.status(404).json({ error: "Pipeline not found" });
+    const busy = pipelineBusyReason(
+      db,
+      outputService,
+      id,
+      "Stop all outputs before regenerating the stream key",
+    );
+    if (busy) return res.status(409).json({ error: busy });
+
+    // The preview pulls a fixed stream key and has no retry loop, so it would stay
+    // pinned to the old key. Stop it; the user can play it again on the new key.
+    previewService.stop(id);
+    const pipeline = db.regeneratePipelineKey(id);
+    if (!pipeline) return res.status(404).json({ error: "Pipeline not found" });
+    disconnectPublisher(existing.streamKey);
+    console.log(
+      `[pipelines] stream key of pipeline ${id} regenerated; its publisher on the old key is disconnected`,
+    );
+    diagnostics.event("pipeline-key-regenerated", { pipelineId: id });
+    return res.json(pipeline);
+  });
+
   // The one way a pipeline is deleted (by itself or with its group): stop the preview,
-  // retire every output row, then delete the pipeline. Refuses while any output, shared
-  // encodes included, is in use.
+  // retire every output row, delete the pipeline, then disconnect its publisher. Refuses
+  // while any output, shared encodes included, is in use.
   async function removePipeline(id: number): Promise<{ error: string } | null> {
     const busy = pipelineBusyReason(
       db,
@@ -174,8 +157,13 @@ export function registerPipelineApi(
     const outputs = db.listOutputsForPipeline(id);
     await Promise.all(outputs.map((o) => outputService.retire(o.id)));
 
+    // The key is read before the row goes, and its publisher is disconnected after, so
+    // the reconnect is refused.
+    const streamKey = db.getPipeline(id)?.streamKey;
     try {
       db.deletePipeline(id);
+      if (streamKey !== undefined) disconnectPublisher(streamKey);
+      diagnostics.event("pipeline-deleted", { pipelineId: id });
       return null;
     } catch (error) {
       return {

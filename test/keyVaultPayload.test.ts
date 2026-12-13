@@ -165,8 +165,8 @@ describe("buildPayload", () => {
   const T = 1_700_000_000_000;
   const SECRET = "payload-test-secret-0123456789";
   const pipelines: Pipeline[] = [
-    { id: 1, name: "Hindi", streamKey: "k1", streamKeyId: 1, groupId: null },
-    { id: 2, name: "Tamil", streamKey: "k2", streamKeyId: 2, groupId: null },
+    { id: 1, name: "Hindi", streamKey: "k1", groupId: null },
+    { id: 2, name: "Tamil", streamKey: "k2", groupId: null },
   ];
   const out = (
     id: string,

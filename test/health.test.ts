@@ -500,7 +500,6 @@ describe("createHealthService poll orchestration", () => {
           id: 1,
           name: "Hindi",
           streamKey: "key01_a",
-          streamKeyId: 1,
           groupId: null,
         },
       ],
@@ -743,7 +742,7 @@ describe("createHealthService poll orchestration", () => {
 
   test("hides a pipeline as offline during an SRS outage even though it was live moments before", async (t) => {
     let reachable = true;
-    const pipeline = { id: 1, name: "P1", streamKey: "key01", streamKeyId: 1 };
+    const pipeline = { id: 1, name: "P1", streamKey: "key01" };
     const down = new Error("down");
     const liveStream = {
       id: "s1",
@@ -809,8 +808,8 @@ describe("createHealthService poll orchestration", () => {
   // cannot be reproduced on scripts/test-stack.sh (it needs SRS 6.0's cleanup race).
   describe("a stream SRS receives but does not serve", () => {
     const pipelines = [
-      { id: 1, name: "Track 5", streamKey: "key11", streamKeyId: 11 },
-      { id: 2, name: "Track 6", streamKey: "key12", streamKeyId: 12 },
+      { id: 1, name: "Track 5", streamKey: "key11" },
+      { id: 2, name: "Track 6", streamKey: "key12" },
     ];
     const live = (id: string, name: string, cid: string, app = "live") => ({
       id,
@@ -1008,7 +1007,7 @@ describe("createHealthService poll orchestration", () => {
   });
 
   test("does not crash the poll loop when appendPipelineLog throws", async (t) => {
-    const pipeline = { id: 1, name: "P1", streamKey: "key01", streamKeyId: 1 };
+    const pipeline = { id: 1, name: "P1", streamKey: "key01" };
     t.mock.method(globalThis, "fetch", async (url: unknown) => {
       if (String(url).includes("/streams/")) {
         return jsonResponse({
@@ -1060,7 +1059,7 @@ describe("createHealthService poll orchestration", () => {
   });
 
   test("restartPipelineOutputs is invoked exactly once on the offline-to-online transition", async (t) => {
-    const pipeline = { id: 1, name: "P1", streamKey: "key01", streamKeyId: 1 };
+    const pipeline = { id: 1, name: "P1", streamKey: "key01" };
     t.mock.method(globalThis, "fetch", async (url: unknown) => {
       if (String(url).includes("/streams/")) {
         return jsonResponse({
@@ -1129,7 +1128,7 @@ describe("createHealthService poll orchestration", () => {
   });
 
   test("a deleted pipeline is forgotten by the input state, so its live flag cannot linger", async (t) => {
-    const pipeline = { id: 1, name: "P1", streamKey: "key01", streamKeyId: 1 };
+    const pipeline = { id: 1, name: "P1", streamKey: "key01" };
     const pipelines = [pipeline];
     t.mock.timers.enable({ apis: ["setInterval"] });
     t.mock.method(globalThis, "fetch", async (url: unknown) => {
@@ -1179,7 +1178,7 @@ describe("createHealthService poll orchestration", () => {
   });
 
   test("a deleted pipeline leaves no per-pipeline state, so its id reused is not a publisher change", async (t) => {
-    const pipeline = { id: 1, name: "P1", streamKey: "key01", streamKeyId: 1 };
+    const pipeline = { id: 1, name: "P1", streamKey: "key01" };
     const pipelines = [pipeline];
     let cid = "cid-1";
     t.mock.timers.enable({ apis: ["setInterval"] });
@@ -1317,7 +1316,7 @@ describe("createHealthService diagnostics and bonded-leg alerts", () => {
       }),
     );
     const diagnostics = makeDiagnosticsSpy();
-    const pipeline = { id: 1, name: "P1", streamKey: "key01", streamKeyId: 1 };
+    const pipeline = { id: 1, name: "P1", streamKey: "key01" };
     const service = createHealthService(
       makeFakeDb([pipeline]),
       makeFakeOutputService(),
@@ -1417,7 +1416,7 @@ describe("createHealthService diagnostics and bonded-leg alerts", () => {
         return { kill() {} };
       });
       const service = createHealthService(
-        makeFakeDb([{ id: 1, name: "P1", streamKey: "key01", streamKeyId: 1 }]),
+        makeFakeDb([{ id: 1, name: "P1", streamKey: "key01" }]),
         makeFakeOutputService(),
         makeFakeSrtRelay(),
         makeFakeInputState(),
@@ -1546,9 +1545,7 @@ describe("createHealthService diagnostics and bonded-leg alerts", () => {
         return { kill() {} };
       });
       const diagnostics = makeDiagnosticsSpy();
-      const db = makeFakeDb([
-        { id: 1, name: "P1", streamKey: "key01", streamKeyId: 1 },
-      ]);
+      const db = makeFakeDb([{ id: 1, name: "P1", streamKey: "key01" }]);
       const app = express();
       const service = createHealthService(
         db,
@@ -1752,7 +1749,6 @@ describe("createHealthService diagnostics and bonded-leg alerts", () => {
           id: i + 1,
           name: `P${i + 1}`,
           streamKey,
-          streamKeyId: i + 1,
         })),
       );
       const service = createHealthService(
@@ -1851,9 +1847,7 @@ describe("createHealthService diagnostics and bonded-leg alerts", () => {
       });
       const outputs = makeFakeOutputService();
       const diagnostics = makeDiagnosticsSpy();
-      const db = makeFakeDb([
-        { id: 1, name: "P1", streamKey: "key01", streamKeyId: 1 },
-      ]);
+      const db = makeFakeDb([{ id: 1, name: "P1", streamKey: "key01" }]);
       const service = createHealthService(
         db,
         outputs,
@@ -2027,8 +2021,8 @@ describe("createHealthService diagnostics and bonded-leg alerts", () => {
         return { kill() {} };
       });
       const db = makeFakeDb([
-        { id: 1, name: "P1", streamKey: "key01", streamKeyId: 1 },
-        { id: 2, name: "P2", streamKey: "key02", streamKeyId: 2 },
+        { id: 1, name: "P1", streamKey: "key01" },
+        { id: 2, name: "P2", streamKey: "key02" },
       ]);
       const service = createHealthService(
         db,
@@ -2106,7 +2100,7 @@ describe("createHealthService diagnostics and bonded-leg alerts", () => {
       });
     const relay = makeFakeSrtRelayMutable(status());
     const diagnostics = makeDiagnosticsSpy();
-    const pipeline = { id: 1, name: "P1", streamKey: "key01", streamKeyId: 1 };
+    const pipeline = { id: 1, name: "P1", streamKey: "key01" };
     const service = createHealthService(
       makeFakeDb([pipeline]),
       makeFakeOutputService(),
@@ -2162,7 +2156,7 @@ describe("createHealthService diagnostics and bonded-leg alerts", () => {
     const relay = makeFakeSrtRelayMutable(
       makeBondingStatus({ input: { legs: [makeLeg({ ip: "203.0.113.10" })] } }),
     );
-    const pipeline = { id: 1, name: "P1", streamKey: "key01", streamKeyId: 1 };
+    const pipeline = { id: 1, name: "P1", streamKey: "key01" };
     const service = createHealthService(
       makeFakeDb([pipeline]),
       makeFakeOutputService(),
@@ -2225,7 +2219,7 @@ describe("createHealthService diagnostics and bonded-leg alerts", () => {
       });
     const relay = makeFakeSrtRelayMutable(status());
     const service = createHealthService(
-      makeFakeDb([{ id: 1, name: "P1", streamKey: "key01", streamKeyId: 1 }]),
+      makeFakeDb([{ id: 1, name: "P1", streamKey: "key01" }]),
       makeFakeOutputService(),
       relay,
       makeFakeInputState(),
@@ -2266,7 +2260,7 @@ describe("createHealthService diagnostics and bonded-leg alerts", () => {
     const createHealthService = await loadHealthService(t);
     const service = createHealthService(
       makeFakeDb(
-        [{ id: 1, name: "P1", streamKey: "key01", streamKeyId: 1 }],
+        [{ id: 1, name: "P1", streamKey: "key01" }],
         [
           {
             id: "1-1",
@@ -2323,7 +2317,7 @@ describe("createHealthService diagnostics and bonded-leg alerts", () => {
         },
       }),
     );
-    const pipeline = { id: 1, name: "P1", streamKey: "key01", streamKeyId: 1 };
+    const pipeline = { id: 1, name: "P1", streamKey: "key01" };
     const service = createHealthService(
       makeFakeDb([pipeline]),
       makeFakeOutputService(),
@@ -2380,7 +2374,7 @@ describe("createHealthService diagnostics and bonded-leg alerts", () => {
       }),
     );
     const diagnostics = makeDiagnosticsSpy();
-    const pipeline = { id: 1, name: "P1", streamKey: "key01", streamKeyId: 1 };
+    const pipeline = { id: 1, name: "P1", streamKey: "key01" };
     const service = createHealthService(
       makeFakeDb([pipeline]),
       makeFakeOutputService(),
@@ -2451,7 +2445,7 @@ describe("createHealthService diagnostics and bonded-leg alerts", () => {
     const relay = makeFakeSrtRelayMutable(
       withLegs("203.0.113.10", "203.0.113.11"),
     );
-    const pipeline = { id: 1, name: "P1", streamKey: "key01", streamKeyId: 1 };
+    const pipeline = { id: 1, name: "P1", streamKey: "key01" };
     const service = createHealthService(
       makeFakeDb([pipeline]),
       makeFakeOutputService(),
@@ -2522,7 +2516,7 @@ describe("createHealthService diagnostics and bonded-leg alerts", () => {
         },
       }),
     );
-    const pipeline = { id: 1, name: "P1", streamKey: "key01", streamKeyId: 1 };
+    const pipeline = { id: 1, name: "P1", streamKey: "key01" };
     const service = createHealthService(
       makeFakeDb([pipeline]),
       makeFakeOutputService(),
@@ -2582,7 +2576,7 @@ describe("createHealthService diagnostics and bonded-leg alerts", () => {
       });
       const createHealthService = await loadHealthService(t);
       const service = createHealthService(
-        makeFakeDb([{ id: 1, name: "P1", streamKey: "key01", streamKeyId: 1 }]),
+        makeFakeDb([{ id: 1, name: "P1", streamKey: "key01" }]),
         makeFakeOutputService(),
         makeFakeSrtRelayMutable(makeBondingStatus({ input: { legs: [] } })),
         makeFakeInputState(),
@@ -2669,8 +2663,8 @@ describe("createHealthService diagnostics and bonded-leg alerts", () => {
       const service = createHealthService(
         makeFakeDb(
           [
-            { id: 1, name: "P1", streamKey: "key01", streamKeyId: 1 },
-            { id: 2, name: "P2", streamKey: "key02", streamKeyId: 2 },
+            { id: 1, name: "P1", streamKey: "key01" },
+            { id: 2, name: "P2", streamKey: "key02" },
           ],
           outputs,
         ),
@@ -2735,7 +2729,7 @@ describe("createHealthService diagnostics and bonded-leg alerts", () => {
       });
       const createHealthService = await loadHealthService(t);
       const service = createHealthService(
-        makeFakeDb([{ id: 1, name: "P1", streamKey: "key01", streamKeyId: 1 }]),
+        makeFakeDb([{ id: 1, name: "P1", streamKey: "key01" }]),
         makeFakeOutputService(),
         makeFakeSrtRelayMutable(status),
         makeFakeInputState(),
@@ -2805,7 +2799,6 @@ describe("createHealthService diagnostics and bonded-leg alerts", () => {
         id: 1,
         name: "P1",
         streamKey: "key01",
-        streamKeyId: 1,
       };
       const fakeDb = db ?? makeFakeDb([pipeline]);
       const service = createHealthService(
@@ -3083,9 +3076,7 @@ describe("createHealthService diagnostics and bonded-leg alerts", () => {
     });
 
     test("keeps recording to the diagnostics when the pipeline log cannot be written", async (t) => {
-      const db = makeFakeDb([
-        { id: 1, name: "P1", streamKey: "key01", streamKeyId: 1 },
-      ]);
+      const db = makeFakeDb([{ id: 1, name: "P1", streamKey: "key01" }]);
       const { relay, diagnostics, service } = await startService(
         t,
         legsOf("203.0.113.10", "203.0.113.11"),
@@ -3130,7 +3121,7 @@ describe("createHealthService diagnostics and bonded-leg alerts", () => {
       plainStatus({ recvUniquePacketsTotal: 500, recvDropTotal: 0 }),
     );
     const diagnostics = makeDiagnosticsSpy();
-    const pipeline = { id: 1, name: "P1", streamKey: "key01", streamKeyId: 1 };
+    const pipeline = { id: 1, name: "P1", streamKey: "key01" };
     const service = createHealthService(
       makeFakeDb([pipeline]),
       makeFakeOutputService(),
@@ -3182,7 +3173,7 @@ describe("createHealthService diagnostics and bonded-leg alerts", () => {
     });
     const createHealthService = await loadHealthService(t);
     const diagnostics = makeDiagnosticsSpy();
-    const pipeline = { id: 1, name: "P1", streamKey: "key01", streamKeyId: 1 };
+    const pipeline = { id: 1, name: "P1", streamKey: "key01" };
     const service = createHealthService(
       makeFakeDb([pipeline]),
       makeFakeOutputService(),
@@ -3237,7 +3228,7 @@ describe("createHealthService diagnostics and bonded-leg alerts", () => {
       const createHealthService = await loadHealthService(t);
       const diagnostics = makeDiagnosticsSpy();
       const service = createHealthService(
-        makeFakeDb([{ id: 1, name: "P1", streamKey: "key01", streamKeyId: 1 }]),
+        makeFakeDb([{ id: 1, name: "P1", streamKey: "key01" }]),
         makeFakeOutputService(),
         makeFakeSrtRelay(),
         makeFakeInputState(),
@@ -3300,7 +3291,7 @@ describe("createHealthService diagnostics and bonded-leg alerts", () => {
       });
       const createHealthService = await loadHealthService(t);
       const service = createHealthService(
-        makeFakeDb([{ id: 1, name: "P1", streamKey: "key01", streamKeyId: 1 }]),
+        makeFakeDb([{ id: 1, name: "P1", streamKey: "key01" }]),
         makeFakeOutputService(),
         makeFakeSrtRelay(),
         makeFakeInputState(),
@@ -3341,7 +3332,7 @@ describe("createHealthService diagnostics and bonded-leg alerts", () => {
     });
     const createHealthService = await loadHealthService(t);
     const diagnostics = makeDiagnosticsSpy();
-    const pipeline = { id: 1, name: "P1", streamKey: "key01", streamKeyId: 1 };
+    const pipeline = { id: 1, name: "P1", streamKey: "key01" };
     const service = createHealthService(
       makeFakeDb([pipeline]),
       makeFakeOutputService(),
@@ -3471,7 +3462,7 @@ describe("createHealthService diagnostics and bonded-leg alerts", () => {
     const createHealthService = await loadHealthService(t);
     const diagnostics = makeDiagnosticsSpy();
     const service = createHealthService(
-      makeFakeDb([{ id: 1, name: "P1", streamKey: "key01", streamKeyId: 1 }]),
+      makeFakeDb([{ id: 1, name: "P1", streamKey: "key01" }]),
       makeFakeOutputService(),
       makeFakeSrtRelay(),
       makeFakeInputState(),
@@ -3542,7 +3533,7 @@ describe("createHealthService diagnostics and bonded-leg alerts", () => {
     const createHealthService = await loadHealthService(t);
     const diagnostics = makeDiagnosticsSpy();
     const service = createHealthService(
-      makeFakeDb([{ id: 1, name: "P1", streamKey: "key01", streamKeyId: 1 }]),
+      makeFakeDb([{ id: 1, name: "P1", streamKey: "key01" }]),
       makeFakeOutputService(),
       makeFakeSrtRelay(),
       makeFakeInputState(),
@@ -3612,7 +3603,7 @@ describe("createHealthService diagnostics and bonded-leg alerts", () => {
     const createHealthService = await loadHealthService(t);
     const diagnostics = makeDiagnosticsSpy();
     const service = createHealthService(
-      makeFakeDb([{ id: 1, name: "P1", streamKey: "key01", streamKeyId: 1 }]),
+      makeFakeDb([{ id: 1, name: "P1", streamKey: "key01" }]),
       makeFakeOutputService(),
       makeFakeSrtRelay(),
       makeFakeInputState(),
@@ -3700,7 +3691,7 @@ describe("createHealthService diagnostics and bonded-leg alerts", () => {
     const diagnostics = makeDiagnosticsSpy();
     const MB = 1024 * 1024;
     const service = createHealthService(
-      makeFakeDb([{ id: 1, name: "P1", streamKey: "key01", streamKeyId: 1 }]),
+      makeFakeDb([{ id: 1, name: "P1", streamKey: "key01" }]),
       makeFakeOutputService(),
       makeFakeSrtRelay(),
       makeFakeInputState(),
@@ -3759,7 +3750,7 @@ describe("createHealthService diagnostics and bonded-leg alerts", () => {
     const createHealthService = await loadHealthService(t);
     const diagnostics = makeDiagnosticsSpy();
     const service = createHealthService(
-      makeFakeDb([{ id: 1, name: "P1", streamKey: "key01", streamKeyId: 1 }]),
+      makeFakeDb([{ id: 1, name: "P1", streamKey: "key01" }]),
       makeFakeOutputService(),
       makeFakeSrtRelay(),
       makeFakeInputState(),
@@ -3793,7 +3784,7 @@ describe("createHealthService diagnostics and bonded-leg alerts", () => {
     const createHealthService = await loadHealthService(t);
     const diagnostics = makeDiagnosticsSpy();
     const service = createHealthService(
-      makeFakeDb([{ id: 1, name: "P1", streamKey: "key01", streamKeyId: 1 }]),
+      makeFakeDb([{ id: 1, name: "P1", streamKey: "key01" }]),
       makeFakeOutputService(),
       makeFakeSrtRelay(),
       makeFakeInputState(),
@@ -3827,9 +3818,7 @@ describe("createHealthService diagnostics and bonded-leg alerts", () => {
     });
     const createHealthService = await loadHealthService(t);
     const diagnostics = makeDiagnosticsSpy();
-    const db = makeFakeDb([
-      { id: 1, name: "P1", streamKey: "key01", streamKeyId: 1 },
-    ]);
+    const db = makeFakeDb([{ id: 1, name: "P1", streamKey: "key01" }]);
     const service = createHealthService(
       db,
       makeFakeOutputService(),
@@ -3881,7 +3870,7 @@ describe("createHealthService diagnostics and bonded-leg alerts", () => {
       errors.push(args.join(" ")),
     );
     const service = createHealthService(
-      makeFakeDb([{ id: 1, name: "P1", streamKey: "key01", streamKeyId: 1 }]),
+      makeFakeDb([{ id: 1, name: "P1", streamKey: "key01" }]),
       makeFakeOutputService(),
       makeFakeSrtRelay(),
       makeFakeInputState(),
@@ -3904,7 +3893,7 @@ describe("createHealthService diagnostics and bonded-leg alerts", () => {
 
 describe("shared encodes (renditions) in the health snapshot", () => {
   const RENDITION_URL = "rtmp://127.0.0.1:1935/internal/r1_720p_a0";
-  const pipeline = { id: 1, name: "P1", streamKey: "key01", streamKeyId: 1 };
+  const pipeline = { id: 1, name: "P1", streamKey: "key01" };
   const stream = (overrides = {}) => ({
     id: "s1",
     name: "key01",

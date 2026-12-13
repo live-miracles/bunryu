@@ -78,7 +78,6 @@ export function registerConfigApi(app: Express, db: Db): void {
       outputs: db.listOutputs(),
       groups: db.listPipelineGroups(),
       encodings: Object.keys(ENCODINGS),
-      streamKeys: db.listStreamKeys(),
       serverName: serverNameOf(db),
       srtPassphrase,
       // A reset is written to the files but SRS and Goryu run the old one until they restart.

@@ -3,13 +3,11 @@ import { ownIngestKey } from "./destination.ts";
 
 // An output that publishes into this server's own ingest feeds whichever pipelines read
 // that stream key. A loop is a chain of such outputs that comes back to the key the
-// output's own pipeline reads: A to itself, A to B to A, and so on. Keys decide it, not
-// pipeline ids, because pipelines may share a key and then read the same stream.
+// output's own pipeline reads: A to itself, A to B to A, and so on. A key belongs to one
+// pipeline, so a destination's key names the pipeline it feeds.
 export interface RestreamLoopOptions {
   // An output that is being edited: its stored URL is about to be replaced.
   skipOutputId?: string;
-  // The key the pipeline is about to move to, when it is not the stored one.
-  streamKey?: string;
 }
 
 export type RestreamLoopChecker = (
@@ -33,44 +31,46 @@ export function createRestreamLoopChecker(
   };
 
   return async (pipelineId, url, options = {}) => {
-    const pipelines = new Map(db.listPipelines().map((p) => [p.id, p]));
-    const inputKey = options.streamKey ?? pipelines.get(pipelineId)?.streamKey;
-    if (!inputKey) return null;
+    const pipelines = db.listPipelines();
+    const own = pipelines.find((p) => p.id === pipelineId);
+    if (!own) return null;
     const first = await targetKey(url);
     if (first === null) return null;
-    if (first === inputKey) {
+    if (first === own.streamKey) {
       return "destination publishes into this pipeline's own input, which would loop the stream back into itself";
     }
 
-    // Outputs of the other pipelines, grouped by the key their pipeline reads. This
-    // pipeline's own outputs never need following: reaching its key is the loop.
-    const byKey = new Map<string, { pipelineName: string; url: string }[]>();
+    // Outputs of the other pipelines, by pipeline. This pipeline's own outputs never need
+    // following: reaching its key is the loop.
+    const outputsOf = new Map<number, string[]>();
     for (const output of db.listOutputs()) {
       if (
         output.pipelineId === pipelineId ||
         output.id === options.skipOutputId
       )
         continue;
-      const pipeline = pipelines.get(output.pipelineId);
-      if (!pipeline?.streamKey) continue;
-      const list = byKey.get(pipeline.streamKey) ?? [];
-      list.push({ pipelineName: pipeline.name, url: output.url });
-      byKey.set(pipeline.streamKey, list);
+      const urls = outputsOf.get(output.pipelineId) ?? [];
+      urls.push(output.url);
+      outputsOf.set(output.pipelineId, urls);
     }
 
-    const seen = new Set<string>([first]);
-    const queue = [first];
+    const byKey = new Map(pipelines.map((p) => [p.streamKey, p]));
+    const start = byKey.get(first);
+    if (!start) return null;
+    const seen = new Set<number>([start.id]);
+    const queue = [start];
     while (queue.length > 0) {
-      const key = queue.shift() as string;
-      for (const next of byKey.get(key) ?? []) {
-        const nextKey = await targetKey(next.url);
+      const pipeline = queue.shift() as (typeof queue)[number];
+      for (const outputUrl of outputsOf.get(pipeline.id) ?? []) {
+        const nextKey = await targetKey(outputUrl);
         if (nextKey === null) continue;
-        if (nextKey === inputKey) {
-          return `destination loops back into this pipeline's input through pipeline "${next.pipelineName}" (a restream loop)`;
+        if (nextKey === own.streamKey) {
+          return `destination loops back into this pipeline's input through pipeline "${pipeline.name}" (a restream loop)`;
         }
-        if (!seen.has(nextKey)) {
-          seen.add(nextKey);
-          queue.push(nextKey);
+        const next = byKey.get(nextKey);
+        if (next && !seen.has(next.id)) {
+          seen.add(next.id);
+          queue.push(next);
         }
       }
     }
