@@ -46,6 +46,17 @@ output) are not interrupted. See
 [Reliability](4-reliability.md#shared-encodes). Workaround: none needed; the
 history records are expected after an input outage.
 
+## A switch from an SRT input is cut mid-GOP
+
+The Switcher republishes the input's packets without a GOP cache, and SRS keeps none for SRT,
+so the first frames of a new SRT input after a switch start between keyframes. FFmpeg readers
+log decoder errors (for example "non-existing PPS") and show broken picture until the next
+keyframe, as long as the encoder's keyframe interval (2 s is typical). RTMP inputs start on
+a keyframe. Outputs keep running either way. Workaround: a short keyframe interval on SRT encoders
+that are switched. Not measured: a switch between SRT inputs with several audio tracks (the
+Switcher probes SRT for 1 s and 500 kB, so a track that starts late can be missed), and whether every
+RTMP/SRT reader type survives the swap, which was verified with the outputs' own FFmpeg only.
+
 ## A stream can be accepted by SRS and still deliver nothing to readers
 
 SRS can list a stream as publishing at its normal rate while sending **no media to

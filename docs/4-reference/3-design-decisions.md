@@ -2386,8 +2386,96 @@ the poll's ffprobe cost does not grow for pipelines without it).
 arrive from loopback, so the hook cannot tell the Switcher from them. The security review has
 the reasoning; a credential of the Switcher's own is the way out if that is ever not enough.
 
-**Revisit when:** the Switcher exists and a second publisher on the plain key shows up in
-practice, or the inputs' state needs the plain key's restart rules.
+**Revisit when:** a second publisher on the plain key shows up in practice, or the inputs'
+state needs the plain key's restart rules.
+
+### Switching inputs by republishing onto the plain key
+
+**Decision (December 2026,** [ADR 0009](../adr/0009-switch-inputs-by-republishing-onto-the-pipelines-own-key.md)**):**
+each pipeline with backup on has one Switcher, a copy-mode FFmpeg
+(`-map 0 -c copy -output_ts_offset <seconds since the pipeline's first Switcher start>`) that
+reads `<key>_main` or `<key>_backup` from SRS on loopback and publishes it onto the plain key
+over the same protocol (`-f flv` for RTMP; `-f mpegts` with `-analyzeduration 1000000
+-probesize 500000` for SRT, because the default probing delays the publish by 5 s or more and
+the outputs gave up). Outputs, shared encodes, previews and probes read the plain key as before,
+so the output management is unchanged. A switch stops the Switcher, waits for it to exit
+(SRS refuses a second publisher on a busy key; a new publish succeeds at once after the old
+one exits), then starts the next. `-rw_timeout` is 10 s, so a dead input ends the process
+instead of hanging it. The epoch of the timestamp offset restarts after 60 s with no
+Switcher process (FLV timestamps wrap at 49 days).
+
+**Spike evidence (SRS 6.0.195, FFmpeg 7.1.4, 720p25 x264 2 Mbps plus AAC; three copy outputs,
+a shared-encode stand-in with its own output and a preview-style reader on the plain key):**
+
+- RTMP, 22 switches both ways: no output, shared encode or reader exited or reconnected, and with
+  `-output_ts_offset` no log had a timestamp warning (without it, two harmless 11 ms
+  "Non-monotonic DTS" audio warnings per output over 12 switches). The plain key was absent from
+  SRS for 0.38 to 0.55 s or 1.45 to 1.89 s; the freeze at a destination was 0.7 to 1.2 s, at worst
+  2.3 s on a busy machine. A fresh pull starts on a keyframe (SRS's GOP cache).
+- SRT with the short probe, 34 of 34 swaps kept every SRT reader, but a third run (22 switches)
+  lost all readers at switch 14, cause not found: survival is likely, not guaranteed. SRS has no
+  GOP cache for SRT, so the cut is mid-GOP ("non-existing PPS" until the next keyframe) and the
+  absence is 1.8 to 2.0 s.
+- Inputs of another format: outputs stayed up and the destination's resolution changed mid
+  stream, which a platform may not accept; hence the restart rule below.
+- A publisher gap of 2.5 s and 6 s was survived by the outputs, one of 10 s and 17 s was not (the
+  test destination closes an idle publisher after 7 s; a real one decides its own limit).
+
+**The hold rule (10 s).** The plain key is absent for up to about 2 s, and the health poll
+runs every 5 s, so about one poll in five lands in a gap. Without a rule the input would
+go offline and come back, which counts as an outage and runs the recovery for the outputs
+waiting on it. While a swap is under way `inputLifecycle.ts` therefore keeps the input connected for
+at most `SWITCH_HOLD_MS` = 10 s: above the gap with margin, below what a destination tolerates.
+A stream that has not returned after 10 s is an ordinary disconnect. On the test stack (20
+switches, 6 FFmpegs) no poll landed in a gap, so the hold itself is covered by the unit tests
+(`test/inputLifecycle.test.ts`), not by the run.
+
+**What restarts the outputs.** A switch between inputs of the same protocol and format restarts
+nothing. A different probed format restarts the running outputs through the existing format
+rule (`noteProbe`), because a copy output keeps the codec headers it wrote at its start. A different
+protocol is a new rule in the lifecycle, because an output pulls the plain key over the
+protocol it was started with. SRS keeps the first publisher's `tcUrl` for a stream while it has
+readers (found on the test stack: after an SRT swap its stats still said rtmp and the
+protocol rule never fired), so for a pipeline with backup on the lifecycle takes the protocol from
+the Switcher (`publishProtocol`), not from SRS. The API refuses a mismatched switch with `409
+needs-confirmation` until the request says `confirmRestart: true`, and health carries the
+same fact as `inputMismatch`, computed on the server from the two inputs' protocol and probes
+(only while both are live; advice, not a problem, so it is in no verdict and not in the Key
+Vault status).
+
+**History.** The Switcher keeps the last 20 events of each pipeline in memory (served by
+`GET /api/pipelines/:id/switcher/history`) and writes every switch, restart and failure to the
+diagnostics and the persisted pipeline log (`switched`, `switcher_restarted`, `switcher_failed`
+once per failure streak, `switcher_recovered`). A table of its own would need a schema bump and
+a retention rule for events that the pipeline log already keeps with its own retention; the
+cost is that the ring is lost at a restart of the server.
+
+**Other rules.** Back-off 1, 2, 4, 8, 16 s without jitter (one process per pipeline, so no
+herd), a 60 s run clears the streak, SIGTERM then SIGKILL after 5 s. The Switcher is the
+publisher of a backup pipeline's plain key, so when SRS receives it but serves nothing the cure
+is to restart the Switcher, not to kick a publisher; the relay-admission rule and the
+publisher's description in health do not mistake its loopback SRT publish for the relay; and the
+publish hook lets a loopback publisher swap the protocol on the plain key of a backup
+pipeline (its cross-protocol check would otherwise refuse the Switcher's own swap). The
+Switcher's FFmpeg is started with piped stdio and `-progress pipe:1`, so a dead server ends it
+by SIGPIPE, and a startup sweep kills one left behind. Redaction removes the key and the
+passphrase from everything it writes.
+
+**Measured on the test stack** (real FFmpeg, `scripts/test-switch.mjs all --switches 20`;
+one pipeline with three copy outputs and two outputs sharing a 720p encode): 20 RTMP
+switches both ways, every one of the 6 FFmpegs kept its pid and start time, plain key absent
+from SRS for 750 to 1170 ms (one 1870 ms), 0 offline events, 0 output exits, 0 Switcher
+failures. A switch to an input of another resolution, and one to an SRT input beside an RTMP
+main (and back), restarted the 6 FFmpegs once each, after the `needs-confirmation` refusal.
+
+**Known limits:** an SRT cut is mid-GOP and SRT survival of readers is not certain (above);
+a multi-audio-track SRT input with the short probe was not measured; real third-party
+destinations were not tried; a Switcher stopped by SIGKILL mid-publish with a half-open
+socket keeps the key busy in SRS until its publish timeout.
+
+**Revisit when:** an SRT reader loss after a switch shows up in practice (a GOP-aligned or
+jitter-buffered Switcher, or a separate program stream, are the alternatives), or the History
+should survive a restart.
 
 ## Ingest protection
 

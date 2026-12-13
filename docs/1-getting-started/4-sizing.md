@@ -54,6 +54,10 @@ to a 1080p input. Both production feeds are 50 fps.
   12–25 MB.
 - Ingest costs about **0.01 vCPU per Mbps**: a 4K (19.9 Mbps) and a 1080p (9.1 Mbps)
   SRT feed cost SRS 0.10 and the relay 0.20.
+- A pipeline with [backup on](../2-usage/1-publishing.md#backup-input) adds one copy FFmpeg, the
+  Switcher: about 30 MB of RAM and a few percent of a vCPU for an 8 Mbps input (an
+  estimate from the spike runs, not a benchmark), plus about 200 ms of latency on SRT inputs.
+  Count it with the outputs.
 - A live event (one RTMP and one SRT input, 17 Mbps in; 21 outputs on average, copy
   and audio re-encode) used **1.07 vCPU on average and 2.40 at the peak**, and 1.15 GB
   of RAM (1.28 GB at the peak). The peak was more than twice the average.

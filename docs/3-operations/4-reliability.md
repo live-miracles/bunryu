@@ -562,6 +562,47 @@ restart. These are not reliable enough to trigger an output restart on. A more
 dependable basis for any future automatic restart would be the media timeline itself
 (did timestamps jump or reset on reconnect?) rather than guessing the cause.
 
+## The Switcher of a pipeline with backup on
+
+A pipeline with [backup on](../2-usage/1-publishing.md#backup-input) has one supervised
+copy FFmpeg, the Switcher, that reads the on-air input (`<key>_main` or `<key>_backup`) on
+loopback and publishes it onto the plain key. Everything downstream (outputs, shared
+encodes, preview, probes) reads the plain key as before, so a switch looks to them like an
+encoder reconnecting and **outputs are not restarted**, with two exceptions.
+
+- **Hold.** While a swap is under way the input lifecycle keeps the pipeline "connected" for
+  at most 10 s, so the gap (0.8 to 1.2 s measured on RTMP, well under the 5 s after which SRS closes a shared
+  encode's publish) is not an input outage and the
+  return does not trigger the restart of non-running outputs. After 10 s the input is
+  offline as for any outage. `input-hold-started` and `input-hold-ended` (`returned` or
+  `expired`) diagnostics events record it.
+- **A different format or protocol restarts the outputs once.** A switch between inputs
+  that differ in probed format restarts the running outputs by the
+  [changed-format rule](#encoder-restarts-do-not-restart-outputs) (200 ms apart, at most
+  once a minute). One that differs in protocol (RTMP and SRT) restarts them by a rule of its
+  own, with no rate limit, because an output reads the plain key over the protocol it was
+  started with; the Switcher's own protocol is the one that counts, since SRS keeps the
+  first publisher's protocol for a stream while it has readers. The API refuses such a
+  switch until the request confirms it, and the health field `inputMismatch` warns
+  beforehand; it is advice, never a problem or a verdict.
+
+Recovery. The Switcher is restarted when its process exits, after 1, 2, 4, 8, then 16 s
+(no jitter); a run of 60 s clears the streak. A failure streak is one `switcher_failed` line
+in the pipeline log (error) and a `switcher_recovered` line ends it; every exit is a
+`switcher-exited` diagnostics event with the stderr tail. A stop is SIGTERM, then SIGKILL
+after 5 s, and a new process starts only after the old one has exited. An input that does
+not deliver for 10 s ends the process (`-rw_timeout`), so a dead input does not leave it
+hanging. When SRS receives the plain key but does not serve it, the cure is to restart the
+Switcher (the stream's publisher), not to kick a publisher. Starting and stopping the server
+starts and stops the Switchers, and a Switcher FFmpeg left behind by a crashed server is
+killed at startup. Timestamps: the Switcher shifts the input's timeline with
+`-output_ts_offset` by the seconds since the pipeline's first Switcher start, so the plain key's
+timeline continues across a switch (the epoch restarts after 60 s without a process).
+
+A switch from an SRT input is cut anywhere in the GOP (SRS keeps no GOP cache for SRT), so
+the first seconds can show decoder errors until the next keyframe. See
+[known issues](5-known-issues.md#a-switch-from-an-srt-input-is-cut-mid-gop).
+
 ## SRT-input output stalls
 
 The input is pulled back over its own protocol, so an output on an **SRT input**

@@ -27,13 +27,26 @@ only: correct an entry when a change makes it stale, and add one only for a new 
   recipe), naming and URL recognition, and `splitOutputs`, which sets a pipeline's rows into
   operator outputs and shared encodes; the dashboard twins are in
   `public/ts/core/renditions.ts`.
+- `src/services/switcher.ts` - the Switcher: one supervised copy FFmpeg per pipeline with
+  backup on, republishing the on-air input (`<key>_main` or `<key>_backup`) onto the plain key.
+  `createSwitcher` takes `spawn` and the clock as parameters; it owns the switch (stop, wait for
+  exit, start), the back-off, the epoch behind `-output_ts_offset`, the History ring (20 events,
+  memory only), `switchStartedAt` (read by `inputLifecycle.ts`'s hold) and `publishProtocol`
+  (the protocol `inputLifecycle.ts` trusts for such a pipeline, because SRS reports the first
+  publisher's). `buildSwitcherArgs` and `isSwitcherFfmpegArgs` are in `utils/ffmpeg.ts` (the
+  latter finds orphans at startup, `killOrphanedSwitchers`). `health.ts` shows its state as
+  `switcher` and the mismatch advice (`pipelineInputs.mismatch`) as `inputMismatch`, and asks it
+  to restart when SRS does not serve a backup pipeline's plain key. The routes are in
+  `api/pipelines.ts`; `scripts/test-switch.mjs` is the acceptance run on the test stack.
 - `src/services/health.ts` - the 5 s poll behind `/api/health`: SRS and relay state,
   alerts, the per-minute diagnostics snapshot. It reads state from these modules:
   - `inputLifecycle.ts` keeps each pipeline's input between polls (connect and
     disconnect transitions, publisher and format changes, the frame-rate, keyframe and
     flapping alerts) and acts on them through the output service, the probe scheduler and
     `inputState`. A new publisher whose probed format differs from the last one restarts
-    the running outputs.
+    the running outputs, and so does a live input that changes protocol (`restartRunningOutputs`).
+    While a Switcher swap is under way it holds the input "connected" for at most
+    `SWITCH_HOLD_MS` (10 s) so the swap is not an outage.
   - `probeScheduler.ts` owns each publisher's ffprobe lifecycle: when to probe, the
     retries, the once-per-publisher keyframe check, the one re-probe an output watchdog asks
     for (`suspect()`, read from `outputs.ts`'s `takeInputFault` by `inputLifecycle.ts`), and

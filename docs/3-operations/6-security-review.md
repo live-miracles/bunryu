@@ -211,7 +211,8 @@ can be read through it.
 ### With backup on, the plain stream key is accepted from loopback, not from the Switcher alone
 
 A pipeline with backup on takes the plain key only from this host, so that the process
-that copies the on-air input onto it (the Switcher) can publish and an encoder cannot. The
+that copies the on-air input onto it (the Switcher, an FFmpeg of the dashboard's user that
+publishes over loopback) can publish and an encoder cannot. The
 publish hook sees the connection's address and nothing else, so it cannot tell the Switcher
 from any other publisher on this host: a connection that arrives through the Goryu relay
 comes from loopback too, and so does an output that restreams into this server on
@@ -221,8 +222,10 @@ plain key is a secret that backup mode no longer hands to encoders, is shown onl
 dashboard behind its login, and is reachable only from the host or through a handshake that
 needs the passphrase. What such a publisher can do is what the
 holder of any stream key can do today: feed that one pipeline. Restream loop detection treats `_main` and `_backup` as the pipeline's
-own input, so an output cannot be pointed at them from the same pipeline. Revisit if the
-Switcher needs a credential of its own (a second key, or a source port the hook checks).
+own input, so an output cannot be pointed at them from the same pipeline. The Switcher's command line has the
+stream key in it, as every output's does, and its diagnostics and pipeline log lines redact
+the key and the passphrase. Revisit if the Switcher needs a credential of its own (a second
+key, or a source port the hook checks).
 
 ### The dashboard and FFmpeg share one user
 

@@ -35,8 +35,10 @@ disconnects its publisher the same way.
 A pipeline can have a **main input** and a **backup input**, chosen by its `backup` setting
 (`POST /api/pipelines/:id`; the dashboard has no control for it yet). It changes only while no
 output of the pipeline is in use, as for a key, and turning it off puts the main input on air.
-Not usable yet: the **Switcher** that puts the on-air input on the plain key is not built, so a
-pipeline with backup on forwards nothing. Leave it off.
+The **Switcher** (one copy FFmpeg per pipeline with backup on) reads the on-air input and
+republishes it onto the pipeline's plain key, so outputs, previews and probes see one stream
+whichever input feeds it. The dashboard has no switch control yet: use the API under
+[Switching](#switching-inputs).
 
 With backup on, encoders publish to `<stream-key>_main` and `<stream-key>_backup` (the URLs in
 the table below with that name in place of the key), over RTMP or SRT, with the same secret as the
@@ -47,6 +49,37 @@ guesses from which key an encoder used. A refused attempt is listed under **Reje
 with its reason, "backup is off for this pipeline" or "backup is on: publish to `_main` or
 `_backup`". Turning the setting on or off disconnects whoever publishes to a name the pipeline then
 stops taking, and regenerating the key or deleting the pipeline disconnects all three names.
+
+### Switching inputs
+
+`POST /api/pipelines/:id/switch` with `{ "to": "main" | "backup" }` puts that input on air (`onAir`
+in `GET /api/config`). The Switcher stops its FFmpeg, waits for it to exit (SRS takes one
+publisher per key), and starts one on the other input. Outputs and shared encodes keep running:
+to them a switch is an encoder reconnecting, about 0.8 to 1.2 s of no data on the plain key in the
+measured RTMP runs (an output keeps its process; its History shows no restart). The Switcher
+keeps the pipeline "connected" for up to 10 s while it swaps, so the input is not reported offline
+and no output is restarted on the return.
+
+- A switch to the input already on air is a no-op and answers `200` with `switched: false`.
+- `409` with `reason: "not-publishing"` when the other input has no publisher, and
+  `"backup-off"` when backup is off. A pipeline that does not exist is `404`.
+- When Main and Backup differ in protocol (RTMP and SRT) or in stream format (codec, resolution,
+  frame rate, audio layout, as probed), the outputs cannot follow a switch without a restart, and
+  the pipeline's health says so in `inputMismatch`. The switch is then refused with `409`,
+  `reason: "needs-confirmation"` and `outputsRestart: true`, until the request repeats with
+  `"confirmRestart": true`; the running outputs are then restarted once, after the switch.
+  Make both encoders send the same format and `inputMismatch` stays `null`.
+- An SRT input is cut mid-GOP: SRS keeps no GOP cache for SRT, so the first frames after a switch
+  can show decoder errors (for example "non-existing PPS") until the next keyframe.
+- If the Switcher's FFmpeg exits it is restarted with a back-off of 1, 2, 4, 8, then 16 s, and a
+  run of 60 s clears the streak. `POST /api/pipelines/:id/switcher/restart` restarts it by hand; it
+  restarts no output. The Switcher is also restarted when SRS does not serve the plain key.
+- `GET /api/pipelines/:id/switcher/history` lists the last 20 switcher events (started, switched,
+  restarted, stopped, exited, start-failed). Each switch and each restart is also a line in the
+  pipeline log (`switched`, `switcher_restarted`, `switcher_failed`, `switcher_recovered`) and a
+  `switcher-*` diagnostics event; the stream key and passphrase are never in them.
+
+## Publish URLs
 
 | Protocol          | Port      | URL shape                                                                                                                                  |
 | ----------------- | --------- | ------------------------------------------------------------------------------------------------------------------------------------------ |
