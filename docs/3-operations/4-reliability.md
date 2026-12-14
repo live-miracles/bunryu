@@ -96,7 +96,7 @@ start, retry, watchdogs and stop above once for every kind of process. Each seco
 outputs owner declares one Job per output from its desired state, and the module compares
 that with what runs: a Job no longer wanted is stopped; a running Job whose spec changed (URL
 or encodings) is stopped and, after its process has exited, started again ("Restarted:
-configuration changed"); a renamed output is not restarted. A deliberate stop is not a
+settings edited"); a renamed output is not restarted. A deliberate stop is not a
 failure: it does not count towards the retry sequence and writes "stopped", not an error. A
 start waits while another output's process that is exiting still publishes to the same
 destination (`job-start-deferred` event), so the destination never sees two

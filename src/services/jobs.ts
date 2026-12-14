@@ -2183,8 +2183,8 @@ export function createJobRunner(deps: {
         if (!sameSpec(running.decl.spec, decl.spec)) {
           restart(
             id,
-            "Restarted: configuration changed",
-            "configuration changed",
+            "Restarted: settings edited",
+            "settings edited",
           );
         } else if (running.decl.label !== decl.label) {
           running.decl = { ...running.decl, label: decl.label };

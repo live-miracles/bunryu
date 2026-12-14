@@ -142,7 +142,7 @@ affected. See [Reliability](../3-operations/4-reliability.md#shared-encodes).
 **Editing a running output.** Every field of the editor stays editable while the
 output runs. Changing the destination or an encoding makes the button read **Save &
 restart**: the server stops the output's FFmpeg, waits for it to exit and starts it
-again once with the new settings (its History says "Restarted: configuration changed",
+again once with the new settings (its History says "Restarted: settings edited",
 not a failure), so the destination sees a short break. A new name or watch link reads
 **Save** and never restarts anything. An output that is stopped is only saved. There is
 no Restart button on an output, only Start and Stop.

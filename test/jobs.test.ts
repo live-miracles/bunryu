@@ -223,7 +223,7 @@ describe("Job ordering", () => {
     assert.equal(runner.state("test:a"), "running");
     assert.deepEqual(
       history.map((h) => [h.kind, h.message]),
-      [["stopped", "Restarted: configuration changed"]],
+      [["stopped", "Restarted: settings edited"]],
     );
   });
 
