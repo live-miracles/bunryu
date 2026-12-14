@@ -383,6 +383,14 @@ function sameSpec(a: JobDecl["spec"], b: JobDecl["spec"]): boolean {
   return true;
 }
 
+// JobRunner.restart's note, reason and console wording for an owner's restart: one a
+// person asked for (no `why`), or one the server made for `why`.
+export function restartWording(why?: string): [string, string, string] {
+  return why
+    ? [`Restarted: ${why}`, why, `(${why})`]
+    : ["Restarted by user", "restarted by user", "by user"];
+}
+
 export function createJobRunner(deps: {
   db: Pick<Db, "addJobHistory" | "markJobRecovered">;
   inputState: InputState;
@@ -639,6 +647,12 @@ export function createJobRunner(deps: {
 
   function readsOwnStream(decl: JobDecl): boolean {
     return ownerOf(decl.id).source(decl).kind === "direct";
+  }
+
+  // A Job that reads its pipeline's input while that input is not live: the
+  // backstop leaves it waiting and the watchdog does not judge it.
+  function inputDown(decl: JobDecl): boolean {
+    return !readsOwnStream(decl) && !inputState.isReady(decl.pipelineId);
   }
 
   function readersOf(id: string): number {
@@ -1495,6 +1509,36 @@ export function createJobRunner(deps: {
     return { text: lines.join("\n"), fields };
   }
 
+  // The ffmpeg-restart event every deliberate restart of a running process writes.
+  function logRestart(
+    id: string,
+    proc: ChildProcess,
+    reason: string,
+    fields: Record<string, unknown> = {},
+  ): void {
+    logEvent("ffmpeg-restart", id, {
+      ...keys(id, true),
+      ...roleFields(id),
+      reason,
+      pid: proc.pid ?? null,
+      ...fields,
+    });
+  }
+
+  // A watchdog (or an owner's failJob) kills a running process for a retry: marked as
+  // a watchdog kill so its exit writes no second crash record, then the normal close
+  // path retries it.
+  function killForRetry(
+    id: string,
+    proc: ChildProcess,
+    reason: string,
+    fields: Record<string, unknown> = {},
+  ): void {
+    logRestart(id, proc, reason, fields);
+    noteWatchdogKill(id, reason);
+    void killProcess(id, proc, false);
+  }
+
   // Restarts a Job the watchdog found stuck. The input source is described
   // first (bounded), so the History and the diagnostics say what the Job was
   // waiting on; the process is checked again afterwards because it may have
@@ -1531,22 +1575,16 @@ export function createJobRunner(deps: {
         }
         addHistory(id, buildError(source.text), "crash");
         console.warn(yellow(logLine));
-        logEvent("ffmpeg-restart", id, {
-          ...keys(id, true),
-          ...roleFields(id),
-          reason,
-          pid: proc.pid ?? null,
-          ...eventFields,
-          inputSource: source.fields,
-        });
         if (
           isNoInputDataWarning(reason) ||
           reason === "output progress stalled"
         ) {
           inputFaultAt.set(decl.pipelineId, Date.now());
         }
-        noteWatchdogKill(id, reason);
-        void killProcess(id, proc, false);
+        killForRetry(id, proc, reason, {
+          ...eventFields,
+          inputSource: source.fields,
+        });
       } finally {
         watchdogRestarting.delete(id);
       }
@@ -1600,8 +1638,7 @@ export function createJobRunner(deps: {
     for (const owner of owners) {
       for (const decl of owner.list()) {
         if (!decl.wanted || isActive(decl.id)) continue;
-        if (!readsOwnStream(decl) && !inputState.isReady(decl.pipelineId))
-          continue;
+        if (inputDown(decl)) continue;
         if (!orphansSeen.has(decl.id)) {
           orphans.add(decl.id);
           continue;
@@ -1679,8 +1716,7 @@ export function createJobRunner(deps: {
       const startedAtMs = startTimes.get(id);
       const p = progress.get(id);
       if (!startedAtMs || !p || !plan) continue;
-      if (!readsOwnStream(decl) && !inputState.isReady(decl.pipelineId))
-        continue;
+      if (inputDown(decl)) continue;
       // A Job reading another Job reads it, not the input: while that one is
       // not ready (restarting, or about to be restarted by its own watchdog) a
       // lack of data is not this Job's fault.
@@ -1740,16 +1776,10 @@ export function createJobRunner(deps: {
               )}), killing pid=${proc.pid} for retry`,
             ),
           );
-          logEvent("ffmpeg-restart", id, {
-            ...keys(id, true),
-            ...roleFields(id),
-            reason: "memory limit exceeded",
-            pid: proc.pid ?? null,
+          killForRetry(id, proc, "memory limit exceeded", {
             rssMb: Math.round(rssBytes / (1024 * 1024)),
             limitMb: Math.round(limitBytes / (1024 * 1024)),
           });
-          noteWatchdogKill(id, "memory limit exceeded");
-          void killProcess(id, proc, false);
           continue;
         }
         updateMemoryWarning(id, rssBytes, limitBytes);
@@ -2133,12 +2163,7 @@ export function createJobRunner(deps: {
     }
     restartNotes.set(id, note);
     console.log(yellow(`${tag(id)} (${labelOf(id)}) restarted ${how}`));
-    logEvent("ffmpeg-restart", id, {
-      ...keys(id, true),
-      ...roleFields(id),
-      reason,
-      pid: proc.pid ?? null,
-    });
+    logRestart(id, proc, reason);
     void killProcess(id, proc, true);
     return true;
   }
@@ -2255,22 +2280,13 @@ export function createJobRunner(deps: {
     failJob(id: string, reason: string, why: string): boolean {
       const proc = processes.get(id);
       if (!proc || watchdogKills.has(id) || stopRequested.has(id)) return false;
-      // Marked as a watchdog kill so its own exit writes no second crash
-      // record; the normal close path then retries it, and the source gate
-      // makes it wait for its source.
-      noteWatchdogKill(id, reason);
+      // The source gate makes its retry wait for its source.
       console.warn(
         yellow(
           `${tag(id)} (${labelOf(id)}) restarting: ${why}, killing pid=${proc.pid}`,
         ),
       );
-      logEvent("ffmpeg-restart", id, {
-        ...keys(id, true),
-        ...roleFields(id),
-        reason,
-        pid: proc.pid ?? null,
-      });
-      void killProcess(id, proc, false);
+      killForRetry(id, proc, reason);
       return true;
     },
 

@@ -5,7 +5,13 @@ import {
   logsInputInfo,
   validateOutputUrl,
 } from "../utils/ffmpeg.ts";
-import { encodeIdOf, encodeJobId, outputJobId } from "../utils/jobId.ts";
+import {
+  encodeIdOf,
+  encodeJobId,
+  OUTPUT_JOB_PREFIX,
+  outputIdOf,
+  outputJobId,
+} from "../utils/jobId.ts";
 import {
   encodeRecipe,
   RENDITION_APP,
@@ -23,6 +29,7 @@ import {
   type JobSource,
   type JobState,
   RESTART_STAGGER_MS,
+  restartWording,
 } from "./jobs.ts";
 import type { SharedEncodes } from "./renditions.ts";
 
@@ -99,12 +106,6 @@ export interface OutputService {
   // Kills every Job's ffmpeg without waiting (the runner is shared); returns the output
   // ids that were running.
   shutdown(): string[];
-}
-
-const PREFIX = "output:";
-
-function outputIdOf(jobId: string): string {
-  return jobId.slice(PREFIX.length);
 }
 
 // What the Job module compares: a different url or encoding restarts a running
@@ -192,7 +193,7 @@ export function createOutputService(
   }
 
   const owner: JobOwner = {
-    prefix: PREFIX,
+    prefix: OUTPUT_JOB_PREFIX,
     name: "outputs",
     eventKeys: { subject: "outputId", label: "outputName" },
     list: () =>
@@ -248,12 +249,7 @@ export function createOutputService(
       const jobId = outputJobId(outputId);
       if (!db.getOutput(outputId) || jobs.state(jobId) !== "running")
         return false;
-      return jobs.restart(
-        jobId,
-        why ? `Restarted: ${why}` : "Restarted by user",
-        why ?? "restarted by user",
-        why ? `(${why})` : "by user",
-      );
+      return jobs.restart(jobId, ...restartWording(why));
     },
 
     stopAndWait(outputId: string): Promise<void> {
@@ -335,7 +331,7 @@ export function createOutputService(
     shutdown(): string[] {
       return jobs
         .shutdown()
-        .filter((id) => id.startsWith(PREFIX))
+        .filter((id) => id.startsWith(OUTPUT_JOB_PREFIX))
         .map(outputIdOf);
     },
   };

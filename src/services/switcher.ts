@@ -8,7 +8,11 @@ import { readAppConfig } from "../utils/appConfig.ts";
 import type { DiagnosticsLogger } from "../utils/diagnostics.ts";
 import { buildSwitcherArgs, isSwitcherFfmpegArgs } from "../utils/ffmpeg.ts";
 import { inputStreamName } from "../utils/inputKeys.ts";
-import { switcherJobId } from "../utils/jobId.ts";
+import {
+  SWITCHER_JOB_PREFIX,
+  switcherJobId,
+  switcherPipelineIdOf,
+} from "../utils/jobId.ts";
 import { currentCrashRecord } from "../utils/lastError.ts";
 import { appendPipelineLogSafe } from "../utils/pipelineLog.ts";
 import { findPidsByExecutable } from "../utils/procStats.ts";
@@ -176,10 +180,6 @@ function shortError(message: string): string {
     : line;
 }
 
-function pipelineIdOf(jobId: string): number {
-  return Number(jobId.slice("switcher:".length));
-}
-
 // The input the latest process was planned on, for the status and the hold rule.
 interface Planned {
   input: PipelineInput;
@@ -257,7 +257,7 @@ export function createSwitcher({
   }
 
   const owner: JobOwner = {
-    prefix: "switcher:",
+    prefix: SWITCHER_JOB_PREFIX,
     name: "switcher",
     eventKeys: { subject: "pipelineId", label: "switcherName" },
     list(): JobDecl[] {
@@ -293,7 +293,7 @@ export function createSwitcher({
       return decls;
     },
     get(id: string): JobDecl | null {
-      const pipeline = db.getPipeline(pipelineIdOf(id));
+      const pipeline = db.getPipeline(switcherPipelineIdOf(id));
       return pipeline?.backup ? declOf(pipeline) : null;
     },
     source(): JobSource {
@@ -338,7 +338,7 @@ export function createSwitcher({
     },
     eventFields: () => ({}),
     onFailed(id: string, reason: string): void {
-      const pipelineId = pipelineIdOf(id);
+      const pipelineId = switcherPipelineIdOf(id);
       const input = planned.get(pipelineId)?.input;
       if (input) crashes.set(pipelineId, { at: Date.now(), input });
       if (failureLogged.has(pipelineId)) return;

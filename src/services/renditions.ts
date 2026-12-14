@@ -1,7 +1,12 @@
 import type { Db, Output } from "../types.ts";
 import type { DiagnosticsLogger } from "../utils/diagnostics.ts";
 import { buildFfmpegArgs, logsInputInfo } from "../utils/ffmpeg.ts";
-import { encodeIdOf, encodeJobId, outputJobId } from "../utils/jobId.ts";
+import {
+  ENCODE_JOB_PREFIX,
+  encodeIdOf,
+  encodeJobId,
+  outputJobId,
+} from "../utils/jobId.ts";
 import { currentCrashRecord, toLastErrorString } from "../utils/lastError.ts";
 import {
   encodeRecipe,
@@ -15,13 +20,14 @@ import {
   sharedRecipe,
 } from "../utils/renditions.ts";
 import type { InputState } from "./inputState.ts";
-import type {
-  JobDecl,
-  JobOwner,
-  JobPlan,
-  JobRunner,
-  JobSource,
-  JobStats,
+import {
+  type JobDecl,
+  type JobOwner,
+  type JobPlan,
+  type JobRunner,
+  type JobSource,
+  type JobStats,
+  restartWording,
 } from "./jobs.ts";
 
 // Shared encodes, the owner of the encode Jobs (ADR 0010). Outputs of one pipeline
@@ -76,8 +82,6 @@ export interface SharedEncodes {
   // internal app.
   servesStream(name: string): boolean;
 }
-
-const PREFIX = "encode:";
 
 export function createSharedEncodes(
   db: Pick<
@@ -273,7 +277,7 @@ export function createSharedEncodes(
   }
 
   const owner: JobOwner = {
-    prefix: PREFIX,
+    prefix: ENCODE_JOB_PREFIX,
     name: "shared-encodes",
     eventKeys: { subject: "encodeId", label: "encodeName" },
     list(): JobDecl[] {
@@ -374,12 +378,7 @@ export function createSharedEncodes(
             : "shared encode restarted by user",
         );
       }
-      return jobs.restart(
-        jobId,
-        why ? `Restarted: ${why}` : "Restarted by user",
-        why ?? "restarted by user",
-        why ? `(${why})` : "by user",
-      );
+      return jobs.restart(jobId, ...restartWording(why));
     },
 
     inUse: (pipelineId: number) => service.list(pipelineId).length > 0,
