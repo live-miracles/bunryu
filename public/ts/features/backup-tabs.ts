@@ -90,6 +90,14 @@ export function renderBackupHeader(
     }
   };
 
+  const mode = document.getElementById("input-switch-mode");
+  if (mode) {
+    mode.textContent = pipeline.autoSwitch ? "Auto-switch" : "Manual switch";
+    mode.title = pipeline.autoSwitch
+      ? "Switches to the other input by itself when the on-air input is down"
+      : "Stays on the chosen input; switch it by hand";
+  }
+
   const control = switchControl(
     pipeline,
     shown,
