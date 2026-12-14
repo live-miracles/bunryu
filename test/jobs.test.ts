@@ -178,6 +178,25 @@ describe("Job ordering", () => {
     );
   });
 
+  test("repeated passes during a spec change's stop restart the Job exactly once", async (t) => {
+    const { runner, decls, procs } = await setup(t);
+    decls.set("test:a", decl("test:a", "rtmp://dest.example/live/one"));
+    await runner.start("test:a");
+
+    decls.set("test:a", decl("test:a", "rtmp://dest.example/live/two"));
+    runner.reconcile();
+    runner.reconcile();
+    runner.reconcile();
+    assert.deepEqual(procs[0].killSignals, ["SIGTERM"], "killed once");
+    procs[0].exit();
+    await sleep(20);
+    runner.reconcile();
+    await sleep(20);
+    assert.equal(procs.length, 2, "one new process, never two");
+    assert.equal(procs[0].exited, true);
+    assert.equal(procs[1].exited, false);
+  });
+
   test("a label change renames the Job without restarting it", async (t) => {
     const { runner, decls, procs } = await setup(t);
     decls.set("test:a", decl("test:a", "rtmp://dest.example/live/one", "Old"));

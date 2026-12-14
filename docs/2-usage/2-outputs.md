@@ -139,10 +139,13 @@ encode … failed: …" naming the cause, so its card explains the reconnect. Ot
 recipes, other pipelines and outputs that read the input directly are not
 affected. See [Reliability](../3-operations/4-reliability.md#shared-encodes).
 
-**Changing the configuration while outputs are running.** An output decides how it
-runs when it _starts_ and never switches while running. For that reason the
-editor of a running output disables the destination and encodings and lets you
-change only its name and watch link; stop the output to change the rest.
+**Editing a running output.** Every field of the editor stays editable while the
+output runs. Changing the destination or an encoding makes the button read **Save &
+restart**: the server stops the output's FFmpeg, waits for it to exit and starts it
+again once with the new settings (its History says "Restarted: configuration changed",
+not a failure), so the destination sees a short break. A new name or watch link reads
+**Save** and never restarts anything. An output that is stopped is only saved. There is
+no Restart button on an output, only Start and Stop.
 
 - If an output was already running alone and you add a second output with the same
   recipe, the shared encode starts at once, but the first output keeps encoding on

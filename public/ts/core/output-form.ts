@@ -32,12 +32,6 @@ export interface FormOutput {
 export type SavedOutput = FormOutput &
   Pick<OutputView, "desiredState" | "status">;
 
-// An output in use keeps the destination and encoding its ffmpeg was started with, so only
-// its name and watch link can change (the server enforces the same rule).
-export function outputLocked(saved: SavedOutput | undefined): boolean {
-  return saved !== undefined && outputInUse(saved);
-}
-
 export interface OutputFormInit {
   mode: "add" | "edit";
   name: string;
@@ -45,7 +39,6 @@ export interface OutputFormInit {
   destination: DestinationChoice;
   audioEncoding: string;
   watchUrl: string;
-  locked: boolean;
   // Only a saved output can be copied.
   canCopy: boolean;
 }
@@ -69,7 +62,6 @@ export function addOutputForm(
     audioEncoding: previous?.audioEncoding ?? "copy",
     // Like the stream key, the watch link belongs to one stream and is not reused.
     watchUrl: "",
-    locked: false,
     canCopy: false,
   };
 }
@@ -85,7 +77,6 @@ export function editOutputForm(
     destination: destinationOf(saved.url, targets),
     audioEncoding: saved.audioEncoding,
     watchUrl: saved.watchUrl ?? "",
-    locked: outputLocked(saved),
     canCopy: true,
   };
 }
@@ -125,15 +116,13 @@ export interface OutputFormInvalid {
 export type OutputSubmission =
   | {
       ok: true;
-      body:
-        | { name: string; watchUrl: string }
-        | {
-            name: string;
-            videoEncoding: string;
-            url: string;
-            audioEncoding: string;
-            watchUrl: string;
-          };
+      body: {
+        name: string;
+        videoEncoding: string;
+        url: string;
+        audioEncoding: string;
+        watchUrl: string;
+      };
     }
   | { ok: false; invalid: OutputFormInvalid };
 
@@ -165,14 +154,6 @@ export function submitOutputForm(
     srt: [],
   };
 
-  // The settings of a running output are locked in the form: only the name and watch link
-  // are sent.
-  if (outputLocked(saved)) {
-    return name && !invalid.watchUrl
-      ? { ok: true, body: { name, watchUrl } }
-      : { ok: false, invalid };
-  }
-
   const row = values.destination;
   let url: string | null = null;
   if (row) {
@@ -200,4 +181,23 @@ export function submitOutputForm(
       watchUrl,
     },
   };
+}
+
+// What the Save button reads. Changing the destination or an encoding of an output in use
+// restarts it (the server stops its ffmpeg, waits for it to exit and starts it again); a new
+// name or watch link never does. A form that cannot be saved yet reads "Save".
+export function saveLabel(
+  values: OutputFormValues,
+  saved: SavedOutput | undefined,
+  targets: RestreamTarget[],
+): "Save" | "Save & restart" {
+  if (saved === undefined || !outputInUse(saved)) return "Save";
+  const submission = submitOutputForm(values, saved, targets);
+  if (!submission.ok) return "Save";
+  const { body } = submission;
+  const changed =
+    body.url !== saved.url ||
+    body.videoEncoding !== saved.videoEncoding ||
+    body.audioEncoding !== saved.audioEncoding;
+  return changed ? "Save & restart" : "Save";
 }

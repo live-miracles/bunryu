@@ -221,8 +221,8 @@ only: correct an entry when a change makes it stale, and add one only for a new 
   stored destination URL, both ways (server presets, the SRT fields), without the DOM.
   `core/output-form.ts` is the output modal's rules without the DOM (`addOutputForm` and
   `editOutputForm`: what it opens with, prefilled from the pipeline's last output or a saved
-  one, and locked while the output runs; `submitOutputForm`: the payload Save sends, only the
-  name for a running output, or the fields that are wrong); `features/editor.ts` reads and fills the fields. It also draws the log windows: a pipeline's
+  one; `submitOutputForm`: the payload Save sends, or the fields that are wrong; `saveLabel`:
+  "Save & restart" when the edit changes the destination or an encoding of an output in use); `features/editor.ts` reads and fills the fields. It also draws the log windows: a pipeline's
   **Log** (`showPipelineLogs`, from `/api/pipelines/:id/logs`; the badge colour is the severity
   `src/utils/activityFeed.ts` gives each `PipelineLogEvent`) and an output's **History**.
   `core/output-payload.ts` reads what the output Copy / Paste buttons put on the clipboard (a

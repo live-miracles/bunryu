@@ -214,39 +214,6 @@ export function registerOutputApi(
       return res.status(404).json({ error: "Output not found" });
     }
 
-    // A running output keeps the destination and encoding its ffmpeg was started
-    // with, so only its name and watch link (display-only, ffmpeg never reads
-    // them) may change: a body with any other setting is refused, even a client
-    // holding stale config that sends the old values.
-    if (isOutputInUse(output, outputService)) {
-      const body = (req.body ?? {}) as Record<string, unknown>;
-      if (
-        Object.keys(body).some((key) => key !== "name" && key !== "watchUrl")
-      ) {
-        return res
-          .status(409)
-          .json({ error: "Stop the output before changing its settings" });
-      }
-      const renamed = parseName(
-        body.name === undefined ? output.name : body.name,
-      );
-      if ("error" in renamed)
-        return res.status(400).json({ error: renamed.error });
-      const watch = parseWatchUrl(
-        body.watchUrl === undefined ? output.watchUrl : body.watchUrl,
-      );
-      if ("error" in watch) return res.status(400).json({ error: watch.error });
-      const updated = db.updateOutput(outId, {
-        ...output,
-        name: renamed.name,
-        watchUrl: watch.watchUrl,
-      });
-      console.log(
-        cyan(`[outputs] user rename requested: ${outId} (${renamed.name})`),
-      );
-      return res.json(updated);
-    }
-
     // Like name and videoEncoding, a field left out keeps its stored value,
     // so a script sending only { name } can't silently reset the audio tracks.
     const body = (req.body ?? {}) as Record<string, unknown>;
@@ -262,6 +229,14 @@ export function registerOutputApi(
     });
     if ("error" in parsed) return res.status(400).json({ error: parsed.error });
     const { name } = parsed.config;
+    // A changed destination or encoding restarts an output that is in use: the
+    // Job module sees the new spec on its next pass, stops the process, waits
+    // for it to exit and starts it again. A new name or watch link never does.
+    const restarted =
+      isOutputInUse(output, outputService) &&
+      (parsed.config.url !== output.url ||
+        parsed.config.videoEncoding !== output.videoEncoding ||
+        parsed.config.audioEncoding !== output.audioEncoding);
 
     let updated: ReturnType<Db["updateOutput"]>;
     try {
@@ -273,8 +248,12 @@ export function registerOutputApi(
           error instanceof Error ? error.message : "could not update output",
       });
     }
-    console.log(cyan(`[outputs] user update requested: ${outId} (${name})`));
-    return res.json(updated);
+    console.log(
+      cyan(
+        `[outputs] user update requested: ${outId} (${name})${restarted ? " restarting" : ""}`,
+      ),
+    );
+    return res.json({ ...updated, restarted });
   });
 
   app.delete("/api/pipelines/:pipelineId/outputs", async (req, res) => {
