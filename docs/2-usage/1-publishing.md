@@ -33,7 +33,9 @@ disconnects its publisher the same way.
 ## Backup input
 
 A pipeline can have a **main input** and a **backup input**, chosen by its `backup` setting
-(`POST /api/pipelines/:id`; the dashboard has no control for it yet). It changes only while no
+(`POST /api/pipelines/:id`; the dashboard has no control for it yet). Its `autoSwitch` setting,
+off by default and only for a pipeline with backup on, switches by itself when the on-air input
+is down: see [Automatic switch](#automatic-switch). It changes only while no
 output of the pipeline is in use, as for a key, and turning it off puts the main input on air.
 The **Switcher** (one copy FFmpeg per pipeline with backup on) reads the on-air input and
 republishes it onto the pipeline's plain key, so outputs, previews and probes see one stream
@@ -78,6 +80,37 @@ and no output is restarted on the return.
   restarted, stopped, exited, start-failed). Each switch and each restart is also a line in the
   pipeline log (`switched`, `switcher_restarted`, `switcher_failed`, `switcher_recovered`) and a
   `switcher-*` diagnostics event; the stream key and passphrase are never in them.
+
+### Automatic switch
+
+With `autoSwitch` on, the pipeline switches by itself when the on-air input has stopped
+publishing and the other input is publishing with a passing probe (ffprobe has read it). It
+works both ways, Main to Backup and Backup to Main, and uses the same switch as above, so
+outputs keep running. It is decided from the 5 s health poll: the on-air input is seen down at
+one poll and the switch is made at the next, **5 to 10 s after the drop**. An encoder that
+stays connected but sends nothing is cut by SRS after its 5 s publish timeout first. An encoder
+that reconnects within a poll or two is not switched away from.
+
+- It never switches only because the other input came back: an on-air input that is fine stays.
+  When both inputs are down nothing is switched, and the input shows its usual "not
+  connected" state.
+- At most one automatic switch (or failed attempt) per pipeline per minute. When the on-air
+  input drops again inside the minute, the switch waits for the minute to end. A switch you make
+  yourself is always allowed and is not counted. The bound is kept in memory only: a restart of
+  the server clears it.
+- It never switches between inputs that differ in protocol or format (see
+  [Switching inputs](#switching-inputs)), because that restarts the outputs and needs your
+  confirmation. The input then stays down, and the pipeline log says why
+  (`auto_switch_held`).
+- Every automatic switch raises the `input-auto-switched` warning on the pipeline, "Switched to
+  Backup automatically: Main stopped publishing", for 5 minutes. The pipeline log has it as a
+  `switched_auto` warning (in Events), the Switcher's History says "automatically" with the
+  reason, and a `switcher-switched` diagnostics event carries `automatic: true`. It never
+  switches back by itself when the first input returns: switch back by hand, or let it do so
+  if the input now on air drops.
+
+Only a missing publisher counts. A black, frozen or silent picture from a connected encoder
+is not detected ([why](../4-reference/3-design-decisions.md#automatic-switch-from-the-health-poll-on-a-missing-publisher-only)).
 
 ## Publish URLs
 

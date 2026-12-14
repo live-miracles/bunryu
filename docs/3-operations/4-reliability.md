@@ -474,7 +474,7 @@ than 3 disconnects remain inside the window. Each disconnect is still its own li
 the pipeline log; the alert is what makes a pattern visible without reading it.
 
 Input alerts (`input-flapping`, `input-low-framerate`, `input-high-framerate`,
-`input-keyframe-interval`, `input-interlaced`, `stream-not-served`) belong
+`input-keyframe-interval`, `input-interlaced`, `stream-not-served`, `input-auto-switched`) belong
 to the input itself, so they show on every input, RTMP included: the pipeline's
 status icon and the Inputs table's status and Issues column turn to warning (error for
 `stream-not-served`), with the time the alert began. The SRT link-quality alerts (loss, drops, retransmissions,
@@ -602,6 +602,37 @@ timeline continues across a switch (the epoch restarts after 60 s without a proc
 A switch from an SRT input is cut anywhere in the GOP (SRS keeps no GOP cache for SRT), so
 the first seconds can show decoder errors until the next keyframe. See
 [known issues](5-known-issues.md#a-switch-from-an-srt-input-is-cut-mid-gop).
+
+### Automatic switch
+
+A pipeline with `autoSwitch` on (backup on too) is looked at once per health poll
+(`services/autoSwitch.ts`); with either off it costs one comparison. It switches to the other
+input when the on-air one has been seen down at two polls in a row (4 s, a little under the
+poll interval, so 5 to 10 s after the drop) and the other one is publishing with a passing
+probe. Its bounds:
+
+- **Once a minute per pipeline.** An attempt, a refused or failed one included, starts the
+  minute, so a failure is retried at most once a minute and never in a loop. A manual switch
+  goes straight to the Switcher: neither counted nor blocked. The state is in memory: a
+  restart of the server forgets it, and so forgets how long an input has been down.
+- **Never because the other input returned.** Only an on-air input that is down can cause a
+  switch; both down is nothing but the usual not-connected state. SRS being unreachable
+  restarts the 4 s wait.
+- **Never across a mismatch.** When the other input differs in protocol or format from the
+  last on-air one (as seen while it was up), the outputs would restart, so the switch is left
+  to the operator, who confirms it.
+- **Evidence, bounded.** A switch raises the `input-auto-switched` warning alert for 5 minutes
+  (an alert episode, ended after 6 quiet polls like the others), a `switched_auto` pipeline
+  log line, the Switcher History entry and the `switcher-switched` and `auto-switch`
+  diagnostics events. A reason for not switching (`mismatch`, `rate-limited`, `refused`) is one
+  `auto_switch_held` log line and one `auto-switch-held` diagnostics event per reason per pipeline
+  per 5 minutes, however long it lasts. An error in the decision is an `auto-switch-failed`
+  event (then `auto-switch-recovered`), and the poll carries on.
+
+The switch starts the [hold](#the-switcher-of-a-pipeline-with-backup-on) like any other,
+and the poll decides before it looks at the plain key, so the outputs see the swap as an
+encoder reconnecting. The reasons and what was left out are in the
+[design decision](../4-reference/3-design-decisions.md#automatic-switch-from-the-health-poll-on-a-missing-publisher-only).
 
 ## SRT-input output stalls
 
