@@ -54,6 +54,7 @@ const PIPELINE_EVENT_SEVERITY: Record<
   leg_recovered: "ok",
   switcher_recovered: "ok",
   offline: "warning",
+  switched_auto: "warning",
   keyframe_interval: "warning",
   leg_degraded: "warning",
   probe_failed: "error",
