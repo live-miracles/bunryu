@@ -296,11 +296,12 @@ export const createOutput = (pipelineId: string, data: OutputPayload) =>
     body: data,
   });
 
-// A running output accepts only its name and watch link; the server refuses any other field.
+// A changed destination or encoding restarts a running output; the response says so
+// (`restarted`).
 export const updateOutput = (
   pipelineId: string,
   outId: string,
-  data: OutputPayload | { name: string; watchUrl: string },
+  data: OutputPayload,
 ) =>
   apiRequest(`/api/pipelines/${pipelineId}/outputs/${outId}`, {
     method: "POST",
