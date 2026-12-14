@@ -27,6 +27,7 @@ import type {
   SrtRelayService,
   SrtRelayStreamStatus,
 } from "../src/services/srtRelay.ts";
+import type { HealthSwitcher } from "../src/services/health.ts";
 import type { SwitcherStatus } from "../src/services/switcher.ts";
 import type { Db, Output, Pipeline, PipelineInput } from "../src/types.ts";
 import type { DiagnosticsLogger } from "../src/utils/diagnostics.ts";
@@ -395,6 +396,20 @@ function mockExecFile(
   ).mock.mockImplementation(implementation);
 }
 
+// A health service for pipelines none of which has backup on.
+const NO_SWITCHER: HealthSwitcher = {
+  swapAgeMs: () => null,
+  publishProtocol: () => null,
+  status: () => null,
+  restart: () => false,
+  requestAutoSwitch: () => ({
+    ok: false,
+    reason: "backup-off",
+    error: "Backup input is off for this pipeline",
+    outputsRestart: false,
+  }),
+};
+
 async function loadHealthService(t: TestContext) {
   fs.writeFileSync(
     path.join(tempDir, "bunryu.json"),
@@ -460,6 +475,7 @@ describe("createHealthService poll orchestration", () => {
       undefined,
       undefined,
       fakeSrs({ streams: down, clients: down }),
+      NO_SWITCHER,
     );
     const app = express();
     service.registerRoutes(app);
@@ -515,6 +531,7 @@ describe("createHealthService poll orchestration", () => {
       diagnostics,
       undefined,
       fakeSrs(),
+      NO_SWITCHER,
     );
     const app = express();
     service.registerRoutes(app);
@@ -574,6 +591,9 @@ describe("createHealthService poll orchestration", () => {
         event: (event, fields) => events.push({ event, ...fields }),
         close: async () => {},
       },
+      undefined,
+      undefined,
+      NO_SWITCHER,
     );
 
     service.start();
@@ -601,6 +621,9 @@ describe("createHealthService poll orchestration", () => {
         event: (event, fields) => events.push({ event, ...fields }),
         close: async () => {},
       },
+      undefined,
+      undefined,
+      NO_SWITCHER,
     );
     const seen: HealthSnapshot[] = [];
     service.onSnapshot((snapshot) => seen.push(snapshot));
@@ -638,6 +661,7 @@ describe("createHealthService poll orchestration", () => {
       undefined,
       undefined,
       fakeSrs({ streams: down, clients: down }),
+      NO_SWITCHER,
     );
     const app = express();
     service.registerRoutes(app);
@@ -668,6 +692,10 @@ describe("createHealthService poll orchestration", () => {
       makeFakeOutputService(),
       makeFakeSrtRelay(),
       makeFakeInputState(),
+      undefined,
+      undefined,
+      undefined,
+      NO_SWITCHER,
     );
     const app = express();
     service.registerRoutes(app);
@@ -691,6 +719,7 @@ describe("createHealthService poll orchestration", () => {
       undefined,
       undefined,
       fakeSrs({ streams: [], clients: new Error("clients endpoint down") }),
+      NO_SWITCHER,
     );
     const app = express();
     service.registerRoutes(app);
@@ -723,6 +752,7 @@ describe("createHealthService poll orchestration", () => {
         streams: () => (failing ? down : []),
         clients: () => (failing ? down : []),
       }),
+      NO_SWITCHER,
     );
     const app = express();
     service.registerRoutes(app);
@@ -776,6 +806,7 @@ describe("createHealthService poll orchestration", () => {
         streams: () => (reachable ? [liveStream] : down),
         clients: () => (reachable ? [] : down),
       }),
+      NO_SWITCHER,
     );
     const app = express();
     service.registerRoutes(app);
@@ -842,6 +873,7 @@ describe("createHealthService poll orchestration", () => {
           stream("key02_b"),
         ],
       }),
+      NO_SWITCHER,
     );
     const app = express();
     service.registerRoutes(app);
@@ -927,6 +959,7 @@ describe("createHealthService poll orchestration", () => {
         diagnostics,
         undefined,
         srs,
+        NO_SWITCHER,
       );
       const app = express();
       service.registerRoutes(app);
@@ -1104,6 +1137,10 @@ describe("createHealthService poll orchestration", () => {
       outputService,
       makeFakeSrtRelay(),
       makeFakeInputState(),
+      undefined,
+      undefined,
+      undefined,
+      NO_SWITCHER,
     );
     const app = express();
     service.registerRoutes(app);
@@ -1154,6 +1191,10 @@ describe("createHealthService poll orchestration", () => {
       outputService,
       makeFakeSrtRelay(),
       makeFakeInputState(),
+      undefined,
+      undefined,
+      undefined,
+      NO_SWITCHER,
     );
     const app = express();
     service.registerRoutes(app);
@@ -1178,6 +1219,10 @@ describe("createHealthService poll orchestration", () => {
       makeFakeOutputService(),
       makeFakeSrtRelay(),
       makeFakeInputState(),
+      undefined,
+      undefined,
+      undefined,
+      NO_SWITCHER,
     );
 
     service.start();
@@ -1225,6 +1270,10 @@ describe("createHealthService poll orchestration", () => {
       makeFakeOutputService(),
       makeFakeSrtRelay(),
       inputState,
+      undefined,
+      undefined,
+      undefined,
+      NO_SWITCHER,
     );
     const app = express();
     service.registerRoutes(app);
@@ -1278,6 +1327,9 @@ describe("createHealthService poll orchestration", () => {
       makeFakeSrtRelay(),
       makeFakeInputState(),
       diagnostics,
+      undefined,
+      undefined,
+      NO_SWITCHER,
     );
     const app = express();
     service.registerRoutes(app);
@@ -1317,6 +1369,10 @@ describe("createHealthService poll orchestration", () => {
       makeFakeOutputService(),
       makeFakeSrtRelay(),
       makeFakeInputState(),
+      undefined,
+      undefined,
+      undefined,
+      NO_SWITCHER,
     );
     const app = express();
     service.registerRoutes(app);
@@ -1386,6 +1442,9 @@ describe("createHealthService diagnostics and bonded-leg alerts", () => {
       relay,
       makeFakeInputState(),
       diagnostics,
+      undefined,
+      undefined,
+      NO_SWITCHER,
     );
     const app = express();
     service.registerRoutes(app);
@@ -1483,6 +1542,10 @@ describe("createHealthService diagnostics and bonded-leg alerts", () => {
         makeFakeOutputService(),
         makeFakeSrtRelay(),
         makeFakeInputState(),
+        undefined,
+        undefined,
+        undefined,
+        NO_SWITCHER,
       );
       const app = express();
       service.registerRoutes(app);
@@ -1616,6 +1679,9 @@ describe("createHealthService diagnostics and bonded-leg alerts", () => {
         makeFakeSrtRelay(),
         makeFakeInputState(),
         diagnostics,
+        undefined,
+        undefined,
+        NO_SWITCHER,
       );
       service.registerRoutes(app);
       t.mock.timers.enable({ apis: ["setInterval", "Date"], now: Date.now() });
@@ -1819,6 +1885,10 @@ describe("createHealthService diagnostics and bonded-leg alerts", () => {
         makeFakeOutputService(),
         makeFakeSrtRelay(),
         makeFakeInputState(),
+        undefined,
+        undefined,
+        undefined,
+        NO_SWITCHER,
       );
       t.mock.timers.enable({ apis: ["setInterval", "Date"], now: Date.now() });
       service.start();
@@ -1917,6 +1987,9 @@ describe("createHealthService diagnostics and bonded-leg alerts", () => {
         makeFakeSrtRelay(),
         makeFakeInputState(),
         diagnostics,
+        undefined,
+        undefined,
+        NO_SWITCHER,
       );
       t.mock.timers.enable({ apis: ["setInterval", "Date"], now: Date.now() });
       service.start();
@@ -2092,6 +2165,10 @@ describe("createHealthService diagnostics and bonded-leg alerts", () => {
         makeFakeOutputService(),
         makeFakeSrtRelay(),
         makeFakeInputState(),
+        undefined,
+        undefined,
+        undefined,
+        NO_SWITCHER,
       );
       const app = express();
       service.registerRoutes(app);
@@ -2170,6 +2247,9 @@ describe("createHealthService diagnostics and bonded-leg alerts", () => {
       relay,
       makeFakeInputState(),
       diagnostics,
+      undefined,
+      undefined,
+      NO_SWITCHER,
     );
     t.mock.timers.enable({ apis: ["setInterval"] });
     service.start();
@@ -2225,6 +2305,10 @@ describe("createHealthService diagnostics and bonded-leg alerts", () => {
       makeFakeOutputService(),
       relay,
       makeFakeInputState(),
+      undefined,
+      undefined,
+      undefined,
+      NO_SWITCHER,
     );
     const app = express();
     service.registerRoutes(app);
@@ -2286,6 +2370,10 @@ describe("createHealthService diagnostics and bonded-leg alerts", () => {
       makeFakeOutputService(),
       relay,
       makeFakeInputState(),
+      undefined,
+      undefined,
+      undefined,
+      NO_SWITCHER,
     );
     const app = express();
     service.registerRoutes(app);
@@ -2350,6 +2438,10 @@ describe("createHealthService diagnostics and bonded-leg alerts", () => {
       },
       makeFakeSrtRelay(),
       makeFakeInputState(),
+      undefined,
+      undefined,
+      undefined,
+      NO_SWITCHER,
     );
     const app = express();
     service.registerRoutes(app);
@@ -2386,6 +2478,10 @@ describe("createHealthService diagnostics and bonded-leg alerts", () => {
       makeFakeOutputService(),
       relay,
       makeFakeInputState(),
+      undefined,
+      undefined,
+      undefined,
+      NO_SWITCHER,
     );
     const app = express();
     service.registerRoutes(app);
@@ -2444,6 +2540,9 @@ describe("createHealthService diagnostics and bonded-leg alerts", () => {
       relay,
       makeFakeInputState(),
       diagnostics,
+      undefined,
+      undefined,
+      NO_SWITCHER,
     );
     const app = express();
     service.registerRoutes(app);
@@ -2515,6 +2614,9 @@ describe("createHealthService diagnostics and bonded-leg alerts", () => {
       relay,
       makeFakeInputState(),
       makeDiagnosticsSpy(),
+      undefined,
+      undefined,
+      NO_SWITCHER,
     );
     const app = express();
     service.registerRoutes(app);
@@ -2586,6 +2688,9 @@ describe("createHealthService diagnostics and bonded-leg alerts", () => {
       relay,
       makeFakeInputState(),
       makeDiagnosticsSpy(),
+      undefined,
+      undefined,
+      NO_SWITCHER,
     );
     const app = express();
     service.registerRoutes(app);
@@ -2644,6 +2749,9 @@ describe("createHealthService diagnostics and bonded-leg alerts", () => {
         makeFakeSrtRelayMutable(makeBondingStatus({ input: { legs: [] } })),
         makeFakeInputState(),
         diagnostics,
+        undefined,
+        undefined,
+        NO_SWITCHER,
       );
       const app = express();
       service.registerRoutes(app);
@@ -2735,6 +2843,9 @@ describe("createHealthService diagnostics and bonded-leg alerts", () => {
         makeFakeSrtRelayMutable(makeBondingStatus({ input: { legs: [] } })),
         makeFakeInputState(),
         makeDiagnosticsSpy(),
+        undefined,
+        undefined,
+        NO_SWITCHER,
       );
       const app = express();
       service.registerRoutes(app);
@@ -2797,6 +2908,9 @@ describe("createHealthService diagnostics and bonded-leg alerts", () => {
         makeFakeSrtRelayMutable(status),
         makeFakeInputState(),
         makeDiagnosticsSpy(),
+        undefined,
+        undefined,
+        NO_SWITCHER,
       );
       const app = express();
       service.registerRoutes(app);
@@ -2870,6 +2984,9 @@ describe("createHealthService diagnostics and bonded-leg alerts", () => {
         relay,
         makeFakeInputState(),
         diagnostics,
+        undefined,
+        undefined,
+        NO_SWITCHER,
       );
       t.mock.timers.enable({
         apis: withDate ? ["setInterval", "Date"] : ["setInterval"],
@@ -3191,6 +3308,9 @@ describe("createHealthService diagnostics and bonded-leg alerts", () => {
       relay,
       makeFakeInputState(),
       diagnostics,
+      undefined,
+      undefined,
+      NO_SWITCHER,
     );
     const app = express();
     service.registerRoutes(app);
@@ -3243,6 +3363,9 @@ describe("createHealthService diagnostics and bonded-leg alerts", () => {
       makeFakeSrtRelay(),
       makeFakeInputState(),
       diagnostics,
+      undefined,
+      undefined,
+      NO_SWITCHER,
     );
     const app = express();
     service.registerRoutes(app);
@@ -3296,6 +3419,9 @@ describe("createHealthService diagnostics and bonded-leg alerts", () => {
         makeFakeSrtRelay(),
         makeFakeInputState(),
         diagnostics,
+        undefined,
+        undefined,
+        NO_SWITCHER,
       );
       const app = express();
       service.registerRoutes(app);
@@ -3358,6 +3484,10 @@ describe("createHealthService diagnostics and bonded-leg alerts", () => {
         makeFakeOutputService(),
         makeFakeSrtRelay(),
         makeFakeInputState(),
+        undefined,
+        undefined,
+        undefined,
+        NO_SWITCHER,
       );
       const app = express();
       service.registerRoutes(app);
@@ -3402,6 +3532,9 @@ describe("createHealthService diagnostics and bonded-leg alerts", () => {
       makeFakeSrtRelay(),
       makeFakeInputState(),
       diagnostics,
+      undefined,
+      undefined,
+      NO_SWITCHER,
     );
     const app = express();
     service.registerRoutes(app);
@@ -3530,6 +3663,9 @@ describe("createHealthService diagnostics and bonded-leg alerts", () => {
       makeFakeSrtRelay(),
       makeFakeInputState(),
       diagnostics,
+      undefined,
+      undefined,
+      NO_SWITCHER,
     );
     const app = express();
     service.registerRoutes(app);
@@ -3607,6 +3743,8 @@ describe("createHealthService diagnostics and bonded-leg alerts", () => {
         relay: { cpuPercent: null, ramBytes: null },
         hostCpuPercent: null,
       }),
+      undefined,
+      NO_SWITCHER,
     );
     const cpuEvents = () =>
       diagnostics.events.filter((e) => e.event.startsWith("host-cpu-"));
@@ -3671,6 +3809,9 @@ describe("createHealthService diagnostics and bonded-leg alerts", () => {
       makeFakeSrtRelay(),
       makeFakeInputState(),
       diagnostics,
+      undefined,
+      undefined,
+      NO_SWITCHER,
     );
     const app = express();
     service.registerRoutes(app);
@@ -3765,6 +3906,8 @@ describe("createHealthService diagnostics and bonded-leg alerts", () => {
         relay: { cpuPercent: null, ramBytes: 10 * MB },
         hostCpuPercent: null,
       }),
+      undefined,
+      NO_SWITCHER,
     );
 
     t.mock.timers.enable({ apis: ["setInterval"] });
@@ -3818,6 +3961,9 @@ describe("createHealthService diagnostics and bonded-leg alerts", () => {
       makeFakeSrtRelay(),
       makeFakeInputState(),
       diagnostics,
+      undefined,
+      undefined,
+      NO_SWITCHER,
     );
     const deltas = () =>
       diagnostics.events
@@ -3852,6 +3998,9 @@ describe("createHealthService diagnostics and bonded-leg alerts", () => {
       makeFakeSrtRelay(),
       makeFakeInputState(),
       diagnostics,
+      undefined,
+      undefined,
+      NO_SWITCHER,
     );
 
     t.mock.timers.enable({ apis: ["setInterval"] });
@@ -3888,6 +4037,9 @@ describe("createHealthService diagnostics and bonded-leg alerts", () => {
       makeFakeSrtRelay(),
       makeFakeInputState(),
       diagnostics,
+      undefined,
+      undefined,
+      NO_SWITCHER,
     );
 
     t.mock.timers.enable({ apis: ["setInterval"] });
@@ -3938,6 +4090,9 @@ describe("createHealthService diagnostics and bonded-leg alerts", () => {
       makeFakeSrtRelay(),
       makeFakeInputState(),
       diagnostics,
+      undefined,
+      undefined,
+      NO_SWITCHER,
     );
 
     t.mock.timers.enable({ apis: ["setInterval"] });
@@ -4050,6 +4205,9 @@ describe("shared encodes (renditions) in the health snapshot", () => {
       makeFakeSrtRelay(),
       makeFakeInputState(),
       diagnostics,
+      undefined,
+      undefined,
+      NO_SWITCHER,
     );
     const app = express();
     service.registerRoutes(app);

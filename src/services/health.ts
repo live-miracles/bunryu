@@ -169,20 +169,6 @@ export type HealthSwitcher = Pick<
   "swapAgeMs" | "publishProtocol" | "status" | "restart" | "requestAutoSwitch"
 >;
 
-// For a health service with no Switcher: no pipeline has backup on.
-const NO_SWITCHER: HealthSwitcher = {
-  swapAgeMs: () => null,
-  publishProtocol: () => null,
-  status: () => null,
-  restart: () => false,
-  requestAutoSwitch: () => ({
-    ok: false,
-    reason: "backup-off",
-    error: "Backup input is off for this pipeline",
-    outputsRestart: false,
-  }),
-};
-
 // A stream the poll checks for being served: a pipeline's plain key, or a shared encode's
 // internal stream. `viaSwitcher`: its publisher is the pipeline's Switcher.
 interface ServedStream {
@@ -257,10 +243,10 @@ export function createHealthService(
   outputService: OutputService,
   srtRelayService: SrtRelayService,
   inputState: InputState,
-  diagnostics?: DiagnosticsLogger,
-  getProcessUsage?: () => ProcessUsages,
+  diagnostics: DiagnosticsLogger | undefined,
+  getProcessUsage: (() => ProcessUsages) | undefined,
   srs: SrsApi = httpSrsApi,
-  switcher: HealthSwitcher = NO_SWITCHER,
+  switcher: HealthSwitcher,
 ) {
   let snapshot: HealthSnapshot = {
     generatedAt: new Date().toISOString(),

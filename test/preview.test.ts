@@ -67,6 +67,9 @@ function makeDb() {
 }
 
 // The preview service reads only the protocol and the pull URL.
+// No pipeline here has an input of its own publishing.
+const NO_INPUTS = { inputProtocol: () => null };
+
 function makeInputState(): InputState {
   return {
     getProtocol() {
@@ -148,7 +151,7 @@ describe("preview lifecycle", () => {
       spawnArgs = args;
       return proc;
     });
-    const service = createPreviewService(makeDb(), makeInputState());
+    const service = createPreviewService(makeDb(), makeInputState(), NO_INPUTS);
 
     const { hlsUrl } = await startWithPlaylist(service, 1, 1);
 
@@ -174,7 +177,7 @@ describe("preview lifecycle", () => {
       spawnArgs = args;
       return proc;
     });
-    const service = createPreviewService(makeDb(), makeInputState());
+    const service = createPreviewService(makeDb(), makeInputState(), NO_INPUTS);
 
     await startWithPlaylist(service, 1, 1);
 
@@ -197,7 +200,7 @@ describe("preview lifecycle", () => {
       spawnArgs = args;
       return proc;
     });
-    const service = createPreviewService(makeDb(), makeInputState());
+    const service = createPreviewService(makeDb(), makeInputState(), NO_INPUTS);
 
     const { hlsUrl } = await startWithPlaylist(service, 1, 2);
 
@@ -219,6 +222,7 @@ describe("preview lifecycle", () => {
     const proc = new FakeFfmpeg();
     const createPreviewService = await loadPreviewService(t, () => proc);
     const service = createPreviewService(makeDb(), makeInputState(), {
+      ...NO_INPUTS,
       ttlMs: 400,
       reapIntervalMs: 50,
     });
@@ -239,6 +243,7 @@ describe("preview lifecycle", () => {
     proc.ignoreSigterm = true;
     const createPreviewService = await loadPreviewService(t, () => proc);
     const service = createPreviewService(makeDb(), makeInputState(), {
+      ...NO_INPUTS,
       killDelayMs: 100,
     });
 
@@ -256,6 +261,7 @@ describe("preview lifecycle", () => {
     const proc = new FakeFfmpeg();
     const createPreviewService = await loadPreviewService(t, () => proc);
     const service = createPreviewService(makeDb(), makeInputState(), {
+      ...NO_INPUTS,
       ttlMs: 400,
       reapIntervalMs: 50,
     });
@@ -278,7 +284,7 @@ describe("preview lifecycle", () => {
       spawnCount++;
       return proc;
     });
-    const service = createPreviewService(makeDb(), makeInputState());
+    const service = createPreviewService(makeDb(), makeInputState(), NO_INPUTS);
 
     const first = await startWithPlaylist(service, 1, 1);
     assert.equal(first.hlsUrl, "/hls/1/index.m3u8");
@@ -340,7 +346,7 @@ describe("preview lifecycle", () => {
       spawnCount++;
       return new FakeFfmpeg();
     });
-    const service = createPreviewService(makeDb(), makeInputState());
+    const service = createPreviewService(makeDb(), makeInputState(), NO_INPUTS);
 
     await assert.rejects(
       () => service.start(1, 1, "backup"),
@@ -357,7 +363,7 @@ describe("preview lifecycle", () => {
       spawnCount++;
       return new FakeFfmpeg();
     });
-    const service = createPreviewService(makeDb(), makeInputState());
+    const service = createPreviewService(makeDb(), makeInputState(), NO_INPUTS);
 
     await assert.rejects(
       () => service.start(9999, 1, null),
@@ -371,7 +377,7 @@ describe("preview lifecycle", () => {
   test("shutdown SIGKILLs an active preview process and clears its state", async (t) => {
     const proc = new FakeFfmpeg();
     const createPreviewService = await loadPreviewService(t, () => proc);
-    const service = createPreviewService(makeDb(), makeInputState());
+    const service = createPreviewService(makeDb(), makeInputState(), NO_INPUTS);
 
     await startWithPlaylist(service, 1, 1);
     service.shutdown();
@@ -385,7 +391,7 @@ describe("preview lifecycle", () => {
   test("an ffmpeg crash (not a deliberate stop) still removes it from the running map and cleans up its HLS dir", async (t) => {
     const proc = new FakeFfmpeg();
     const createPreviewService = await loadPreviewService(t, () => proc);
-    const service = createPreviewService(makeDb(), makeInputState());
+    const service = createPreviewService(makeDb(), makeInputState(), NO_INPUTS);
 
     await startWithPlaylist(service, 1, 1);
     const outDir = path.join(tempDir, "hls", "1");
@@ -419,7 +425,7 @@ describe("preview lifecycle", () => {
       if (id === 2) return { id: 2, name: "B", streamKey: "key2" };
       return undefined;
     });
-    const service = createPreviewService(db, makeInputState());
+    const service = createPreviewService(db, makeInputState(), NO_INPUTS);
 
     await startWithPlaylist(service, 1, 1);
     await startWithPlaylist(service, 2, 1);
@@ -467,7 +473,7 @@ describe("preview spawn failure", () => {
       t,
       failingSpawn(spawned),
     );
-    const service = createPreviewService(makeDb(), makeInputState());
+    const service = createPreviewService(makeDb(), makeInputState(), NO_INPUTS);
 
     const startedAt = Date.now();
     await assert.rejects(service.start(1, 1, null), /EAGAIN/);

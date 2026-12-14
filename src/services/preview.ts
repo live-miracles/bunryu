@@ -84,7 +84,7 @@ export interface PreviewService {
 
 export interface PreviewServiceOptions {
   // The protocol a pipeline's main or backup input publishes with, null while it does not.
-  inputProtocol?: (
+  inputProtocol: (
     pipelineId: number,
     input: PipelineInput,
   ) => InputProtocol | null;
@@ -107,7 +107,7 @@ interface PreviewEntry {
 export function createPreviewService(
   db: Db,
   inputState: InputState,
-  options: PreviewServiceOptions = {},
+  options: PreviewServiceOptions,
 ): PreviewService {
   const baseDir = resolveBaseDir();
   const previews = new Map<number, PreviewEntry>();
@@ -176,7 +176,7 @@ export function createPreviewService(
     const inputProtocol =
       input === null
         ? (inputState.getProtocol(pipelineId) ?? "rtmp")
-        : (options.inputProtocol?.(pipelineId, input) ?? "rtmp");
+        : (options.inputProtocol(pipelineId, input) ?? "rtmp");
     const inputUrl =
       input === null
         ? inputState.pullUrl(pipelineId, pipeline.streamKey)
