@@ -767,7 +767,7 @@ function renderOverview(): void {
     return `
             <td title="${escapeHtml(title)}"><span class="inline-flex items-center gap-1"><span class="inline-block h-1.5 w-1.5 shrink-0 rounded-full" style="background:${color}"></span>${health}<span class="text-muted">(${escapeHtml(leg.state)})</span></span></td>
             <td class="font-mono text-xs">${escapeHtml(leg.ip)}</td>
-            <td class="tabular-nums text-xs${legFigure.quiet ? " opacity-50" : ""}" title="${escapeHtml(legFigure.title)}">${legFigure.text}</td>
+            <td class="tabular-nums whitespace-nowrap text-xs${legFigure.quiet ? " opacity-50" : ""}" title="${escapeHtml(legFigure.title)}">${legFigure.text}</td>
             <td class="tabular-nums text-xs">${fmtMs(leg.rttMs)}</td>
             <td class="tabular-nums text-xs">${fmtMbpsValue(leg.recvRateMbps)}</td>
             <td class="tabular-nums text-xs">${fmtMs(leg.rcvBufMs)}</td>
@@ -802,7 +802,7 @@ function renderOverview(): void {
         ? " opacity-50"
         : "";
     const totalsCells = `
-            <td class="tabular-nums text-xs${inputFigureClass}" title="${escapeHtml(inputFigure.title)}"${rowspan}>${inputFigure.text}</td>`;
+            <td class="tabular-nums whitespace-nowrap text-xs${inputFigureClass}" title="${escapeHtml(inputFigure.title)}"${rowspan}>${inputFigure.text}</td>`;
 
     if (legs.length > 1) {
       return legs
@@ -952,7 +952,7 @@ function renderOverview(): void {
         ${rangeLabel}
         <button id="chart-fwd" class="btn btn-xs btn-ghost" ${atLive ? "disabled" : ""}>10 min &#8594;</button>
     </div>
-    <div class="mb-6 grid grid-cols-1 gap-4 md:grid-cols-2">
+    <div class="mb-6 grid grid-cols-[repeat(auto-fit,minmax(min(100%,22rem),1fr))] gap-4">
         ${chartCard("chart-cpu", "CPU", last ? `${last.cpu}%` : "—")}
         ${chartCard("chart-ram", "RAM", last ? `${Math.round((last.ramUsed / last.ramTotal) * 100)}%` : "—")}
         ${chartCard("chart-rx", "Downlink", last ? fmtBps(last.rxBps) : "—")}
@@ -1047,7 +1047,7 @@ function renderOverview(): void {
         <h2 class="mb-2 text-lg font-bold">SRT Relay <span class="badge badge-neutral badge-sm ml-1">${model.relay.total}</span></h2>
         <div class="overflow-x-auto mb-6">
             <table class="table table-sm table-relay">
-                ${thead(["Pipeline", "Input", "Output", "Issues", "Uptime", '<span title="Over the last 10 minutes. Bonded group inputs show the packets still missing after the legs backed each other up (Drop); non-bonded inputs show Loss / Rexmit / Drop">In L / R / D <span class="font-normal text-muted">10 min</span></span>', "State", model.relay.legIpHeader, '<span title="Loss / Rexmit / Drop on this link over the last 10 minutes">L / R / D <span class="font-normal text-muted">10 min</span></span>', "RTT", "Rate", "Buffer", "Latency"])}
+                ${thead(["Pipeline", "Input", "Output", "Issues", "Uptime", '<span title="Over the last 10 minutes. Bonded group inputs show the packets still missing after the legs backed each other up (Drop); non-bonded inputs show Loss / Rexmit / Drop"><span class="whitespace-nowrap">In L / R / D</span> <span class="font-normal text-muted">10 min</span></span>', "State", model.relay.legIpHeader, '<span title="Loss / Rexmit / Drop on this link over the last 10 minutes"><span class="whitespace-nowrap">L / R / D</span> <span class="font-normal text-muted">10 min</span></span>', "RTT", "Rate", "Buffer", "Latency"])}
                 <tbody>${relayRows}</tbody>
             </table>
         </div>`;
