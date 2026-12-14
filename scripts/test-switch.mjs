@@ -185,10 +185,12 @@ async function pipelineHealth() {
 // Each output's FFmpeg (pid and start time), shared encodes included.
 function outputSnapshot(health) {
   return Object.fromEntries(
-    Object.entries(health.outputs).map(([id, o]) => [
-      id,
-      { pid: o.pid, startedAtMs: o.startedAtMs, status: o.status },
-    ]),
+    Object.entries({ ...health.outputs, ...health.sharedEncodes }).map(
+      ([id, o]) => [
+        id,
+        { pid: o.pid, startedAtMs: o.startedAtMs, status: o.status },
+      ],
+    ),
   );
 }
 
@@ -401,7 +403,7 @@ async function scenarioSwitch() {
   ).body.history;
   check(
     "the Switcher History holds the switches",
-    history.filter((e) => e.kind === "switched").length > 0,
+    history.some((e) => e.message.startsWith("Switched from")),
     `${history.length} entries`,
   );
 }
@@ -456,7 +458,9 @@ async function mismatchSwitch(label, advicePattern) {
   const ids = Object.keys(before);
   const restarted = ids.filter((id) => after[id]?.pid !== before[id].pid);
   const startsByOutput = {};
+  // Every Job logs ffmpeg-started; the Switcher's and the shared encode's have no outputId.
   for (const e of diagnosticsEvents("ffmpeg-started", since)) {
+    if (!Object.hasOwn(before, e.outputId)) continue;
     startsByOutput[e.outputId] = (startsByOutput[e.outputId] ?? 0) + 1;
   }
   const maxStarts = Math.max(0, ...Object.values(startsByOutput));

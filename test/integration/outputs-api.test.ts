@@ -4,7 +4,12 @@ import express from "express";
 import { registerOutputApi } from "../../src/api/outputs.ts";
 import { createDb } from "../../src/db/index.ts";
 import type { OutputService } from "../../src/services/outputs.ts";
+import type {
+  SharedEncodeInfo,
+  SharedEncodes,
+} from "../../src/services/renditions.ts";
 import type { Db, Output, Pipeline } from "../../src/types.ts";
+import { encodeJobId, outputJobId } from "../../src/utils/jobId.ts";
 import { dispatch } from "../helpers/http.ts";
 
 // An output the test expects to be stored; the assertion narrows getOutput's null.
@@ -63,7 +68,37 @@ function makeFakeOutputService() {
     restartPipelineOutputs() {
       return 0;
     },
+    // A running fake output has a process that is not being stopped.
+    state(id: string) {
+      return statuses.get(id) === "running" ? ("running" as const) : null;
+    },
+    reconciled: 0,
+    reconcile() {
+      this.reconciled++;
+    },
     shutdown() {},
+  };
+}
+
+// The shared encodes the API asks about: a test lists the ones that exist.
+function makeFakeSharedEncodes() {
+  const encodes: SharedEncodeInfo[] = [];
+  return {
+    encodes,
+    restarted: [] as string[],
+    running: true,
+    list: (pipelineId?: number) =>
+      encodes.filter(
+        (e) => pipelineId === undefined || e.pipelineId === pipelineId,
+      ),
+    inUse(pipelineId: number) {
+      return encodes.some((e) => e.pipelineId === pipelineId);
+    },
+    restart(id: string) {
+      if (!this.running) return false;
+      this.restarted.push(id);
+      return true;
+    },
   };
 }
 
@@ -74,10 +109,17 @@ function createHarness() {
   const db = createDb(":memory:");
   const outputService = makeFakeOutputService();
   // The fake implements only what the output API calls, so it is cast once, here.
-  registerOutputApi(app, db, outputService as unknown as OutputService);
+  const sharedEncodes = makeFakeSharedEncodes();
+  registerOutputApi(
+    app,
+    db,
+    outputService as unknown as OutputService,
+    sharedEncodes as unknown as SharedEncodes,
+  );
   return {
     db,
     outputService,
+    sharedEncodes,
     request: (method: string, route: string, body?: unknown) =>
       dispatch(app, method, route, body),
   };
@@ -543,7 +585,7 @@ describe("Outputs API integration", () => {
       assert.equal(storedOutput(harness.db, o.id).watchUrl, "");
     });
 
-    test("a running output can change it without a restart, and its other settings stay locked", async () => {
+    test("a running output can change it without a restart", async () => {
       const harness = createHarness();
       const p = harness.db.createPipeline();
       const o = harness.db.createOutput({
@@ -562,6 +604,7 @@ describe("Outputs API integration", () => {
         },
       );
       assert.equal(res.status, 200);
+      assert.equal(res.body.restarted, false);
       const stored = storedOutput(harness.db, o.id);
       assert.equal(stored.watchUrl, url);
       assert.equal(stored.url, "rtmp://x");
@@ -588,16 +631,6 @@ describe("Outputs API integration", () => {
         },
       );
       assert.equal(bad.status, 400);
-      const locked = await harness.request(
-        "POST",
-        `/api/pipelines/${p.id}/outputs/${o.id}`,
-        {
-          watchUrl: url,
-          url: "rtmp://new",
-        },
-      );
-      assert.equal(locked.status, 409);
-      assert.equal(storedOutput(harness.db, o.id).url, "rtmp://x");
     });
   });
 
@@ -665,18 +698,15 @@ describe("Outputs API integration", () => {
 
   describe("shared encodes (renditions)", () => {
     const RENDITION_URL = "rtmp://127.0.0.1:21935/internal/r1_720p_a0";
-    const makeRendition = (
-      harness: Harness,
-      p: Pipeline,
-      url = RENDITION_URL,
-    ) =>
-      harness.db.createOutput({
-        pipelineId: p.id,
-        name: "Shared encode 720p · track 0",
-        url,
-        videoEncoding: "720p",
-        audioEncoding: "0",
-      });
+    const encode = (pipelineId: number): SharedEncodeInfo => ({
+      id: `${pipelineId}:720p_a1`,
+      pipelineId,
+      name: "Shared encode 720p",
+      videoEncoding: "720p",
+      audioEncoding: "0",
+      streamName: `r${pipelineId}_720p_a1`,
+      wanted: true,
+    });
 
     test("user outputs cannot target the internal app, whatever the host spelling", async () => {
       const harness = createHarness();
@@ -760,43 +790,43 @@ describe("Outputs API integration", () => {
       assert.equal(storedOutput(harness.db, o.id).url, "rtmp://h/x");
     });
 
-    test("update, delete, start and stop of a rendition are refused with 409", async () => {
+    test("the error history of a shared encode can be read, by its recipe key", async () => {
       const harness = createHarness();
       const p = harness.db.createPipeline();
-      const r = makeRendition(harness, p);
-      const base = `/api/pipelines/${p.id}/outputs/${r.id}`;
-      const expected = { error: "Shared encodes are managed automatically" };
+      harness.sharedEncodes.encodes.push(encode(p.id));
+      harness.db.addJobHistory(encodeJobId(`${p.id}:720p_a1`), "boom", "crash");
 
-      const upd = await harness.request("POST", base, {
-        name: "x",
-        url: "rtmp://h/x",
-      });
-      const del = await harness.request("DELETE", base);
-      const start = await harness.request("POST", `${base}/start`);
-      const stop = await harness.request("POST", `${base}/stop`);
-
-      for (const res of [upd, del, start, stop]) {
-        assert.equal(res.status, 409);
-        assert.deepEqual(res.body, expected);
-      }
-      assert.ok(harness.db.getOutput(r.id), "row survives");
-      assert.equal(storedOutput(harness.db, r.id).desiredState, "stopped");
-      assert.equal(harness.outputService.getStats(r.id).status, "stopped");
-    });
-
-    test("error history of a rendition can be read", async () => {
-      const harness = createHarness();
-      const p = harness.db.createPipeline();
-      const r = makeRendition(harness, p);
-      harness.db.setOutputLastError(r.id, "boom", "crash");
-      const base = `/api/pipelines/${p.id}/outputs/${r.id}/errors`;
-
-      const got = await harness.request("GET", base);
+      const got = await harness.request(
+        "GET",
+        `/api/pipelines/${p.id}/shared-encodes/720p_a1/errors`,
+      );
       assert.equal(got.status, 200);
       assert.equal(got.body[0].message, "boom");
+
+      const none = await harness.request(
+        "GET",
+        `/api/pipelines/${p.id}/shared-encodes/1080p_a1/errors`,
+      );
+      assert.equal(none.status, 404);
     });
 
-    test("clear-all waits for a shared encode to stop, then retires and removes every row", async () => {
+    test("restarting a shared encode needs it to exist and run", async () => {
+      const harness = createHarness();
+      const p = harness.db.createPipeline();
+      const route = `/api/pipelines/${p.id}/shared-encodes/720p_a1/restart`;
+      assert.equal((await harness.request("POST", route)).status, 404);
+
+      harness.sharedEncodes.encodes.push(encode(p.id));
+      harness.sharedEncodes.running = false;
+      assert.equal((await harness.request("POST", route)).status, 409);
+
+      harness.sharedEncodes.running = true;
+      const res = await harness.request("POST", route);
+      assert.equal(res.status, 200);
+      assert.deepEqual(harness.sharedEncodes.restarted, [`${p.id}:720p_a1`]);
+    });
+
+    test("clear-all waits for a shared encode to stop, then retires and removes every output", async () => {
       const harness = createHarness();
       const p = harness.db.createPipeline();
       const user = harness.db.createOutput({
@@ -804,9 +834,7 @@ describe("Outputs API integration", () => {
         name: "U",
         url: "rtmp://h/x",
       });
-      const r = makeRendition(harness, p);
-      harness.db.setOutputDesiredState(r.id, "running");
-      await harness.outputService.start(r.id);
+      harness.sharedEncodes.encodes.push(encode(p.id));
 
       const refused = await harness.request(
         "DELETE",
@@ -814,20 +842,16 @@ describe("Outputs API integration", () => {
       );
       assert.equal(refused.status, 409);
       assert.match(refused.body.error, /shared encode is still stopping/);
-      assert.equal(harness.db.listOutputsForPipeline(p.id).length, 2);
+      assert.equal(harness.db.listOutputsForPipeline(p.id).length, 1);
 
-      harness.db.setOutputDesiredState(r.id, "stopped");
-      harness.outputService.stop(r.id);
+      harness.sharedEncodes.encodes.length = 0;
       const res = await harness.request(
         "DELETE",
         `/api/pipelines/${p.id}/outputs`,
       );
 
       assert.equal(res.status, 200);
-      assert.deepEqual(
-        new Set(harness.outputService.retired),
-        new Set([user.id, r.id]),
-      );
+      assert.deepEqual(harness.outputService.retired, [user.id]);
       assert.equal(harness.db.listOutputsForPipeline(p.id).length, 0);
     });
 
@@ -840,7 +864,6 @@ describe("Outputs API integration", () => {
         url: "rtmp://h/x",
       });
       harness.db.setOutputDesiredState(user.id, "running");
-      makeRendition(harness, p);
 
       const res = await harness.request(
         "DELETE",
@@ -848,7 +871,7 @@ describe("Outputs API integration", () => {
       );
 
       assert.equal(res.status, 409);
-      assert.equal(harness.db.listOutputsForPipeline(p.id).length, 2);
+      assert.equal(harness.db.listOutputsForPipeline(p.id).length, 1);
     });
   });
 
@@ -991,6 +1014,7 @@ describe("Outputs API integration", () => {
       assert.equal(res.status, 200);
       assert.equal(res.body.name, "New");
       assert.equal(res.body.url, "rtmp://new");
+      assert.equal(res.body.restarted, false);
     });
 
     test("fields left out of an edit keep their stored values", async () => {
@@ -1028,7 +1052,7 @@ describe("Outputs API integration", () => {
       );
     });
 
-    test("409s when the output is running in the process layer even if desiredState is stopped", async () => {
+    test("a spec edit of an output not wanted running does not report a restart, even while its process still runs", async () => {
       const harness = createHarness();
       const p = harness.db.createPipeline();
       const o = harness.db.createOutput({
@@ -1036,7 +1060,8 @@ describe("Outputs API integration", () => {
         name: "X",
         url: "rtmp://x",
       });
-      // Simulate a stale-running process the DB doesn't know about yet.
+      // A process still running while the output is no longer wanted: the runner
+      // stops it, it does not restart it.
       await harness.outputService.start(o.id);
 
       const res = await harness.request(
@@ -1047,10 +1072,11 @@ describe("Outputs API integration", () => {
           url: "rtmp://new",
         },
       );
-      assert.equal(res.status, 409);
+      assert.equal(res.status, 200);
+      assert.equal(res.body.restarted, false);
     });
 
-    test("409s when desiredState is running", async () => {
+    test("a spec edit of an output wanted running but with no process (waiting for input, retrying) does not report a restart", async () => {
       const harness = createHarness();
       const p = harness.db.createPipeline();
       const o = harness.db.createOutput({
@@ -1068,7 +1094,9 @@ describe("Outputs API integration", () => {
           url: "rtmp://new",
         },
       );
-      assert.equal(res.status, 409);
+      assert.equal(res.status, 200);
+      assert.equal(res.body.restarted, false);
+      assert.equal(storedOutput(harness.db, o.id).url, "rtmp://new");
     });
 
     describe("while the output is running", () => {
@@ -1082,6 +1110,7 @@ describe("Outputs API integration", () => {
           audioEncoding: "0",
         });
         harness.db.setOutputDesiredState(o.id, "running");
+        void harness.outputService.start(o.id);
         return { harness, p, o };
       };
 
@@ -1098,6 +1127,7 @@ describe("Outputs API integration", () => {
 
         assert.equal(res.status, 200);
         assert.equal(res.body.name, "Renamed");
+        assert.equal(res.body.restarted, false);
         const stored = storedOutput(harness.db, o.id);
         assert.equal(stored.name, "Renamed");
         assert.equal(stored.url, "rtmp://x");
@@ -1121,13 +1151,13 @@ describe("Outputs API integration", () => {
         assert.equal(storedOutput(harness.db, o.id).name, "Old");
       });
 
-      const carried: [string, Record<string, string>][] = [
+      const specEdits: [string, Record<string, string>][] = [
         ["url", { url: "rtmp://new" }],
         ["videoEncoding", { videoEncoding: "720p" }],
         ["audioEncoding", { audioEncoding: "copy" }],
       ];
-      for (const [label, extra] of carried) {
-        test(`an edit that carries ${label} is still refused with 409, even with the same value`, async () => {
+      for (const [label, extra] of specEdits) {
+        test(`an edit of ${label} is saved and reports restarted: true`, async () => {
           const { harness, p, o } = runningOutput();
 
           const res = await harness.request(
@@ -1136,10 +1166,34 @@ describe("Outputs API integration", () => {
             { name: "Renamed", ...extra },
           );
 
-          assert.equal(res.status, 409);
-          assert.equal(storedOutput(harness.db, o.id).name, "Old");
+          assert.equal(res.status, 200, JSON.stringify(res.body));
+          assert.equal(res.body.restarted, true);
+          assert.equal(
+            harness.outputService.reconciled,
+            1,
+            "the runner is asked to apply the edit now, not at its next tick",
+          );
+          const stored = storedOutput(harness.db, o.id);
+          assert.equal(stored.name, "Renamed");
+          assert.equal(stored.desiredState, "running");
+          for (const [key, value] of Object.entries(extra)) {
+            assert.equal(stored[key as keyof typeof stored], value);
+          }
         });
       }
+
+      test("sending the stored settings again is not a spec change", async () => {
+        const { harness, p, o } = runningOutput();
+
+        const res = await harness.request(
+          "POST",
+          `/api/pipelines/${p.id}/outputs/${o.id}`,
+          { name: "Renamed", url: "rtmp://x", audioEncoding: "0" },
+        );
+
+        assert.equal(res.status, 200);
+        assert.equal(res.body.restarted, false);
+      });
 
       test("an output running in the process layer can be renamed too", async () => {
         const harness = createHarness();
@@ -1283,7 +1337,7 @@ describe("Outputs API integration", () => {
         name: "X",
         url: "rtmp://x",
       });
-      harness.db.setOutputLastError(o.id, "boom", "crash");
+      harness.db.addJobHistory(outputJobId(o.id), "boom", "crash");
 
       const res = await harness.request(
         "GET",
@@ -1362,8 +1416,6 @@ describe("Outputs API integration", () => {
   });
 
   describe("POST /api/pipelines/:pipelineId/outputs/:outId/restart", () => {
-    const RENDITION_URL = "rtmp://127.0.0.1:21935/internal/r1_720p_a0";
-
     test("restarts a running output", async () => {
       const harness = createHarness();
       const p = harness.db.createPipeline();
@@ -1384,27 +1436,6 @@ describe("Outputs API integration", () => {
       assert.deepEqual(res.body, { ok: true });
       assert.deepEqual(harness.outputService.restarted, [o.id]);
       assert.equal(storedOutput(harness.db, o.id).desiredState, "running");
-    });
-
-    test("works for a rendition, which has no start or stop of its own", async () => {
-      const harness = createHarness();
-      const p = harness.db.createPipeline();
-      const r = harness.db.createOutput({
-        pipelineId: p.id,
-        name: "Shared encode 720p · track 0",
-        url: RENDITION_URL,
-        videoEncoding: "720p",
-        audioEncoding: "0",
-      });
-      await harness.outputService.start(r.id);
-
-      const res = await harness.request(
-        "POST",
-        `/api/pipelines/${p.id}/outputs/${r.id}/restart`,
-      );
-
-      assert.equal(res.status, 200);
-      assert.deepEqual(harness.outputService.restarted, [r.id]);
     });
 
     test("409s when the output is not running", async () => {

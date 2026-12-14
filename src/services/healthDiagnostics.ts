@@ -72,8 +72,32 @@ export function pipelineDiagnosticsOf(
               memoryLimitBytes: output.memoryLimitBytes,
               cpuPercent: output.cpuPercent,
               speed: output.speed,
-              role: output.role,
               renditionId: output.renditionId,
+            },
+          ]),
+      ),
+      sharedEncodes: Object.fromEntries(
+        Object.entries(pipelineHealth.sharedEncodes)
+          .filter(([, output]) => output.status !== "stopped")
+          .map(([encodeId, output]) => [
+            encodeId,
+            {
+              status: output.status,
+              pid: output.pid,
+              bitrateKbps: output.bitrateKbps,
+              lastOutTimeUs: output.lastOutTimeUs,
+              lastTotalSizeBytes: output.lastTotalSizeBytes,
+              progressAgeMs: output.progressAgeMs,
+              outputProgressAgeMs: output.outputProgressAgeMs,
+              startedAtMs: output.startedAtMs,
+              failures: output.failures,
+              warningReason: output.warningReason,
+              memoryUsageBytes: output.memoryUsageBytes,
+              memoryLimitBytes: output.memoryLimitBytes,
+              cpuPercent: output.cpuPercent,
+              speed: output.speed,
+              name: output.name,
+              wanted: output.wanted,
               ready: output.ready,
               readers: output.readers,
             },

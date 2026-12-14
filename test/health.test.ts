@@ -945,6 +945,11 @@ describe("createHealthService poll orchestration", () => {
       t: TestContext,
       srs: ReturnType<typeof fakeSrs>,
       outputs: Array<Partial<Output>> = [],
+      encodes: Array<{
+        id: string;
+        pipelineId: number;
+        streamName: string;
+      }> = [],
     ) {
       t.mock.method(console, "warn", () => {});
       const createHealthService = await loadHealthService(t);
@@ -959,6 +964,17 @@ describe("createHealthService poll orchestration", () => {
         undefined,
         srs,
         NO_SWITCHER,
+        {
+          list: () =>
+            encodes.map((e) => ({
+              ...e,
+              name: "Shared encode 720p",
+              videoEncoding: "720p",
+              audioEncoding: "0",
+              wanted: true,
+            })),
+          getStats: () => ({ status: "running", ready: true }),
+        } as never,
       );
       const app = express();
       service.registerRoutes(app);
@@ -1060,18 +1076,6 @@ describe("createHealthService poll orchestration", () => {
     });
 
     test("reconnects a shared encode's stuck internal stream, with no input alert", async (t) => {
-      const rendition: Partial<Output> = {
-        id: "1-1",
-        pipelineId: 1,
-        seq: 1,
-        name: "Shared encode 720p · track 0",
-        desiredState: "running",
-        videoEncoding: "720p",
-        audioEncoding: "0",
-        url: "rtmp://127.0.0.1:1935/internal/r1_720p_a0",
-        lastError: null,
-        hasErrorHistory: false,
-      };
       const srs = fakeSrs({
         streams: [
           live("s11", "key11", "pub-11"),
@@ -1085,7 +1089,12 @@ describe("createHealthService poll orchestration", () => {
           client("o2", "s90"),
         ],
       });
-      const { service, app, db } = await start(t, srs, [rendition]);
+      const { service, app, db } = await start(
+        t,
+        srs,
+        [],
+        [{ id: "1:720p_a0", pipelineId: 1, streamName: "r1_720p_a0" }],
+      );
       assert.deepEqual(srs.kicks, ["enc-1"]);
       assert.ok(
         !(await getSnapshot(app)).pipelines["1"].alerts.some(
@@ -1095,7 +1104,7 @@ describe("createHealthService poll orchestration", () => {
       await sleep(20);
       assert.match(
         db.logs.find((l) => l.event === "stream_not_served")?.message ?? "",
-        /^Shared encode 1-1: /,
+        /^Shared encode 1:720p_a0: /,
       );
       service.shutdown();
     });
@@ -4108,8 +4117,8 @@ describe("createHealthService diagnostics and bonded-leg alerts", () => {
   });
 });
 
-describe("shared encodes (renditions) in the health snapshot", () => {
-  const RENDITION_URL = "rtmp://127.0.0.1:1935/internal/r1_720p_a0";
+describe("shared encodes in the health snapshot", () => {
+  const ENCODE = "1:720p_a0";
   const pipeline = { id: 1, name: "P1", streamKey: "key01" };
   const stream = (overrides = {}) => ({
     id: "s1",
@@ -4139,15 +4148,16 @@ describe("shared encodes (renditions) in the health snapshot", () => {
     hasErrorHistory: false,
     ...overrides,
   });
-  const renditionRow = (overrides = {}) =>
-    outputRow({
-      id: "1-1",
-      name: "Shared encode 720p · track 0",
-      url: RENDITION_URL,
-      videoEncoding: "720p",
-      audioEncoding: "0",
-      ...overrides,
-    });
+  // The one shared encode the pipeline has: its Job's stats are a running ffmpeg's.
+  const encodeInfo = {
+    id: ENCODE,
+    pipelineId: 1,
+    name: "Shared encode 720p",
+    videoEncoding: "720p",
+    audioEncoding: "0",
+    streamName: "r1_720p_a0",
+    wanted: true,
+  };
   const statsFor = (extra = {}) => ({
     status: "running",
     pid: 1,
@@ -4158,9 +4168,7 @@ describe("shared encodes (renditions) in the health snapshot", () => {
     memoryUsageBytes: null,
     memoryLimitBytes: null,
     cpuPercent: null,
-    role: "output",
     renditionId: null,
-    ready: null,
     ...extra,
   });
 
@@ -4180,12 +4188,16 @@ describe("shared encodes (renditions) in the health snapshot", () => {
       outputStats = {},
       diagnostics,
       outputService,
+      encodes = [],
+      encodeStats = {},
     }: {
       streams: unknown[];
       outputs: Array<Partial<Output>>;
       outputStats?: Record<string, unknown>;
       diagnostics?: DiagnosticsLogger;
       outputService?: OutputService;
+      encodes?: Array<typeof encodeInfo>;
+      encodeStats?: Record<string, unknown>;
     },
   ) {
     t.mock.method(globalThis, "fetch", async (url: unknown) => {
@@ -4207,6 +4219,10 @@ describe("shared encodes (renditions) in the health snapshot", () => {
       undefined,
       undefined,
       NO_SWITCHER,
+      {
+        list: () => encodes,
+        getStats: (id: string) => encodeStats[id] ?? statsFor({ ready: true }),
+      } as never,
     );
     const app = express();
     service.registerRoutes(app);
@@ -4219,62 +4235,56 @@ describe("shared encodes (renditions) in the health snapshot", () => {
     return snapshot;
   }
 
-  test("a rendition reports its readers: clients minus the publisher of internal/<name>", async (t) => {
-    const snapshot = await pollOnce(t, {
-      streams: [
-        stream(),
-        stream({
-          id: "s2",
-          name: "r1_720p_a0",
-          app: "internal",
-          clients: 3,
-          publish: { active: true, cid: "cid-2" },
-        }),
-      ],
-      outputs: [renditionRow()],
-      outputStats: { "1-1": statsFor({ role: "rendition", ready: true }) },
+  const internalStream = (overrides = {}) =>
+    stream({
+      id: "s2",
+      name: "r1_720p_a0",
+      app: "internal",
+      clients: 3,
+      publish: { active: true, cid: "cid-2" },
+      ...overrides,
     });
 
-    const out = snapshot.pipelines["1"].outputs["1-1"];
-    assert.equal(out.readers, 2);
-    assert.equal(out.role, "rendition");
-    assert.equal(out.ready, true);
+  test("a shared encode reports its readers: clients minus the publisher of internal/<name>", async (t) => {
+    const snapshot = await pollOnce(t, {
+      streams: [stream(), internalStream()],
+      outputs: [],
+      encodes: [encodeInfo],
+    });
+
+    const encode = snapshot.pipelines["1"].sharedEncodes[ENCODE];
+    assert.equal(encode.readers, 2);
+    assert.equal(encode.ready, true);
+    assert.equal(encode.name, "Shared encode 720p");
+    assert.deepEqual(snapshot.pipelines["1"].outputs, {});
   });
 
-  test("a rendition with no live internal stream has 0 readers; other outputs have null", async (t) => {
+  test("an encode with no live internal stream has 0 readers; an output names the encode it reads", async (t) => {
     const snapshot = await pollOnce(t, {
       streams: [stream()],
-      outputs: [renditionRow(), outputRow({ id: "1-2" })],
-      outputStats: {
-        "1-1": statsFor({ role: "rendition", ready: false }),
-        "1-2": statsFor({ renditionId: "1-1" }),
-      },
+      outputs: [outputRow({ id: "1-2" })],
+      outputStats: { "1-2": statsFor({ renditionId: ENCODE }) },
+      encodes: [encodeInfo],
+      encodeStats: { [ENCODE]: statsFor({ ready: false }) },
     });
 
-    const { outputs } = snapshot.pipelines["1"];
-    assert.equal(outputs["1-1"].readers, 0);
-    assert.equal(outputs["1-2"].readers, null);
-    assert.equal(outputs["1-2"].renditionId, "1-1");
-    assert.equal(outputs["1-2"].role, "output");
+    const { outputs, sharedEncodes } = snapshot.pipelines["1"];
+    assert.equal(sharedEncodes[ENCODE].readers, 0);
+    assert.equal(sharedEncodes[ENCODE].ready, false);
+    assert.equal(outputs["1-2"].renditionId, ENCODE);
   });
 
   test("an internal stream that is not publishing does not count", async (t) => {
     const snapshot = await pollOnce(t, {
       streams: [
         stream(),
-        stream({
-          id: "s2",
-          name: "r1_720p_a0",
-          app: "internal",
-          clients: 4,
-          publish: { active: false },
-        }),
+        internalStream({ clients: 4, publish: { active: false } }),
       ],
-      outputs: [renditionRow()],
-      outputStats: { "1-1": statsFor({ role: "rendition" }) },
+      outputs: [],
+      encodes: [encodeInfo],
     });
 
-    assert.equal(snapshot.pipelines["1"].outputs["1-1"].readers, 0);
+    assert.equal(snapshot.pipelines["1"].sharedEncodes[ENCODE].readers, 0);
   });
 
   test("internal streams never change the pipeline input, its readers, or restart outputs", async (t) => {
@@ -4292,7 +4302,8 @@ describe("shared encodes (renditions) in the health snapshot", () => {
       } as unknown as ReturnType<typeof makeFakeOutputService>;
       const snapshot = await pollOnce(t, {
         streams,
-        outputs: [renditionRow()],
+        outputs: [],
+        encodes: [encodeInfo],
         outputService,
       });
       return {
@@ -4345,15 +4356,13 @@ describe("shared encodes (renditions) in the health snapshot", () => {
     assert.deepEqual(Object.keys(snapshot.pipelines["1"].outputs), ["1-1"]);
   });
 
-  test("the diagnostics snapshot carries role and renditionId per output", async (t) => {
+  test("the diagnostics snapshot carries renditionId per output and the running shared encodes", async (t) => {
     const diagnostics = makeDiagnosticsSpy();
     await pollOnce(t, {
-      streams: [stream()],
-      outputs: [renditionRow(), outputRow({ id: "1-2" })],
-      outputStats: {
-        "1-1": statsFor({ role: "rendition", ready: true }),
-        "1-2": statsFor({ renditionId: "1-1" }),
-      },
+      streams: [stream(), internalStream()],
+      outputs: [outputRow({ id: "1-2" })],
+      outputStats: { "1-2": statsFor({ renditionId: ENCODE }) },
+      encodes: [encodeInfo],
       diagnostics,
     });
 
@@ -4361,12 +4370,10 @@ describe("shared encodes (renditions) in the health snapshot", () => {
       (e) => e.event === "health-snapshot",
     );
     assert.ok(snapshot);
-    const outputs = snapshot.pipelines["1"].outputs;
-    assert.equal(outputs["1-1"].role, "rendition");
-    assert.equal(outputs["1-1"].renditionId, null);
-    assert.equal(outputs["1-1"].ready, true);
-    assert.equal(outputs["1-2"].role, "output");
-    assert.equal(outputs["1-2"].renditionId, "1-1");
+    assert.equal(snapshot.pipelines["1"].outputs["1-2"].renditionId, ENCODE);
+    const encode = snapshot.pipelines["1"].sharedEncodes[ENCODE];
+    assert.equal(encode.ready, true);
+    assert.equal(encode.readers, 2);
   });
 });
 
@@ -4434,6 +4441,13 @@ describe("pipelines with a backup input: the Switcher feeds the plain key", () =
       failures: 0,
       nextRetryAtMs: null,
       lastError: null,
+      bitrateKbps: null,
+      cpuPercent: null,
+      memoryUsageBytes: null,
+      memoryLimitBytes: null,
+      warningReason: null,
+      warningSinceMs: null,
+      hasHistory: false,
     };
     return {
       restarts,

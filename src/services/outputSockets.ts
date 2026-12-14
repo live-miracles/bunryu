@@ -66,7 +66,7 @@ export function parseTcpSocketSnapshot(
 }
 
 function requiredRtmpSocket(
-  output: Output,
+  output: Pick<Output, "url">,
 ): { port: number; local: boolean } | null {
   const url = output.url;
   if (!url.startsWith("rtmp://") && !url.startsWith("rtmps://")) return null;
@@ -114,7 +114,7 @@ export function isNoInputDataWarning(warning: string): boolean {
 // is still waiting for the input (see the 2026-10-25 incident in the design
 // decisions).
 export function destinationSocketWarning(
-  output: Output,
+  output: Pick<Output, "url">,
   pid: number | null,
   tcpSocketsByPid: Map<number, TcpSocket[]>,
   tcpSocketSnapshotUsable: boolean,

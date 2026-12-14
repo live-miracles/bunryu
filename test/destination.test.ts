@@ -201,8 +201,10 @@ describe("enforceDestinationPolicy", () => {
       listOutputs: () => outputs,
       setOutputDesiredState: (id: string, value: string) =>
         state.set(id, { ...state.get(id), value }),
-      setOutputLastError: (id: string, message: string, kind: string) =>
-        state.set(id, { ...state.get(id), message, kind }),
+      addJobHistory: (jobId: string, message: string, kind: string) => {
+        const id = jobId.replace(/^output:/, "");
+        state.set(id, { ...state.get(id), message, kind });
+      },
     };
 
     const count = await enforceDestinationPolicy(
@@ -266,8 +268,10 @@ describe("enforceDestinationPolicy", () => {
       ],
       setOutputDesiredState: (id: string, value: string) =>
         state.set(id, { ...state.get(id), value }),
-      setOutputLastError: (id: string, message: string, kind: string) =>
-        state.set(id, { ...state.get(id), message, kind }),
+      addJobHistory: (jobId: string, message: string, kind: string) => {
+        const id = jobId.replace(/^output:/, "");
+        state.set(id, { ...state.get(id), message, kind });
+      },
     };
 
     const count = await enforceDestinationPolicy(asDb(db), {
@@ -295,7 +299,7 @@ describe("enforceDestinationPolicy", () => {
     const db = {
       listOutputs: () => outputs,
       setOutputDesiredState: () => assert.fail("must not touch a rendition"),
-      setOutputLastError: () => assert.fail("must not touch a rendition"),
+      addJobHistory: () => assert.fail("must not touch a rendition"),
     };
 
     const count = await enforceDestinationPolicy(asDb(db), {

@@ -1,6 +1,6 @@
 import path from "node:path";
 import type { Express } from "express";
-import type { Db, Output, Pipeline, PipelineInput } from "../types.ts";
+import type { Db, Pipeline, PipelineInput } from "../types.ts";
 import { createAlertEpisodes } from "../utils/alertEpisodes.ts";
 import { type AlertHold, createAlertHold } from "../utils/alertHold.ts";
 import { readAppConfig } from "../utils/appConfig.ts";
@@ -48,7 +48,7 @@ import {
 } from "../utils/publisherLog.ts";
 import { readRelayConfig } from "../utils/relayConfig.ts";
 import { createRelayErrorLog } from "../utils/relayErrorLog.ts";
-import { isRenditionOutput, RENDITION_APP } from "../utils/renditions.ts";
+import { RENDITION_APP } from "../utils/renditions.ts";
 import {
   type AudioTrackInfo,
   httpSrsApi,
@@ -83,6 +83,7 @@ import { isProbeUsable, type KeyframeStats } from "./mediaProbe.ts";
 import type { OutputService } from "./outputs.ts";
 import { createPipelineInputs } from "./pipelineInputs.ts";
 import { createProbeScheduler } from "./probeScheduler.ts";
+import type { SharedEncodes } from "./renditions.ts";
 import type { ProcessUsages } from "./resourceUsage.ts";
 import type {
   SrtRelayService,
@@ -151,14 +152,19 @@ interface OutputHealth {
   lastTotalSizeBytes: number | null;
   progressAgeMs: number | null;
   outputProgressAgeMs: number | null;
-  // Shared encodes (renditions, see utils/renditions.ts): `role` tells a
-  // rendition row from an ordinary output, `renditionId` is the rendition a
-  // running shared output pulls, `ready` is set for renditions only, and
-  // `readers` (renditions only, null otherwise) counts the outputs pulling it.
-  role: "rendition" | "output";
+  // The shared encode (see utils/renditions.ts) a running output pulls, else null.
   renditionId: string | null;
-  ready: boolean | null;
-  readers: number | null;
+}
+
+// A shared encode's entry in the health snapshot: the process stats an output has, plus what
+// the encode is, whether it is writing data and how many outputs pull its stream.
+interface SharedEncodeHealth extends Omit<OutputHealth, "renditionId"> {
+  name: string;
+  videoEncoding: string;
+  audioEncoding: string;
+  wanted: boolean;
+  ready: boolean;
+  readers: number;
 }
 
 // What the health poll uses of the Switchers: whether a swap of a pipeline's publisher is
@@ -186,6 +192,9 @@ export interface PipelineInputHealth {
 export interface PipelineHealth {
   input: InputHealth;
   outputs: Record<string, OutputHealth>;
+  // By shared encode id (`<pipelineId>:<recipe key>`): the pipeline's shared encodes that
+  // exist now. They are no outputs.
+  sharedEncodes: Record<string, SharedEncodeHealth>;
   alerts: PipelineAlert[];
   // The pipeline's Switcher with the server's verdict on its process; null with backup off.
   switcher: (SwitcherStatus & { verdict: InputVerdict }) | null;
@@ -238,6 +247,13 @@ export interface SrsEvent {
   message: string;
 }
 
+const NO_SHARED_ENCODES = {
+  list: () => [],
+  getStats: () => {
+    throw new Error("no shared encodes");
+  },
+};
+
 export function createHealthService(
   db: Db,
   outputService: OutputService,
@@ -247,6 +263,7 @@ export function createHealthService(
   getProcessUsage: (() => ProcessUsages) | undefined,
   srs: SrsApi = httpSrsApi,
   switcher: HealthSwitcher,
+  sharedEncodes: Pick<SharedEncodes, "list" | "getStats"> = NO_SHARED_ENCODES,
 ) {
   let snapshot: HealthSnapshot = {
     generatedAt: new Date().toISOString(),
@@ -548,22 +565,25 @@ export function createHealthService(
     autoSwitch.keepOnly(activePipelineIds);
 
     const outputRows = db.listOutputs();
+    const encodes = sharedEncodes.list();
     const watchedStreams = new Set<string>();
     for (const pipeline of pipelines)
       watchedStreams.add(`input:${pipeline.id}`);
-    for (const o of outputRows) {
-      if (isRenditionOutput(o)) watchedStreams.add(`rendition:${o.id}`);
-    }
+    for (const e of encodes) watchedStreams.add(`rendition:${e.id}`);
     streamServing.keepOnly(watchedStreams);
+    const encodesByPipeline = new Map<number, typeof encodes>();
+    for (const e of encodes) {
+      const list = encodesByPipeline.get(e.pipelineId);
+      if (list) list.push(e);
+      else encodesByPipeline.set(e.pipelineId, [e]);
+    }
     const outputsByPipeline = new Map<number, string[]>();
-    const outputById = new Map<string, Output>();
     const lastErrorById = new Map<string, string | null>();
     const hasErrorHistoryById = new Map<string, boolean>();
     for (const o of outputRows) {
       const ids = outputsByPipeline.get(o.pipelineId);
       if (ids) ids.push(o.id);
       else outputsByPipeline.set(o.pipelineId, [o.id]);
-      outputById.set(o.id, o);
       lastErrorById.set(o.id, o.lastError);
       hasErrorHistoryById.set(o.id, o.hasErrorHistory);
     }
@@ -718,30 +738,37 @@ export function createHealthService(
 
       const outputsHealth: Record<string, OutputHealth> = {};
       for (const outId of outputsByPipeline.get(pipeline.id) ?? []) {
-        const stats = outputService.getStats(outId);
-        const outputRow = outputById.get(outId);
+        outputsHealth[outId] = {
+          ...outputService.getStats(outId),
+          lastError: lastErrorById.get(outId) ?? null,
+          hasErrorHistory: hasErrorHistoryById.get(outId) ?? false,
+        };
+      }
+      const sharedEncodesHealth: Record<string, SharedEncodeHealth> = {};
+      for (const encode of encodesByPipeline.get(pipeline.id) ?? []) {
+        const stats = sharedEncodes.getStats(encode.id);
         // Internal streams never feed pipeline liveness (that looks up
-        // live/<key> only); they are read here, for a rendition's readers.
-        const isRendition = !!outputRow && isRenditionOutput(outputRow);
-        const renditionStream = isRendition
-          ? liveByPath.get(`${RENDITION_APP}/${outputRow.url.split("/").pop()}`)
-          : undefined;
-        if (isRendition && srsReachable && clientsKnown) {
+        // live/<key> only); they are read here, for the encode's readers.
+        const stream = liveByPath.get(`${RENDITION_APP}/${encode.streamName}`);
+        if (srsReachable && clientsKnown) {
           checkServing(
-            { pipelineId: pipeline.id, renditionId: outId, viaSwitcher: false },
-            renditionStream,
+            {
+              pipelineId: pipeline.id,
+              renditionId: encode.id,
+              viaSwitcher: false,
+            },
+            stream,
             clients,
             Date.now(),
           );
         }
-        outputsHealth[outId] = {
+        sharedEncodesHealth[encode.id] = {
           ...stats,
-          readers: isRendition
-            ? Math.max(0, (renditionStream?.clients ?? 1) - 1)
-            : null,
-          failures: stats.failures,
-          lastError: lastErrorById.get(outId) ?? null,
-          hasErrorHistory: hasErrorHistoryById.get(outId) ?? false,
+          name: encode.name,
+          videoEncoding: encode.videoEncoding,
+          audioEncoding: encode.audioEncoding,
+          wanted: encode.wanted,
+          readers: Math.max(0, (stream?.clients ?? 1) - 1),
         };
       }
 
@@ -904,6 +931,7 @@ export function createHealthService(
       pipelinesHealth[String(pipeline.id)] = {
         input,
         outputs: outputsHealth,
+        sharedEncodes: sharedEncodesHealth,
         alerts: alertEpisodes.track(pipeline.id, alerts, now),
         switcher: switcherHealth(pipeline),
         inputMismatch: pipeline.backup

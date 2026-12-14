@@ -7,8 +7,8 @@ import {
   editOutputForm,
   type OutputFormInvalid,
   type OutputFormValues,
-  outputLocked,
   type SavedOutput,
+  saveLabel,
   submitOutputForm,
 } from "../public/ts/core/output-form.ts";
 import type { SrtFormValues } from "../public/ts/core/srt.ts";
@@ -59,8 +59,7 @@ const srtFields = (over: Partial<SrtFormValues> = {}): SrtFormValues => ({
 
 // What a test reads from a submission: `body` when it expects a save and `invalid` when it
 // expects a refusal. submitOutputForm returns one case or the other, so this view of it
-// holds the one cast (a running output's save has only name and watchUrl; a test reads the
-// other fields only on a full save), and a wrong expectation still fails on the assertion.
+// holds the one cast, and a wrong expectation still fails on the assertion.
 interface SubmissionView {
   ok: boolean;
   body: {
@@ -85,7 +84,6 @@ describe("addOutputForm", () => {
       destination: { server: "custom-rtmp", key: "" },
       audioEncoding: "copy",
       watchUrl: "",
-      locked: false,
       canCopy: false,
     });
   });
@@ -111,13 +109,6 @@ describe("addOutputForm", () => {
     assert.equal(form.destination.server, "youtube");
     assert.equal(form.destination.key, "", "the key is never reused");
   });
-
-  test("is never locked, even when the last output is running", () => {
-    assert.equal(
-      addOutputForm([saved({ desiredState: "running" })], targets).locked,
-      false,
-    );
-  });
 });
 
 describe("editOutputForm", () => {
@@ -127,7 +118,6 @@ describe("editOutputForm", () => {
     assert.equal(form.name, "Main");
     assert.deepEqual(form.destination, { server: "youtube", key: "abcd-efgh" });
     assert.equal(form.canCopy, true);
-    assert.equal(form.locked, false);
   });
 
   test("shows a Restream destination as its pipeline", () => {
@@ -136,13 +126,6 @@ describe("editOutputForm", () => {
       targets,
     );
     assert.deepEqual(form.destination, { server: "restream-rtmp", key: "7" });
-  });
-
-  test("locks a running output", () => {
-    assert.equal(
-      editOutputForm(saved({ desiredState: "running" }), targets).locked,
-      true,
-    );
   });
 });
 
@@ -173,16 +156,15 @@ describe("the watch link", () => {
     assert.equal(result.body.watchUrl, "https://youtu.be/abc");
   });
 
-  test("a running output can still change it, and the rest stays locked", () => {
+  test("a running output sends the link along with the rest", () => {
     const result = submit(
       values({ watchUrl: "https://youtu.be/abc" }),
       saved({ desiredState: "running" }),
       targets,
     );
-    assert.deepEqual(result, {
-      ok: true,
-      body: { name: "Main", watchUrl: "https://youtu.be/abc" },
-    });
+    assert.equal(result.ok, true);
+    assert.equal(result.body.watchUrl, "https://youtu.be/abc");
+    assert.equal(result.body.url, "rtmp://a.rtmp.youtube.com/live2/abcd-efgh");
   });
 
   test("only an http(s) link is accepted, and it is flagged otherwise", () => {
@@ -206,31 +188,61 @@ describe("the watch link", () => {
   });
 });
 
-describe("outputLocked and destinationOf", () => {
-  test("an output in use is locked: wanted running, or its process not finished", () => {
-    const inUse = (
-      desiredState: "running" | "stopped",
-      status: "running" | "stopped" | "failed",
-    ) => saved({ desiredState, status });
-    assert.equal(
-      outputLocked(inUse("running", "stopped")),
-      true,
-      "waiting for its input",
-    );
-    assert.equal(
-      outputLocked(inUse("stopped", "running")),
-      true,
-      "still exiting",
-    );
-    assert.equal(
-      outputLocked(inUse("stopped", "failed")),
-      true,
-      "waiting to retry",
-    );
-    assert.equal(outputLocked(inUse("stopped", "stopped")), false);
-    assert.equal(outputLocked(undefined), false, "a new output");
+describe("saveLabel", () => {
+  const running = saved({ desiredState: "running", status: "running" });
+
+  test("a changed destination or encoding on an output in use reads Save & restart", () => {
+    const changes: Partial<OutputFormValues>[] = [
+      { destination: { key: "other-key", srt: null } },
+      { videoEncoding: "720p" },
+      { audioEncoding: "1" },
+    ];
+    for (const change of changes) {
+      assert.equal(
+        saveLabel(values(change), running, targets),
+        "Save & restart",
+        JSON.stringify(change),
+      );
+    }
   });
 
+  test("a changed name or link, or nothing, reads Save", () => {
+    assert.equal(
+      saveLabel(
+        values({ name: "Renamed", watchUrl: "https://youtu.be/abc" }),
+        running,
+        targets,
+      ),
+      "Save",
+    );
+    assert.equal(saveLabel(values(), running, targets), "Save");
+  });
+
+  test("a stopped output, a new one or an unfinished destination reads Save", () => {
+    const change = { videoEncoding: "720p" };
+    assert.equal(saveLabel(values(change), saved(), targets), "Save");
+    assert.equal(saveLabel(values(change), undefined, targets), "Save");
+    assert.equal(
+      saveLabel(
+        values({ destination: { key: "", srt: null } }),
+        running,
+        targets,
+      ),
+      "Save",
+    );
+  });
+
+  test("an output still exiting or waiting to retry counts as in use", () => {
+    const change = { videoEncoding: "720p" };
+    const retrying = saved({ desiredState: "stopped", status: "failed" });
+    assert.equal(
+      saveLabel(values(change), retrying, targets),
+      "Save & restart",
+    );
+  });
+});
+
+describe("destinationOf", () => {
   test("an empty URL is a blank Custom RTMP", () => {
     assert.deepEqual(destinationOf("", targets), {
       server: "custom-rtmp",
@@ -266,30 +278,6 @@ describe("submitOutputForm", () => {
     );
     assert.equal(result.ok, true);
     assert.equal(result.body.url, "rtmp://a.rtmp.youtube.com/live2/abcd-efgh");
-  });
-
-  test("a running output sends only its name and watch link, whatever else the form holds", () => {
-    const result = submit(
-      values({ name: "Renamed", destination: null }),
-      saved({ desiredState: "running" }),
-      targets,
-    );
-    assert.deepEqual(result, {
-      ok: true,
-      body: { name: "Renamed", watchUrl: "" },
-    });
-  });
-
-  test("a running output with an empty name flags only the name", () => {
-    const result = submit(
-      values({ name: " " }),
-      saved({ desiredState: "running" }),
-      targets,
-    );
-    assert.deepEqual(result, {
-      ok: false,
-      invalid: { name: true, watchUrl: false, key: false, srt: [] },
-    });
   });
 
   test("an empty name is flagged along with a bad destination, so both show", () => {

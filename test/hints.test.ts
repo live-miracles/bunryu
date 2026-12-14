@@ -39,7 +39,7 @@ describe("errorHint", () => {
       /sends far less than it should/i,
     ],
     [
-      "Output is running at 0.62x realtime and falling behind live (slow encode)",
+      "Running at 0.62x realtime and falling behind live (slow encode)",
       /falling behind|keep up/i,
     ],
   ];

@@ -1,43 +1,63 @@
 import assert from "node:assert/strict";
+import childProcess from "node:child_process";
 import { EventEmitter } from "node:events";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
 import { PassThrough } from "node:stream";
-import { describe, type TestContext, test } from "node:test";
-import type { InputProtocol } from "../src/services/inputState.ts";
 import {
-  createSwitcher,
-  type SwitcherProcess,
-} from "../src/services/switcher.ts";
-import type { Output, Pipeline, PipelineInput } from "../src/types.ts";
+  after,
+  afterEach,
+  beforeEach,
+  describe,
+  type TestContext,
+  test,
+} from "node:test";
+import { createDb } from "../src/db/index.ts";
+import type { InputProtocol, InputState } from "../src/services/inputState.ts";
+import type { JobRunner } from "../src/services/jobs.ts";
+import type { Switcher } from "../src/services/switcher.ts";
+import type { PipelineInput } from "../src/types.ts";
+import { freshImport } from "./helpers/freshImport.ts";
+
+// The Switcher as a Job (ADR 0010): which Switcher process exists for a pipeline, what a
+// switch does to it, and what its failures and restarts leave behind. The real Job runner
+// drives a fake ffmpeg whose exit the test controls, and time is the test's.
+
+const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), "bunryu-switcher-"));
+const originalCwd = process.cwd();
+after(() => fs.rmSync(tempDir, { recursive: true, force: true }));
+beforeEach(() => process.chdir(tempDir));
+afterEach(() => process.chdir(originalCwd));
 
 const SEC = 1000;
-const KEY = "0123456789abcdef0123456789abcdef";
+const STALL_MS = 5 * SEC;
 
-const flush = () => new Promise((resolve) => setImmediate(resolve));
-
-// A Switcher FFmpeg the test ends itself, like the ManualExitFfmpeg of the output tests.
-class FakeProcess extends EventEmitter {
-  readonly pid: number;
-  readonly stdout = new PassThrough();
-  readonly stderr = new PassThrough();
-  readonly signals: string[] = [];
-  closed = false;
+class FakeProc extends EventEmitter {
+  stdout = new PassThrough();
+  stderr = new PassThrough();
+  signals: Array<NodeJS.Signals | undefined> = [];
+  exited = false;
   // When set, a SIGTERM ends the process by itself, as FFmpeg does.
-  exitOnTerm = false;
+  exitOnTerm = true;
+  readonly pid: number;
   readonly args: string[];
-  constructor(args: string[], pid: number) {
+  constructor(pid: number, args: string[]) {
     super();
-    this.args = args;
     this.pid = pid;
+    this.args = args;
   }
-  kill(signal: NodeJS.Signals): boolean {
+  kill(signal?: NodeJS.Signals) {
     this.signals.push(signal);
-    if (signal === "SIGKILL" || this.exitOnTerm)
-      this.exit(null, signal === "SIGKILL" ? "SIGKILL" : "SIGTERM");
+    // A real process ends a moment after the signal, never inside the kill call.
+    if (signal === "SIGKILL") setImmediate(() => this.exit(null, "SIGKILL"));
+    else if (this.exitOnTerm) setImmediate(() => this.exit(null, "SIGTERM"));
     return true;
   }
-  exit(code: number | null, signal: NodeJS.Signals | null = null): void {
-    if (this.closed) return;
-    this.closed = true;
+  exit(code: number | null = null, signal: NodeJS.Signals | null = null) {
+    if (this.exited) return;
+    this.exited = true;
+    this.emit("exit", code, signal);
     this.emit("close", code, signal);
   }
   get inputUrl(): string {
@@ -51,28 +71,85 @@ class FakeProcess extends EventEmitter {
   }
 }
 
-function setup(
+const flush = async () => {
+  for (let i = 0; i < 5; i++) await new Promise((r) => setImmediate(r));
+};
+
+async function setup(
   t: TestContext,
-  { backup = true, onAir = "main" as PipelineInput, exitOnTerm = true } = {},
+  {
+    backup = true,
+    onAir = "main" as PipelineInput,
+    exitOnTerm = true,
+    // A healthy FFmpeg reports progress every second; the stall test turns that off.
+    progress = true,
+  } = {},
 ) {
+  fs.writeFileSync(
+    path.join(tempDir, "bunryu.json"),
+    JSON.stringify({
+      port: 8080,
+      database_path: "./db.sqlite",
+      srs_config_path: "./srs.conf",
+      ffmpeg_path: "/nonexistent/bunryu-test-ffmpeg",
+      ffprobe_path: "ffprobe",
+      output_watchdog: {
+        warmup_ms: 1000,
+        stall_ms: STALL_MS,
+        interval_ms: 1000,
+        socket_warmup_ms: 600_000,
+        socket_grace_ms: 600_000,
+      },
+    }),
+  );
+  fs.writeFileSync(
+    path.join(tempDir, "srs.conf"),
+    "listen 1935;\nhttp_api {\n    listen 1985;\n}\n",
+  );
+  t.mock.timers.enable({
+    apis: ["Date", "setTimeout", "setInterval"],
+    now: 1_000_000,
+  });
+  const procs: FakeProc[] = [];
+  let spawnThrows: Error | null = null;
+  t.mock.method(childProcess, "spawn", (_cmd: string, args: string[]) => {
+    if (spawnThrows) throw spawnThrows;
+    const proc = new FakeProc(900_000 + procs.length, args);
+    proc.exitOnTerm = exitOnTerm;
+    procs.push(proc);
+    if (progress) {
+      let bytes = 0;
+      const timer = setInterval(() => {
+        if (proc.exited) return clearInterval(timer);
+        bytes += 1000;
+        proc.stdout.write(`total_size=${bytes}\nout_time_ms=${bytes * 1000}\n`);
+      }, SEC);
+    }
+    return proc;
+  });
+  t.mock.method(
+    childProcess,
+    "execFile",
+    (_c: string, _a: string[], _o: unknown, cb: (err: Error) => void) =>
+      queueMicrotask(() => cb(new Error("no ss in tests"))),
+  );
+  t.mock.method(Math, "random", () => 1);
   const warnings: unknown[][] = [];
   t.mock.method(console, "warn", (...args: unknown[]) => warnings.push(args));
-  const clock = { now: 1_000_000 };
-  const pipeline: Pipeline = {
-    id: 1,
-    name: "One",
-    streamKey: KEY,
-    groupId: null,
-    backup,
-    autoSwitch: false,
-    onAir,
-  };
-  const outputs: Pick<Output, "desiredState">[] = [];
+  t.mock.method(console, "log", () => {});
+
+  const db = createDb(":memory:");
+  const pipeline = db.createPipeline();
+  if (backup) db.setPipelineBackup(pipeline.id, true, false);
+  if (onAir === "backup") db.setPipelineOnAir(pipeline.id, "backup");
+  const key = pipeline.streamKey;
   const logs: { event: string; message: string }[] = [];
   const events: ({ event: string } & Record<string, unknown>)[] = [];
-  const procs: FakeProcess[] = [];
-  let present = true;
-  let spawnThrows: Error | null = null;
+  const diagnostics = {
+    event: (event: string, fields: Record<string, unknown> = {}) =>
+      events.push({ event, ...fields }),
+    close: async () => {},
+  } as never;
   let mismatch: string | null = null;
   // How often the health poll has looked at SRS (PipelineInputs.observations).
   let polls = 0;
@@ -80,16 +157,26 @@ function setup(
     ["main", "rtmp"],
     ["backup", "rtmp"],
   ]);
-  const switcher = createSwitcher({
+  const { createJobRunner } = await freshImport<
+    typeof import("../src/services/jobs.ts")
+  >("../src/services/jobs.ts", import.meta.url);
+  const { createSwitcher } = await freshImport<
+    typeof import("../src/services/switcher.ts")
+  >("../src/services/switcher.ts", import.meta.url);
+  const jobs: JobRunner = createJobRunner({
+    db,
+    // The Switcher reads its own streams: the plain key's readiness must not matter.
+    inputState: {
+      isReady: () => false,
+      isHighRes: () => false,
+    } as unknown as InputState,
+    diagnostics,
+    fetchStreams: () => Promise.reject(new Error("no SRS")),
+    fetchClients: () => Promise.reject(new Error("no SRS")),
+  });
+  const switcher: Switcher = createSwitcher({
     db: {
-      getPipeline: (id) =>
-        present && id === pipeline.id ? pipeline : undefined,
-      listPipelines: () => (present ? [pipeline] : []),
-      setPipelineOnAir: (id, to) => {
-        pipeline.onAir = to;
-        return id === pipeline.id ? pipeline : null;
-      },
-      listOutputsForPipeline: () => outputs as Output[],
+      ...db,
       appendPipelineLog: (_id, event, message) => logs.push({ event, message }),
     },
     inputs: {
@@ -102,69 +189,94 @@ function setup(
       pull: (name, protocol) => `${protocol}://pull/${name}`,
       publish: (name, protocol) => `${protocol}://publish/${name}`,
     },
-    spawn: (args): SwitcherProcess => {
-      if (spawnThrows) throw spawnThrows;
-      const proc = new FakeProcess(args, 100 + procs.length);
-      proc.exitOnTerm = exitOnTerm;
-      procs.push(proc);
-      return proc;
-    },
-    now: () => clock.now,
-    diagnostics: {
-      event: (event, fields = {}) => events.push({ event, ...fields }),
-      close: async () => {},
-    },
+    jobs,
+    diagnostics,
   });
-  return {
+  // Whatever the kill sets going ends while this test's timers are still the global ones: a
+  // clearTimeout of a later test's runner would hit the next test's timers by id.
+  t.after(async () => {
+    jobs.shutdown();
+    await flush();
+  });
+  // The runner's first pass only learns what is wanted; a Switcher is started once its
+  // input appears after that, as in production, where SRS publishes come later.
+  const published = new Map(live);
+  live.clear();
+  jobs.reconcile();
+  for (const [input, protocol] of published) live.set(input, protocol);
+
+  // Time passes in steps, and what a step starts (an exit, a timer set by one) happens
+  // before the next.
+  const advance = async (ms: number) => {
+    await flush();
+    for (let left = ms; left > 0; ) {
+      const step = Math.min(left, 250);
+      t.mock.timers.tick(step);
+      left -= step;
+      await flush();
+    }
+    t.mock.timers.tick(1);
+    await flush();
+  };
+  const h = {
+    db,
+    jobs,
     switcher,
     pipeline,
-    outputs,
+    key,
     logs,
     events,
     procs,
     live,
-    clock,
+    warnings,
+    advance,
     setMismatch: (value: string | null) => {
       mismatch = value;
-    },
-    deletePipeline: () => {
-      present = false;
     },
     failSpawn: (error: Error | null) => {
       spawnThrows = error;
     },
-    // The health poll looks at SRS (`live` is what it sees), then a pass runs.
+    // The health poll looks at SRS (`live` is what it sees), then the runner's tick runs.
     async poll() {
       polls++;
-      await this.settle();
+      await advance(SEC);
+    },
+    // Lets the runner react to the database and the health poll.
+    async settle() {
+      jobs.reconcile();
+      await advance(10);
+    },
+    // The Switcher has started and is writing data.
+    async running() {
+      jobs.reconcile();
+      await advance(2 * SEC);
     },
     // Processes that have not ended.
-    alive: () => procs.filter((p) => !p.closed),
-    // Reconcile and let the stop and start steps that awaited an exit finish.
-    async settle() {
-      await switcher.reconcile();
-      await flush();
-      await switcher.reconcile();
-      await flush();
-    },
-    warnings,
+    alive: () => procs.filter((p) => !p.exited),
+    status: () => switcher.status(db.getPipeline(pipeline.id) ?? pipeline),
+    // The pipeline as stored now.
+    onAir: () => db.getPipeline(pipeline.id)?.onAir,
+    history: () => db.getJobHistory(`switcher:${pipeline.id}`),
   };
+  return h;
 }
 
 describe("Switcher: what runs", () => {
   test("starts one Switcher on the on-air input, reading its name and publishing the plain key", async (t) => {
-    const { settle, procs } = setup(t);
-    await settle();
-    assert.equal(procs.length, 1);
-    assert.equal(procs[0].inputUrl, `rtmp://pull/main_${KEY}`);
-    assert.equal(procs[0].publishUrl, `rtmp://publish/${KEY}`);
-    assert.equal(procs[0].offset, 0);
-    await settle();
-    assert.equal(procs.length, 1, "a second pass starts nothing more");
+    const h = await setup(t);
+    await h.settle();
+    assert.equal(h.procs.length, 1);
+    assert.equal(h.procs[0].inputUrl, `rtmp://pull/main_${h.key}`);
+    assert.equal(h.procs[0].publishUrl, `rtmp://publish/${h.key}`);
+    assert.equal(h.procs[0].offset, 0);
+    await h.settle();
+    await h.advance(3 * SEC);
+    assert.equal(h.procs.length, 1, "later passes start nothing more");
+    assert.equal(h.status()?.state, "running");
   });
 
   test("tells the protocol it publishes the plain key with, from its last process, until backup is off", async (t) => {
-    const h = setup(t, { onAir: "backup" });
+    const h = await setup(t, { onAir: "backup" });
     assert.equal(h.switcher.publishProtocol(1), null, "nothing started yet");
     h.live.set("backup", "srt");
     await h.settle();
@@ -172,41 +284,47 @@ describe("Switcher: what runs", () => {
     h.live.delete("backup");
     await h.settle();
     assert.equal(h.switcher.publishProtocol(1), "srt", "kept while idle");
-    h.pipeline.backup = false;
+    h.db.setPipelineBackup(1, false, false);
     await h.settle();
     assert.equal(h.switcher.publishProtocol(1), null);
   });
 
   test("starts on the backup input when that is on air, over its protocol", async (t) => {
-    const { settle, procs, live } = setup(t, { onAir: "backup" });
-    live.set("backup", "srt");
-    await settle();
-    assert.equal(procs[0].inputUrl, `srt://pull/back_${KEY}`);
-    assert.equal(procs[0].publishUrl, `srt://publish/${KEY}`);
+    const h = await setup(t, { onAir: "backup" });
+    h.live.set("backup", "srt");
+    await h.settle();
+    assert.equal(h.procs[0].inputUrl, `srt://pull/back_${h.key}`);
+    assert.equal(h.procs[0].publishUrl, `srt://publish/${h.key}`);
   });
 
   test("runs nothing while backup is off or the on-air input is not publishing", async (t) => {
-    const off = setup(t, { backup: false });
-    await off.settle();
-    assert.equal(off.procs.length, 0);
-
-    const down = setup(t);
+    const down = await setup(t);
     down.live.delete("main");
     await down.settle();
     assert.equal(down.procs.length, 0);
+    assert.equal(down.status()?.state, "idle");
     down.live.set("main", "rtmp");
     await down.settle();
     assert.equal(down.procs.length, 1, "starts when the input appears");
   });
 
+  test("runs nothing, and has no status, while backup is off", async (t) => {
+    const off = await setup(t, { backup: false });
+    await off.settle();
+    assert.equal(off.procs.length, 0);
+    assert.equal(off.status(), null);
+  });
+
   test("the input going away, or backup turned off, stops it without a failure", async (t) => {
-    const h = setup(t);
+    const h = await setup(t);
     await h.settle();
     h.live.delete("main");
     await h.settle();
     assert.deepEqual(h.procs[0].signals, ["SIGTERM"]);
-    assert.equal(h.switcher.status(h.pipeline)?.failures, 0);
-    assert.equal(h.switcher.status(h.pipeline)?.state, "idle");
+    assert.equal(h.status()?.failures, 0);
+    assert.equal(h.status()?.state, "idle");
+    assert.equal(h.status()?.lastError, null);
+    assert.equal(h.history().at(-1)?.kind, "stopped");
     assert.equal(
       h.logs.some((l) => l.event === "switcher_failed"),
       false,
@@ -215,50 +333,77 @@ describe("Switcher: what runs", () => {
     h.live.set("main", "rtmp");
     await h.settle();
     assert.equal(h.alive().length, 1);
-    h.pipeline.backup = false;
+    h.db.setPipelineBackup(1, false, false);
     await h.settle();
     assert.equal(h.alive().length, 0);
-    assert.equal(h.switcher.status(h.pipeline), null);
+    assert.equal(h.status(), null);
+  });
+
+  test("is watched like any Job: a stalled Switcher is restarted by the stall watchdog", async (t) => {
+    const h = await setup(t, { progress: false });
+    await h.settle();
+    // Data flows for a while, then the process stays up but writes nothing.
+    h.procs[0].stdout.write("total_size=1000\nout_time_ms=1000000\n");
+    await h.advance(2 * SEC);
+    assert.equal(h.jobs.isReady("switcher:1"), true);
+    await h.advance(STALL_MS + SEC);
+
+    assert.equal(h.procs[0].signals[0], "SIGTERM", "the watchdog killed it");
+    assert.equal(h.history().at(-1)?.kind, "crash");
+    assert.match(h.history().at(-1)?.message ?? "", /stalled/i);
+    await h.advance(2 * SEC);
+    assert.equal(h.procs.length, 2, "and it came back");
+    assert.equal(h.alive().length, 1);
+  });
+
+  test("reports the Job's stats and warning in its status", async (t) => {
+    const h = await setup(t);
+    await h.settle();
+    const status = h.status();
+    assert.equal(status?.pid, h.procs[0].pid);
+    assert.equal(status?.hasHistory, false);
+    assert.equal(status?.warningReason, null);
   });
 });
 
 describe("Switcher: switching", () => {
   test("the old process is gone before the new one starts", async (t) => {
-    const h = setup(t, { exitOnTerm: false });
+    const h = await setup(t, { exitOnTerm: false });
     await h.settle();
     const result = h.switcher.requestSwitch(1, "backup", false);
     assert.equal(result.ok, true);
-    assert.equal(h.pipeline.onAir, "backup");
+    assert.equal(h.onAir(), "backup");
 
     await h.settle();
     assert.deepEqual(h.procs[0].signals, ["SIGTERM"]);
     assert.equal(h.procs.length, 1, "nothing starts while the old one runs");
-    assert.equal(h.switcher.status(h.pipeline)?.state, "switching");
+    assert.equal(h.status()?.state, "switching");
 
-    h.clock.now += 2 * SEC;
+    await h.advance(2 * SEC);
     h.procs[0].exit(0);
     await h.settle();
     assert.equal(h.procs.length, 2);
-    assert.equal(h.procs[1].inputUrl, `rtmp://pull/back_${KEY}`);
-    assert.equal(h.procs[1].offset, 2, "seconds since the pipeline's epoch");
+    assert.equal(h.procs[1].inputUrl, `rtmp://pull/back_${h.key}`);
+    assert.equal(h.procs[1].offset > 0, true, "continues the epoch");
     assert.equal(h.alive().length, 1);
+    assert.equal(h.status()?.state, "running");
   });
 
   test("an old process that ignores SIGTERM is killed after five seconds, and the new one waits for that", async (t) => {
-    t.mock.timers.enable({ apis: ["setTimeout"] });
-    const h = setup(t, { exitOnTerm: false });
+    const h = await setup(t, { exitOnTerm: false });
     await h.settle();
     h.switcher.requestSwitch(1, "backup", false);
     await h.settle();
     assert.equal(h.procs.length, 1);
-    t.mock.timers.tick(5 * SEC);
+    await h.advance(5 * SEC);
     assert.deepEqual(h.procs[0].signals, ["SIGTERM", "SIGKILL"]);
     await h.settle();
     assert.equal(h.procs.length, 2);
+    assert.equal(h.alive().length, 1);
   });
 
   test("a switch asked for while another is in progress: the last one wins and two never run at once", async (t) => {
-    const h = setup(t, { exitOnTerm: false });
+    const h = await setup(t, { exitOnTerm: false });
     await h.settle();
     h.switcher.requestSwitch(1, "backup", false);
     await h.settle();
@@ -269,9 +414,9 @@ describe("Switcher: switching", () => {
     h.procs[0].exit(0);
     await h.settle();
     assert.equal(h.procs.length, 2);
-    assert.equal(h.procs[1].inputUrl, `rtmp://pull/main_${KEY}`);
+    assert.equal(h.procs[1].inputUrl, `rtmp://pull/main_${h.key}`);
     assert.equal(h.alive().length, 1);
-    assert.equal(h.pipeline.onAir, "main");
+    assert.equal(h.onAir(), "main");
 
     // And on again, while the new one is starting.
     h.switcher.requestSwitch(1, "backup", false);
@@ -281,48 +426,43 @@ describe("Switcher: switching", () => {
     h.procs[1].exit(0);
     await h.settle();
     assert.equal(h.alive().length, 1);
-    assert.equal(h.procs.at(-1)?.inputUrl, `rtmp://pull/back_${KEY}`);
+    assert.equal(h.procs.at(-1)?.inputUrl, `rtmp://pull/back_${h.key}`);
   });
 
-  test("the process dying on its own as the switch is asked for does not block the swap", async (t) => {
-    const h = setup(t, { exitOnTerm: false });
+  test("the process dying on its own as the switch is asked for does not make it wait for a back-off", async (t) => {
+    const h = await setup(t, { exitOnTerm: false });
     await h.settle();
     h.procs[0].exit(1);
     h.switcher.requestSwitch(1, "backup", false);
     await h.settle();
-    assert.equal(
-      h.procs.length,
-      2,
-      "no wait for the back-off of the old input",
-    );
-    assert.equal(h.procs[1].inputUrl, `rtmp://pull/back_${KEY}`);
+    assert.equal(h.procs.length, 2);
+    assert.equal(h.procs[1].inputUrl, `rtmp://pull/back_${h.key}`);
     assert.equal(h.alive().length, 1);
   });
 
   test("the new Switcher dying right after a switch is restarted with back-off, never in parallel", async (t) => {
-    const h = setup(t);
+    const h = await setup(t);
     await h.settle();
     h.switcher.requestSwitch(1, "backup", false);
     await h.settle();
     assert.equal(h.procs.length, 2);
     h.procs[1].exit(1);
-    await h.poll();
+    await h.advance(100);
     assert.equal(h.procs.length, 2, "waits out the back-off");
-    assert.equal(h.switcher.status(h.pipeline)?.state, "retrying");
-    h.clock.now += 1 * SEC;
-    await h.settle();
+    assert.equal(h.status()?.state, "retrying");
+    await h.advance(2 * SEC);
     assert.equal(h.procs.length, 3);
-    assert.equal(h.procs[2].inputUrl, `rtmp://pull/back_${KEY}`);
+    assert.equal(h.procs[2].inputUrl, `rtmp://pull/back_${h.key}`);
     assert.equal(h.alive().length, 1);
   });
 
   test("shutdown during a switch kills the process and starts nothing after it", async (t) => {
-    const h = setup(t, { exitOnTerm: false });
+    const h = await setup(t, { exitOnTerm: false });
     await h.settle();
     h.switcher.requestSwitch(1, "backup", false);
     await h.settle();
-    h.switcher.shutdown();
-    assert.deepEqual(h.procs[0].signals, ["SIGTERM", "SIGKILL"]);
+    h.jobs.shutdown();
+    assert.equal(h.procs[0].signals.includes("SIGKILL"), true);
     await h.settle();
     assert.equal(h.procs.length, 1);
     assert.equal(h.switcher.requestSwitch(1, "main", false).ok, true);
@@ -330,10 +470,10 @@ describe("Switcher: switching", () => {
     assert.equal(h.procs.length, 1, "even for a switch asked for later");
   });
 
-  test("a switch records the pipeline log, diagnostics and History, and marks the swap", async (t) => {
-    const h = setup(t);
+  test("a switch records the pipeline log, diagnostics and a stored History record, and marks the swap", async (t) => {
+    const h = await setup(t);
     await h.settle();
-    h.clock.now += 5 * SEC;
+    await h.advance(5 * SEC);
     assert.equal(h.switcher.swapAgeMs(1), null);
     h.switcher.requestSwitch(1, "backup", false);
     assert.equal(h.switcher.swapAgeMs(1), 0);
@@ -347,21 +487,25 @@ describe("Switcher: switching", () => {
       h.events.find((e) => e.event === "switcher-switched")?.to,
       "backup",
     );
-    const kinds = h.switcher.history(1).map((e) => e.kind);
-    assert.deepEqual(kinds, ["started", "switched", "stopped", "started"]);
-    assert.ok(
-      JSON.stringify(h.switcher.history(1)).includes(KEY) === false,
+    assert.deepEqual(
+      h.history().map((e) => [e.kind, e.message]),
+      [["stopped", "Switched from main to backup"]],
+    );
+    assert.equal(h.status()?.hasHistory, true);
+    assert.equal(
+      JSON.stringify(h.history()).includes(h.key),
+      false,
       "no stream key in History",
     );
   });
 
   test("the epoch restarts after a minute with no Switcher", async (t) => {
-    const h = setup(t);
+    const h = await setup(t);
     await h.settle();
-    h.clock.now += 100 * SEC;
+    await h.advance(100 * SEC);
     h.live.delete("main");
     await h.settle();
-    h.clock.now += 61 * SEC;
+    await h.advance(61 * SEC);
     h.live.set("main", "rtmp");
     await h.settle();
     assert.equal(h.procs[1].offset, 0);
@@ -369,8 +513,8 @@ describe("Switcher: switching", () => {
 });
 
 describe("Switcher: the switch request", () => {
-  test("refuses with backup off, an unknown pipeline and an input that is not publishing", (t) => {
-    const off = setup(t, { backup: false });
+  test("refuses with backup off and for an unknown pipeline", async (t) => {
+    const off = await setup(t, { backup: false });
     assert.deepEqual(off.switcher.requestSwitch(1, "backup", false), {
       ok: false,
       reason: "backup-off",
@@ -383,8 +527,10 @@ describe("Switcher: the switch request", () => {
       error: "Pipeline not found",
       outputsRestart: false,
     });
+  });
 
-    const down = setup(t);
+  test("refuses an input that is not publishing", async (t) => {
+    const down = await setup(t);
     down.live.delete("backup");
     assert.deepEqual(down.switcher.requestSwitch(1, "backup", false), {
       ok: false,
@@ -392,11 +538,11 @@ describe("Switcher: the switch request", () => {
       error: "The backup input is not publishing",
       outputsRestart: false,
     });
-    assert.equal(down.pipeline.onAir, "main");
+    assert.equal(down.onAir(), "main");
   });
 
   test("asking for the input already on air changes nothing", async (t) => {
-    const h = setup(t);
+    const h = await setup(t);
     await h.settle();
     const result = h.switcher.requestSwitch(1, "main", false);
     assert.deepEqual(result, {
@@ -411,8 +557,9 @@ describe("Switcher: the switch request", () => {
   });
 
   test("inputs that differ restart running outputs once confirmed, and the answer says so", async (t) => {
-    const h = setup(t);
-    h.outputs.push({ desiredState: "running" });
+    const h = await setup(t);
+    const o = h.db.createOutput({ pipelineId: 1, name: "O", url: "rtmp://x" });
+    h.db.setOutputDesiredState(o.id, "running");
     h.setMismatch("Main and Backup differ");
     await h.settle();
 
@@ -424,24 +571,31 @@ describe("Switcher: the switch request", () => {
         "Main and Backup differ. Switching restarts the running outputs: confirm to switch",
       outputsRestart: true,
     });
-    assert.equal(h.pipeline.onAir, "main", "nothing changed");
+    assert.equal(h.onAir(), "main", "nothing changed");
     assert.equal(h.switcher.swapAgeMs(1), null);
 
     const done = h.switcher.requestSwitch(1, "backup", true);
     assert.equal(done.ok && done.outputsRestart, true);
-    assert.equal(h.pipeline.onAir, "backup");
+    assert.equal(h.onAir(), "backup");
     assert.match(h.logs.at(-1)?.message ?? "", /restart/);
   });
 
-  test("no running output, or inputs that match, need no confirmation", async (t) => {
-    const h = setup(t);
-    h.outputs.push({ desiredState: "stopped" });
+  test("no running output needs no confirmation", async (t) => {
+    const h = await setup(t);
+    h.db.createOutput({ pipelineId: 1, name: "O", url: "rtmp://x" });
     h.setMismatch("Main and Backup differ");
     const stopped = h.switcher.requestSwitch(1, "backup", false);
     assert.equal(stopped.ok && stopped.outputsRestart, false);
+  });
 
-    const same = setup(t);
-    same.outputs.push({ desiredState: "running" });
+  test("inputs that match need no confirmation", async (t) => {
+    const same = await setup(t);
+    const o = same.db.createOutput({
+      pipelineId: 1,
+      name: "O",
+      url: "rtmp://x",
+    });
+    same.db.setOutputDesiredState(o.id, "running");
     const result = same.switcher.requestSwitch(1, "backup", false);
     assert.equal(result.ok && result.outputsRestart, false);
   });
@@ -449,8 +603,9 @@ describe("Switcher: the switch request", () => {
 
 describe("Switcher: automatic switches", () => {
   test("an automatic switch is marked as one, with its reason, in the History, the log and the diagnostics", async (t) => {
-    const h = setup(t);
+    const h = await setup(t);
     await h.settle();
+    await h.running();
     const result = h.switcher.requestAutoSwitch(
       1,
       "backup",
@@ -463,10 +618,11 @@ describe("Switcher: automatic switches", () => {
       to: "backup",
       outputsRestart: false,
     });
-    assert.equal(h.pipeline.onAir, "backup");
+    assert.equal(h.onAir(), "backup");
     assert.equal(h.switcher.swapAgeMs(1), 0);
+    await h.settle();
     assert.equal(
-      h.switcher.history(1).find((e) => e.kind === "switched")?.message,
+      h.history().at(-1)?.message,
       "Switched from main to backup automatically: Main stopped publishing",
     );
     assert.deepEqual(h.logs.at(-1), {
@@ -489,7 +645,7 @@ describe("Switcher: automatic switches", () => {
   });
 
   test("an operator's switch is not marked automatic", async (t) => {
-    const h = setup(t);
+    const h = await setup(t);
     await h.settle();
     h.switcher.requestSwitch(1, "backup", false);
     assert.equal(h.logs.at(-1)?.event, "switched");
@@ -500,8 +656,9 @@ describe("Switcher: automatic switches", () => {
   });
 
   test("an automatic switch never confirms a restart of the outputs on its own", async (t) => {
-    const h = setup(t);
-    h.outputs.push({ desiredState: "running" });
+    const h = await setup(t);
+    const o = h.db.createOutput({ pipelineId: 1, name: "O", url: "rtmp://x" });
+    h.db.setOutputDesiredState(o.id, "running");
     h.setMismatch("Main and Backup differ");
     const result = h.switcher.requestAutoSwitch(
       1,
@@ -509,13 +666,13 @@ describe("Switcher: automatic switches", () => {
       "Main stopped publishing",
     );
     assert.equal(result.ok, false);
-    assert.equal(h.pipeline.onAir, "main");
+    assert.equal(h.onAir(), "main");
   });
 });
 
 describe("Switcher: failures and restarts", () => {
-  test("a crash is restarted after a back-off that grows to 16 s, and each one is recorded", async (t) => {
-    const h = setup(t);
+  test("a crash is restarted after a growing back-off, each one is recorded, and the streak has one log line", async (t) => {
+    const h = await setup(t);
     await h.settle();
     const delays: number[] = [];
     for (let i = 0; i < 6; i++) {
@@ -523,72 +680,39 @@ describe("Switcher: failures and restarts", () => {
       proc.stderr.write(`boom ${i}\n`);
       await flush();
       proc.exit(1);
-      await h.poll();
-      const retryAt = h.switcher.status(h.pipeline)?.nextRetryAtMs ?? 0;
-      delays.push(retryAt - h.clock.now);
-      h.clock.now = retryAt - 1;
-      await h.settle();
+      await flush();
+      const retryAt = h.status()?.nextRetryAtMs ?? 0;
+      delays.push(retryAt - Date.now());
+      await h.advance(retryAt - Date.now() - 2);
       assert.equal(h.alive().length, 0, "not before the delay");
-      h.clock.now = retryAt;
-      await h.settle();
+      await h.advance(1);
       assert.equal(h.alive().length, 1);
     }
-    assert.deepEqual(
-      delays,
-      [1, 2, 4, 8, 16, 16].map((s) => s * SEC),
-    );
-    const history = h.switcher.history(1);
-    assert.equal(history.filter((e) => e.kind === "exited").length, 6);
-    assert.match(
-      history.find((e) => e.kind === "exited")?.message ?? "",
-      /code 1.*boom 0/s,
-    );
-    assert.equal(h.switcher.status(h.pipeline)?.failures, 6);
-    // One pipeline log line for the whole streak.
+    for (let i = 1; i < delays.length; i++) {
+      assert.ok(
+        delays[i] >= delays[i - 1],
+        `the back-off never shrinks: ${delays}`,
+      );
+    }
+    assert.ok(delays[4] > delays[0] * 8, `it grows: ${delays}`);
+    assert.equal(delays[5], delays[4], "and stops growing");
+    assert.equal(h.status()?.failures, 6);
+    assert.match(h.status()?.lastError ?? "", /boom/);
     assert.equal(h.logs.filter((l) => l.event === "switcher_failed").length, 1);
     assert.equal(
-      h.events.filter((e) => e.event === "switcher-exited").length,
-      6,
+      h.history().filter((e) => e.kind === "crash").length > 0,
+      true,
     );
   });
 
-  test("the on-air input dropping ends the process without a failure, a log line, a swap mark or a back-off", async (t) => {
-    const h = setup(t);
+  test("the on-air input dropping: a crash until the poll sees it gone, then idle with no failure and no swap mark", async (t) => {
+    const h = await setup(t);
     await h.settle();
     // The encoder is gone: FFmpeg reads the end of its input and exits, before the poll
-    // has looked at SRS again.
-    h.live.delete("main");
+    // has looked at SRS again. The input still seems to publish, so it is a crash.
     h.procs[0].exit(0);
-    await h.poll();
-    const status = h.switcher.status(h.pipeline);
-    assert.equal(status?.failures, 0);
-    assert.equal(status?.state, "idle");
-    assert.equal(h.logs.filter((l) => l.event === "switcher_failed").length, 0);
-    assert.equal(
-      h.events.filter((e) => e.event === "switcher-exited").length,
-      0,
-    );
-    assert.equal(h.warnings.length, 0, "no error line for an input that left");
-    assert.equal(
-      h.switcher.swapAgeMs(1),
-      null,
-      "the input's drop is not hidden",
-    );
-    assert.equal(h.switcher.history(1).at(-1)?.kind, "stopped");
-
-    h.live.set("main", "rtmp");
-    await h.settle();
-    assert.equal(h.alive().length, 1, "starts as soon as the input publishes");
-  });
-
-  test("an exit is told from an input drop by the next look at SRS, and only then restarted or left idle", async (t) => {
-    const h = setup(t);
-    await h.settle();
-    h.procs[0].exit(0);
-    await h.settle();
-    // SRS has not been looked at since: the input still seems to publish.
-    assert.equal(h.alive().length, 0, "nothing restarts on a stale reading");
-    assert.equal(h.switcher.status(h.pipeline)?.failures, 0, "not yet judged");
+    await flush();
+    assert.equal(h.status()?.state, "retrying");
     assert.equal(
       h.switcher.swapAgeMs(1),
       0,
@@ -602,105 +726,121 @@ describe("Switcher: failures and restarts", () => {
       "the poll that sees the input gone ends the hold at once",
     );
     await h.poll();
-    assert.equal(h.switcher.status(h.pipeline)?.failures, 0);
-    assert.equal(h.switcher.status(h.pipeline)?.state, "idle");
+    const status = h.status();
+    assert.equal(status?.state, "idle");
+    assert.equal(status?.lastError, null, "the stop supersedes the crash");
+    assert.equal(h.alive().length, 0);
+
+    h.live.set("main", "rtmp");
+    await h.settle();
+    assert.equal(h.alive().length, 1, "starts as soon as the input publishes");
   });
 
   test("a run of a minute ends the streak and says it recovered", async (t) => {
-    const h = setup(t);
+    const h = await setup(t);
     await h.settle();
     h.alive()[0].exit(1);
-    await h.poll();
-    h.clock.now += 1 * SEC;
-    await h.settle();
-    h.clock.now += 59 * SEC;
-    await h.settle();
-    assert.equal(h.switcher.status(h.pipeline)?.failures, 1);
-    h.clock.now += 1 * SEC;
-    await h.settle();
-    assert.equal(h.switcher.status(h.pipeline)?.failures, 0);
+    await h.advance(2 * SEC);
+    assert.equal(h.alive().length, 1);
+    await h.advance(58 * SEC);
+    assert.equal(h.status()?.failures, 1);
+    await h.advance(3 * SEC);
+    assert.equal(h.status()?.failures, 0);
     assert.equal(h.logs.at(-1)?.event, "switcher_recovered");
 
     // The next crash is a new streak with its own line and the first delay.
     h.alive()[0].exit(1);
-    await h.poll();
+    await flush();
     assert.equal(h.logs.at(-1)?.event, "switcher_failed");
-    assert.equal(
-      (h.switcher.status(h.pipeline)?.nextRetryAtMs ?? 0) - h.clock.now,
-      1 * SEC,
+    assert.ok(
+      (h.status()?.nextRetryAtMs ?? 0) - Date.now() <= 1 * SEC,
+      "the first step again",
     );
   });
 
   test("a crash marks a swap, so the plain key's gap is held like a switch", async (t) => {
-    const h = setup(t);
+    const h = await setup(t);
     await h.settle();
-    h.clock.now += 30 * SEC;
+    await h.advance(30 * SEC);
     h.alive()[0].exit(1);
-    await h.poll();
+    await flush();
     assert.equal(h.switcher.swapAgeMs(1), 0);
   });
 
-  test("spawn throwing is a failure with back-off, not a crash of the service", async (t) => {
-    const h = setup(t);
+  test("spawn throwing does not crash the service, and the Job's watchdog starts it once spawn works", async (t) => {
+    const h = await setup(t);
     h.failSpawn(new Error("spawn ENOENT"));
     await h.settle();
     assert.equal(h.procs.length, 0);
-    const status = h.switcher.status(h.pipeline);
-    assert.equal(status?.state, "retrying");
-    assert.equal(status?.failures, 1);
-    assert.match(status?.lastError ?? "", /ENOENT/);
-    assert.equal(h.switcher.history(1).at(-1)?.kind, "start-failed");
+    assert.equal(h.status()?.state, "switching");
+    assert.equal(h.warnings.length > 0, true, "the failure is logged");
 
     h.failSpawn(null);
-    h.clock.now += 1 * SEC;
-    await h.settle();
+    await h.advance(30 * SEC);
     assert.equal(h.alive().length, 1);
   });
 
   test("restart replaces the process on the same input, marks a swap and restarts nothing else", async (t) => {
-    const h = setup(t);
+    const h = await setup(t);
     await h.settle();
-    h.clock.now += 3 * SEC;
+    await h.advance(3 * SEC);
     assert.equal(h.switcher.restart(1, "restarted by the operator"), true);
     await h.settle();
     assert.equal(h.procs.length, 2);
     assert.deepEqual(h.procs[0].signals, ["SIGTERM"]);
-    assert.equal(h.procs[1].inputUrl, `rtmp://pull/main_${KEY}`);
+    assert.equal(h.procs[1].inputUrl, `rtmp://pull/main_${h.key}`);
     assert.equal(h.alive().length, 1);
-    assert.equal(h.switcher.swapAgeMs(1), 0);
-    assert.equal(h.switcher.status(h.pipeline)?.failures, 0);
-    assert.equal(h.switcher.status(h.pipeline)?.starts, 2);
+    assert.ok((h.switcher.swapAgeMs(1) ?? 1e9) < 100);
+    assert.equal(h.status()?.failures, 0);
+    assert.equal(h.status()?.starts, 2);
     assert.equal(h.logs.at(-1)?.event, "switcher_restarted");
+    assert.equal(
+      h.history().at(-1)?.message,
+      "Restarted: restarted by the operator",
+    );
     assert.equal(h.switcher.restart(9, "x"), false);
   });
 
   test("restart while waiting out a back-off starts at once", async (t) => {
-    const h = setup(t);
+    const h = await setup(t);
     await h.settle();
     h.alive()[0].exit(1);
-    await h.poll();
+    await flush();
     assert.equal(h.alive().length, 0);
     h.switcher.restart(1, "restarted by the operator");
-    await h.settle();
+    await h.advance(10);
     assert.equal(h.alive().length, 1);
   });
 
-  test("History keeps the latest 20 entries", async (t) => {
-    const h = setup(t);
+  test("the History is the Job's stored one, capped", async (t) => {
+    const h = await setup(t);
     await h.settle();
     for (let i = 0; i < 15; i++) {
       h.switcher.requestSwitch(1, i % 2 === 0 ? "backup" : "main", false);
       await h.settle();
     }
-    assert.equal(h.switcher.history(1).length, 20);
+    assert.equal(h.switcher.history(1).length, 10);
   });
 
-  test("a deleted pipeline's process is stopped and forgotten", async (t) => {
-    const h = setup(t);
+  test("retire stops the Switcher and keeps it stopped, and a deleted pipeline leaves no History behind", async (t) => {
+    const h = await setup(t);
     await h.settle();
-    h.deletePipeline();
-    await h.settle();
+    await h.switcher.retire(1);
     assert.equal(h.alive().length, 0);
+    await h.advance(3 * SEC);
+    assert.equal(h.alive().length, 0, "not started again");
+    h.db.deletePipeline(1);
+    await h.advance(3 * SEC);
     assert.deepEqual(h.switcher.history(1), []);
+    assert.equal(h.alive().length, 0);
+  });
+
+  test("resume lets a retired Switcher run again", async (t) => {
+    const h = await setup(t);
+    await h.settle();
+    await h.switcher.retire(1);
+    h.switcher.resume(1);
+    await h.advance(3 * SEC);
+    assert.equal(h.alive().length, 1);
   });
 });

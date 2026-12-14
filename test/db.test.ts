@@ -6,6 +6,7 @@ import path from "node:path";
 import { describe, test } from "node:test";
 import BetterSqlite3 from "better-sqlite3";
 import { createDb } from "../src/db/index.ts";
+import { outputJobId, switcherJobId } from "../src/utils/jobId.ts";
 
 const require = createRequire(import.meta.url);
 
@@ -514,15 +515,16 @@ describe("Output CRUD", () => {
     );
   });
 
-  test("setOutputLastError keeps the ten most recent errors", () => {
+  test("addJobHistory keeps the ten most recent errors", () => {
     const db = makeDb();
     const p = db.createPipeline();
     const o = db.createOutput({ pipelineId: p.id, name: "X", url: "rtmp://x" });
 
     const names = "abcdefghijkl".split("");
-    for (const n of names) db.setOutputLastError(o.id, `error ${n}`, "crash");
+    for (const n of names)
+      db.addJobHistory(outputJobId(o.id), `error ${n}`, "crash");
 
-    const history = db.getOutputErrorHistory(o.id);
+    const history = db.getJobHistory(outputJobId(o.id));
     assert.deepEqual(
       history.map((e) => e.message),
       names.slice(2).map((n) => `error ${n}`),
@@ -541,16 +543,16 @@ describe("Output CRUD", () => {
     const crash = (pid: number, uptime: number) =>
       `watchdog: ffmpeg received no input data; restarting process\npid=${pid}\nuptime=${uptime}s\nRestarting output: No input data (port 1935)`;
 
-    db.setOutputLastError(o.id, crash(100, 45), "crash");
+    db.addJobHistory(outputJobId(o.id), crash(100, 45), "crash");
     now += 50_000;
-    db.setOutputLastError(o.id, crash(101, 47), "crash");
+    db.addJobHistory(outputJobId(o.id), crash(101, 47), "crash");
     now += 50_000;
-    db.setOutputLastError(o.id, crash(102, 46), "crash");
-    db.setOutputLastError(o.id, "a timestamp warning", "warning");
+    db.addJobHistory(outputJobId(o.id), crash(102, 46), "crash");
+    db.addJobHistory(outputJobId(o.id), "a timestamp warning", "warning");
     now += 50_000;
-    db.setOutputLastError(o.id, crash(103, 45), "crash");
+    db.addJobHistory(outputJobId(o.id), crash(103, 45), "crash");
 
-    const history = db.getOutputErrorHistory(o.id);
+    const history = db.getJobHistory(outputJobId(o.id));
     assert.equal(history.filter((e) => e.kind === "crash").length, 1);
     const [first] = history;
     assert.equal(
@@ -571,16 +573,18 @@ describe("Output CRUD", () => {
     const p = db.createPipeline();
     const o = db.createOutput({ pipelineId: p.id, name: "X", url: "rtmp://x" });
 
-    db.setOutputLastError(o.id, "Connection refused", "crash");
-    db.setOutputLastError(o.id, "Connection timed out", "crash");
-    db.setOutputLastError(o.id, "Connection timed out", "crash");
-    db.setOutputLastError(o.id, "", "stopped");
-    db.setOutputLastError(o.id, "Connection timed out", "crash");
-    db.setOutputLastError(o.id, "Started manually", "started");
-    db.setOutputLastError(o.id, "Connection timed out", "crash");
+    db.addJobHistory(outputJobId(o.id), "Connection refused", "crash");
+    db.addJobHistory(outputJobId(o.id), "Connection timed out", "crash");
+    db.addJobHistory(outputJobId(o.id), "Connection timed out", "crash");
+    db.addJobHistory(outputJobId(o.id), "", "stopped");
+    db.addJobHistory(outputJobId(o.id), "Connection timed out", "crash");
+    db.addJobHistory(outputJobId(o.id), "Started manually", "started");
+    db.addJobHistory(outputJobId(o.id), "Connection timed out", "crash");
 
     assert.deepEqual(
-      db.getOutputErrorHistory(o.id).map((e) => [e.kind, e.message, e.count]),
+      db
+        .getJobHistory(outputJobId(o.id))
+        .map((e) => [e.kind, e.message, e.count]),
       [
         ["crash", "Connection refused", undefined],
         ["crash", "Connection timed out", 2],
@@ -599,31 +603,36 @@ describe("Output CRUD", () => {
     let now = 5_000;
     t.mock.method(Date, "now", () => now);
 
-    assert.equal(db.markOutputRecovered(o.id), null, "nothing to recover from");
-    db.setOutputLastError(o.id, "Connection refused", "crash");
-    db.setOutputLastError(o.id, "Connection refused", "crash");
-    db.setOutputLastError(o.id, "a warning", "warning");
+    assert.equal(
+      db.markJobRecovered(outputJobId(o.id)),
+      null,
+      "nothing to recover from",
+    );
+    db.addJobHistory(outputJobId(o.id), "Connection refused", "crash");
+    db.addJobHistory(outputJobId(o.id), "Connection refused", "crash");
+    db.addJobHistory(outputJobId(o.id), "a warning", "warning");
     now = 9_000;
-    assert.equal(db.markOutputRecovered(o.id), 2);
-    assert.equal(db.markOutputRecovered(o.id), null, "only once");
+    assert.equal(db.markJobRecovered(outputJobId(o.id)), 2);
+    assert.equal(db.markJobRecovered(outputJobId(o.id)), null, "only once");
 
     const got = db.getOutput(o.id);
     assert.equal(got?.lastError, null);
     assert.equal(got?.hasErrorHistory, true);
-    const crash = db.getOutputErrorHistory(o.id)[0];
+    const crash = db.getJobHistory(outputJobId(o.id))[0];
     assert.deepEqual([crash.count, crash.recoveredTs], [2, 9_000]);
 
     // The same failure later is a new episode, not a count on the old one.
-    db.setOutputLastError(o.id, "Connection refused", "crash");
+    db.addJobHistory(outputJobId(o.id), "Connection refused", "crash");
     assert.equal(
-      db.getOutputErrorHistory(o.id).filter((e) => e.kind === "crash").length,
+      db.getJobHistory(outputJobId(o.id)).filter((e) => e.kind === "crash")
+        .length,
       2,
     );
     assert.match(db.getOutput(o.id)?.lastError ?? "", /Connection refused$/);
 
     // Only a crash can be recovered from.
-    db.setOutputLastError(o.id, "Started manually", "started");
-    assert.equal(db.markOutputRecovered(o.id), null);
+    db.addJobHistory(outputJobId(o.id), "Started manually", "started");
+    assert.equal(db.markJobRecovered(outputJobId(o.id)), null);
   });
 
   test("warning entries never supersede a crash and never push crashes out", () => {
@@ -631,14 +640,18 @@ describe("Output CRUD", () => {
     const p = db.createPipeline();
     const o = db.createOutput({ pipelineId: p.id, name: "X", url: "rtmp://x" });
 
-    db.setOutputLastError(o.id, "ffmpeg crashed", "crash");
-    db.setOutputLastError(o.id, "timestamp warnings stopped", "warning");
+    db.addJobHistory(outputJobId(o.id), "ffmpeg crashed", "crash");
+    db.addJobHistory(
+      outputJobId(o.id),
+      "timestamp warnings stopped",
+      "warning",
+    );
     // A warning after the crash does not clear it as the current error.
     assert.match(db.getOutput(o.id)?.lastError ?? "", /ffmpeg crashed$/);
 
     for (let i = 1; i <= 20; i++)
-      db.setOutputLastError(o.id, `warning ${i}`, "warning");
-    const history = db.getOutputErrorHistory(o.id);
+      db.addJobHistory(outputJobId(o.id), `warning ${i}`, "warning");
+    const history = db.getJobHistory(outputJobId(o.id));
     assert.equal(history.filter((e) => e.kind === "warning").length, 5);
     assert.deepEqual(
       history.filter((e) => e.kind === "warning").map((e) => e.message),
@@ -650,7 +663,7 @@ describe("Output CRUD", () => {
     );
 
     // A stop still supersedes the crash even with warnings after it.
-    db.setOutputLastError(o.id, "", "stopped");
+    db.addJobHistory(outputJobId(o.id), "", "stopped");
     assert.equal(db.getOutput(o.id)?.lastError, null);
   });
 
@@ -659,14 +672,14 @@ describe("Output CRUD", () => {
     const p = db.createPipeline();
     const o = db.createOutput({ pipelineId: p.id, name: "X", url: "rtmp://x" });
 
-    db.setOutputLastError(o.id, "ffmpeg crashed", "crash");
-    db.setOutputLastError(
-      o.id,
+    db.addJobHistory(outputJobId(o.id), "ffmpeg crashed", "crash");
+    db.addJobHistory(
+      outputJobId(o.id),
       "leftover stderr from a manual stop",
       "stopped",
     );
 
-    const history = db.getOutputErrorHistory(o.id);
+    const history = db.getJobHistory(outputJobId(o.id));
     assert.deepEqual(
       history.map((e) => ({ message: e.message, kind: e.kind })),
       [
@@ -689,11 +702,11 @@ describe("Output CRUD", () => {
     const p = db.createPipeline();
     const o = db.createOutput({ pipelineId: p.id, name: "X", url: "rtmp://x" });
 
-    db.setOutputLastError(o.id, "ffmpeg crashed", "crash");
-    db.setOutputLastError(o.id, "Started manually", "started");
+    db.addJobHistory(outputJobId(o.id), "ffmpeg crashed", "crash");
+    db.addJobHistory(outputJobId(o.id), "Started manually", "started");
 
     assert.deepEqual(
-      db.getOutputErrorHistory(o.id).map((e) => [e.kind, e.message]),
+      db.getJobHistory(outputJobId(o.id)).map((e) => [e.kind, e.message]),
       [
         ["crash", "ffmpeg crashed"],
         ["started", "Started manually"],
@@ -702,7 +715,7 @@ describe("Output CRUD", () => {
     assert.equal(db.getOutput(o.id)?.lastError, null);
 
     // A crash after the start is current again.
-    db.setOutputLastError(o.id, "ffmpeg crashed again", "crash");
+    db.addJobHistory(outputJobId(o.id), "ffmpeg crashed again", "crash");
     assert.match(db.getOutput(o.id)?.lastError ?? "", /ffmpeg crashed again$/);
   });
 
@@ -711,10 +724,10 @@ describe("Output CRUD", () => {
     const p = db.createPipeline();
     const o = db.createOutput({ pipelineId: p.id, name: "X", url: "rtmp://x" });
 
-    db.setOutputLastError(o.id, "Connection refused", "crash");
+    db.addJobHistory(outputJobId(o.id), "Connection refused", "crash");
     db.setOutputDesiredState(o.id, "stopped");
-    db.setOutputLastError(
-      o.id,
+    db.addJobHistory(
+      outputJobId(o.id),
       "Stopped after 5 failed attempts",
       "stopped",
       5,
@@ -726,7 +739,7 @@ describe("Output CRUD", () => {
       db.listOutputIds().find((out) => out.id === o.id)?.lastError ?? "",
       /Stopped after 5 failed attempts$/,
     );
-    assert.equal(db.getOutputErrorHistory(o.id).at(-1)?.failedAttempts, 5);
+    assert.equal(db.getJobHistory(outputJobId(o.id)).at(-1)?.failedAttempts, 5);
 
     // Starting it again hides the stop without writing anything.
     db.setOutputDesiredState(o.id, "running");
@@ -735,7 +748,7 @@ describe("Output CRUD", () => {
 
     // A later plain stop supersedes it.
     db.setOutputDesiredState(o.id, "stopped");
-    db.setOutputLastError(o.id, "", "stopped");
+    db.addJobHistory(outputJobId(o.id), "", "stopped");
     assert.equal(db.getOutput(o.id)?.lastError, null);
   });
 
@@ -744,8 +757,8 @@ describe("Output CRUD", () => {
     const p = db.createPipeline();
     const o = db.createOutput({ pipelineId: p.id, name: "X", url: "rtmp://x" });
 
-    db.setOutputLastError(
-      o.id,
+    db.addJobHistory(
+      outputJobId(o.id),
       "leftover stderr from a manual stop",
       "stopped",
     );
@@ -768,6 +781,17 @@ describe("Output CRUD", () => {
       db.listOutputs().find((out) => out.id === o.id),
       undefined,
     );
+  });
+
+  test("deleting a pipeline deletes its Switcher's History and no other", () => {
+    const db = makeDb();
+    const p = db.createPipeline();
+    const other = db.createPipeline();
+    db.addJobHistory(switcherJobId(p.id), "Switched", "stopped");
+    db.addJobHistory(switcherJobId(other.id), "Switched", "stopped");
+    db.deletePipeline(p.id);
+    assert.deepEqual(db.getJobHistory(switcherJobId(p.id)), []);
+    assert.equal(db.getJobHistory(switcherJobId(other.id)).length, 1);
   });
 
   test("createOutput rejects a pipelineId that does not exist (FK constraint)", () => {
@@ -1140,7 +1164,7 @@ describe("Config revision", () => {
     const o = db.createOutput({ pipelineId: p.id, name: "A", url: "rtmp://a" });
     const rev = db.getConfigRev();
 
-    db.setOutputLastError(o.id, "boom", "crash");
+    db.addJobHistory(outputJobId(o.id), "boom", "crash");
     db.appendPipelineLog(p.id, "online", "connected");
 
     assert.equal(db.getConfigRev(), rev);
@@ -1243,50 +1267,63 @@ describe("schema version stamp", () => {
   });
 });
 
-// ── Corrupt History ─────────────────────────────
+// ── History storage ─────────────────────────────
 
-describe("Corrupt History", () => {
-  for (const [label, value] of [
-    ["not JSON", "ffmpeg exited"],
-    ["not an array", '{"ts":1,"message":"x"}'],
-    ["null", "null"],
-  ]) {
-    test(`one output with a last_error that is ${label} does not break listing`, () => {
-      const dir = fs.mkdtempSync(path.join(os.tmpdir(), "bunryu-db-"));
-      const file = path.join(dir, "test.db");
-      try {
-        const db = createDb(file);
-        const pipeline = db.createPipeline();
-        const bad = db.createOutput({
-          pipelineId: pipeline.id,
-          name: "Bad",
-          url: "rtmp://a",
-        });
-        const good = db.createOutput({
-          pipelineId: pipeline.id,
-          name: "Good",
-          url: "rtmp://b",
-        });
-        const raw = new BetterSqlite3(file);
-        raw
-          .prepare("UPDATE outputs SET last_error = ? WHERE id = ?")
-          .run(value, bad.id);
-        raw.close();
+describe("History storage", () => {
+  test("survives a restart, and goes with its output and its pipeline", () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "bunryu-db-"));
+    const file = path.join(dir, "test.db");
+    try {
+      const db = createDb(file);
+      const p1 = db.createPipeline();
+      const kept = db.createOutput({
+        pipelineId: p1.id,
+        name: "Kept",
+        url: "rtmp://a",
+      });
+      const deleted = db.createOutput({
+        pipelineId: p1.id,
+        name: "Deleted",
+        url: "rtmp://b",
+      });
+      db.addJobHistory(outputJobId(kept.id), "Connection refused", "crash");
+      db.addJobHistory(outputJobId(deleted.id), "boom", "crash");
 
-        const outputs = db.listOutputs();
-        assert.equal(outputs.length, 2);
-        assert.equal(
-          must(outputs.find((o) => o.id === bad.id)).hasErrorHistory,
-          false,
-        );
-        assert.ok(db.getOutput(good.id));
-        assert.equal(
-          must(db.listOutputIds().find((o) => o.id === bad.id)).hasErrorHistory,
-          false,
-        );
-      } finally {
-        fs.rmSync(dir, { recursive: true, force: true });
-      }
-    });
-  }
+      const reopened = createDb(file);
+      assert.deepEqual(
+        reopened
+          .getJobHistory(outputJobId(kept.id))
+          .map((e) => [e.kind, e.message]),
+        [["crash", "Connection refused"]],
+      );
+      assert.match(
+        must(reopened.getOutput(kept.id)).lastError ?? "",
+        /Connection refused/,
+      );
+
+      // The next output of the pipeline is given the deleted one's id: it starts clean.
+      reopened.deleteOutput(deleted.id);
+      const again = reopened.createOutput({
+        pipelineId: p1.id,
+        name: "New",
+        url: "rtmp://c",
+      });
+      assert.equal(again.id, deleted.id);
+      assert.equal(again.hasErrorHistory, false);
+
+      // So is the next pipeline's, and with it its outputs' ids.
+      reopened.deletePipeline(p1.id);
+      const p2 = reopened.createPipeline();
+      assert.equal(p2.id, p1.id);
+      const reused = reopened.createOutput({
+        pipelineId: p2.id,
+        name: "Reused",
+        url: "rtmp://d",
+      });
+      assert.equal(reused.id, kept.id);
+      assert.deepEqual(reopened.getJobHistory(outputJobId(reused.id)), []);
+    } finally {
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
+  });
 });

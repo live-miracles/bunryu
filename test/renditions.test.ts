@@ -34,17 +34,13 @@ const {
   sharedRecipe,
   renditionStreamName,
   renditionUrl,
-  isRenditionUrl,
-  isRenditionOutput,
-  splitOutputs,
+  sharedEncodeId,
+  parseSharedEncodeId,
   renditionName,
   recipeOfRendition,
 } =
   require("../src/utils/renditions.ts") as typeof import("../src/utils/renditions.ts");
-const {
-  isRenditionUrl: isRenditionUrlFrontend,
-  sharedRecipeKey: sharedRecipeKeyFrontend,
-} =
+const { sharedRecipeKey: sharedRecipeKeyFrontend } =
   require("../public/ts/core/renditions.ts") as typeof import("../public/ts/core/renditions.ts");
 const { ENCODINGS } =
   require("../src/utils/ffmpeg.ts") as typeof import("../src/utils/ffmpeg.ts");
@@ -71,46 +67,6 @@ function recipeOf(videoEncoding: string, audioEncoding: string): Recipe {
   assert.ok(recipe);
   return recipe;
 }
-
-describe("splitOutputs", () => {
-  const user = (id: string) => ({ id, url: `rtmp://example.com/live/${id}` });
-  const encode = (id: string) => ({
-    id,
-    url: renditionUrl(1, {
-      videoEncoding: "720p",
-      audioEncoding: "0",
-      key: "720p_a0",
-    }),
-  });
-
-  test("puts the operator outputs and the shared encodes in their own lists, in order", () => {
-    const rows = [user("a"), encode("r1"), user("b"), encode("r2")];
-    const { outputs, sharedEncodes } = splitOutputs(rows);
-    assert.deepEqual(
-      outputs.map((o) => o.id),
-      ["a", "b"],
-    );
-    assert.deepEqual(
-      sharedEncodes.map((o) => o.id),
-      ["r1", "r2"],
-    );
-  });
-
-  test("agrees with isRenditionOutput on every row", () => {
-    const rows = [user("a"), encode("r1")];
-    const { outputs, sharedEncodes } = splitOutputs(rows);
-    assert.ok(outputs.every((o) => !isRenditionOutput(o)));
-    assert.ok(sharedEncodes.every((o) => isRenditionOutput(o)));
-    assert.equal(outputs.length + sharedEncodes.length, rows.length);
-  });
-
-  test("empty lists for no rows, and the rows are not changed", () => {
-    assert.deepEqual(splitOutputs([]), { outputs: [], sharedEncodes: [] });
-    const rows = [user("a"), encode("r1")];
-    splitOutputs(rows);
-    assert.equal(rows.length, 2);
-  });
-});
 
 describe("encodeRecipe", () => {
   test("plain copy needs no encode", () => {
@@ -154,11 +110,6 @@ describe("encodeRecipe", () => {
     );
   });
 
-  test("a rendition output is not itself a recipe", () => {
-    const url = "rtmp://127.0.0.1:21935/internal/r12_720p_a1";
-    assert.equal(encodeRecipe(out("720p", "1", url)), null);
-  });
-
   test("an unknown video preset behaves as copy and is not shared", () => {
     assert.equal(encodeRecipe(out("bogus", "copy")), null);
   });
@@ -193,13 +144,9 @@ describe("sharedRecipe (needs two configured outputs with the recipe)", () => {
     assert.equal(sharedRecipe(a, [a, u("720p", "copy", 2)]), null);
   });
 
-  test("outputs that never share are not counted: plain copy, multi-track, renditions", () => {
+  test("outputs that never share are not counted: plain copy, multi-track", () => {
     const a = u("copy", "1", 1);
-    const others = [
-      u("copy", "copy", 2),
-      u("copy", "0,1", 3),
-      out("copy", "1", "rtmp://127.0.0.1:21935/internal/r12_copy_a1"),
-    ];
+    const others = [u("copy", "copy", 2), u("copy", "0,1", 3)];
     assert.equal(sharedRecipe(a, [a, ...others]), null);
     assert.equal(sharedRecipe(others[0], [a, ...others]), null);
   });
@@ -262,54 +209,34 @@ describe("rendition naming", () => {
   });
 });
 
-describe("rendition recognition", () => {
-  const accepted = [
-    "rtmp://127.0.0.1:21935/internal/r12_720p_a1",
-    "rtmp://127.0.0.1:1935/internal/r3_copy_a0",
-    "rtmp://127.0.0.1:1935/internal/r7_vertical_rotate_acopy",
-  ];
-  const rejected = [
-    "rtmp://127.0.0.1:1935/live/key01_0123456789abcdef0123456789abcdef",
-    "rtmp://127.0.0.1/internal/r12_720p_a1",
-    "rtmp://localhost:1935/internal/r12_720p_a1",
-    "rtmp://127.0.0.1:1935/internal/r12_720p_a1?x=1",
-    "rtmp://127.0.0.1:1935/internal/r12_720p_a1/extra",
-    "rtmp://127.0.0.1:1935/internal/R12_720p_a1",
-    "rtmp://127.0.0.1:1935/internal/x12_720p_a1",
-    "rtmps://127.0.0.1:1935/internal/r12_720p_a1",
-    "rtmp://127.0.0.1:1935/live/r12_720p_a1",
-    "rtmp://example.com:1935/internal/r12_720p_a1",
-    "srt://127.0.0.1:1935/internal/r12_720p_a1",
-    "",
-  ];
-
-  test("isRenditionUrl accepts exactly the rendition shape", () => {
-    for (const u of accepted) assert.equal(isRenditionUrl(u), true, u);
-    for (const u of rejected) assert.equal(isRenditionUrl(u), false, u);
-  });
-
-  test("the frontend twin agrees with the backend on every url", () => {
-    for (const u of [...accepted, ...rejected]) {
-      assert.equal(isRenditionUrlFrontend(u), isRenditionUrl(u), u);
-    }
-  });
-
-  test("isRenditionOutput looks at the url only", () => {
-    assert.equal(isRenditionOutput({ url: accepted[0] }), true);
-    assert.equal(isRenditionOutput({ url: rejected[0] }), false);
-  });
-
-  test("recipeOfRendition rebuilds the recipe from the row fields", () => {
-    const row = { url: accepted[0], videoEncoding: "720p", audioEncoding: "1" };
-    const r = recipeOfRendition(row);
-    assert.deepEqual(r, {
-      videoEncoding: "720p",
-      audioEncoding: "1",
-      key: "720p_a1",
-    });
+describe("shared encode id", () => {
+  test("is the pipeline id and the recipe key, and parses back", () => {
+    const recipe = recipeOf("720p", "1");
+    const id = sharedEncodeId(12, recipe);
+    assert.equal(id, "12:720p_a1");
+    assert.deepEqual(parseSharedEncodeId(id), { pipelineId: 12, recipe });
     assert.equal(
-      renditionUrl(12, r),
+      renditionUrl(12, recipe),
       "rtmp://127.0.0.1:21935/internal/r12_720p_a1",
+    );
+  });
+
+  test("an id that names no encode parses to null", () => {
+    for (const id of [
+      "",
+      "12",
+      "12-3",
+      "12:copy_acopy",
+      "x:720p_a1",
+      "12:720p",
+    ])
+      assert.equal(parseSharedEncodeId(id), null, id);
+  });
+
+  test("recipeOfRendition rebuilds the recipe from a view's fields", () => {
+    assert.deepEqual(
+      recipeOfRendition({ videoEncoding: "720p", audioEncoding: "1" }),
+      { videoEncoding: "720p", audioEncoding: "1", key: "720p_a1" },
     );
   });
 });
@@ -318,21 +245,14 @@ describe("frontend sharedRecipeKey twin", () => {
   test("agrees with the backend encodeRecipe on every combination", () => {
     const videos = [...Object.keys(ENCODINGS), "bogus"];
     const audios = ["copy", "0", "1", "12", "0,1", "", "x"];
-    const urls = [
-      "rtmp://example.com/live/x",
-      "srt://h:1?mode=caller",
-      "rtmp://127.0.0.1:21935/internal/r12_720p_a1",
-    ];
     for (const videoEncoding of videos) {
       for (const audioEncoding of audios) {
-        for (const url of urls) {
-          const o = { url, videoEncoding, audioEncoding };
-          assert.equal(
-            sharedRecipeKeyFrontend(o, Object.keys(ENCODINGS)),
-            encodeRecipe(o)?.key ?? null,
-            JSON.stringify(o),
-          );
-        }
+        const o = { videoEncoding, audioEncoding };
+        assert.equal(
+          sharedRecipeKeyFrontend(o, Object.keys(ENCODINGS)),
+          encodeRecipe(o)?.key ?? null,
+          JSON.stringify(o),
+        );
       }
     }
   });

@@ -1,11 +1,17 @@
 import type {
+  OutputStatusVerdict,
   OutputView,
   PipelineView,
   ProcUsage,
   SrtBondingLeg,
   SystemMetrics,
 } from "../types.ts";
-import { type InputLine, inputLines, pipelineNotices } from "./backup-input.ts";
+import {
+  type InputLine,
+  inputLabel,
+  inputLines,
+  pipelineNotices,
+} from "./backup-input.ts";
 import { adviceByOutput } from "./output-advice.ts";
 import { matchesName } from "./overview-filter.ts";
 import {
@@ -76,11 +82,22 @@ export interface UsageRow {
   system: number | null;
 }
 
+// One row of the "Pipeline processes" table: an FFmpeg process the server runs for a
+// pipeline that is not one of its outputs. `kind` says which, `label` is how the row names
+// it after the pipeline ("Shared encode 720p"). A new kind of process is a new `kind`
+// here and a branch where the rows are made (below) and drawn (features/render.ts).
+export interface ProcessRow extends OutputRow {
+  kind: "shared-encode" | "switcher";
+  label: string;
+  // Whether the Restart button is offered.
+  canRestart: boolean;
+}
+
 export interface OverviewModel {
   relay: OverviewTable<RelayRow> & { legIpHeader: string };
   inputs: OverviewTable<InputRow>;
   outputs: OverviewTable<OutputRow>;
-  sharedEncodes: OverviewTable<OutputRow>;
+  processes: OverviewTable<ProcessRow>;
   // The All / Active / Issues chips.
   totals: { all: number; active: number; issues: number };
   usage: {
@@ -100,7 +117,7 @@ export interface OverviewModelInput {
   nowMs: number;
   filter: OverviewFilter;
   inputSearch: string;
-  // Filters the Outputs table and the Shared encodes table.
+  // Filters the Outputs table and the Pipeline processes table.
   outputSearch: string;
 }
 
@@ -295,6 +312,82 @@ export function buildOverviewModel(input: OverviewModelInput): OverviewModel {
     active,
     matches: matchesName(input.outputSearch, pipeline.name, ...names),
   });
+  // The Switcher of a pipeline with backup on, as a row of the process table: its status
+  // dressed as an output's, so the row draws like the others.
+  const switcherCandidate = (pipeline: PipelineView): Candidate<ProcessRow> => {
+    const sw = pipeline.switcher;
+    const label = `Switcher (${inputLabel(pipeline.onAir)})`;
+    const verdict: OutputStatusVerdict = sw?.verdict ?? {
+      status: "off",
+      issues: [],
+    };
+    const output = {
+      id: "switcher",
+      pipelineId: pipeline.id,
+      seq: 0,
+      name: label,
+      desiredState: "running",
+      videoEncoding: "copy",
+      url: "",
+      audioEncoding: "copy",
+      watchUrl: "",
+      lastError: sw?.lastError ?? null,
+      hasErrorHistory: sw?.hasHistory ?? false,
+      status:
+        sw?.state === "running"
+          ? "running"
+          : sw?.state === "retrying"
+            ? "failed"
+            : "stopped",
+      pid: sw?.pid ?? null,
+      bitrateKbps: sw?.bitrateKbps ?? null,
+      startedAtMs: sw?.startedAtMs ?? null,
+      failures: sw?.failures ?? 0,
+      nextRetryAtMs: sw?.nextRetryAtMs ?? null,
+      warningReason: sw?.warningReason ?? null,
+      warningSinceMs: sw?.warningSinceMs ?? null,
+      lastErrorAt: null,
+      memoryUsageBytes: sw?.memoryUsageBytes ?? null,
+      memoryLimitBytes: sw?.memoryLimitBytes ?? null,
+      cpuPercent: sw?.cpuPercent ?? null,
+      speed: null,
+      renditionId: null,
+      ready: null,
+      readers: null,
+      isSharedEncode: false,
+      dependents: [],
+      sharedEncode: null,
+      verdict,
+    } as OutputView;
+    const found: OutputProblem = {
+      output,
+      status: verdict.status,
+      severity:
+        verdict.status === "error"
+          ? "error"
+          : verdict.status === "warn"
+            ? "warning"
+            : null,
+      message: verdict.issues[0]?.message ?? "",
+      issues: verdict.issues,
+      notices: [],
+    };
+    const candidate = outputCandidate(
+      pipeline,
+      found,
+      [label],
+      !!sw && sw.state !== "idle",
+    );
+    return {
+      ...candidate,
+      row: {
+        ...candidate.row,
+        kind: "switcher",
+        label,
+        canRestart: sw?.state === "running" || sw?.state === "retrying",
+      },
+    };
+  };
   const outputs = buildTable(
     rolled.flatMap((r) =>
       r.outputs.map((o) =>
@@ -316,38 +409,53 @@ export function buildOverviewModel(input: OverviewModelInput): OverviewModel {
     },
   );
 
-  // Server-managed FFmpeg processes that several outputs of a pipeline read; they are
-  // not outputs (not counted among them) but cost CPU and RAM like one.
-  const sharedEncodes = buildTable(
-    rolled.flatMap((r) =>
-      r.renditions.map((o) =>
-        outputCandidate(
+  // The server's own FFmpeg processes of a pipeline (today the shared encodes several of its
+  // outputs read): not outputs, so not counted among them, but they cost CPU and RAM like one.
+  const processes = buildTable(
+    rolled.flatMap((r) => [
+      ...r.renditions.map((o): Candidate<ProcessRow> => {
+        const label = `Shared encode ${sharedEncodeLabel(o.output)}`;
+        const found = outputCandidate(
           r.pipeline,
           o,
-          [sharedEncodeLabel(o.output)],
+          [label],
           !isOffline(o.status),
-        ),
-      ),
-    ),
+        );
+        return {
+          ...found,
+          row: {
+            ...found.row,
+            kind: "shared-encode",
+            label,
+            canRestart: found.row.output.status === "running",
+          },
+        };
+      }),
+      ...(r.pipeline.backup ? [switcherCandidate(r.pipeline)] : []),
+    ]),
     filter,
     input.outputSearch,
     {
-      noun: "shared encodes",
-      noIssues: "No shared encode issues.",
-      noActive: "No active shared encodes.",
+      noun: "processes",
+      noIssues: "No process issues.",
+      noActive: "No active processes.",
       none: null,
     },
   );
 
-  const tables = [relay, inputs, outputs, sharedEncodes];
+  const tables = [relay, inputs, outputs, processes];
   const sum = (pick: (t: OverviewTable<unknown>) => number): number =>
     tables.reduce((s, t) => s + pick(t), 0);
 
   // Every tracked process's own %CPU and RSS: node, SRS, relay and every output and
-  // shared encode. Whole-system usage, so the filter does not touch it.
+  // pipeline process. Whole-system usage, so the filter does not touch it.
   const everyOutput = pipelines.flatMap((p) => [...p.outs, ...p.renditions]);
-  const outsCpu = sumKnown(everyOutput.map((o) => o.cpuPercent));
-  const outsRam = sumKnown(everyOutput.map((o) => o.memoryUsageBytes));
+  const switchers = pipelines.flatMap((p) =>
+    p.backup && p.switcher ? [p.switcher] : [],
+  );
+  const everyProcess = [...everyOutput, ...switchers];
+  const outsCpu = sumKnown(everyProcess.map((o) => o.cpuPercent));
+  const outsRam = sumKnown(everyProcess.map((o) => o.memoryUsageBytes));
   const perProcess = (pick: (usage: ProcUsage) => number | null) =>
     [m.node, m.srs, m.relay].map((u) => (u ? pick(u) : null));
   const [nodeCpu, srsCpu, relayCpu] = perProcess((u) => u.cpuPercent);
@@ -374,7 +482,7 @@ export function buildOverviewModel(input: OverviewModelInput): OverviewModel {
     relay: { ...relay, legIpHeader: legIpHeader(relayPipelines) },
     inputs,
     outputs,
-    sharedEncodes,
+    processes,
     totals: {
       all: sum((t) => t.total),
       active: sum((t) => t.active),

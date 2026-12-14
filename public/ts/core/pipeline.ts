@@ -10,7 +10,7 @@ import type {
   SrtBondingStatus,
   StatusVerdict,
 } from "../types.ts";
-import { isRenditionUrl, renditionKey, sharedRecipeKey } from "./renditions.ts";
+import { renditionKey, sharedRecipeKey } from "./renditions.ts";
 import { toOutputStatusVerdict, toStatusVerdict } from "./status.ts";
 
 const EMPTY_INPUT: InputHealth = {
@@ -206,19 +206,58 @@ export function parsePipelines(
         cpuPercent: oh?.cpuPercent ?? null,
         speed: oh?.speed ?? null,
         renditionId: oh?.renditionId ?? null,
-        ready: oh?.ready ?? null,
-        readers: oh?.readers ?? null,
+        ready: null,
+        readers: null,
+        isSharedEncode: false,
         dependents: [],
         sharedEncode: null,
         verdict: toOutputStatusVerdict(health.verdicts?.outputs[o.id]),
       };
     });
 
-    // Shared encodes are server-managed rows that sit next to the user's
-    // outputs. They are kept out of `outs` so nothing counted or listed per
-    // output (status dots, start/stop-all, copy/paste, layout order) sees them.
-    const renditions = views.filter((o) => isRenditionUrl(o.url));
-    const outs = views.filter((o) => !isRenditionUrl(o.url));
+    // Shared encodes are the server's own processes, one per recipe shared by the
+    // pipeline's outputs (health.sharedEncodes, keyed "<pipeline>:<recipe key>"). They
+    // are kept out of `outs` so nothing counted or listed per output (status dots,
+    // start/stop-all, copy/paste, layout order) sees them.
+    const outs = views;
+    const renditions: OutputView[] = Object.entries(ph?.sharedEncodes ?? {})
+      .sort(([a], [b]) => a.localeCompare(b))
+      .map(([id, e]) => {
+        const err = parseLastError(e.lastError);
+        return {
+          id,
+          pipelineId: String(p.id),
+          seq: 0,
+          name: e.name,
+          desiredState: e.wanted ? "running" : "stopped",
+          videoEncoding: e.videoEncoding,
+          audioEncoding: e.audioEncoding,
+          url: "",
+          watchUrl: "",
+          status: e.status,
+          pid: e.pid,
+          bitrateKbps: e.bitrateKbps,
+          startedAtMs: e.startedAtMs,
+          failures: e.failures,
+          nextRetryAtMs: e.nextRetryAtMs,
+          warningReason: e.warningReason,
+          warningSinceMs: e.warningSinceMs,
+          lastError: err?.message ?? null,
+          hasErrorHistory: e.hasErrorHistory,
+          lastErrorAt: err?.ts ?? null,
+          memoryUsageBytes: e.memoryUsageBytes,
+          memoryLimitBytes: e.memoryLimitBytes,
+          cpuPercent: e.cpuPercent,
+          speed: e.speed,
+          renditionId: null,
+          ready: e.ready,
+          readers: e.readers,
+          isSharedEncode: true,
+          dependents: [],
+          sharedEncode: null,
+          verdict: toOutputStatusVerdict(health.verdicts?.outputs[id]),
+        };
+      });
     const encodings = config.encodings ?? [];
     const renditionByKey = new Map(renditions.map((r) => [renditionKey(r), r]));
     for (const o of outs) {

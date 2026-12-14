@@ -6,11 +6,8 @@ import { createDb } from "../../src/db/index.ts";
 import type { OutputService } from "../../src/services/outputs.ts";
 import type { PreviewService } from "../../src/services/preview.ts";
 import type { SrtRelayService } from "../../src/services/srtRelay.ts";
-import type {
-  Switcher,
-  SwitcherEvent,
-  SwitchResult,
-} from "../../src/services/switcher.ts";
+import type { Switcher, SwitchResult } from "../../src/services/switcher.ts";
+import type { OutputErrorRecord } from "../../src/types.ts";
 import type { DiagnosticsLogger } from "../../src/utils/diagnostics.ts";
 import { dispatch } from "../helpers/http.ts";
 
@@ -57,7 +54,7 @@ function makeFakeSwitcher() {
   const answers: {
     switchResult: SwitchResult;
     restartable: boolean;
-    history: SwitcherEvent[];
+    history: OutputErrorRecord[];
   } = {
     switchResult: {
       ok: true,
@@ -69,7 +66,16 @@ function makeFakeSwitcher() {
     restartable: true,
     history: [],
   };
-  const switcher: Pick<Switcher, "requestSwitch" | "restart" | "history"> = {
+  const switcher: Pick<
+    Switcher,
+    "requestSwitch" | "restart" | "history" | "retire" | "resume"
+  > = {
+    retire: async (id) => {
+      calls.push(["retire", id]);
+    },
+    resume: (id) => {
+      calls.push(["resume", id]);
+    },
     requestSwitch: (...args) => {
       calls.push(["requestSwitch", ...args]);
       return answers.switchResult;
@@ -100,6 +106,8 @@ function createHarness() {
   const outputService = makeFakeOutputService();
   const srtRelayService = makeFakeSrtRelayService();
   const fakeSwitcher = makeFakeSwitcher();
+  // The pipelines that still have a shared encode, running or shutting down.
+  const stoppingEncodes = new Set<number>();
   // The "app/stream" names the routes asked to disconnect, and the diagnostics events.
   const kicks: string[] = [];
   const events: { event: string; fields?: Record<string, unknown> }[] = [];
@@ -112,6 +120,7 @@ function createHarness() {
     app,
     db,
     outputService as unknown as OutputService,
+    { inUse: (pipelineId) => stoppingEncodes.has(pipelineId) },
     previewService as unknown as PreviewService,
     srtRelayService as unknown as SrtRelayService,
     (hookApp, stream) => kicks.push(`${hookApp}/${stream}`),
@@ -120,6 +129,7 @@ function createHarness() {
   );
   return {
     db,
+    stoppingEncodes,
     switcher: fakeSwitcher,
     kicks,
     events,
@@ -490,14 +500,7 @@ describe("Pipelines API integration", () => {
     test("a shared encode that is still stopping refuses a change with its own reason", async () => {
       const harness = createHarness();
       const p = harness.db.createPipeline();
-      const r = harness.db.createOutput({
-        pipelineId: p.id,
-        name: "Shared encode 720p · track 0",
-        url: "rtmp://127.0.0.1:21935/internal/r1_720p_a0",
-        videoEncoding: "720p",
-        audioEncoding: "0",
-      });
-      harness.db.setOutputDesiredState(r.id, "running");
+      harness.stoppingEncodes.add(p.id);
 
       const res = await update(harness, p.id, { name: p.name, backup: true });
 
@@ -664,24 +667,13 @@ describe("Pipelines API integration", () => {
       const harness = createHarness();
       const p = harness.db.createPipeline();
       harness.db.createOutput({ pipelineId: p.id, name: "U", url: "rtmp://u" });
-      const r = harness.db.createOutput({
-        pipelineId: p.id,
-        name: "Shared encode 720p · track 0",
-        url: "rtmp://127.0.0.1:21935/internal/r1_720p_a0",
-        videoEncoding: "720p",
-        audioEncoding: "0",
-      });
-      harness.db.setOutputDesiredState(r.id, "running");
+      harness.stoppingEncodes.add(p.id);
 
       const refused = await regenerate(harness, p.id);
       assert.equal(refused.status, 409);
       assert.match(refused.body.error, /shared encode is still stopping/);
-      assert.equal(harness.db.getOutput(r.id)?.desiredState, "running");
 
-      harness.db.setOutputDesiredState(r.id, "stopped");
-      harness.outputService.stillRunning.add(r.id);
-      assert.equal((await regenerate(harness, p.id)).status, 409);
-      harness.outputService.stillRunning.delete(r.id);
+      harness.stoppingEncodes.delete(p.id);
 
       assert.equal((await regenerate(harness, p.id)).status, 200);
       assert.deepEqual(harness.kicks, streamsOfKey(p.streamKey));
@@ -738,14 +730,7 @@ describe("Pipelines API integration", () => {
       const harness = createHarness();
       const p = harness.db.createPipeline();
       harness.db.createOutput({ pipelineId: p.id, name: "U", url: "rtmp://u" });
-      const r = harness.db.createOutput({
-        pipelineId: p.id,
-        name: "Shared encode 720p · track 0",
-        url: "rtmp://127.0.0.1:21935/internal/r1_720p_a0",
-        videoEncoding: "720p",
-        audioEncoding: "0",
-      });
-      harness.db.setOutputDesiredState(r.id, "running");
+      harness.stoppingEncodes.add(p.id);
 
       const res = await harness.request("DELETE", `/api/pipelines/${p.id}`);
 
@@ -774,6 +759,23 @@ describe("Pipelines API integration", () => {
       assert.equal(res.status, 200);
       assert.deepEqual(harness.outputService.retired, [o.id]);
       assert.equal(harness.db.getPipeline(p.id), undefined);
+    });
+
+    test("stops the Switcher before the pipeline goes, and none when the delete is refused", async () => {
+      const harness = createHarness();
+      const p = harness.db.createPipeline();
+      const busy = harness.db.createOutput({
+        pipelineId: p.id,
+        name: "U",
+        url: "rtmp://u",
+      });
+      harness.db.setOutputDesiredState(busy.id, "running");
+      await harness.request("DELETE", `/api/pipelines/${p.id}`);
+      assert.deepEqual(harness.switcher.calls, []);
+
+      harness.db.setOutputDesiredState(busy.id, "stopped");
+      await harness.request("DELETE", `/api/pipelines/${p.id}`);
+      assert.deepEqual(harness.switcher.calls, [["retire", p.id]]);
     });
 
     test("stops the preview and every output, then deletes the pipeline and cascades its outputs", async () => {
@@ -918,14 +920,7 @@ describe("Pipelines API integration", () => {
 
       // With only a shared encode left to stop, the answer says so instead.
       harness.db.setOutputDesiredState(outputs[1].id, "stopped");
-      const r = harness.db.createOutput({
-        pipelineId: pipelines[0].id,
-        name: "Shared encode 720p · track 0",
-        url: "rtmp://127.0.0.1:21935/internal/r1_720p_a0",
-        videoEncoding: "720p",
-        audioEncoding: "0",
-      });
-      harness.db.setOutputDesiredState(r.id, "running");
+      harness.stoppingEncodes.add(pipelines[0].id);
       const waiting = await harness.request(
         "DELETE",
         `/api/settings/pipeline-groups/${group.id}`,
@@ -1132,10 +1127,9 @@ describe("Pipelines API integration", () => {
 
     test("GET /switcher/history lists the Switcher's History", async () => {
       const { harness, id } = withPipeline();
-      const entry: SwitcherEvent = {
+      const entry: OutputErrorRecord = {
         ts: 5,
-        kind: "switched",
-        input: "backup",
+        kind: "stopped",
         message: "Switched from main to backup",
       };
       harness.switcher.answers.history = [entry];

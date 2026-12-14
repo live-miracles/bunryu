@@ -10,7 +10,7 @@ import {
 import { healthNowMs, state } from "../core/state.ts";
 import { statusColor } from "../core/status.ts";
 import { escapeHtml, formatUptime } from "../core/utils.ts";
-import type { PipelineInput, PipelineView, SwitcherEvent } from "../types.ts";
+import type { PipelineInput, PipelineView } from "../types.ts";
 import { ICON_HISTORY, ICON_RESTART } from "./output-badges.ts";
 import { issueLinesHtml, splitDotGradient } from "./status-tooltip.ts";
 
@@ -207,29 +207,4 @@ export function renderSwitcherCard(pipeline: PipelineView): void {
         void editor.showSwitcherHistory(pipeline.id);
     });
   };
-}
-
-const KIND_BADGE: Record<SwitcherEvent["kind"], string> = {
-  started: "badge-neutral",
-  switched: "badge-info",
-  restarted: "badge-neutral",
-  stopped: "badge-neutral",
-  exited: "badge-error",
-  "start-failed": "badge-error",
-};
-
-// The Switcher's History: switches, restarts and failures, oldest first.
-export function switcherHistoryHtml(history: SwitcherEvent[]): string {
-  if (history.length === 0) {
-    return '<p class="text-muted text-sm">Nothing recorded yet.</p>';
-  }
-  return history
-    .map((event) => {
-      const when = new Date(event.ts).toLocaleString(undefined, {
-        hour12: false,
-      });
-      const input = event.input ? ` ${inputLabel(event.input)}` : "";
-      return `<div class="mb-2"><div class="flex items-center gap-2"><span class="text-xs text-muted">${when}</span><span class="badge badge-xs ${KIND_BADGE[event.kind]}">${event.kind}${input}</span></div><div class="text-xs whitespace-pre-wrap break-all">${escapeHtml(event.message)}</div></div>`;
-    })
-    .join("");
 }

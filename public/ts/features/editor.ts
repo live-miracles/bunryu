@@ -23,6 +23,7 @@ import {
   editOutputForm,
   type OutputFormInit,
   type OutputFormValues,
+  saveLabel,
 } from "../core/output-form.ts";
 import {
   outputsToCopy,
@@ -56,7 +57,7 @@ import type {
   PipelineView,
   ServerLogTail,
 } from "../types.ts";
-import { noteSwitcherRestart, switcherHistoryHtml } from "./backup-tabs.ts";
+import { noteSwitcherRestart } from "./backup-tabs.ts";
 import { refreshAfterMutation } from "./dashboard.ts";
 import { refreshKeyVaultStatus } from "./key-vault-status.ts";
 import { ICON_COPY } from "./output-badges.ts";
@@ -770,37 +771,13 @@ export function onSinkKeyPaste(event: ClipboardEvent): void {
   const container = document.getElementById("out-sinks-container");
   if (container) container.innerHTML = sinkRowHtmlForServer(server, key);
   syncSrtHostVisibility();
+  refreshSaveLabel();
 }
 
 function pipelineTracks(pipelineId: string): AudioTrackInfo[] {
   return (
     state.pipelines.find((p) => p.id === pipelineId)?.input.audioTracks ?? []
   );
-}
-
-const LOCKED_FIELD_TITLE = "Stop the output before changing this";
-
-// A running output keeps the destination and encoding its ffmpeg was started
-// with, so its form only lets the name change (the server enforces the same
-// rule). Everything else, including pasting a whole output, is disabled.
-function setOutputSettingsLocked(locked: boolean): void {
-  const fields = document.querySelectorAll<
-    HTMLInputElement | HTMLSelectElement | HTMLButtonElement
-  >(
-    "#out-video-encoding-input, #out-audio-encoding-input, " +
-      "#out-sinks-container :is(input, select, button)",
-  );
-  for (const el of fields) {
-    el.disabled = locked;
-    if (locked) el.title = LOCKED_FIELD_TITLE;
-    else if (el.title === LOCKED_FIELD_TITLE) el.removeAttribute("title");
-  }
-  const pasteBtn = document.getElementById(
-    "out-paste-btn",
-  ) as HTMLButtonElement;
-  pasteBtn.disabled = locked;
-  pasteBtn.classList.toggle("btn-disabled", locked);
-  pasteBtn.classList.toggle("opacity-40", locked);
 }
 
 // Fills the output modal from what the model says it opens with, and opens it.
@@ -831,7 +808,6 @@ function showOutputForm(
   );
   (document.getElementById("out-modal-title") as HTMLElement).textContent =
     init.mode === "add" ? "Add Output" : "Edit Output";
-  setOutputSettingsLocked(init.locked);
   (document.getElementById("out-save-btn") as HTMLButtonElement).disabled =
     false;
   const copyBtn = document.getElementById("out-copy-btn") as HTMLButtonElement;
@@ -841,6 +817,10 @@ function showOutputForm(
   copyBtn.title = init.canCopy
     ? "Copy output to clipboard"
     : "Save the output before copying it";
+  // Assignment, not addEventListener: the modal persists between openings.
+  outModal().oninput = refreshSaveLabel;
+  outModal().onchange = refreshSaveLabel;
+  refreshSaveLabel();
   outModal().showModal();
 }
 
@@ -902,6 +882,52 @@ const SRT_FIELD_CLASS = {
   keyLen: ".js-srt-keylen",
 } as const;
 
+// What the open output form holds right now.
+function readOutputFormValues(): OutputFormValues {
+  const server = (
+    document.getElementById("out-server-input") as HTMLSelectElement | null
+  )?.value as ServerId;
+  const row = document.querySelector("#out-sinks-container .js-sink-row");
+  const keyEl = row?.querySelector(".js-sink-key") as
+    | HTMLInputElement
+    | HTMLSelectElement
+    | null
+    | undefined;
+  return {
+    name: (document.getElementById("out-name-input") as HTMLInputElement).value,
+    watchUrl: (
+      document.getElementById("out-watch-url-input") as HTMLInputElement
+    ).value,
+    videoEncoding: (
+      document.getElementById("out-video-encoding-input") as HTMLSelectElement
+    ).value,
+    audioEncoding: (
+      document.getElementById("out-audio-encoding-input") as HTMLSelectElement
+    ).value,
+    server,
+    destination: row
+      ? {
+          key: keyEl?.value ?? "",
+          srt: server === "custom-srt" ? readSrtFields(row) : null,
+        }
+      : null,
+  };
+}
+
+// The Save button reads "Save & restart" while the edit changes what the running output
+// sends or how it is encoded.
+function refreshSaveLabel(): void {
+  const pipelineId = (
+    document.getElementById("out-pipe-id-input") as HTMLInputElement
+  ).value.trim();
+  const outId = (
+    document.getElementById("out-id-input") as HTMLInputElement
+  ).value.trim();
+  const saved = outId ? savedOutput(pipelineId, outId) : undefined;
+  (document.getElementById("out-save-btn") as HTMLButtonElement).textContent =
+    saveLabel(readOutputFormValues(), saved, restreamTargets());
+}
+
 export async function submitOutputForm(btn?: HTMLButtonElement): Promise<void> {
   const pipelineId = (
     document.getElementById("out-pipe-id-input") as HTMLInputElement
@@ -922,23 +948,7 @@ export async function submitOutputForm(btn?: HTMLButtonElement): Promise<void> {
   const watchEl = document.getElementById(
     "out-watch-url-input",
   ) as HTMLInputElement;
-  const values: OutputFormValues = {
-    name: nameEl.value,
-    watchUrl: watchEl.value,
-    videoEncoding: (
-      document.getElementById("out-video-encoding-input") as HTMLSelectElement
-    ).value,
-    audioEncoding: (
-      document.getElementById("out-audio-encoding-input") as HTMLSelectElement
-    ).value,
-    server,
-    destination: row
-      ? {
-          key: keyEl?.value ?? "",
-          srt: server === "custom-srt" ? readSrtFields(row) : null,
-        }
-      : null,
-  };
+  const values = readOutputFormValues();
   const saved = outId ? savedOutput(pipelineId, outId) : undefined;
 
   const submission = buildOutputSubmission(values, saved, restreamTargets());
@@ -961,12 +971,9 @@ export async function submitOutputForm(btn?: HTMLButtonElement): Promise<void> {
 
   const { body } = submission;
   await withBusy(btn, async () => {
-    // A new output is never locked, so what it sends is the whole payload.
     const result = outId
       ? await api.updateOutput(pipelineId, outId, body)
-      : "url" in body
-        ? await api.createOutput(pipelineId, body)
-        : null;
+      : await api.createOutput(pipelineId, body);
     if (result) {
       outModal().close();
       await refreshAfterMutation();
@@ -1059,8 +1066,7 @@ export async function confirmRestartSwitcher(
   if (await api.restartSwitcher(pipelineId)) await refreshAfterMutation();
 }
 
-// The Switcher's last events (switches, restarts, failures), oldest first like the other
-// histories, in the shared modal.
+// The Switcher's History, stored and drawn like an output's, in the shared modal.
 export async function showSwitcherHistory(pipelineId: string): Promise<void> {
   const modal = document.getElementById(
     "logs-modal",
@@ -1081,7 +1087,7 @@ export async function showSwitcherHistory(pipelineId: string): Promise<void> {
       '<p class="text-muted text-sm">Could not load the history.</p>';
     return;
   }
-  contentEl.innerHTML = switcherHistoryHtml(result.history);
+  renderOutputErrorHistory(contentEl, result.history);
 }
 
 export async function startOutput(
@@ -1559,6 +1565,7 @@ export async function pasteOutputIntoForm(): Promise<void> {
     url: payload.url,
     audioEncoding,
   });
+  refreshSaveLabel();
 }
 
 export async function startAllOutputs(

@@ -1,5 +1,6 @@
 import type { Db } from "../types.ts";
 import type { DiagnosticsLogger } from "../utils/diagnostics.ts";
+import { outputJobId } from "../utils/jobId.ts";
 import type { KeyVaultConfig } from "../utils/keyVaultConfig.ts";
 import {
   buildPayload,
@@ -45,7 +46,7 @@ export interface KeyVaultReporterDeps {
   // The name this server reports under: the server name from Settings, read for every
   // report so that a rename needs no new settings.
   getInstance: () => string;
-  db: Pick<Db, "listPipelines" | "listOutputs" | "getOutputErrorHistory">;
+  db: Pick<Db, "listPipelines" | "listOutputs" | "getJobHistory">;
   health: {
     onSnapshot(listener: (snapshot: HealthSnapshot) => void): void;
     getSnapshot(): HealthSnapshot;
@@ -165,7 +166,7 @@ export function createKeyVaultReporter(deps: KeyVaultReporterDeps) {
 
   function failedAttemptsOf(outputId: string): number {
     const stop = db
-      .getOutputErrorHistory(outputId)
+      .getJobHistory(outputJobId(outputId))
       .filter((record) => record.kind === "stopped" && record.failedAttempts)
       .at(-1);
     return stop?.failedAttempts ?? 0;

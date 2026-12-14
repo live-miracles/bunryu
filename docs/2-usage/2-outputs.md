@@ -106,10 +106,10 @@ own, as it always did, because an encode with one reader would only add a proces
 (about 28 MB), a few seconds to its start, and an extra hop. Usually all outputs are
 configured before the event, so the rule is decided by the saved configuration.
 
-**You don't manage them.** The server creates a shared encode when a second
-output with the same recipe is configured, removes it when fewer than two are
-left, starts it with the first running output, and stops it 15 seconds after the
-last one stops (so stopping and restarting an output, or editing one, does not
+**You don't manage them.** A shared encode is not an output and is not stored: the
+server works it out from the saved outputs. It runs while a pipeline has two or more
+outputs with the same recipe and one of them is running (it starts within about a
+second of that), and stops 15 seconds after the last one stops (so stopping and restarting an output, or editing one, does not
 restart the encode that its other outputs use). You cannot create, edit, delete, start or stop one,
 and you cannot point an output at the server's internal `internal` RTMP app. They
 are not counted among your outputs.
@@ -125,7 +125,7 @@ read"), its bitrate, CPU and memory (the bitrate only when it is unusual, as on 
 card), the failure count and **History**, followed by the last error. Like an output card, it
 shows a figure (bitrate, memory, speed) only when it is off, one badge each, but always its CPU, since an encode is
 what costs it. The Overview lists every
-encode in a **Shared encodes** table under Outputs, with all figures as columns. The Status view
+encode in a **Pipeline processes** table under Outputs, with all figures as columns. The Status view
 draws each encode as a square dot before the pipeline's output dots, with a thin divider between; it is
 not counted among the outputs or the problems, since the outputs reading a failed encode show
 the failure themselves. While an output's encode is not up, the
@@ -139,13 +139,17 @@ encode … failed: …" naming the cause, so its card explains the reconnect. Ot
 recipes, other pipelines and outputs that read the input directly are not
 affected. See [Reliability](../3-operations/4-reliability.md#shared-encodes).
 
-**Changing the configuration while outputs are running.** An output decides how it
-runs when it _starts_ and never switches while running. For that reason the
-editor of a running output disables the destination and encodings and lets you
-change only its name and watch link; stop the output to change the rest.
+**Editing a running output.** Every field of the editor stays editable while the
+output runs. Changing the destination or an encoding makes the button read **Save &
+restart**: the server stops the output's FFmpeg, waits for it to exit and starts it
+again once with the new settings (its History says "Restarted: settings edited",
+not a failure), so the destination sees a short break. A new name or watch link reads
+**Save** and never restarts anything. An output that is stopped is only saved; one waiting
+for its input or for a retry starts with the new settings when it next starts. There is
+no Restart button on an output, only Start and Stop.
 
 - If an output was already running alone and you add a second output with the same
-  recipe, the shared encode starts at once, but the first output keeps encoding on
+  recipe, the shared encode starts within a second, but the first output keeps encoding on
   its own until it is next started or restarted; the new output reads the shared
   encode. Until then you run two encodes (the shared card shows "0 readers" if the
   second output is not started yet).
@@ -219,11 +223,14 @@ you type. An input matches on its name, stream key or publish URL; an output on 
 name, its pipeline's name or its destination URL, so a full URL or a stream key finds it. The heading badge
 shows how many rows are left ("20 of 500").
 
-Under Outputs, a **Shared encodes** table (shown only while the server has any) has one row
-per [shared encode](#shared-encodes): its pipeline and encoding ("720p · T2"), status, issues,
-uptime, bitrate, CPU, RAM, how many outputs use it and how many are reading it, and the
-stream specification. The tabs and the Outputs search box filter it too (the search matches the
-pipeline name or the encoding). Its CPU and RAM are part of the Outs column of the usage table
+Under Outputs, a **Pipeline processes** table (shown only while the server has any) has one row
+per process the server runs for a pipeline besides its outputs: one per
+[shared encode](#shared-encodes), labelled "Satsang_Hall · Shared encode 720p", and one per
+[Switcher](1-publishing.md#backup-input) of a pipeline with backup on, "Satsang_Hall · Switcher
+(Backup)" (named for the input on air): status, issues,
+uptime, bitrate, CPU, RAM, a History button and a Restart button (after a confirmation; the
+outputs reading a shared encode reconnect, while a Switcher restart restarts no output), the same as an output row. The tabs and the Outputs search box
+filter it too (the search matches the pipeline name or the process label). Its CPU and RAM are part of the Outs column of the usage table
 at the top.
 
 The output card shows status and uptime, and a small badge for each figure that is off (and the CPU of a video encode), each

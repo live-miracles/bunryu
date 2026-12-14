@@ -1,11 +1,11 @@
 import type { Express } from "express";
 import {
-  isOutputInUse,
   pipelineBusyReason,
   wantRunning,
   wantStopped,
 } from "../services/outputDesiredState.ts";
 import type { OutputService } from "../services/outputs.ts";
+import type { SharedEncodes } from "../services/renditions.ts";
 import type { Db } from "../types.ts";
 import { cyan } from "../utils/ansiColor.ts";
 import {
@@ -18,8 +18,9 @@ import {
   validateOutputUrl,
 } from "../utils/ffmpeg.ts";
 import { parseName, parseWatchUrl } from "../utils/inputLimits.ts";
+import { encodeJobId, outputJobId } from "../utils/jobId.ts";
 import { parseId } from "../utils/parseId.ts";
-import { isRenditionOutput } from "../utils/renditions.ts";
+import { parseSharedEncodeId } from "../utils/renditions.ts";
 
 // Validate an output's destination from the request body. It needs a valid URL
 // and audio track selection; multiple tracks are only valid for an SRT
@@ -46,7 +47,6 @@ function parseDestination(
 }
 
 const RESTART_LOCKOUT_MS = 5000;
-const MANAGED_ERROR = { error: "Shared encodes are managed automatically" };
 const RESERVED_APP_ERROR = "the internal app is reserved for shared encodes";
 
 interface OutputConfig {
@@ -100,6 +100,7 @@ export function registerOutputApi(
   app: Express,
   db: Db,
   outputService: OutputService,
+  sharedEncodes: SharedEncodes,
 ): void {
   app.post("/api/pipelines/:pipelineId/outputs", async (req, res) => {
     const pipelineId = parseId(req.params.pipelineId);
@@ -211,40 +212,6 @@ export function registerOutputApi(
     if (!output || output.pipelineId !== parseId(pipelineId)) {
       return res.status(404).json({ error: "Output not found" });
     }
-    if (isRenditionOutput(output)) return res.status(409).json(MANAGED_ERROR);
-
-    // A running output keeps the destination and encoding its ffmpeg was started
-    // with, so only its name and watch link (display-only, ffmpeg never reads
-    // them) may change: a body with any other setting is refused, even a client
-    // holding stale config that sends the old values.
-    if (isOutputInUse(output, outputService)) {
-      const body = (req.body ?? {}) as Record<string, unknown>;
-      if (
-        Object.keys(body).some((key) => key !== "name" && key !== "watchUrl")
-      ) {
-        return res
-          .status(409)
-          .json({ error: "Stop the output before changing its settings" });
-      }
-      const renamed = parseName(
-        body.name === undefined ? output.name : body.name,
-      );
-      if ("error" in renamed)
-        return res.status(400).json({ error: renamed.error });
-      const watch = parseWatchUrl(
-        body.watchUrl === undefined ? output.watchUrl : body.watchUrl,
-      );
-      if ("error" in watch) return res.status(400).json({ error: watch.error });
-      const updated = db.updateOutput(outId, {
-        ...output,
-        name: renamed.name,
-        watchUrl: watch.watchUrl,
-      });
-      console.log(
-        cyan(`[outputs] user rename requested: ${outId} (${renamed.name})`),
-      );
-      return res.json(updated);
-    }
 
     // Like name and videoEncoding, a field left out keeps its stored value,
     // so a script sending only { name } can't silently reset the audio tracks.
@@ -261,6 +228,17 @@ export function registerOutputApi(
     });
     if ("error" in parsed) return res.status(400).json({ error: parsed.error });
     const { name } = parsed.config;
+    // A changed destination or encoding restarts a running process: the Job module
+    // sees the new spec, stops the process, waits for it to exit and starts it
+    // again. An output wanted running without a process (waiting for its input or
+    // a retry) just starts with the new settings; one being stopped is not
+    // restarted. A new name or watch link never restarts.
+    const restarted =
+      output.desiredState === "running" &&
+      outputService.state(outId) === "running" &&
+      (parsed.config.url !== output.url ||
+        parsed.config.videoEncoding !== output.videoEncoding ||
+        parsed.config.audioEncoding !== output.audioEncoding);
 
     let updated: ReturnType<Db["updateOutput"]>;
     try {
@@ -272,8 +250,13 @@ export function registerOutputApi(
           error instanceof Error ? error.message : "could not update output",
       });
     }
-    console.log(cyan(`[outputs] user update requested: ${outId} (${name})`));
-    return res.json(updated);
+    console.log(
+      cyan(
+        `[outputs] user update requested: ${outId} (${name})${restarted ? " restarting" : ""}`,
+      ),
+    );
+    outputService.reconcile();
+    return res.json({ ...updated, restarted });
   });
 
   app.delete("/api/pipelines/:pipelineId/outputs", async (req, res) => {
@@ -286,6 +269,7 @@ export function registerOutputApi(
     const busy = pipelineBusyReason(
       db,
       outputService,
+      sharedEncodes,
       pipelineId,
       "Stop all outputs before clearing them",
     );
@@ -303,7 +287,6 @@ export function registerOutputApi(
     if (!output || output.pipelineId !== parseId(pipelineId)) {
       return res.status(404).json({ error: "Output not found" });
     }
-    if (isRenditionOutput(output)) return res.status(409).json(MANAGED_ERROR);
 
     console.log(
       cyan(`[outputs] user delete requested: ${outId} (${output.name})`),
@@ -320,7 +303,7 @@ export function registerOutputApi(
       return res.status(404).json({ error: "Output not found" });
     }
 
-    return res.json(db.getOutputErrorHistory(outId));
+    return res.json(db.getJobHistory(outputJobId(outId)));
   });
 
   app.post(
@@ -331,7 +314,6 @@ export function registerOutputApi(
       if (!output || output.pipelineId !== parseId(pipelineId)) {
         return res.status(404).json({ error: "Output not found" });
       }
-      if (isRenditionOutput(output)) return res.status(409).json(MANAGED_ERROR);
 
       console.log(
         cyan(`[outputs] user start requested: ${outId} (${output.name})`),
@@ -379,6 +361,60 @@ export function registerOutputApi(
     return res.json({ ok: true });
   });
 
+  // A shared encode is not an output row: the pipeline's encodes are named by their
+  // recipe key ("720p_a1"), and only one that exists now can be read or restarted.
+  const sharedEncodeOf = (pipelineId: string, encodeKey: string) => {
+    const pid = parseId(pipelineId);
+    const id = pid === null ? null : `${pid}:${encodeKey}`;
+    if (id === null || parseSharedEncodeId(id) === null) return null;
+    return (
+      sharedEncodes.list(pid ?? undefined).find((e) => e.id === id) ?? null
+    );
+  };
+
+  app.get(
+    "/api/pipelines/:pipelineId/shared-encodes/:encodeKey/errors",
+    (req, res) => {
+      const encode = sharedEncodeOf(
+        req.params.pipelineId,
+        req.params.encodeKey,
+      );
+      if (!encode)
+        return res.status(404).json({ error: "Shared encode not found" });
+      return res.json(db.getJobHistory(encodeJobId(encode.id)));
+    },
+  );
+
+  app.post(
+    "/api/pipelines/:pipelineId/shared-encodes/:encodeKey/restart",
+    (req, res) => {
+      const encode = sharedEncodeOf(
+        req.params.pipelineId,
+        req.params.encodeKey,
+      );
+      if (!encode)
+        return res.status(404).json({ error: "Shared encode not found" });
+      const now = Date.now();
+      for (const [id, at] of lastRestartAt) {
+        if (now - at >= RESTART_LOCKOUT_MS) lastRestartAt.delete(id);
+      }
+      if (lastRestartAt.has(encode.id)) {
+        return res.status(409).json({
+          error:
+            "Restarted moments ago; wait a few seconds before restarting again",
+        });
+      }
+      if (!sharedEncodes.restart(encode.id)) {
+        return res.status(409).json({ error: "Shared encode is not running" });
+      }
+      lastRestartAt.set(encode.id, now);
+      console.log(
+        cyan(`[outputs] user restart requested: shared encode ${encode.id}`),
+      );
+      return res.json({ ok: true });
+    },
+  );
+
   app.post(
     "/api/pipelines/:pipelineId/outputs/:outId/stop",
     async (req, res) => {
@@ -387,7 +423,6 @@ export function registerOutputApi(
       if (!output || output.pipelineId !== parseId(pipelineId)) {
         return res.status(404).json({ error: "Output not found" });
       }
-      if (isRenditionOutput(output)) return res.status(409).json(MANAGED_ERROR);
 
       console.log(
         cyan(`[outputs] user stop requested: ${outId} (${output.name})`),

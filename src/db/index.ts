@@ -13,6 +13,13 @@ import type {
   PipelineLogEvent,
 } from "../types.ts";
 import { readAppConfig } from "../utils/appConfig.ts";
+import {
+  outputJobId,
+  pipelineEncodeJobIdPrefix,
+  pipelineOutputJobIdPrefix,
+  switcherJobId,
+} from "../utils/jobId.ts";
+import { currentCrashRecord, toLastErrorString } from "../utils/lastError.ts";
 import { setupDatabaseSchema } from "./schema.ts";
 
 const PIPELINE_SELECT =
@@ -39,28 +46,6 @@ const OUTPUT_WARNING_HISTORY_LIMIT = 5;
 // history order alone, with no separate timestamp/marker to keep in sync. The
 // one exception is a stop that followed repeated failures (failedAttempts), which
 // stays current while the output remains stopped.
-function toLastErrorString(error: OutputErrorRecord | null): string | null {
-  return error ? `${error.lastTs ?? error.ts}\n${error.message}` : null;
-}
-
-// Warnings are informational and do not affect whether a crash is current.
-// A stop that followed repeated failed attempts also counts as current, but only
-// while the output stays stopped: starting it again hides it without a new record.
-function currentCrashRecord(
-  history: OutputErrorRecord[],
-  desiredState: string,
-): OutputErrorRecord | null {
-  const latest = history.filter((e) => e.kind !== "warning").at(-1);
-  if (!latest) return null;
-  if (latest.kind === "crash")
-    return latest.recoveredTs === undefined ? latest : null;
-  return latest.kind === "stopped" &&
-    latest.failedAttempts &&
-    desiredState === "stopped"
-    ? latest
-    : null;
-}
-
 function trimOutputErrorHistory(
   history: OutputErrorRecord[],
 ): OutputErrorRecord[] {
@@ -91,42 +76,20 @@ function deriveOutputErrorFields(
   };
 }
 
-// Raw values already reported, so a corrupt row is logged once, not on every
-// 5 s health poll.
-const reportedCorruptHistory = new Set<string>();
-
-function parseOutputErrorHistory(raw: string | null): OutputErrorRecord[] {
-  if (!raw) return [];
-  let parsed: OutputErrorRecord[];
-  try {
-    const value: unknown = JSON.parse(raw);
-    if (!Array.isArray(value)) throw new Error("not an array");
-    parsed = value;
-  } catch (err) {
-    // One unreadable row must not make every output listing (watchdog,
-    // health, API) throw: treat it as no history; the next error replaces it.
-    const key = raw.slice(0, 200);
-    if (reportedCorruptHistory.size < 100 && !reportedCorruptHistory.has(key)) {
-      reportedCorruptHistory.add(key);
-      console.error(
-        `[db] unreadable output History, treating it as empty: ${String(err)} (${key})`,
-      );
-    }
-    return [];
-  }
-  return trimOutputErrorHistory(
-    parsed.map((e) => ({
-      ts: e.ts,
-      message: e.message,
-      kind: e.kind,
-      ...(e.failedAttempts ? { failedAttempts: e.failedAttempts } : {}),
-      ...(typeof e.count === "number" ? { count: e.count } : {}),
-      ...(typeof e.lastTs === "number" ? { lastTs: e.lastTs } : {}),
-      ...(typeof e.recoveredTs === "number"
-        ? { recoveredTs: e.recoveredTs }
-        : {}),
-    })),
-  );
+function rowToHistoryRecord(r: Record<string, unknown>): OutputErrorRecord {
+  return {
+    ts: r.ts as number,
+    message: r.message as string,
+    kind: r.kind as OutputErrorKind,
+    ...(r.failed_attempts
+      ? { failedAttempts: r.failed_attempts as number }
+      : {}),
+    ...(r.count !== null ? { count: r.count as number } : {}),
+    ...(r.last_ts !== null ? { lastTs: r.last_ts as number } : {}),
+    ...(r.recovered_ts !== null
+      ? { recoveredTs: r.recovered_ts as number }
+      : {}),
+  };
 }
 
 function lastNonWarningIndex(history: OutputErrorRecord[]): number {
@@ -145,10 +108,6 @@ function crashSignature(message: string): string {
     .filter(Boolean)
     .map((line) => line.replace(/0x[0-9a-f]+/gi, "0x#").replace(/\d+/g, "#"));
   return `${lines[0] ?? ""}\n${lines.at(-1) ?? ""}`;
-}
-
-function encodeOutputErrorHistory(history: OutputErrorRecord[]): string {
-  return JSON.stringify(trimOutputErrorHistory(history));
 }
 
 function rowToPipeline(row: Record<string, unknown>): Pipeline {
@@ -193,7 +152,7 @@ export function createDb(dbPath?: string): Db {
   // Lightweight id/pipeline map for the 5s health poll — avoids loading every
   // output row just to group output ids by pipeline.
   const stmtLoadOutputIds = sqlite.prepare(
-    "SELECT id, pipeline_id, desired_state, last_error FROM outputs ORDER BY pipeline_id, seq",
+    "SELECT id, pipeline_id, desired_state FROM outputs ORDER BY pipeline_id, seq",
   );
   // Targeted single-row lookups for the hot retry / process-exit paths.
   const stmtGetPipeline = sqlite.prepare(`${PIPELINE_SELECT} WHERE id = ?`);
@@ -229,8 +188,24 @@ export function createDb(dbPath?: string): Db {
   const stmtSetDesiredStateForPipeline = sqlite.prepare(
     "UPDATE outputs SET desired_state = ? WHERE pipeline_id = ?",
   );
-  const stmtSetLastError = sqlite.prepare(
-    "UPDATE outputs SET last_error = ? WHERE id = ?",
+  const HISTORY_COLUMNS =
+    "job_id, ts, kind, message, failed_attempts, count, last_ts, recovered_ts";
+  const stmtGetJobHistory = sqlite.prepare(
+    `SELECT ${HISTORY_COLUMNS} FROM job_history WHERE job_id = ? ORDER BY id`,
+  );
+  const stmtLoadOutputJobHistory = sqlite.prepare(
+    `SELECT ${HISTORY_COLUMNS} FROM job_history WHERE job_id LIKE 'output:%' ORDER BY id`,
+  );
+  const stmtDeleteJobHistory = sqlite.prepare(
+    "DELETE FROM job_history WHERE job_id = ?",
+  );
+  // substr, not LIKE: an output id may hold no wildcard today, but a prefix match
+  // must not depend on that.
+  const stmtDeleteJobHistoryPrefix = sqlite.prepare(
+    "DELETE FROM job_history WHERE substr(job_id, 1, length(@prefix)) = @prefix",
+  );
+  const stmtInsertJobHistory = sqlite.prepare(
+    `INSERT INTO job_history (${HISTORY_COLUMNS}) VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
   );
   const stmtInsertPipelineLog = sqlite.prepare(
     "INSERT INTO pipeline_logs (pipeline_id, ts, event, message) VALUES (?, ?, ?, ?)",
@@ -248,9 +223,6 @@ export function createDb(dbPath?: string): Db {
   );
   const stmtListRecentPipelineLogs = sqlite.prepare(
     "SELECT id, pipeline_id, ts, event, message FROM pipeline_logs ORDER BY id DESC LIMIT ?",
-  );
-  const stmtLoadOutputHistories = sqlite.prepare(
-    "SELECT id, pipeline_id, name, last_error FROM outputs WHERE last_error IS NOT NULL",
   );
   const stmtCreateSession = sqlite.prepare(
     "INSERT OR REPLACE INTO sessions (token, created_at) VALUES (?, ?)",
@@ -280,21 +252,67 @@ export function createDb(dbPath?: string): Db {
   }
 
   function getOutputsByPipeline(pipelineId: number): Output[] {
+    const histories = loadOutputHistories();
     return (
       stmtGetOutputsByPipeline.all(pipelineId) as Record<string, unknown>[]
-    ).map(rowToOutput);
+    ).map((row) => rowToOutput(row, histories));
   }
 
   function loadAllOutputs(): Output[] {
-    return (stmtLoadOutputs.all() as Record<string, unknown>[]).map(
-      rowToOutput,
+    const histories = loadOutputHistories();
+    return (stmtLoadOutputs.all() as Record<string, unknown>[]).map((row) =>
+      rowToOutput(row, histories),
     );
   }
 
-  function rowToOutput(row: Record<string, unknown>): Output {
-    const errorHistory = parseOutputErrorHistory(
-      row.last_error as string | null,
+  function loadJobHistory(jobId: string): OutputErrorRecord[] {
+    return (stmtGetJobHistory.all(jobId) as Record<string, unknown>[]).map(
+      rowToHistoryRecord,
     );
+  }
+
+  // Every output's History in one read, by Job id: listings join it to the rows.
+  function loadOutputHistories(): Map<string, OutputErrorRecord[]> {
+    const byJob = new Map<string, OutputErrorRecord[]>();
+    for (const r of stmtLoadOutputJobHistory.all() as Record<
+      string,
+      unknown
+    >[]) {
+      const jobId = r.job_id as string;
+      const list = byJob.get(jobId) ?? [];
+      list.push(rowToHistoryRecord(r));
+      byJob.set(jobId, list);
+    }
+    return byJob;
+  }
+
+  // The History is rewritten whole: at most ten rows per Job, and one transaction, so
+  // a reader never sees half of an update.
+  const saveJobHistory = sqlite.transaction(
+    (jobId: string, history: OutputErrorRecord[]) => {
+      stmtDeleteJobHistory.run(jobId);
+      for (const e of trimOutputErrorHistory(history))
+        stmtInsertJobHistory.run(
+          jobId,
+          e.ts,
+          e.kind,
+          e.message,
+          e.failedAttempts ?? null,
+          e.count ?? null,
+          e.lastTs ?? null,
+          e.recoveredTs ?? null,
+        );
+    },
+  );
+
+  function rowToOutput(
+    row: Record<string, unknown>,
+    histories?: Map<string, OutputErrorRecord[]>,
+  ): Output {
+    const jobId = outputJobId(row.id as string);
+    const errorHistory = histories
+      ? (histories.get(jobId) ?? [])
+      : loadJobHistory(jobId);
     return {
       id: row.id as string,
       pipelineId: row.pipeline_id as number,
@@ -312,11 +330,6 @@ export function createDb(dbPath?: string): Db {
   function getOutputById(id: string): Output | null {
     const row = stmtGetOutput.get(id) as Record<string, unknown> | undefined;
     return row ? rowToOutput(row) : null;
-  }
-
-  function loadOutputErrorHistory(id: string): OutputErrorRecord[] {
-    const row = stmtGetOutput.get(id) as Record<string, unknown> | undefined;
-    return row ? parseOutputErrorHistory(row.last_error as string | null) : [];
   }
 
   // Monotonic config revision, bumped on every config-shaping write (pipelines,
@@ -561,9 +574,18 @@ export function createDb(dbPath?: string): Db {
     },
 
     deletePipeline(id: number): boolean {
-      const result = sqlite
-        .prepare("DELETE FROM pipelines WHERE id = ?")
-        .run(id);
+      // Its outputs go by ON DELETE CASCADE, their History here: the pipeline's id,
+      // and so its outputs' ids, are given to the next new pipeline.
+      const result = sqlite.transaction(() => {
+        stmtDeleteJobHistoryPrefix.run({
+          prefix: pipelineOutputJobIdPrefix(id),
+        });
+        stmtDeleteJobHistoryPrefix.run({
+          prefix: pipelineEncodeJobIdPrefix(id),
+        });
+        stmtDeleteJobHistory.run(switcherJobId(id));
+        return sqlite.prepare("DELETE FROM pipelines WHERE id = ?").run(id);
+      })();
       if (result.changes > 0) bumpConfigRev();
       return result.changes > 0;
     },
@@ -602,10 +624,9 @@ export function createDb(dbPath?: string): Db {
       lastError: string | null;
       hasErrorHistory: boolean;
     }[] {
+      const histories = loadOutputHistories();
       return (stmtLoadOutputIds.all() as Record<string, unknown>[]).map((r) => {
-        const errorHistory = parseOutputErrorHistory(
-          r.last_error as string | null,
-        );
+        const errorHistory = histories.get(outputJobId(r.id as string)) ?? [];
         return {
           id: r.id as string,
           pipelineId: r.pipeline_id as number,
@@ -646,13 +667,24 @@ export function createDb(dbPath?: string): Db {
     deleteOutput(id: string): boolean {
       const output = getOutputById(id);
       if (!output) return false;
-      const result = sqlite.prepare("DELETE FROM outputs WHERE id = ?").run(id);
+      const result = sqlite.transaction(() => {
+        stmtDeleteJobHistory.run(outputJobId(id));
+        return sqlite.prepare("DELETE FROM outputs WHERE id = ?").run(id);
+      })();
       if (result.changes > 0) bumpConfigRev();
       return result.changes > 0;
     },
 
     deleteOutputsForPipeline(pipelineId: number): void {
-      const result = stmtDeleteOutputsForPipeline.run(pipelineId);
+      const result = sqlite.transaction(() => {
+        stmtDeleteJobHistoryPrefix.run({
+          prefix: pipelineOutputJobIdPrefix(pipelineId),
+        });
+        stmtDeleteJobHistoryPrefix.run({
+          prefix: pipelineEncodeJobIdPrefix(pipelineId),
+        });
+        return stmtDeleteOutputsForPipeline.run(pipelineId);
+      })();
       if (result.changes > 0) bumpConfigRev();
     },
 
@@ -664,15 +696,15 @@ export function createDb(dbPath?: string): Db {
       if (result.changes > 0) bumpConfigRev();
     },
 
-    setOutputLastError(
-      id: string,
+    addJobHistory(
+      jobId: string,
       message: string,
       kind: OutputErrorKind,
       failedAttempts?: number,
     ): void {
-      const existing = loadOutputErrorHistory(id);
+      const existing = loadJobHistory(jobId);
       // The same crash again, with nothing else (but warnings) since: one
-      // record, so an output failing the same way for an hour does not push
+      // record, so a Job failing the same way for an hour does not push
       // every other record out of the ten the History keeps.
       if (kind === "crash") {
         const at = lastNonWarningIndex(existing);
@@ -687,11 +719,11 @@ export function createDb(dbPath?: string): Db {
             count: (prev.count ?? 1) + 1,
             lastTs: Date.now(),
           };
-          stmtSetLastError.run(encodeOutputErrorHistory(existing), id);
+          saveJobHistory(jobId, existing);
           return;
         }
       }
-      const next = trimOutputErrorHistory([
+      saveJobHistory(jobId, [
         ...existing,
         {
           ts: Date.now(),
@@ -700,21 +732,20 @@ export function createDb(dbPath?: string): Db {
           ...(failedAttempts ? { failedAttempts } : {}),
         },
       ]);
-      stmtSetLastError.run(encodeOutputErrorHistory(next), id);
     },
 
-    getOutputErrorHistory(id: string): OutputErrorRecord[] {
-      return loadOutputErrorHistory(id);
+    getJobHistory(jobId: string): OutputErrorRecord[] {
+      return loadJobHistory(jobId);
     },
 
-    markOutputRecovered(id: string): number | null {
-      const history = loadOutputErrorHistory(id);
+    markJobRecovered(jobId: string): number | null {
+      const history = loadJobHistory(jobId);
       const at = lastNonWarningIndex(history);
       const crash = history[at];
       if (crash?.kind !== "crash" || crash.recoveredTs !== undefined)
         return null;
       history[at] = { ...crash, recoveredTs: Date.now() };
-      stmtSetLastError.run(encodeOutputErrorHistory(history), id);
+      saveJobHistory(jobId, history);
       return crash.count ?? 1;
     },
 
@@ -759,13 +790,21 @@ export function createDb(dbPath?: string): Db {
     },
 
     listOutputHistories() {
-      return (stmtLoadOutputHistories.all() as Record<string, unknown>[]).map(
-        (r) => ({
-          id: r.id as string,
-          pipelineId: r.pipeline_id as number,
-          name: r.name as string,
-          history: parseOutputErrorHistory(r.last_error as string | null),
-        }),
+      const histories = loadOutputHistories();
+      return (stmtLoadOutputs.all() as Record<string, unknown>[]).flatMap(
+        (r) => {
+          const history = histories.get(outputJobId(r.id as string));
+          return history
+            ? [
+                {
+                  id: r.id as string,
+                  pipelineId: r.pipeline_id as number,
+                  name: r.name as string,
+                  history,
+                },
+              ]
+            : [];
+        },
       );
     },
 

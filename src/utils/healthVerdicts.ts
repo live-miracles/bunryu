@@ -12,8 +12,8 @@ import {
   type OutStatus,
   outputHealth,
   outputsByPipeline,
+  type SharedEncodeHealthEntry,
 } from "./outputStatus.ts";
-import { isRenditionUrl } from "./renditions.ts";
 import type { PipelineAlert } from "./srtLinkAlerts.ts";
 
 // The verdict on every input and output: its status and the problems behind it, worked
@@ -44,7 +44,7 @@ export type OutputVerdict = Verdict<OutStatus> & {
 export interface HealthVerdicts {
   // By pipeline id.
   inputs: Record<string, InputVerdict>;
-  // By output id, shared-encode rows included.
+  // By output id, and by shared encode id (`<pipelineId>:<recipe key>`).
   outputs: Record<string, OutputVerdict>;
   // By pipeline id, for a pipeline with backup on: the verdict on each of its two inputs, which
   // the Main and Backup tabs show. `inputs` above is the pipeline's own (its on-air input as
@@ -57,6 +57,7 @@ export interface HealthVerdicts {
 export type PipelineStatusHealth = {
   input: Partial<InputStatusEntry> & { connected: boolean };
   outputs: Record<string, OutputHealthEntry>;
+  sharedEncodes?: Record<string, SharedEncodeHealthEntry>;
   alerts?: readonly PipelineAlert[];
   // Each input of a pipeline with backup on (PipelineHealth.inputs); null or left out otherwise.
   inputs?: Record<
@@ -99,7 +100,14 @@ const SWITCHER_VERDICTS: Record<
 export function switcherVerdict(status: {
   state: SwitcherState;
   lastError: string | null;
+  // A running process the Job watchdog has a concern about (as an output's warning).
+  warningReason?: string | null;
 }): InputVerdict {
+  if (status.state === "running" && status.warningReason)
+    return {
+      status: "warn",
+      issues: [{ severity: "warning", message: status.warningReason }],
+    };
   return SWITCHER_VERDICTS[status.state](status.lastError);
 }
 
@@ -170,7 +178,7 @@ export function buildHealthVerdicts(
 
     let views;
     try {
-      views = buildOutputViews(outputs, health?.outputs);
+      views = buildOutputViews(outputs, health?.outputs, health?.sharedEncodes);
     } catch (err) {
       // The pipeline's outputs could not even be read: each is unknown.
       for (const output of outputs) {
@@ -182,7 +190,7 @@ export function buildHealthVerdicts(
     for (const view of views) {
       try {
         const verdict: OutputVerdict = outputHealth(view, input);
-        if (isRenditionUrl(view.url))
+        if (view.isSharedEncode)
           verdict.withoutInput = outputHealth(view, input, false);
         verdicts.outputs[view.id] = verdict;
       } catch (err) {

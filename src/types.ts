@@ -203,16 +203,18 @@ export interface Db {
     state: "running" | "stopped",
   ): void;
 
-  setOutputLastError(
-    id: string,
+  // A Job's History, keyed by Job id (`output:<outputId>`, see utils/jobId.ts) and
+  // capped per Job. An output's lastError and hasErrorHistory are derived from it.
+  addJobHistory(
+    jobId: string,
     message: string,
     kind: OutputErrorKind,
     failedAttempts?: number,
   ): void;
-  getOutputErrorHistory(id: string): OutputErrorRecord[];
+  getJobHistory(jobId: string): OutputErrorRecord[];
   // Marks the latest crash as recovered when it is the current error: how many
   // times it happened, or null when there was nothing to recover from.
-  markOutputRecovered(id: string): number | null;
+  markJobRecovered(jobId: string): number | null;
 
   // Returns the new row's id, for a line that is updated in place later.
   appendPipelineLog(

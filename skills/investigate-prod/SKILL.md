@@ -77,12 +77,11 @@ into the scratchpad - never into the repo (it holds keys and IPs).
 
 `ffmpeg-started`, `ffmpeg-input-info` (audio-transcoding processes only: the input streams as FFmpeg read them), `ffmpeg-exited` (includes the stderr tail), `ffmpeg-restart`
 (watchdog action; socket and stall restarts carry `inputSource`, the SRS stream and
-shared-encode state), `output-user-start` (a person pressed Start), `output-recovered` (an output ran for a minute after a crash), `ffmpeg-retry-scheduled`, `ffmpeg-timestamp-warning` /
+shared-encode state), `job-user-start` (a person pressed Start), `job-recovered` (a Job ran for a minute after a crash; logs before the Job module called these `output-user-start` and `output-recovered`), `ffmpeg-retry-scheduled`, `ffmpeg-timestamp-warning` /
 `-summary` / `-recovered` (one burst per output), `ffmpeg-warning-started` /
-`-ended` (memory, socket, media-clock episodes), `rendition-*` (shared encodes:
-created, deleted, idle-stop, removal-deferred, start-error, reconcile-error,
-dependents-restarted;
-`ffmpeg-*` events carry `role` and `renditionId`), `input-transition`,
+`-ended` (memory, socket, media-clock episodes), `rendition-dependents-restarted` (a shared
+encode failed and its readers restarted; `ffmpeg-*` events name a shared encode with `encodeId`
+and an output that reads one with `renditionId`), `input-transition`,
 `input-publisher-transition`, `srs-transition`, `relay-transition`,
 `relay-input-transition`, `bonded-leg-transition`, `bonded-legs-changed` (the legs
 before/after, which joined and which left), `media-probe-failed` /

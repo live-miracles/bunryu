@@ -12,11 +12,13 @@ import {
   UNKNOWN_VERDICT,
 } from "../src/utils/healthVerdicts.ts";
 import type { InputStatusEntry } from "../src/utils/inputStatus.ts";
-import type { OutputHealthEntry } from "../src/utils/outputStatus.ts";
+import type {
+  OutputHealthEntry,
+  SharedEncodeHealthEntry,
+} from "../src/utils/outputStatus.ts";
 import type { PipelineAlert } from "../src/utils/srtLinkAlerts.ts";
 
 const T = 1_700_000_000_000;
-const RENDITION_URL = "rtmp://127.0.0.1:21935/internal/r1_720p_acopy";
 
 const pipelines: Pipeline[] = [
   {
@@ -46,10 +48,7 @@ const row = (id: string, overrides: Partial<Output> = {}): Output => ({
 });
 
 // A poll's output entry as the status rules read it, with the fields a poll also carries.
-type EntryFixture = OutputHealthEntry & {
-  role: string;
-  [field: string]: unknown;
-};
+type EntryFixture = OutputHealthEntry & { [field: string]: unknown };
 
 const entry = (overrides: Partial<EntryFixture> = {}): EntryFixture => ({
   status: "running",
@@ -66,10 +65,7 @@ const entry = (overrides: Partial<EntryFixture> = {}): EntryFixture => ({
   memoryLimitBytes: null,
   cpuPercent: null,
   speed: null,
-  role: "output",
   renditionId: null,
-  ready: null,
-  readers: null,
   ...overrides,
 });
 
@@ -180,31 +176,41 @@ describe("health verdicts", () => {
   });
 
   test("a shared encode also has its verdict without the input; its outputs wait for it", () => {
-    const rows = (renditionDesired: Output["desiredState"] = "running") => [
+    const rows = () => [
       row("1-1", { videoEncoding: "720p" }),
       row("1-2", { videoEncoding: "720p" }),
-      row("1-9", {
-        videoEncoding: "720p",
-        url: RENDITION_URL,
-        name: "Shared encode 720p",
-        desiredState: renditionDesired,
-      }),
     ];
     const health = (live: boolean, encode: Partial<EntryFixture>) => ({
       input: inputEntry({ connected: live }),
       outputs: {
         "1-1": entry({ status: "stopped", startedAtMs: null }),
-        "1-2": entry({ status: "running", startedAtMs: T, renditionId: "1-9" }),
-        "1-9": entry({ role: "rendition", ready: true, ...encode }),
+        "1-2": entry({
+          status: "running",
+          startedAtMs: T,
+          renditionId: "1:720p_acopy",
+        }),
+      },
+      sharedEncodes: {
+        "1:720p_acopy": entry({
+          name: "Shared encode 720p",
+          videoEncoding: "720p",
+          audioEncoding: "copy",
+          wanted: true,
+          ready: true,
+          ...encode,
+        }) as unknown as SharedEncodeHealthEntry,
       },
       alerts: [],
     });
 
     // The input is down: the encode's verdict says so, its own state does not.
     const down = verdictsFor(rows(), health(false, {})).outputs;
-    assert.equal(down["1-9"].status, "warn");
-    assert.match(down["1-9"].issues[0].message, /input is not live/);
-    assert.deepEqual(down["1-9"].withoutInput, { status: "good", issues: [] });
+    assert.equal(down["1:720p_acopy"].status, "warn");
+    assert.match(down["1:720p_acopy"].issues[0].message, /input is not live/);
+    assert.deepEqual(down["1:720p_acopy"].withoutInput, {
+      status: "good",
+      issues: [],
+    });
     assert.equal(down["1-1"].withoutInput, undefined);
 
     // The encode is not ready yet: the output that will read it is waiting, not failed.
@@ -408,5 +414,19 @@ describe("the verdict on a Switcher", () => {
       "Failed; trying again shortly",
     );
     assert.deepEqual(of("idle"), { status: "off", issues: [] });
+  });
+
+  test("a running Switcher the watchdog has a concern about is a warning", () => {
+    assert.deepEqual(
+      switcherVerdict({
+        state: "running",
+        lastError: null,
+        warningReason: "Timestamp discontinuities",
+      }),
+      {
+        status: "warn",
+        issues: [{ severity: "warning", message: "Timestamp discontinuities" }],
+      },
+    );
   });
 });

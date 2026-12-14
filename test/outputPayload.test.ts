@@ -228,29 +228,11 @@ describe("pasteResultMessage", () => {
   });
 });
 
-describe("shared encodes in Copy and Paste", () => {
-  const shared = {
-    name: "T1",
-    videoEncoding: "720p",
-    url: "rtmp://127.0.0.1:31935/internal/r1_720p_a1",
-    audioEncoding: "copy",
-    watchUrl: "",
-  };
-
-  test("Copy leaves the shared encodes out and keeps only the five fields", () => {
+describe("Copy", () => {
+  test("keeps only the five fields of an output", () => {
     const rows = [
       { ...item, id: "1-1", pipelineId: 1, desiredState: "running" },
-      shared,
     ];
     assert.deepEqual(outputsToCopy(rows), [item]);
-  });
-
-  test("Paste ignores a shared encode on a clipboard copied before that", () => {
-    assert.deepEqual(parseOutputsPayload(JSON.stringify([shared, item])), {
-      outputs: [{ ...item, name: "Main" }],
-    });
-    assert.deepEqual(parseOutputsPayload(JSON.stringify([shared])), {
-      error: "No outputs found in clipboard.",
-    });
   });
 });

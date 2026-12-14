@@ -36,17 +36,17 @@ import { DatabaseSchemaError } from "./db/schema.ts";
 import { enforceDestinationPolicy } from "./services/destinationPolicy.ts";
 import { createHealthService } from "./services/health.ts";
 import { createInputState } from "./services/inputState.ts";
+import { createJobRunner } from "./services/jobs.ts";
 import { createKeyVaultReporter } from "./services/keyVaultReporter.ts";
 import { createOutputService } from "./services/outputs.ts";
 import { createPreviewService } from "./services/preview.ts";
 import { createRejectedPublishes } from "./services/rejectedPublishes.ts";
-import { createRenditionReconciler } from "./services/renditions.ts";
+import { createSharedEncodes } from "./services/renditions.ts";
 import { createResourceUsage } from "./services/resourceUsage.ts";
 import { createSrtRelayService } from "./services/srtRelay.ts";
 import {
   createSwitcher,
   killOrphanedSwitchers,
-  spawnSwitcherFfmpeg,
   srsSwitcherUrls,
 } from "./services/switcher.ts";
 import type { Db } from "./types.ts";
@@ -60,7 +60,11 @@ import {
   readStoredKeyVault,
 } from "./utils/keyVaultConfig.ts";
 import { readUdpBufferCeilings } from "./utils/procStats.ts";
-import { httpSrsApi } from "./utils/srs.ts";
+import {
+  fetchSrsClientsForHealth,
+  fetchSrsStreams,
+  httpSrsApi,
+} from "./utils/srs.ts";
 import { readSrsConfigValues } from "./utils/srsConfig.ts";
 
 const app = express();
@@ -142,7 +146,21 @@ function errorText(err: unknown): string {
 
 const inputState = createInputState();
 const rejectedPublishes = createRejectedPublishes();
-const outputService = createOutputService(db, inputState, diagnostics);
+const jobs = createJobRunner({
+  db,
+  inputState,
+  diagnostics,
+  fetchStreams: fetchSrsStreams,
+  fetchClients: fetchSrsClientsForHealth,
+});
+const sharedEncodes = createSharedEncodes(db, inputState, jobs, diagnostics);
+const outputService = createOutputService(
+  db,
+  inputState,
+  jobs,
+  sharedEncodes,
+  diagnostics,
+);
 const srtRelayService = createSrtRelayService(diagnostics);
 const resourceUsage = createResourceUsage({
   relayPid: () => srtRelayService.getStats().pid,
@@ -152,11 +170,6 @@ const previewService = createPreviewService(db, inputState, {
   inputProtocol: (pipelineId, input) =>
     healthService.pipelineInputs.getProtocol(pipelineId, input),
 });
-const renditionReconciler = createRenditionReconciler(
-  db,
-  outputService,
-  diagnostics,
-);
 // The Switchers read which inputs publish from the health service, which in turn holds an
 // input connected while a Switcher swaps and reports each one's status: each is handed the
 // other through a call made after both exist.
@@ -172,8 +185,7 @@ const switcher = createSwitcher({
       healthService.pipelineInputs.observations(pipelineId),
   },
   urls: srsSwitcherUrls,
-  spawn: spawnSwitcherFfmpeg,
-  now: Date.now,
+  jobs,
   diagnostics,
 });
 const healthService = createHealthService(
@@ -185,6 +197,7 @@ const healthService = createHealthService(
   resourceUsage.processUsage,
   httpSrsApi,
   switcher,
+  sharedEncodes,
 );
 const keyVaultReporter = createKeyVaultReporter({
   getInstance: () => serverNameOf(db),
@@ -214,6 +227,7 @@ registerSrsHooks(
   inputState,
   healthService.pipelineInputs,
   kickStream,
+  sharedEncodes,
   rejectedPublishes,
   diagnostics,
 );
@@ -235,19 +249,21 @@ registerPipelineApi(
   app,
   db,
   outputService,
+  sharedEncodes,
   previewService,
   srtRelayService,
   kickStream,
   diagnostics,
   switcher,
 );
-registerOutputApi(app, db, outputService);
+registerOutputApi(app, db, outputService, sharedEncodes);
 registerPreviewApi(app, previewService);
 registerSettingsApi(
   app,
   db,
   inputState,
   outputService,
+  sharedEncodes,
   diagnostics,
   keyVaultReporter,
 );
@@ -358,12 +374,10 @@ async function main(): Promise<void> {
   warnOnWeakSrtPassphrase();
   void reportFfmpegCheck();
   srtRelayService.start();
-  renditionReconciler.start();
   healthService.start();
   // After the health service: a Switcher runs on what its polls see publishing. One a previous
   // instance left would hold its pipeline's key, so those are asked to end first.
   killOrphanedSwitchers(diagnostics);
-  switcher.start();
   // After the health service: a report needs its first poll. Off until Key Vault is set up in Settings.
   keyVaultReporter.start();
 
@@ -405,21 +419,19 @@ function shutdown(signal: string): void {
   // uncaughtException handler would keep the process alive, ignoring a second signal.
   const step = <T>(name: string, fn: () => T): T | undefined =>
     runLogged(`shutdown-${name}`, fn, diagnostics);
-  step("switcher", () => switcher.shutdown());
-  step("renditions", () => renditionReconciler.shutdown());
-  const killedOutputIds = step("outputs", () => outputService.shutdown()) ?? [];
+  const killedJobIds = step("jobs", () => jobs.shutdown()) ?? [];
   step("key-vault", () => keyVaultReporter.shutdown());
   step("health", () => healthService.shutdown());
   step("resourceUsage", () => resourceUsage.stop());
   step("relay", () => srtRelayService.shutdown());
   step("preview", () => previewService.shutdown());
-  // The killed outputs' exit handlers never run before process.exit, so this
+  // The killed Jobs' exit handlers never run before process.exit, so this
   // one record stands in for their ffmpeg-exited events.
   diagnostics.event("server-shutdown", {
     instanceId,
     signal,
     uptimeSec: Math.round((Date.now() - startedAtMs) / 1000),
-    killedOutputIds,
+    killedJobIds,
   });
   flushDiagnosticsAndExit(0);
 }

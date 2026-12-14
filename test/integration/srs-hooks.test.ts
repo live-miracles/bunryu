@@ -12,7 +12,7 @@ import type { SrsEvent } from "../../src/services/health.ts";
 import { createInputState } from "../../src/services/inputState.ts";
 import type { PipelineInputs } from "../../src/services/pipelineInputs.ts";
 import { createRejectedPublishes } from "../../src/services/rejectedPublishes.ts";
-import type { Db, Output, PipelineInput } from "../../src/types.ts";
+import type { Db, PipelineInput } from "../../src/types.ts";
 import { createBoundedKicker } from "../../src/utils/boundedKick.ts";
 import { kickSrsClientsByStreams } from "../../src/utils/srs.ts";
 import { dispatch } from "../helpers/http.ts";
@@ -41,18 +41,15 @@ interface RejectedEntry {
 // `backupKeys` are the assigned keys whose pipeline has backup on.
 function createHarness(
   assignedKeys: string[],
-  outputs: Output[] = [],
+  // The internal streams the shared encodes serve (those that are wanted now).
+  servedStreams: string[] = [],
   backupKeys: string[] = [],
 ) {
   const app = express();
-  const calls = { listPipelines: 0, listOutputs: 0 };
+  const calls = { listPipelines: 0, servesStream: 0 };
   let configRev = 1;
   const db = {
     getConfigRev: () => configRev,
-    listOutputs: () => {
-      calls.listOutputs++;
-      return outputs;
-    },
     listPipelines: () => {
       calls.listPipelines++;
       return assignedKeys.map((streamKey, index) => ({
@@ -97,6 +94,12 @@ function createHarness(
     inputState,
     pipelineInputs,
     createBoundedKicker(kick),
+    {
+      servesStream: (name) => {
+        calls.servesStream++;
+        return servedStreams.includes(name);
+      },
+    },
     rejectedPublishes,
     diagnostics,
   );
@@ -888,20 +891,7 @@ describe("kickSrsClientsByStreams", () => {
 });
 
 describe("SRS publish hook: internal app (shared encodes)", () => {
-  const rendition = (overrides: Partial<Output> = {}): Output => ({
-    id: "1-2",
-    pipelineId: 1,
-    seq: 2,
-    name: "r1_720p",
-    watchUrl: "",
-    lastError: null,
-    hasErrorHistory: false,
-    desiredState: "running",
-    url: "rtmp://127.0.0.1:21935/internal/r1_720p_a0",
-    videoEncoding: "720p",
-    audioEncoding: "0",
-    ...overrides,
-  });
+  const SERVED = ["r1_720p_a0"];
   const publish = (
     harness: ReturnType<typeof createHarness>,
     overrides: Body = {},
@@ -915,7 +905,7 @@ describe("SRS publish hook: internal app (shared encodes)", () => {
     });
 
   test("accepts a loopback publish for a running rendition", async () => {
-    const harness = createHarness([GOOD], [rendition()]);
+    const harness = createHarness([GOOD], SERVED);
 
     const res = await publish(harness);
 
@@ -924,7 +914,7 @@ describe("SRS publish hook: internal app (shared encodes)", () => {
   });
 
   test("accepts IPv6 and mapped-IPv4 loopback", async () => {
-    const harness = createHarness([GOOD], [rendition()]);
+    const harness = createHarness([GOOD], SERVED);
 
     for (const ip of ["::1", "::ffff:127.0.0.1", "127.0.0.5"]) {
       const res = await publish(harness, { ip });
@@ -933,16 +923,16 @@ describe("SRS publish hook: internal app (shared encodes)", () => {
   });
 
   test("rejects a publish from a non-loopback address without touching the DB", async () => {
-    const harness = createHarness([GOOD], [rendition()]);
+    const harness = createHarness([GOOD], SERVED);
 
     const res = await publish(harness, { ip: "203.0.113.9" });
 
     assert.equal(res.status, 403);
-    assert.equal(harness.calls.listOutputs, 0);
+    assert.equal(harness.calls.servesStream, 0);
   });
 
   test("rejects an unknown stream name", async () => {
-    const harness = createHarness([GOOD], [rendition()]);
+    const harness = createHarness([GOOD], SERVED);
 
     const res = await publish(harness, { stream: "r1_1080p_a0" });
 
@@ -950,22 +940,8 @@ describe("SRS publish hook: internal app (shared encodes)", () => {
     assert.deepEqual(res.body, { code: 403 });
   });
 
-  test("rejects a rendition whose desired state is stopped", async () => {
-    const harness = createHarness(
-      [GOOD],
-      [rendition({ desiredState: "stopped" })],
-    );
-
-    const res = await publish(harness);
-
-    assert.equal(res.status, 403);
-  });
-
-  test("rejects a stream that is not a rendition row (a user output with the same URL tail)", async () => {
-    const harness = createHarness(
-      [GOOD],
-      [rendition({ url: "rtmp://example.com/internal/r1_720p_a0" })],
-    );
+  test("rejects an encode that is not wanted now", async () => {
+    const harness = createHarness([GOOD], []);
 
     const res = await publish(harness);
 
@@ -973,7 +949,7 @@ describe("SRS publish hook: internal app (shared encodes)", () => {
   });
 
   test("rejects a pipeline key published under the internal app", async () => {
-    const harness = createHarness([GOOD], [rendition()]);
+    const harness = createHarness([GOOD], SERVED);
 
     const res = await publish(harness, { stream: GOOD });
 
@@ -981,7 +957,7 @@ describe("SRS publish hook: internal app (shared encodes)", () => {
   });
 
   test("rejects an SRT publish into the internal app even from loopback", async () => {
-    const harness = createHarness([GOOD], [rendition()]);
+    const harness = createHarness([GOOD], SERVED);
 
     const res = await publish(harness, { tcUrl: "srt://127.0.0.1:10080" });
 
@@ -989,7 +965,7 @@ describe("SRS publish hook: internal app (shared encodes)", () => {
   });
 
   test("a rejected internal publish is recorded and listed", async () => {
-    const harness = createHarness([GOOD], [rendition()]);
+    const harness = createHarness([GOOD], SERVED);
 
     await publish(harness, { stream: "bogus", ip: "203.0.113.9" });
     const list = await harness.rejected();
@@ -998,14 +974,14 @@ describe("SRS publish hook: internal app (shared encodes)", () => {
   });
 
   test("the live app behaves as before when renditions exist", async () => {
-    const harness = createHarness([GOOD], [rendition()]);
+    const harness = createHarness([GOOD], SERVED);
 
     const ok = await harness.publish({ app: "live", stream: GOOD });
     const bad = await harness.publish({ app: "live", stream: "r1_720p_a0" });
 
     assert.equal(ok.status, 200);
     assert.equal(bad.status, 403);
-    assert.equal(harness.calls.listOutputs, 0);
+    assert.equal(harness.calls.servesStream, 0);
   });
 });
 

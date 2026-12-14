@@ -93,8 +93,9 @@ d=json.load(sys.stdin)
 for pid,p in d['pipelines'].items():
     print('pipeline',pid,'input',{k:p['input'][k] for k in ('connected',)})
     for k,v in p['outputs'].items():
-        if v.get('role')=='rendition': print('  shared encode',k,v['status'],'ready',v.get('ready'),'readers',v.get('readers'),(v['warningReason'] or '')[:100])
-        else: print(' ',k,v['status'],v['bitrateKbps'],(v['warningReason'] or '')[:100]+(' (reads '+v['renditionId']+')' if v.get('renditionId') else ''))
+        print(' ',k,v['status'],v['bitrateKbps'],(v['warningReason'] or '')[:100]+(' (reads '+v['renditionId']+')' if v.get('renditionId') else ''))
+    for k,v in p.get('sharedEncodes',{}).items():
+        print('  shared encode',k,v['status'],'ready',v.get('ready'),'readers',v.get('readers'),(v['warningReason'] or '')[:100])
     print('  alerts',[(a['severity'],a['code']) for a in p['alerts']])"
 }
 

@@ -8,6 +8,7 @@ interface PipelineDiagnostics {
   input: Record<string, unknown>;
   bonding: { input: { legs: Record<string, unknown>[] } };
   outputs: Record<string, Record<string, unknown>>;
+  sharedEncodes: Record<string, Record<string, unknown>>;
   alerts: unknown;
 }
 const diagnosticsOf = (result: Record<string, unknown>, id: string) =>
@@ -31,15 +32,15 @@ const output = (
   memoryLimitBytes: null,
   cpuPercent: null,
   speed: null,
-  role: "output",
   renditionId: null,
-  ready: null,
-  readers: null,
   lastError: "not in the diagnostics",
   ...over,
 });
 
-const pipeline = (outputs: Record<string, ReturnType<typeof output>>) =>
+const pipeline = (
+  outputs: Record<string, ReturnType<typeof output>>,
+  sharedEncodes: Record<string, ReturnType<typeof output>> = {},
+) =>
   ({
     input: {
       connected: true,
@@ -87,6 +88,7 @@ const pipeline = (outputs: Record<string, ReturnType<typeof output>>) =>
       },
     },
     outputs,
+    sharedEncodes,
     alerts: [{ code: "input-flapping" }],
     // a pipeline with only the fields the diagnostics keep
   }) as unknown as PipelineHealth;
@@ -139,5 +141,23 @@ describe("pipelineDiagnosticsOf", () => {
     assert.equal(outputs.running.bitrateKbps, 3000);
     assert.equal(outputs.running.warningReason, "slow");
     assert.equal(outputs.failed.failures, 3);
+  });
+
+  test("a shared encode keeps its readiness and readers; a stopped one is left out", () => {
+    const { sharedEncodes } = diagnosticsOf(
+      pipelineDiagnosticsOf({
+        1: pipeline(
+          {},
+          {
+            "1:720p_a1": output("running", { ready: true, readers: 2 }),
+            "1:copy_a2": output("stopped"),
+          },
+        ),
+      }),
+      "1",
+    );
+    assert.deepEqual(Object.keys(sharedEncodes), ["1:720p_a1"]);
+    assert.equal(sharedEncodes["1:720p_a1"].ready, true);
+    assert.equal(sharedEncodes["1:720p_a1"].readers, 2);
   });
 });

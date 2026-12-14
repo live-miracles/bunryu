@@ -30,6 +30,7 @@ const output = (over: Partial<OutputStatusView> = {}): OutputStatusView => ({
   bitrateKbps: 5000,
   renditionId: null,
   ready: null,
+  isSharedEncode: false,
   sharedEncode: null,
   ...over,
 });

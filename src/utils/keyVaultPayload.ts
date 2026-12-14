@@ -8,7 +8,6 @@ import {
   type ReportedStatus,
   reportedState,
 } from "./outputStatus.ts";
-import { isRenditionUrl } from "./renditions.ts";
 
 // The heartbeat bunryu sends to Key Vault (see docs/3-operations/3-configuration.md).
 // Key Vault shows the state of each stream key from it, so the payload names an
@@ -197,8 +196,12 @@ export function buildPayload(source: PayloadSource): KeyVaultPayload {
       reportedInputs.push(reportedInput);
     }
 
-    for (const view of buildOutputViews(outputs, pipelineHealth?.outputs)) {
-      if (isRenditionUrl(view.url)) continue;
+    for (const view of buildOutputViews(
+      outputs,
+      pipelineHealth?.outputs,
+      pipelineHealth?.sharedEncodes,
+    )) {
+      if (view.isSharedEncode) continue;
       const state = reportedState(view, input);
       keys.add(view.id);
       reported.push({
@@ -244,9 +247,7 @@ function reportInput(
 ): ReportedInput | null {
   const name = pipeline.name.slice(0, MAX_PIPELINE_NAME_LENGTH);
   if (!name.trim()) return null;
-  const outputsShouldRun = outputs.some(
-    (o) => o.desiredState !== "stopped" && !isRenditionUrl(o.url),
-  );
+  const outputsShouldRun = outputs.some((o) => o.desiredState !== "stopped");
   const state = reportedInputState(
     toInputStatusEntry(pipelineHealth?.input),
     pipelineHealth?.alerts ?? [],

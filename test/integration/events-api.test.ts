@@ -5,6 +5,7 @@ import { registerEventsApi } from "../../src/api/events.ts";
 import { createDb } from "../../src/db/index.ts";
 import type { SrsEvent } from "../../src/services/health.ts";
 import type { ActivityEvent } from "../../src/utils/activityFeed.ts";
+import { outputJobId } from "../../src/utils/jobId.ts";
 import { dispatch } from "../helpers/http.ts";
 
 function setup(serverEvents: SrsEvent[] = []) {
@@ -41,7 +42,7 @@ describe("GET /api/events", () => {
     // Events are ordered by time: two in one millisecond keep their source order, which
     // would make the expected order below depend on the clock.
     await new Promise((resolve) => setTimeout(resolve, 5));
-    db.setOutputLastError(output.id, "Connection refused", "crash");
+    db.addJobHistory(outputJobId(output.id), "Connection refused", "crash");
 
     const res = await dispatch(app, "GET", "/api/events");
     assert.equal(res.status, 200);

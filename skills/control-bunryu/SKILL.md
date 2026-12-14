@@ -70,8 +70,8 @@ api GET /api/health | jq '.pipelines | map_values({connected: .input.connected, 
   (for example timestamp discontinuities).
 - `alerts` are pipeline-level faults with `severity`, `code`, `message` and
   `sinceMs`.
-- Outputs named `Shared encode …` (with `role: "rendition"`) are created and
-  managed by the server; leave them alone.
+- Shared encodes are not outputs: they are in `pipelines.<id>.sharedEncodes` of the
+  health, managed by the server; leave them alone.
 - Why an output failed: `api GET /api/pipelines/<id>/outputs/<outId>/errors`.
   Input online/offline events: `api GET /api/pipelines/<id>/logs`.
 
@@ -113,7 +113,8 @@ Check `input.connected` before concluding anything is broken.
 - Deleting a pipeline, clearing its outputs or regenerating its stream key is
   refused while any of its outputs is running.
 - `restart` needs a running output and at least 5 s since its last restart.
-- A shared encode can't be created, edited, started, stopped or deleted.
+- A shared encode can't be created, edited, started, stopped or deleted; only
+  `POST /api/pipelines/<id>/shared-encodes/<encodeKey>/restart` and its `/errors`.
 - At most 500 outputs in total; bulk create is capped too.
 - A destination that resolves to a link-local address, or to this host on a port
   that isn't its own RTMP/SRT port, is refused (`400`).

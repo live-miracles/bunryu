@@ -2,6 +2,7 @@ import type { Express } from "express";
 import { pipelineBusyReason } from "../services/outputDesiredState.ts";
 import type { OutputService } from "../services/outputs.ts";
 import type { PreviewService } from "../services/preview.ts";
+import type { SharedEncodes } from "../services/renditions.ts";
 import type { SrtRelayService } from "../services/srtRelay.ts";
 import type { Switcher } from "../services/switcher.ts";
 import type { CreatePipelineOptions, Db } from "../types.ts";
@@ -50,11 +51,15 @@ export function registerPipelineApi(
   app: Express,
   db: Db,
   outputService: OutputService,
+  sharedEncodes: Pick<SharedEncodes, "inUse">,
   previewService: PreviewService,
   srtRelayService: SrtRelayService,
   kickStream: KickStream,
   diagnostics: DiagnosticsLogger,
-  switcher: Pick<Switcher, "requestSwitch" | "restart" | "history">,
+  switcher: Pick<
+    Switcher,
+    "requestSwitch" | "restart" | "history" | "retire" | "resume"
+  >,
 ): void {
   // Disconnects whoever publishes on a key the pipeline no longer has (replaced or
   // deleted): the key is no pipeline's by now, so the publisher's reconnect is refused
@@ -163,6 +168,7 @@ export function registerPipelineApi(
       const busy = pipelineBusyReason(
         db,
         outputService,
+        sharedEncodes,
         id,
         "Stop all outputs before changing the backup input",
       );
@@ -270,6 +276,7 @@ export function registerPipelineApi(
     const busy = pipelineBusyReason(
       db,
       outputService,
+      sharedEncodes,
       id,
       "Stop all outputs before regenerating the stream key",
     );
@@ -295,6 +302,7 @@ export function registerPipelineApi(
     const busy = pipelineBusyReason(
       db,
       outputService,
+      sharedEncodes,
       id,
       "Stop all outputs before deleting this pipeline",
     );
@@ -303,6 +311,7 @@ export function registerPipelineApi(
     previewService.stop(id);
     const outputs = db.listOutputsForPipeline(id);
     await Promise.all(outputs.map((o) => outputService.retire(o.id)));
+    await switcher.retire(id);
 
     // The key is read before the row goes, and its publisher is disconnected after, so
     // the reconnect is refused.
@@ -313,6 +322,7 @@ export function registerPipelineApi(
       diagnostics.event("pipeline-deleted", { pipelineId: id });
       return null;
     } catch (error) {
+      switcher.resume(id);
       return {
         error:
           error instanceof Error ? error.message : "could not delete pipeline",
@@ -345,7 +355,13 @@ export function registerPipelineApi(
     const busy = members
       .map((p) => ({
         p,
-        reason: pipelineBusyReason(db, outputService, p.id, STOP_FIRST),
+        reason: pipelineBusyReason(
+          db,
+          outputService,
+          sharedEncodes,
+          p.id,
+          STOP_FIRST,
+        ),
       }))
       .filter((b) => b.reason !== null);
     const running = busy.filter((b) => b.reason === STOP_FIRST).map((b) => b.p);

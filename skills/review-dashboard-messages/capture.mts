@@ -101,7 +101,7 @@ async function takeShot(
         "ov-inputs": "Inputs",
         "ov-outputs": "Outputs",
         "ov-relay": "SRT Relay",
-        "ov-shared": "Shared encodes",
+        "ov-shared": "Pipeline processes",
       }[shot.kind];
       const sec = `(${sectionExpr(title)})`;
       const r = await rectOf(`${sec}?.top,${sec}?.body`);

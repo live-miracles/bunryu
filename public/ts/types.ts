@@ -125,13 +125,20 @@ export interface OutputStatus {
   // Media seconds produced per wall second over the last 30 s window (1 is
   // realtime), else null (not measured yet, e.g. in the first 60 s after a start).
   speed: number | null;
-  // Shared encodes (renditions): 'rendition' for the server-managed row, the
-  // rendition a running shared output pulls, and (renditions only) whether it is
-  // writing data and how many outputs are reading it.
-  role?: "rendition" | "output";
+  // The shared encode a running output pulls, else null.
   renditionId?: string | null;
-  ready?: boolean | null;
-  readers?: number | null;
+}
+
+// A shared encode of a pipeline (health.pipelines[id].sharedEncodes): the output fields
+// plus what the encode is, whether it is writing data and how many clients read it.
+export interface SharedEncodeHealth extends OutputStatus {
+  name: string;
+  videoEncoding: string;
+  audioEncoding: string;
+  // Wanted: an output wants it or the idle grace has not run out.
+  wanted: boolean;
+  ready: boolean;
+  readers: number;
 }
 
 export interface SrtRelayStatus {
@@ -343,6 +350,15 @@ export interface SwitcherStatus {
   failures: number;
   nextRetryAtMs: number | null;
   lastError: string | null;
+  // The process's figures and watchdog concern, as an output's.
+  bitrateKbps: number | null;
+  cpuPercent: number | null;
+  memoryUsageBytes: number | null;
+  memoryLimitBytes: number | null;
+  warningReason: string | null;
+  warningSinceMs: number | null;
+  // Whether its History (stored like an output's) has any record.
+  hasHistory: boolean;
   // The server's verdict on the process (src/utils/healthVerdicts.ts switcherVerdict).
   verdict: Verdict;
 }
@@ -351,20 +367,6 @@ export interface SwitcherStatus {
 export type SwitcherView = Omit<SwitcherStatus, "verdict"> & {
   verdict: StatusVerdict;
 };
-
-// One entry of the Switcher's History (GET /api/pipelines/:id/switcher/history).
-export interface SwitcherEvent {
-  ts: number;
-  kind:
-    | "started"
-    | "switched"
-    | "restarted"
-    | "stopped"
-    | "exited"
-    | "start-failed";
-  input: PipelineInput | null;
-  message: string;
-}
 
 // One input of a pipeline with backup on, as its tab shows it: the same blocks as the
 // pipeline's own `input` and `srtBonding`, for that input's own stream.
@@ -376,6 +378,7 @@ export interface PipelineInputHealth {
 export interface PipelineHealth {
   input: InputHealth;
   outputs: Record<string, OutputStatus>;
+  sharedEncodes: Record<string, SharedEncodeHealth>;
   alerts: PipelineAlert[];
   srtBonding: SrtBondingStatus;
   // The pipeline's Switcher; null with backup off.
@@ -589,7 +592,8 @@ export interface PipelineView {
   switcher: SwitcherView | null;
   inputMismatch: string | null;
   switchHint: string | null;
-  // Your outputs. Shared-encode rows are kept apart in `renditions` so every
+  // Your outputs. The shared encodes the server runs for them are kept apart in
+  // `renditions` (built from the health snapshot, not from stored outputs) so every
   // count, status and list built from `outs` ignores them.
   outs: OutputView[];
   renditions: OutputView[];
@@ -620,11 +624,13 @@ export interface OutputView extends Output {
   speed: number | null;
   // The shared encode this output is reading right now (health), else null.
   renditionId: string | null;
-  // Renditions: whether the encode is writing data, and the outputs reading it.
+  // Shared encodes: whether the encode is writing data, and the outputs reading it.
   ready: boolean | null;
   readers: number | null;
+  // true for a shared encode (a process of the pipeline), false for an output.
+  isSharedEncode: boolean;
   dependents: { id: string; name: string }[];
-  // Your outputs: the shared encode (rendition row) this one pulls, if any.
+  // Your outputs: the shared encode this one pulls, if any.
   sharedEncode: OutputView | null;
   // The server's verdict on this output (the dot's colour and Issues).
   verdict: OutputStatusVerdict;
