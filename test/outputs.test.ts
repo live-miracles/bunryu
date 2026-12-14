@@ -252,6 +252,9 @@ async function loadOutputService(
   const { createOutputService } = await freshImport<
     typeof import("../src/services/outputs.ts")
   >("../src/services/outputs.ts", import.meta.url);
+  const { createJobRunner } = await freshImport<
+    typeof import("../src/services/jobs.ts")
+  >("../src/services/jobs.ts", import.meta.url);
   // The watchdog describes the input's SRS stream before it restarts an output;
   // a test supplies the streams, or SRS is unreachable.
   const unreachable = () => Promise.reject(new Error("SRS API unreachable"));
@@ -265,9 +268,14 @@ async function loadOutputService(
     createOutputService(
       db,
       inputState,
+      createJobRunner({
+        db,
+        inputState,
+        diagnostics,
+        fetchStreams: fetchStreams ?? options.fetchStreams ?? unreachable,
+        fetchClients: fetchClients ?? options.fetchClients ?? unreachable,
+      }),
       diagnostics,
-      fetchStreams ?? options.fetchStreams ?? unreachable,
-      fetchClients ?? options.fetchClients ?? unreachable,
     );
 }
 

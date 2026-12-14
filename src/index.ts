@@ -37,6 +37,7 @@ import { enforceDestinationPolicy } from "./services/destinationPolicy.ts";
 import { createHealthService } from "./services/health.ts";
 import { createInputState } from "./services/inputState.ts";
 import { createKeyVaultReporter } from "./services/keyVaultReporter.ts";
+import { createJobRunner } from "./services/jobs.ts";
 import { createOutputService } from "./services/outputs.ts";
 import { createPreviewService } from "./services/preview.ts";
 import { createRejectedPublishes } from "./services/rejectedPublishes.ts";
@@ -60,7 +61,11 @@ import {
   readStoredKeyVault,
 } from "./utils/keyVaultConfig.ts";
 import { readUdpBufferCeilings } from "./utils/procStats.ts";
-import { httpSrsApi } from "./utils/srs.ts";
+import {
+  fetchSrsClientsForHealth,
+  fetchSrsStreams,
+  httpSrsApi,
+} from "./utils/srs.ts";
 import { readSrsConfigValues } from "./utils/srsConfig.ts";
 
 const app = express();
@@ -142,7 +147,14 @@ function errorText(err: unknown): string {
 
 const inputState = createInputState();
 const rejectedPublishes = createRejectedPublishes();
-const outputService = createOutputService(db, inputState, diagnostics);
+const jobs = createJobRunner({
+  db,
+  inputState,
+  diagnostics,
+  fetchStreams: fetchSrsStreams,
+  fetchClients: fetchSrsClientsForHealth,
+});
+const outputService = createOutputService(db, inputState, jobs, diagnostics);
 const srtRelayService = createSrtRelayService(diagnostics);
 const resourceUsage = createResourceUsage({
   relayPid: () => srtRelayService.getStats().pid,
@@ -407,19 +419,19 @@ function shutdown(signal: string): void {
     runLogged(`shutdown-${name}`, fn, diagnostics);
   step("switcher", () => switcher.shutdown());
   step("renditions", () => renditionReconciler.shutdown());
-  const killedOutputIds = step("outputs", () => outputService.shutdown()) ?? [];
+  const killedJobIds = step("jobs", () => jobs.shutdown()) ?? [];
   step("key-vault", () => keyVaultReporter.shutdown());
   step("health", () => healthService.shutdown());
   step("resourceUsage", () => resourceUsage.stop());
   step("relay", () => srtRelayService.shutdown());
   step("preview", () => previewService.shutdown());
-  // The killed outputs' exit handlers never run before process.exit, so this
+  // The killed Jobs' exit handlers never run before process.exit, so this
   // one record stands in for their ffmpeg-exited events.
   diagnostics.event("server-shutdown", {
     instanceId,
     signal,
     uptimeSec: Math.round((Date.now() - startedAtMs) / 1000),
-    killedOutputIds,
+    killedJobIds,
   });
   flushDiagnosticsAndExit(0);
 }

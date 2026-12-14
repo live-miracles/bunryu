@@ -13,18 +13,12 @@ import {
   renditionUrl,
   sharedRecipe,
 } from "../utils/renditions.ts";
-import {
-  fetchSrsClientsForHealth,
-  fetchSrsStreams,
-  type SrsClient,
-  type SrsStream,
-} from "../utils/srs.ts";
 import type { InputState } from "./inputState.ts";
 import {
-  createJobRunner,
   type JobDecl,
   type JobOwner,
   type JobPlan,
+  type JobRunner,
   type JobSource,
   RESTART_STAGGER_MS,
 } from "./jobs.ts";
@@ -98,7 +92,8 @@ export interface OutputService {
   // process to exit, then drops any retry its exit left behind. Safe to call
   // on an output that is not running.
   retire(outputId: string): Promise<void>;
-  // Kills every ffmpeg without waiting; returns the ids that were running.
+  // Kills every Job's ffmpeg without waiting (the runner is shared); returns the output
+  // ids that were running.
   shutdown(): string[];
 }
 
@@ -127,21 +122,14 @@ function declOf(output: Output): JobDecl {
   };
 }
 
+// `jobs` is the one Job runner of the process (src/index.ts makes it); this registers the
+// outputs owner with it.
 export function createOutputService(
   db: Db,
   inputState: InputState,
+  jobs: JobRunner,
   diagnostics?: DiagnosticsLogger,
-  fetchStreams: () => Promise<SrsStream[]> = fetchSrsStreams,
-  fetchClients: () => Promise<SrsClient[]> = fetchSrsClientsForHealth,
 ): OutputService {
-  const jobs = createJobRunner({
-    db,
-    inputState,
-    diagnostics,
-    fetchStreams,
-    fetchClients,
-  });
-
   // Whether this output goes through a shared encode, and which rendition row
   // that is. Decided from the saved configuration each time an output starts: it
   // shares when at least two outputs of its pipeline are configured with its
@@ -399,7 +387,10 @@ export function createOutputService(
     },
 
     shutdown(): string[] {
-      return jobs.shutdown().map(outputIdOf);
+      return jobs
+        .shutdown()
+        .filter((id) => id.startsWith(PREFIX))
+        .map(outputIdOf);
     },
   };
   return service;
