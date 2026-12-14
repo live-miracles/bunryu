@@ -14,7 +14,6 @@ import type {
   PipelineLog,
   RejectedPublishesData,
   SrsLogsData,
-  SwitcherEvent,
   SystemMetrics,
 } from "../types.ts";
 
@@ -272,7 +271,7 @@ export const restartSwitcher = (pipelineId: string) =>
   });
 
 export const getSwitcherHistory = (pipelineId: string) =>
-  apiRequest<{ history: SwitcherEvent[] }>(
+  apiRequest<{ history: OutputErrorRecord[] }>(
     `/api/pipelines/${pipelineId}/switcher/history`,
   );
 

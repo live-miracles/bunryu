@@ -57,7 +57,7 @@ import type {
   PipelineView,
   ServerLogTail,
 } from "../types.ts";
-import { noteSwitcherRestart, switcherHistoryHtml } from "./backup-tabs.ts";
+import { noteSwitcherRestart } from "./backup-tabs.ts";
 import { refreshAfterMutation } from "./dashboard.ts";
 import { refreshKeyVaultStatus } from "./key-vault-status.ts";
 import { ICON_COPY } from "./output-badges.ts";
@@ -1066,8 +1066,7 @@ export async function confirmRestartSwitcher(
   if (await api.restartSwitcher(pipelineId)) await refreshAfterMutation();
 }
 
-// The Switcher's last events (switches, restarts, failures), oldest first like the other
-// histories, in the shared modal.
+// The Switcher's History, stored and drawn like an output's, in the shared modal.
 export async function showSwitcherHistory(pipelineId: string): Promise<void> {
   const modal = document.getElementById(
     "logs-modal",
@@ -1088,7 +1087,7 @@ export async function showSwitcherHistory(pipelineId: string): Promise<void> {
       '<p class="text-muted text-sm">Could not load the history.</p>';
     return;
   }
-  contentEl.innerHTML = switcherHistoryHtml(result.history);
+  renderOutputErrorHistory(contentEl, result.history);
 }
 
 export async function startOutput(

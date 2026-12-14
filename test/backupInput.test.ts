@@ -351,6 +351,13 @@ describe("the Switcher card's row", () => {
     failures: 0,
     nextRetryAtMs: null,
     lastError: null,
+    bitrateKbps: null,
+    cpuPercent: null,
+    memoryUsageBytes: null,
+    memoryLimitBytes: null,
+    warningReason: null,
+    warningSinceMs: null,
+    hasHistory: false,
     verdict: verdict("good"),
     ...over,
   });

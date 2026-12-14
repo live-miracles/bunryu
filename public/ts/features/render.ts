@@ -900,7 +900,7 @@ function renderOverview(): void {
   const processRows = tableRows(
     model.processes,
     9,
-    ({ pipeline: p, output: r, status: st, label }) => {
+    ({ pipeline: p, output: r, status: st, label, kind, canRestart }) => {
       const uptimeMs =
         r.startedAtMs !== null ? Date.now() - r.startedAtMs : null;
       const errorBadge =
@@ -909,9 +909,9 @@ function renderOverview(): void {
           : "";
       const id = escapeHtml(r.id);
       const historyBtn = r.hasErrorHistory
-        ? `<button class="btn btn-xs btn-square btn-ghost ${r.lastError !== null ? "text-error" : ""}" data-process-action="history" data-pipeline-id="${p.id}" data-process-id="${id}" title="History" aria-label="History">${ICON_HISTORY}</button>`
+        ? `<button class="btn btn-xs btn-square btn-ghost ${r.lastError !== null ? "text-error" : ""}" data-process-action="history" data-process-kind="${kind}" data-pipeline-id="${p.id}" data-process-id="${id}" title="History" aria-label="History">${ICON_HISTORY}</button>`
         : "";
-      const restartBtn = `<button class="btn btn-xs btn-square btn-warning btn-outline" data-process-action="restart" data-pipeline-id="${p.id}" data-process-id="${id}" title="Restart this process; its outputs reconnect" aria-label="Restart"${r.status === "running" ? "" : " disabled"}>${ICON_RESTART}</button>`;
+      const restartBtn = `<button class="btn btn-xs btn-square btn-warning btn-outline" data-process-action="restart" data-process-kind="${kind}" data-pipeline-id="${p.id}" data-process-id="${id}" title="Restart this process; its outputs reconnect" aria-label="Restart"${canRestart ? "" : " disabled"}>${ICON_RESTART}</button>`;
       return `<tr class="hover" ${statusBg(st === "error", st === "warn")}>
             <td class="overview-name-col cursor-pointer hover:underline js-select-pipeline" data-id="${p.id}"><span class="text-muted text-xs">${escapeHtml(p.name)} ·</span> ${escapeHtml(label)} ${errorBadge}</td>
             <td>${overviewStatusBadge(st)}</td>
@@ -1212,13 +1212,19 @@ function renderOverview(): void {
       "[data-process-action]",
     ) as HTMLButtonElement | null;
     if (action) {
-      const { processAction, pipelineId, processId } = action.dataset;
+      const { processAction, processKind, pipelineId, processId } =
+        action.dataset;
       if (action.disabled || !pipelineId || !processId) return;
       void import("./editor.ts").then((ed) => {
+        const switcher = processKind === "switcher";
         if (processAction === "history")
-          void ed.showOutputError(pipelineId, processId);
+          void (switcher
+            ? ed.showSwitcherHistory(pipelineId)
+            : ed.showOutputError(pipelineId, processId));
         else if (processAction === "restart")
-          void ed.confirmRestartSharedEncode(pipelineId, processId);
+          void (switcher
+            ? ed.confirmRestartSwitcher(pipelineId)
+            : ed.confirmRestartSharedEncode(pipelineId, processId));
       });
       return;
     }

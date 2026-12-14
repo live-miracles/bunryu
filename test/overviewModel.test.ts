@@ -531,6 +531,81 @@ describe("the Shared encodes table", () => {
   });
 });
 
+describe("the Switcher in the Pipeline processes table", () => {
+  const switcherStatus = (over: Record<string, unknown> = {}) => ({
+    state: "running",
+    onAir: "backup",
+    input: "backup",
+    pid: 7,
+    startedAtMs: 1000,
+    starts: 1,
+    failures: 0,
+    nextRetryAtMs: null,
+    lastError: null,
+    bitrateKbps: 2500,
+    cpuPercent: 3,
+    memoryUsageBytes: 1000,
+    memoryLimitBytes: null,
+    warningReason: null,
+    warningSinceMs: null,
+    hasHistory: true,
+    verdict: { status: "good", issues: [] },
+    ...over,
+  });
+  const withSwitcher = (over: Record<string, unknown> = {}) => [
+    pipeline(1, liveInput(), [output("a")], {
+      backup: true,
+      onAir: "backup",
+      switcher: switcherStatus(over),
+    }),
+  ];
+
+  test("is a row named for the input on air, with its own figures", () => {
+    const m = build(withSwitcher());
+    assert.equal(m.processes.rows.length, 1);
+    const [row] = m.processes.rows;
+    assert.equal(row.kind, "switcher");
+    assert.equal(row.label, "Switcher (Backup)");
+    assert.equal(row.output.bitrateKbps, 2500);
+    assert.equal(row.output.hasErrorHistory, true);
+    assert.equal(row.canRestart, true);
+    assert.equal(m.outputs.total, 1);
+  });
+
+  test("offers Restart only while a process runs or waits to retry", () => {
+    const can = (over: Record<string, unknown>) =>
+      build(withSwitcher(over)).processes.rows[0].canRestart;
+    assert.equal(can({ state: "retrying", failures: 1 }), true);
+    assert.equal(can({ state: "switching" }), false);
+    assert.equal(can({ state: "idle", pid: null }), false);
+  });
+
+  test("an idle Switcher is not active, and a failing one is an issue", () => {
+    const idle = build(withSwitcher({ state: "idle" }), { filter: "active" });
+    assert.deepEqual(idle.processes.rows, []);
+    const bad = build(
+      withSwitcher({
+        state: "retrying",
+        failures: 2,
+        verdict: {
+          status: "error",
+          issues: [{ severity: "error", message: "Switcher failed" }],
+        },
+      }),
+      { filter: "issues" },
+    );
+    assert.equal(bad.processes.rows.length, 1);
+    assert.equal(bad.processes.issues, 1);
+  });
+
+  test("a pipeline without backup has no Switcher row", () => {
+    const m = build([
+      pipeline(1, liveInput(), [output("a")], { backup: false }),
+    ]);
+    assert.equal(m.processes.rows.length, 0);
+  });
+});
+
 describe("the All / Active / Issues chip totals", () => {
   test("add the four tables, counting an offline input with affected outputs once as an issue", () => {
     const pipelines = [

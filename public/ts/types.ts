@@ -350,6 +350,15 @@ export interface SwitcherStatus {
   failures: number;
   nextRetryAtMs: number | null;
   lastError: string | null;
+  // The process's figures and watchdog concern, as an output's.
+  bitrateKbps: number | null;
+  cpuPercent: number | null;
+  memoryUsageBytes: number | null;
+  memoryLimitBytes: number | null;
+  warningReason: string | null;
+  warningSinceMs: number | null;
+  // Whether its History (stored like an output's) has any record.
+  hasHistory: boolean;
   // The server's verdict on the process (src/utils/healthVerdicts.ts switcherVerdict).
   verdict: Verdict;
 }
@@ -358,20 +367,6 @@ export interface SwitcherStatus {
 export type SwitcherView = Omit<SwitcherStatus, "verdict"> & {
   verdict: StatusVerdict;
 };
-
-// One entry of the Switcher's History (GET /api/pipelines/:id/switcher/history).
-export interface SwitcherEvent {
-  ts: number;
-  kind:
-    | "started"
-    | "switched"
-    | "restarted"
-    | "stopped"
-    | "exited"
-    | "start-failed";
-  input: PipelineInput | null;
-  message: string;
-}
 
 // One input of a pipeline with backup on, as its tab shows it: the same blocks as the
 // pipeline's own `input` and `srtBonding`, for that input's own stream.
