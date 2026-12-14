@@ -8,7 +8,11 @@ import type { CreatePipelineOptions, Db } from "../types.ts";
 import { pipelineEventSeverity } from "../utils/activityFeed.ts";
 import type { KickStream } from "../utils/boundedKick.ts";
 import type { DiagnosticsLogger } from "../utils/diagnostics.ts";
-import { inputStreamName, PIPELINE_INPUTS } from "../utils/inputKeys.ts";
+import {
+  inputStreamName,
+  onAirStreamName,
+  PIPELINE_INPUTS,
+} from "../utils/inputKeys.ts";
 import { parseName } from "../utils/inputLimits.ts";
 import { parseId } from "../utils/parseId.ts";
 import { srtPublishStreamId } from "../utils/srs.ts";
@@ -103,7 +107,7 @@ export function registerPipelineApi(
     if (id === null) return res.status(400).json({ error: "invalid id" });
     const pipeline = db.getPipeline(id);
     if (!pipeline) return res.status(404).json({ error: "Pipeline not found" });
-    const streamId = srtPublishStreamId(pipeline.streamKey);
+    const streamId = srtPublishStreamId(onAirStreamName(pipeline));
     return res.json({
       ...pipeline,
       srtRelay: srtRelayService.getStats(),

@@ -4480,6 +4480,83 @@ describe("pipelines with a backup input: the Switcher feeds the plain key", () =
     service.shutdown();
   });
 
+  test("the pipeline's relay status, leg health and relay errors follow the on-air input's stream", async (t) => {
+    const statusByStream = new Map<string, SrtRelayStreamStatus>();
+    const asked: string[] = [];
+    const relay = {
+      getStats: () => ({ status: "running", lastError: null }),
+      getStreamStatus: (id: string) => {
+        asked.push(id);
+        return (
+          statusByStream.get(id) ?? makeBondingStatus({ inputActive: false })
+        );
+      },
+    } as unknown as SrtRelayService;
+    const idOf = (name: string) => `#!::r=live/${name},m=publish`;
+    statusByStream.set(
+      idOf("key11_main"),
+      makeBondingStatus({
+        forwardedPackets: 111,
+        lastError: "main leg refused",
+        lastErrorAt: Date.now(),
+        input: {
+          legs: [
+            makeLeg({ ip: "203.0.113.10" }),
+            makeLeg({ ip: "203.0.113.11" }),
+          ],
+        },
+      }),
+    );
+    statusByStream.set(
+      idOf("key11_backup"),
+      makeBondingStatus({
+        forwardedPackets: 222,
+        input: { legs: [makeLeg({ ip: "203.0.113.20" })] },
+      }),
+    );
+    t.mock.method(console, "warn", () => {});
+    t.mock.method(console, "log", () => {});
+    const createHealthService = await loadHealthService(t);
+    const db = makeFakeDb([{ ...pipeline }]);
+    const onAirPipeline = db.listPipelines()[0];
+    const service = createHealthService(
+      db,
+      makeFakeOutputService(),
+      relay,
+      makeFakeInputState(),
+      makeDiagnosticsSpy(),
+      undefined,
+      fakeSrs({ streams: [plainStream()], clients: [publisherClient()] }),
+      fakeSwitcher(),
+    );
+    const app = express();
+    service.registerRoutes(app);
+    t.mock.timers.enable({ apis: ["setInterval"] });
+    service.start();
+    await sleep(20);
+
+    let bonding = (await getSnapshot(app)).pipelines["1"].srtBonding;
+    assert.equal(bonding.forwardedPackets, 111, "the main stream's status");
+    assert.equal(bonding.input.expectedLegs, 2);
+    assert.ok(
+      db.logs.some(
+        (l) => l.event === "relay_error" && /main leg refused/.test(l.message),
+      ),
+      "the on-air stream's relay error is logged",
+    );
+    assert.ok(
+      !asked.includes(idOf("key11")),
+      "the plain key is not a relay stream with backup on",
+    );
+
+    onAirPipeline.onAir = "backup";
+    await tickPoll(t);
+    bonding = (await getSnapshot(app)).pipelines["1"].srtBonding;
+    assert.equal(bonding.forwardedPackets, 222, "the backup stream's status");
+    assert.equal(bonding.input.expectedLegs, 1);
+    service.shutdown();
+  });
+
   test("the snapshot carries the Switcher's status and the inputs' mismatch, only with backup on", async (t) => {
     const srs = fakeSrs({ streams: [plainStream()], clients: [] });
     const { service, app, switcher } = await run(t, srs, [

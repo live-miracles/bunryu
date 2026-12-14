@@ -11,6 +11,19 @@ export function inputStreamName(
   return `${streamKey}_${input}`;
 }
 
+// The stream name the SRT relay and SRS know the pipeline's own input by: its plain key, or
+// with backup on the on-air input's name. An encoder publishes (and the relay forwards) the
+// `_main` or `_backup` name; the plain key then carries what the Switcher copied from it.
+export function onAirStreamName(pipeline: {
+  streamKey: string;
+  backup: boolean;
+  onAir: PipelineInput;
+}): string {
+  return pipeline.backup
+    ? inputStreamName(pipeline.streamKey, pipeline.onAir)
+    : pipeline.streamKey;
+}
+
 // Which of a pipeline's three stream names a name is.
 export type StreamNameForm = "plain" | PipelineInput;
 

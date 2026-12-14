@@ -12,7 +12,11 @@ import {
   buildHealthVerdicts,
   type HealthVerdicts,
 } from "../utils/healthVerdicts.ts";
-import { inputStreamName, PIPELINE_INPUTS } from "../utils/inputKeys.ts";
+import {
+  inputStreamName,
+  onAirStreamName,
+  PIPELINE_INPUTS,
+} from "../utils/inputKeys.ts";
 import { createLogThrottle } from "../utils/logThrottle.ts";
 import { parseId } from "../utils/parseId.ts";
 import {
@@ -300,6 +304,8 @@ export function createHealthService(
   const pipelineMaps = createPipelineMaps();
   const alertEpisodes = createAlertEpisodes(diagnostics);
   const relayInputSamples = pipelineMaps.map<RelayInputSample>();
+  // The relay stream each pipeline's samples above and the leg tracker belong to.
+  const relayStreamNames = pipelineMaps.map<string>();
   const srtAlertHolds = pipelineMaps.map<AlertHold>();
   const legTracker = createLegTracker({
     historyMaxSamples: LEG_HISTORY_MAX_SAMPLES,
@@ -668,8 +674,8 @@ export function createHealthService(
     }
     // One input of a pipeline with backup on, from its own SRS stream (`<key>_main` or
     // `<key>_backup`). Its keyframe check is the plain key's, which carries the same picture,
-    // so only the on-air input has one. Leg health and alerts of its relay stream are not
-    // tracked: they are the plain key's, which a Switcher feeds.
+    // so only the on-air input has one. Leg health and relay alerts are tracked for the
+    // on-air input at the pipeline level (the relay stream of `onAirStreamName`), not here.
     const backupInputHealth = (
       pipeline: Pipeline,
       which: PipelineInput,
@@ -762,9 +768,17 @@ export function createHealthService(
         displayConnected ? (displayVideo?.width ?? null) : null,
         displayConnected ? (displayVideo?.height ?? null) : null,
       );
-      const bondingStreamId = srtPublishStreamId(pipeline.streamKey);
+      // The relay forwards the encoder's own stream: with backup on, the on-air input's.
+      const bondingStreamId = srtPublishStreamId(onAirStreamName(pipeline));
       const rawBondingStatus = srtRelayService.getStreamStatus(bondingStreamId);
       const now = Date.now();
+      // A switch makes another relay stream the pipeline's: its counters are not comparable
+      // with the old one's, so the interval alerts start again from a new baseline.
+      if (relayStreamNames.get(pipeline.id) !== bondingStreamId) {
+        relayStreamNames.set(pipeline.id, bondingStreamId);
+        relayInputSamples.delete(pipeline.id);
+        srtAlertHolds.get(pipeline.id)?.clear();
+      }
       const previousRelaySample = relayInputSamples.get(pipeline.id);
       const relayInput = rawBondingStatus.input;
       const currentRelaySample = {
