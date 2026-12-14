@@ -1,6 +1,7 @@
 import type { Db, Output } from "../types.ts";
-import { RENDITION_IDLE_GRACE_MS, splitOutputs } from "../utils/renditions.ts";
+import { RENDITION_IDLE_GRACE_MS } from "../utils/renditions.ts";
 import type { OutputService } from "./outputs.ts";
+import type { SharedEncodes } from "./renditions.ts";
 
 // A person, the destination policy or the shared-encode reconciler changes what an output
 // should be doing: the Desired state is written first, then the process is told. The order
@@ -47,7 +48,7 @@ export function wantStopped(
 // (editing its settings, changing the pipeline's key, deleting or clearing outputs, deleting a
 // pipeline or a group, resetting the SRT passphrase). An output is in use while it is wanted
 // running or its process has not finished: still exiting after a stop, or waiting to retry
-// after a crash. Shared encodes count like any output, so a change waits the grace a shared
+// after a crash. A shared encode counts in `pipelineBusyReason`, so a change waits the grace a shared
 // encode takes to stop after its last output; it then finds nothing to stop.
 export function isOutputInUse(
   output: Pick<Output, "id" | "desiredState">,
@@ -66,15 +67,16 @@ const SHARED_ENCODE_STOPPING = `A shared encode is still stopping (it stops ${RE
 export function pipelineBusyReason(
   db: Pick<Db, "listOutputsForPipeline">,
   outputService: Pick<OutputService, "getStats">,
+  sharedEncodes: Pick<SharedEncodes, "inUse">,
   pipelineId: number,
   stopFirst: string,
 ): string | null {
-  const { outputs, sharedEncodes } = splitOutputs(
+  if (
     db
       .listOutputsForPipeline(pipelineId)
-      .filter((o) => isOutputInUse(o, outputService)),
-  );
-  if (outputs.length > 0) return stopFirst;
-  if (sharedEncodes.length > 0) return SHARED_ENCODE_STOPPING;
+      .some((o) => isOutputInUse(o, outputService))
+  )
+    return stopFirst;
+  if (sharedEncodes.inUse(pipelineId)) return SHARED_ENCODE_STOPPING;
   return null;
 }

@@ -106,11 +106,12 @@ import {
   formatOutputMemory,
   ICON_HISTORY,
   ICON_PENCIL,
+  ICON_RESTART,
   ICON_TRASH,
   outputMemoryLevel,
 } from "./output-badges.ts";
 import { formatOutputName, renderOutputCard } from "./output-card.ts";
-import { renderSharedEncodes, sharedEncodeUsage } from "./shared-encodes.ts";
+import { renderSharedEncodes } from "./shared-encodes.ts";
 import {
   hasCurrentRelayError,
   inputAggregateStatsAreDropOnly,
@@ -894,29 +895,34 @@ function renderOverview(): void {
     },
   );
 
-  // ── Shared encodes ────────────────────────────────────
-  const encodeRows = tableRows(
-    model.sharedEncodes,
+  // ── Pipeline processes ────────────────────────────────
+  // The output row's shape; the buttons act on the process by its id (a shared encode's
+  // restart and History routes are the ones of the pipeline page's card).
+  const processRows = tableRows(
+    model.processes,
     9,
-    ({ pipeline: p, output: r, status: st }) => {
-      const media =
-        r.status === "running" ? deriveOutputMedia(p.input, r) : null;
+    ({ pipeline: p, output: r, status: st, label }) => {
       const uptimeMs =
         r.startedAtMs !== null ? Date.now() - r.startedAtMs : null;
       const errorBadge =
         r.failures > 0
-          ? `<span class="text-${errorTone(r)} inline-flex items-center align-middle" title="${r.failures} error${r.failures === 1 ? "" : "s"} since this encode was last started">${ICON_ERROR}</span>`
+          ? `<span class="text-${errorTone(r)} inline-flex items-center align-middle" title="${r.failures} error${r.failures === 1 ? "" : "s"} since this process was last started">${ICON_ERROR}</span>`
           : "";
+      const id = escapeHtml(r.id);
+      const historyBtn = r.hasErrorHistory
+        ? `<button class="btn btn-xs btn-square btn-ghost ${r.lastError !== null ? "text-error" : ""}" data-process-action="history" data-pipeline-id="${p.id}" data-process-id="${id}" title="History" aria-label="History">${ICON_HISTORY}</button>`
+        : "";
+      const restartBtn = `<button class="btn btn-xs btn-square btn-warning btn-outline" data-process-action="restart" data-pipeline-id="${p.id}" data-process-id="${id}" title="Restart this process; its outputs reconnect" aria-label="Restart"${r.status === "running" ? "" : " disabled"}>${ICON_RESTART}</button>`;
       return `<tr class="hover" ${statusBg(st === "error", st === "warn")}>
-            <td class="overview-name-col cursor-pointer hover:underline js-select-pipeline" data-id="${p.id}"><span class="text-muted text-xs">${escapeHtml(p.name)} ·</span> ${escapeHtml(sharedEncodeLabel(r))} ${errorBadge}</td>
+            <td class="overview-name-col cursor-pointer hover:underline js-select-pipeline" data-id="${p.id}"><span class="text-muted text-xs">${escapeHtml(p.name)} ·</span> ${escapeHtml(label)} ${errorBadge}</td>
             <td>${overviewStatusBadge(st)}</td>
             <td>${renderOverviewIssues(r.verdict.issues)}</td>
             <td class="tabular-nums text-xs">${uptimeMs !== null ? formatUptime(uptimeMs) : "—"}</td>
             ${td(formatBitrate(r.bitrateKbps))}
             <td class="tabular-nums text-xs">${r.cpuPercent != null ? formatCpuPercent(r.cpuPercent) : "—"}</td>
             <td class="tabular-nums text-xs ${memorySeverityClass(r)}">${formatOutputMemory(r) ?? "—"}</td>
-            <td class="tabular-nums text-xs">${sharedEncodeUsage(r)}</td>
-            <td class="font-mono text-xs">${streamSpec(media?.video ?? null, null, media?.audio ?? null)}</td>
+            <td class="whitespace-nowrap">${historyBtn}</td>
+            <td class="whitespace-nowrap">${restartBtn}</td>
         </tr>`;
     },
   );
@@ -1052,17 +1058,17 @@ function renderOverview(): void {
             </table>
         </div>`;
 
-  // No shared encodes at all: omit the section, like the SRT Relay's. The Outputs search
-  // box filters it too, so it has none of its own.
-  const encodesSectionHtml =
-    model.sharedEncodes.total === 0
+  // No pipeline processes at all: omit the section, like the SRT Relay's. The Outputs
+  // search box filters it too, so it has none of its own.
+  const processesSectionHtml =
+    model.processes.total === 0
       ? ""
       : `
-        <h2 class="mt-6 mb-2 text-lg font-bold">Shared encodes <span class="badge badge-neutral badge-sm ml-1">${countLabel(model.sharedEncodes.rows.length, model.sharedEncodes.total)}</span></h2>
+        <h2 class="mt-6 mb-2 text-lg font-bold">Pipeline processes <span class="badge badge-neutral badge-sm ml-1">${countLabel(model.processes.rows.length, model.processes.total)}</span></h2>
         <div class="overflow-x-auto">
             <table class="table table-sm">
-                ${thead(["Pipeline · Encode", "Status", "Issues", "Uptime", "Bitrate", "CPU", "RAM", "Used by", "Stream Specification"])}
-                <tbody>${encodeRows}</tbody>
+                ${thead(["Pipeline · Process", "Status", "Issues", "Uptime", "Bitrate", "CPU", "RAM", "History", "Restart"])}
+                <tbody>${processRows}</tbody>
             </table>
         </div>`;
 
@@ -1107,7 +1113,7 @@ function renderOverview(): void {
                 <tbody>${outputRows}</tbody>
             </table>
         </div>
-        ${encodesSectionHtml}`,
+        ${processesSectionHtml}`,
   );
 
   if (typingIn) {
@@ -1203,6 +1209,20 @@ function renderOverview(): void {
   // renders while its contents are fully replaced above — addEventListener
   // would stack a new listener on every render.
   overviewEl.onclick = (e) => {
+    const action = (e.target as Element).closest(
+      "[data-process-action]",
+    ) as HTMLButtonElement | null;
+    if (action) {
+      const { processAction, pipelineId, processId } = action.dataset;
+      if (action.disabled || !pipelineId || !processId) return;
+      void import("./editor.ts").then((ed) => {
+        if (processAction === "history")
+          void ed.showOutputError(pipelineId, processId);
+        else if (processAction === "restart")
+          void ed.confirmRestartSharedEncode(pipelineId, processId);
+      });
+      return;
+    }
     const cell = (e.target as Element).closest(
       ".js-select-pipeline",
     ) as HTMLElement | null;

@@ -6,6 +6,7 @@ import {
   wantStopped,
 } from "../services/outputDesiredState.ts";
 import type { OutputService } from "../services/outputs.ts";
+import type { SharedEncodes } from "../services/renditions.ts";
 import type { Db } from "../types.ts";
 import { cyan } from "../utils/ansiColor.ts";
 import {
@@ -18,9 +19,9 @@ import {
   validateOutputUrl,
 } from "../utils/ffmpeg.ts";
 import { parseName, parseWatchUrl } from "../utils/inputLimits.ts";
-import { outputJobId } from "../utils/jobId.ts";
+import { encodeJobId, outputJobId } from "../utils/jobId.ts";
 import { parseId } from "../utils/parseId.ts";
-import { isRenditionOutput } from "../utils/renditions.ts";
+import { parseSharedEncodeId } from "../utils/renditions.ts";
 
 // Validate an output's destination from the request body. It needs a valid URL
 // and audio track selection; multiple tracks are only valid for an SRT
@@ -47,7 +48,6 @@ function parseDestination(
 }
 
 const RESTART_LOCKOUT_MS = 5000;
-const MANAGED_ERROR = { error: "Shared encodes are managed automatically" };
 const RESERVED_APP_ERROR = "the internal app is reserved for shared encodes";
 
 interface OutputConfig {
@@ -101,6 +101,7 @@ export function registerOutputApi(
   app: Express,
   db: Db,
   outputService: OutputService,
+  sharedEncodes: SharedEncodes,
 ): void {
   app.post("/api/pipelines/:pipelineId/outputs", async (req, res) => {
     const pipelineId = parseId(req.params.pipelineId);
@@ -212,7 +213,6 @@ export function registerOutputApi(
     if (!output || output.pipelineId !== parseId(pipelineId)) {
       return res.status(404).json({ error: "Output not found" });
     }
-    if (isRenditionOutput(output)) return res.status(409).json(MANAGED_ERROR);
 
     // A running output keeps the destination and encoding its ffmpeg was started
     // with, so only its name and watch link (display-only, ffmpeg never reads
@@ -287,6 +287,7 @@ export function registerOutputApi(
     const busy = pipelineBusyReason(
       db,
       outputService,
+      sharedEncodes,
       pipelineId,
       "Stop all outputs before clearing them",
     );
@@ -304,7 +305,6 @@ export function registerOutputApi(
     if (!output || output.pipelineId !== parseId(pipelineId)) {
       return res.status(404).json({ error: "Output not found" });
     }
-    if (isRenditionOutput(output)) return res.status(409).json(MANAGED_ERROR);
 
     console.log(
       cyan(`[outputs] user delete requested: ${outId} (${output.name})`),
@@ -332,7 +332,6 @@ export function registerOutputApi(
       if (!output || output.pipelineId !== parseId(pipelineId)) {
         return res.status(404).json({ error: "Output not found" });
       }
-      if (isRenditionOutput(output)) return res.status(409).json(MANAGED_ERROR);
 
       console.log(
         cyan(`[outputs] user start requested: ${outId} (${output.name})`),
@@ -380,6 +379,60 @@ export function registerOutputApi(
     return res.json({ ok: true });
   });
 
+  // A shared encode is not an output row: the pipeline's encodes are named by their
+  // recipe key ("720p_a1"), and only one that exists now can be read or restarted.
+  const sharedEncodeOf = (pipelineId: string, encodeKey: string) => {
+    const pid = parseId(pipelineId);
+    const id = pid === null ? null : `${pid}:${encodeKey}`;
+    if (id === null || parseSharedEncodeId(id) === null) return null;
+    return (
+      sharedEncodes.list(pid ?? undefined).find((e) => e.id === id) ?? null
+    );
+  };
+
+  app.get(
+    "/api/pipelines/:pipelineId/shared-encodes/:encodeKey/errors",
+    (req, res) => {
+      const encode = sharedEncodeOf(
+        req.params.pipelineId,
+        req.params.encodeKey,
+      );
+      if (!encode)
+        return res.status(404).json({ error: "Shared encode not found" });
+      return res.json(db.getJobHistory(encodeJobId(encode.id)));
+    },
+  );
+
+  app.post(
+    "/api/pipelines/:pipelineId/shared-encodes/:encodeKey/restart",
+    (req, res) => {
+      const encode = sharedEncodeOf(
+        req.params.pipelineId,
+        req.params.encodeKey,
+      );
+      if (!encode)
+        return res.status(404).json({ error: "Shared encode not found" });
+      const now = Date.now();
+      for (const [id, at] of lastRestartAt) {
+        if (now - at >= RESTART_LOCKOUT_MS) lastRestartAt.delete(id);
+      }
+      if (lastRestartAt.has(encode.id)) {
+        return res.status(409).json({
+          error:
+            "Restarted moments ago; wait a few seconds before restarting again",
+        });
+      }
+      if (!sharedEncodes.restart(encode.id)) {
+        return res.status(409).json({ error: "Shared encode is not running" });
+      }
+      lastRestartAt.set(encode.id, now);
+      console.log(
+        cyan(`[outputs] user restart requested: shared encode ${encode.id}`),
+      );
+      return res.json({ ok: true });
+    },
+  );
+
   app.post(
     "/api/pipelines/:pipelineId/outputs/:outId/stop",
     async (req, res) => {
@@ -388,7 +441,6 @@ export function registerOutputApi(
       if (!output || output.pipelineId !== parseId(pipelineId)) {
         return res.status(404).json({ error: "Output not found" });
       }
-      if (isRenditionOutput(output)) return res.status(409).json(MANAGED_ERROR);
 
       console.log(
         cyan(`[outputs] user stop requested: ${outId} (${output.name})`),

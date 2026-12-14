@@ -4,6 +4,7 @@ import type { Express } from "express";
 import type { SrsEvent } from "../services/health.ts";
 import type { InputProtocol, InputState } from "../services/inputState.ts";
 import type { PipelineInputs } from "../services/pipelineInputs.ts";
+import type { SharedEncodes } from "../services/renditions.ts";
 import {
   createRejectedPublishes,
   isKeyShaped,
@@ -20,7 +21,7 @@ import {
   type StreamNameForm,
 } from "../utils/inputKeys.ts";
 import { createLogThrottle } from "../utils/logThrottle.ts";
-import { isRenditionOutput, RENDITION_APP } from "../utils/renditions.ts";
+import { RENDITION_APP } from "../utils/renditions.ts";
 
 const MAX_LOG_READ_BYTES = 100 * 1024;
 const MAX_LOG_TAIL_LINES = 200;
@@ -106,6 +107,7 @@ export function registerSrsHooks(
   inputState: InputState,
   pipelineInputs: Pick<PipelineInputs, "isLive" | "getProtocol">,
   kickRejected: KickStream,
+  sharedEncodes: Pick<SharedEncodes, "servesStream">,
   rejectedPublishes: RejectedPublishes = createRejectedPublishes(),
   diagnostics?: DiagnosticsLogger,
 ): void {
@@ -227,14 +229,7 @@ export function registerSrsHooks(
       const allowed =
         protocol === "rtmp" &&
         isLoopbackIp(ip) &&
-        db
-          .listOutputs()
-          .some(
-            (o) =>
-              isRenditionOutput(o) &&
-              o.desiredState === "running" &&
-              o.url.endsWith(`/${RENDITION_APP}/${stream}`),
-          );
+        sharedEncodes.servesStream(stream);
       if (allowed) {
         console.log(
           `[srs-hook] allowed shared-encode publish from ${ip}: ${stream}`,

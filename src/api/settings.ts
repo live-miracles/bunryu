@@ -3,6 +3,7 @@ import type { InputState } from "../services/inputState.ts";
 import type { KeyVaultReporter } from "../services/keyVaultReporter.ts";
 import { isOutputInUse } from "../services/outputDesiredState.ts";
 import type { OutputService } from "../services/outputs.ts";
+import type { SharedEncodes } from "../services/renditions.ts";
 import type { Db } from "../types.ts";
 import type { DiagnosticsLogger } from "../utils/diagnostics.ts";
 import { isValidPublicHost, parseName } from "../utils/inputLimits.ts";
@@ -84,6 +85,7 @@ export function registerSettingsApi(
   db: Db,
   inputState: InputState,
   outputService: OutputService,
+  sharedEncodes: Pick<SharedEncodes, "inUse">,
   diagnostics: DiagnosticsLogger,
   keyVaultReporter: Pick<KeyVaultReporter, "reconfigure" | "status">,
 ): void {
@@ -193,9 +195,9 @@ export function registerSettingsApi(
     const liveInputs = db
       .listPipelines()
       .filter((p) => inputState.isLive(p.id)).length;
-    const activeOutputs = db
-      .listOutputs()
-      .filter((o) => isOutputInUse(o, outputService)).length;
+    const activeOutputs =
+      db.listOutputs().filter((o) => isOutputInUse(o, outputService)).length +
+      db.listPipelines().filter((p) => sharedEncodes.inUse(p.id)).length;
     if (liveInputs > 0 || activeOutputs > 0) {
       return res.status(409).json({
         error:

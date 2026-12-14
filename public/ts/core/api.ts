@@ -341,8 +341,17 @@ export const stopOutput = (pipelineId: string, outId: string) =>
     method: "POST",
   });
 
+// A shared encode's id is "<pipeline>:<recipe key>" (an output's has no colon); its routes
+// name it by the key alone.
+const processPath = (pipelineId: string, id: string): string => {
+  const colon = id.indexOf(":");
+  return colon === -1
+    ? `/api/pipelines/${pipelineId}/outputs/${id}`
+    : `/api/pipelines/${pipelineId}/shared-encodes/${id.slice(colon + 1)}`;
+};
+
 export const restartOutput = (pipelineId: string, outId: string) =>
-  apiRequest(`/api/pipelines/${pipelineId}/outputs/${outId}/restart`, {
+  apiRequest(`${processPath(pipelineId, outId)}/restart`, {
     method: "POST",
   });
 
@@ -350,9 +359,7 @@ export const reprobeInput = (pipelineId: string) =>
   apiRequest(`/api/pipelines/${pipelineId}/reprobe`, { method: "POST" });
 
 export const getOutputErrorHistory = (pipelineId: string, outId: string) =>
-  apiRequest<OutputErrorRecord[]>(
-    `/api/pipelines/${pipelineId}/outputs/${outId}/errors`,
-  );
+  apiRequest<OutputErrorRecord[]>(`${processPath(pipelineId, outId)}/errors`);
 
 // `input`: the input of a pipeline with backup on to show; null for the pipeline's own stream.
 export const startPreview = (

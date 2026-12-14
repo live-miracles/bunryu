@@ -1,5 +1,4 @@
 import { isDestinationUrl } from "./destination.ts";
-import { isRenditionUrl } from "./renditions.ts";
 
 // What the Copy / Paste buttons put on the clipboard and read back: a JSON array of outputs
 // for a whole pipeline, or one object (or a bare destination URL) for the open output form.
@@ -23,21 +22,20 @@ export interface OutputPastePayload {
   watchUrl?: string;
 }
 
-// The outputs Copy puts on the clipboard: the operator's own. A shared encode is a row the
-// server keeps for its outputs (its destination is the reserved internal app) and makes
-// again by itself, so it is not copied.
+// The outputs Copy puts on the clipboard: the operator's own (a shared encode is not an
+// output; the server makes it again by itself).
 export function outputsToCopy<T extends OutputPayloadFields>(
   outputs: readonly T[],
 ): OutputPayloadFields[] {
-  return outputs
-    .filter((o) => !isRenditionUrl(o.url))
-    .map(({ name, videoEncoding, url, audioEncoding, watchUrl }) => ({
+  return outputs.map(
+    ({ name, videoEncoding, url, audioEncoding, watchUrl }) => ({
       name,
       videoEncoding,
       url,
       audioEncoding,
       watchUrl,
-    }));
+    }),
+  );
 }
 
 function parseOutputItem(
@@ -84,7 +82,6 @@ export function parseOutputItems(
   for (const item of items) {
     const output = parseOutputItem(item);
     if ("error" in output) return output;
-    if (isRenditionUrl(output.url.trim())) continue;
     outputs.push(output);
   }
   return { outputs };

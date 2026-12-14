@@ -185,10 +185,12 @@ async function pipelineHealth() {
 // Each output's FFmpeg (pid and start time), shared encodes included.
 function outputSnapshot(health) {
   return Object.fromEntries(
-    Object.entries(health.outputs).map(([id, o]) => [
-      id,
-      { pid: o.pid, startedAtMs: o.startedAtMs, status: o.status },
-    ]),
+    Object.entries({ ...health.outputs, ...health.sharedEncodes }).map(
+      ([id, o]) => [
+        id,
+        { pid: o.pid, startedAtMs: o.startedAtMs, status: o.status },
+      ],
+    ),
   );
 }
 

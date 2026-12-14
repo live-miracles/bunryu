@@ -5,12 +5,13 @@ import {
   logsInputInfo,
   validateOutputUrl,
 } from "../utils/ffmpeg.ts";
-import { outputJobId } from "../utils/jobId.ts";
+import { encodeIdOf, encodeJobId, outputJobId } from "../utils/jobId.ts";
 import {
   encodeRecipe,
-  isRenditionOutput,
   RENDITION_APP,
+  renditionStreamName,
   renditionUrl,
+  sharedEncodeId,
   sharedRecipe,
 } from "../utils/renditions.ts";
 import type { InputState } from "./inputState.ts";
@@ -22,6 +23,7 @@ import {
   type JobSource,
   RESTART_STAGGER_MS,
 } from "./jobs.ts";
+import type { SharedEncodes } from "./renditions.ts";
 
 // Outputs, the owner of the output Jobs (ADR 0010): each output row is one Job,
 // wanted while its desired state is running. The Job module (jobs.ts) runs them;
@@ -51,12 +53,9 @@ interface OutputStats {
   lastTotalSizeBytes: number | null;
   progressAgeMs: number | null;
   outputProgressAgeMs: number | null;
-  // 'rendition' for a shared-encode row (see utils/renditions.ts), else 'output'.
-  role: "rendition" | "output";
-  // The rendition a running shared output is currently pulling, else null.
+  // The shared encode (see utils/renditions.ts) a running output is currently
+  // pulling, else null.
   renditionId: string | null;
-  // Renditions only: running and already writing data (null for other outputs).
-  ready: boolean | null;
 }
 
 export interface OutputService {
@@ -66,21 +65,19 @@ export interface OutputService {
   stop(outputId: string): void;
   stopAndWait(outputId: string): Promise<void>;
   // Stops a running output and starts it again, recording the restart in its
-  // History as a deliberate stop (not a failure). Restarting a rendition
-  // also restarts the outputs pulling from it. False when it is not running.
+  // History as a deliberate stop (not a failure). False when it is not running.
   restart(outputId: string, why?: string): boolean;
   // The input's format changed under running outputs (an encoder reconnected with
   // other video or audio codec parameters, see inputFormatOf): restarts, one RESTART_STAGGER_MS
   // apart, the pipeline's outputs that were already running before `startedBeforeMs`
   // (the new publisher's start; later ones already read the new format). Readers of
-  // a shared encode restart with it. Returns how many restarts were scheduled.
+  // a shared encode restart with it, and so do the pipeline's shared encodes that were running
+  // before. Returns how many restarts were scheduled.
   restartRunningOutputs(
     pipelineId: number,
     why: string,
     startedBeforeMs: number,
   ): number;
-  // How many running outputs are reading this shared encode right now.
-  readersOf(renditionId: string): number;
   restartPipelineOutputs(pipelineId: number, staggerBase?: number): number;
   // Whether a watchdog killed one of this pipeline's outputs for getting no data from its
   // input, or for an output that stopped progressing, within the last 30 s. Reading it
@@ -123,32 +120,38 @@ function declOf(output: Output): JobDecl {
 }
 
 // `jobs` is the one Job runner of the process (src/index.ts makes it); this registers the
-// outputs owner with it.
+// outputs owner with it. `sharedEncodes` is asked which encodes a pipeline's restarts cover.
 export function createOutputService(
   db: Db,
   inputState: InputState,
   jobs: JobRunner,
+  sharedEncodes: Pick<SharedEncodes, "list" | "restart">,
   diagnostics?: DiagnosticsLogger,
 ): OutputService {
-  // Whether this output goes through a shared encode, and which rendition row
-  // that is. Decided from the saved configuration each time an output starts: it
-  // shares when at least two outputs of its pipeline are configured with its
-  // recipe (see sharedRecipe). A running output never switches mid-run; it joins
-  // or leaves an encode the next time it starts. `rendition` is null while the
-  // reconciler has not created the row yet.
-  function resolveShared(output: Output): { rendition: Output | null } | null {
+  // Whether this output goes through a shared encode, and which. Decided from the saved
+  // configuration each time an output starts: it shares when at least two outputs of its
+  // pipeline are configured with its recipe (see sharedRecipe). A running output never
+  // switches mid-run; it joins or leaves an encode the next time it starts.
+  function resolveShared(
+    output: Output,
+  ): { encodeId: string; url: string; streamName: string } | null {
     // Plain outputs (the vast majority) skip the database read.
     if (!encodeRecipe(output)) return null;
-    const outputs = db.listOutputsForPipeline(output.pipelineId);
-    const recipe = sharedRecipe(output, outputs);
+    const recipe = sharedRecipe(
+      output,
+      db.listOutputsForPipeline(output.pipelineId),
+    );
     if (!recipe) return null;
-    const url = renditionUrl(output.pipelineId, recipe);
-    return { rendition: outputs.find((o) => o.url === url) ?? null };
+    return {
+      encodeId: sharedEncodeId(output.pipelineId, recipe),
+      url: renditionUrl(output.pipelineId, recipe),
+      streamName: renditionStreamName(output.pipelineId, recipe),
+    };
   }
 
-  // A shared output (see utils/renditions.ts) copies its rendition's internal
-  // stream; every other output, including the rendition itself, pulls the input
-  // back the same way it was published (default RTMP until known).
+  // A shared output (see utils/renditions.ts) copies its encode's internal stream;
+  // every other output pulls the input back the same way it was published (default
+  // RTMP until known).
   function plan(decl: JobDecl): JobPlan {
     const output = db.getOutput(outputIdOf(decl.id));
     if (!output) throw new Error("Output not found");
@@ -156,13 +159,11 @@ export function createOutputService(
     const pipeline = db.getPipeline(output.pipelineId);
     if (!pipeline) throw new Error("Pipeline not found");
     const shared = resolveShared(output);
-    const rendition = shared?.rendition ?? null;
-    if (shared && !rendition) throw new Error("Shared encode not found");
-    const inputUrl = rendition
-      ? rendition.url
+    const inputUrl = shared
+      ? shared.url
       : inputState.pullUrl(pipeline.id, pipeline.streamKey);
     return {
-      args: rendition
+      args: shared
         ? buildFfmpegArgs(inputUrl, output.url, "copy", "copy")
         : buildFfmpegArgs(
             inputUrl,
@@ -172,70 +173,15 @@ export function createOutputService(
           ),
       inputUrl,
       destination: output.url,
-      upstream: rendition ? outputJobId(rendition.id) : null,
-      stream: rendition
-        ? {
-            app: RENDITION_APP,
-            name: rendition.url.slice(rendition.url.lastIndexOf("/") + 1),
-          }
+      upstream: shared ? encodeJobId(shared.encodeId) : null,
+      stream: shared
+        ? { app: RENDITION_APP, name: shared.streamName }
         : { app: "live", name: pipeline.streamKey },
       // A shared output only copies, whatever preset its recipe names.
-      memoryEncoding: rendition ? "copy" : output.videoEncoding,
+      memoryEncoding: shared ? "copy" : output.videoEncoding,
       // Only an audio transcode logs how it read its input.
-      logInputInfo: !rendition && logsInputInfo(output.audioEncoding),
+      logInputInfo: !shared && logsInputInfo(output.audioEncoding),
     };
-  }
-
-  // The outputs meant to be running that depend on this rendition: those reading
-  // it right now (even if the configuration has changed since they started), and
-  // those waiting to start that will read it. An output running direct is neither,
-  // whatever its recipe: the rendition's failure does not concern it.
-  function dependentsOf(rendition: Output): Output[] {
-    const renditionJob = outputJobId(rendition.id);
-    const outputs = db.listOutputsForPipeline(rendition.pipelineId);
-    return outputs.filter((o) => {
-      if (isRenditionOutput(o) || o.desiredState !== "running") return false;
-      const jobId = outputJobId(o.id);
-      if (jobs.upstreamOf(jobId) === renditionJob) return true;
-      if (jobs.isRunning(jobId)) return false;
-      const recipe = sharedRecipe(o, outputs);
-      return (
-        recipe !== null && renditionUrl(o.pipelineId, recipe) === rendition.url
-      );
-    });
-  }
-
-  // A rendition that dies on its own takes its readers' input with it: restart
-  // them (they wait for it to be ready again) and leave each a record saying why,
-  // so their cards do not just show a reconnect.
-  function failDependents(rendition: Output, reason: string): void {
-    const message = `${rendition.name} failed: ${reason}`;
-    const affected: string[] = [];
-    const killed: string[] = [];
-    for (const dep of dependentsOf(rendition)) {
-      affected.push(dep.id);
-      try {
-        db.addJobHistory(outputJobId(dep.id), message, "crash");
-      } catch {
-        /* non-critical */
-      }
-      if (
-        jobs.failJob(
-          outputJobId(dep.id),
-          "shared encode failed",
-          `${rendition.name} failed`,
-        )
-      ) {
-        killed.push(dep.id);
-      }
-    }
-    if (affected.length === 0) return;
-    diagnostics?.event("rendition-dependents-restarted", {
-      renditionId: rendition.id,
-      outputIds: affected,
-      killedIds: killed,
-      reason,
-    });
   }
 
   const owner: JobOwner = {
@@ -255,23 +201,11 @@ export function createOutputService(
       const output = db.getOutput(outputIdOf(decl.id));
       const shared = output ? resolveShared(output) : null;
       if (!shared) return { kind: "input" };
-      return {
-        kind: "job",
-        jobId: shared.rendition ? outputJobId(shared.rendition.id) : null,
-      };
+      return { kind: "job", jobId: encodeJobId(shared.encodeId) };
     },
     plan,
     eventFields(decl: JobDecl, upstream: string | null) {
-      return {
-        role: isRenditionOutput({ url: String(decl.spec.url) })
-          ? "rendition"
-          : "output",
-        ...(upstream ? { renditionId: upstream } : {}),
-      };
-    },
-    onFailed(id: string, reason: string): void {
-      const output = db.getOutput(outputIdOf(id));
-      if (output && isRenditionOutput(output)) failDependents(output, reason);
+      return upstream ? { renditionId: encodeIdOf(upstream) } : {};
     },
   };
   jobs.register(owner);
@@ -280,13 +214,9 @@ export function createOutputService(
     getStats(outputId: string): OutputStats {
       const jobId = outputJobId(outputId);
       const { upstream, ...stats } = jobs.stats(jobId);
-      const row = db.getOutput(outputId);
-      const role = row && isRenditionOutput(row) ? "rendition" : "output";
       return {
         ...stats,
-        role,
-        renditionId: upstream === null ? null : outputIdOf(upstream),
-        ready: role === "rendition" ? jobs.isReady(jobId) : null,
+        renditionId: upstream === null ? null : encodeIdOf(upstream),
       };
     },
 
@@ -306,27 +236,10 @@ export function createOutputService(
       jobs.stop(outputJobId(outputId));
     },
 
-    readersOf(renditionId: string): number {
-      return jobs.readersOf(outputJobId(renditionId));
-    },
-
     restart(outputId: string, why?: string): boolean {
       const jobId = outputJobId(outputId);
-      const output = db.getOutput(outputId);
-      if (!output || jobs.state(jobId) !== "running") return false;
-      // Readers first: marked as deliberate stops before the rendition goes, so
-      // they never see its end-of-stream as a failure. Each close handler then
-      // restarts the output (desired running) and the source gate makes it
-      // wait for the rendition.
-      if (isRenditionOutput(output)) {
-        for (const dep of dependentsOf(output)) {
-          jobs.restart(
-            outputJobId(dep.id),
-            "Shared encode restarted by user",
-            "shared encode restarted by user",
-          );
-        }
-      }
+      if (!db.getOutput(outputId) || jobs.state(jobId) !== "running")
+        return false;
       return jobs.restart(
         jobId,
         why ? `Restarted: ${why}` : "Restarted by user",
@@ -345,10 +258,25 @@ export function createOutputService(
       startedBeforeMs: number,
     ): number {
       let scheduled = 0;
+      // Shared encodes first: their readers restart with them.
+      for (const encode of sharedEncodes.list(pipelineId)) {
+        const startedAt = jobs.startedAtMs(encodeJobId(encode.id));
+        if ((startedAt ?? Infinity) >= startedBeforeMs) continue;
+        setTimeout(
+          () =>
+            runLogged(
+              `restart-encode-${encode.id}`,
+              () => sharedEncodes.restart(encode.id, why),
+              diagnostics,
+            ),
+          scheduled * RESTART_STAGGER_MS,
+        );
+        scheduled++;
+      }
       for (const output of db.listOutputsForPipeline(pipelineId)) {
         if (output.desiredState !== "running") continue;
         const jobId = outputJobId(output.id);
-        // A reader goes down with its shared encode (see restart()).
+        // A reader goes down with its shared encode (see SharedEncodes.restart).
         if (jobs.upstreamOf(jobId) !== null) continue;
         if ((jobs.startedAtMs(jobId) ?? Infinity) >= startedBeforeMs) continue;
         setTimeout(
@@ -371,6 +299,10 @@ export function createOutputService(
 
     restartPipelineOutputs(pipelineId: number, staggerBase = 0): number {
       let scheduled = 0;
+      for (const encode of sharedEncodes.list(pipelineId)) {
+        const delayMs = (staggerBase + scheduled) * RESTART_STAGGER_MS;
+        if (jobs.kick(encodeJobId(encode.id), delayMs)) scheduled++;
+      }
       for (const output of db.listOutputsForPipeline(pipelineId)) {
         if (output.desiredState !== "running") continue;
         const delayMs = (staggerBase + scheduled) * RESTART_STAGGER_MS;

@@ -41,7 +41,7 @@ import { createJobRunner } from "./services/jobs.ts";
 import { createOutputService } from "./services/outputs.ts";
 import { createPreviewService } from "./services/preview.ts";
 import { createRejectedPublishes } from "./services/rejectedPublishes.ts";
-import { createRenditionReconciler } from "./services/renditions.ts";
+import { createSharedEncodes } from "./services/renditions.ts";
 import { createResourceUsage } from "./services/resourceUsage.ts";
 import { createSrtRelayService } from "./services/srtRelay.ts";
 import {
@@ -154,7 +154,14 @@ const jobs = createJobRunner({
   fetchStreams: fetchSrsStreams,
   fetchClients: fetchSrsClientsForHealth,
 });
-const outputService = createOutputService(db, inputState, jobs, diagnostics);
+const sharedEncodes = createSharedEncodes(db, inputState, jobs, diagnostics);
+const outputService = createOutputService(
+  db,
+  inputState,
+  jobs,
+  sharedEncodes,
+  diagnostics,
+);
 const srtRelayService = createSrtRelayService(diagnostics);
 const resourceUsage = createResourceUsage({
   relayPid: () => srtRelayService.getStats().pid,
@@ -164,11 +171,6 @@ const previewService = createPreviewService(db, inputState, {
   inputProtocol: (pipelineId, input) =>
     healthService.pipelineInputs.getProtocol(pipelineId, input),
 });
-const renditionReconciler = createRenditionReconciler(
-  db,
-  outputService,
-  diagnostics,
-);
 // The Switchers read which inputs publish from the health service, which in turn holds an
 // input connected while a Switcher swaps and reports each one's status: each is handed the
 // other through a call made after both exist.
@@ -197,6 +199,7 @@ const healthService = createHealthService(
   resourceUsage.processUsage,
   httpSrsApi,
   switcher,
+  sharedEncodes,
 );
 const keyVaultReporter = createKeyVaultReporter({
   getInstance: () => serverNameOf(db),
@@ -226,6 +229,7 @@ registerSrsHooks(
   inputState,
   healthService.pipelineInputs,
   kickStream,
+  sharedEncodes,
   rejectedPublishes,
   diagnostics,
 );
@@ -247,19 +251,21 @@ registerPipelineApi(
   app,
   db,
   outputService,
+  sharedEncodes,
   previewService,
   srtRelayService,
   kickStream,
   diagnostics,
   switcher,
 );
-registerOutputApi(app, db, outputService);
+registerOutputApi(app, db, outputService, sharedEncodes);
 registerPreviewApi(app, previewService);
 registerSettingsApi(
   app,
   db,
   inputState,
   outputService,
+  sharedEncodes,
   diagnostics,
   keyVaultReporter,
 );
@@ -370,7 +376,6 @@ async function main(): Promise<void> {
   warnOnWeakSrtPassphrase();
   void reportFfmpegCheck();
   srtRelayService.start();
-  renditionReconciler.start();
   healthService.start();
   // After the health service: a Switcher runs on what its polls see publishing. One a previous
   // instance left would hold its pipeline's key, so those are asked to end first.
@@ -418,7 +423,6 @@ function shutdown(signal: string): void {
   const step = <T>(name: string, fn: () => T): T | undefined =>
     runLogged(`shutdown-${name}`, fn, diagnostics);
   step("switcher", () => switcher.shutdown());
-  step("renditions", () => renditionReconciler.shutdown());
   const killedJobIds = step("jobs", () => jobs.shutdown()) ?? [];
   step("key-vault", () => keyVaultReporter.shutdown());
   step("health", () => healthService.shutdown());

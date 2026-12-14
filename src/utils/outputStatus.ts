@@ -1,9 +1,5 @@
 import type { Output } from "../types.ts";
-import {
-  encodeRecipe,
-  isRenditionUrl,
-  recipeOfRendition,
-} from "./renditions.ts";
+import { encodeRecipe, recipeOfRendition } from "./renditions.ts";
 
 // What state an output is in and why: the one place these rules live. The verdict they give
 // (dot colour, Issues text) goes to the dashboard in /api/health (healthVerdicts.ts), and
@@ -25,7 +21,18 @@ export interface OutputHealthEntry {
   warningSinceMs: number | null;
   lastError: string | null;
   renditionId: string | null;
-  ready: boolean | null;
+}
+
+// A shared encode's entry: the same fields, plus what the encode is.
+export interface SharedEncodeHealthEntry
+  extends Omit<OutputHealthEntry, "renditionId"> {
+  name: string;
+  videoEncoding: string;
+  audioEncoding: string;
+  // Meant to run (an output's desired state).
+  wanted: boolean;
+  // Running and already writing data.
+  ready: boolean;
 }
 
 // One output as the dashboard's OutputView sees it (core/pipeline.ts parsePipelines).
@@ -46,8 +53,11 @@ export interface OutputStatusView {
   lastError: string | null;
   lastErrorAt: number | null;
   renditionId: string | null;
+  // A shared encode (a row of the Overview's Pipeline processes, no output): whether it
+  // is writing data. null for an output.
   ready: boolean | null;
-  // Your outputs: the shared encode (rendition row) this one pulls, if any.
+  isSharedEncode: boolean;
+  // Your outputs: the shared encode this one pulls, if any.
   sharedEncode: OutputStatusView | null;
 }
 
@@ -81,23 +91,30 @@ export function outputsByPipeline(
 }
 
 // The outputs of one pipeline as views, each linked to the shared encode it pulls
-// (the same rule as parsePipelines). `health` is the pipeline's outputs entry of the
-// health snapshot; an output with none is stopped. Rendition rows are included,
-// which is how an output finds its encode; use isRenditionUrl to leave them out.
+// (the same rule as parsePipelines), followed by a view of each shared encode, which is
+// how an output finds its encode; `isSharedEncode` tells them apart. `health` and
+// `sharedEncodes` are the pipeline's entries of the health snapshot; an output with none
+// is stopped.
 export function buildOutputViews(
   outputs: readonly Output[],
   health: Record<string, OutputHealthEntry> | undefined,
+  sharedEncodes?: Record<string, SharedEncodeHealthEntry>,
 ): OutputStatusView[] {
-  const views: OutputStatusView[] = outputs.map((o) => {
-    const oh = health?.[o.id];
-    const err = parseLastError(oh !== undefined ? oh.lastError : o.lastError);
+  const viewOf = (
+    base: Pick<
+      OutputStatusView,
+      "id" | "name" | "url" | "desiredState" | "videoEncoding" | "audioEncoding"
+    >,
+    oh:
+      | (Omit<OutputHealthEntry, "renditionId"> & {
+          renditionId?: string | null;
+        })
+      | undefined,
+    storedError: string | null,
+  ): OutputStatusView => {
+    const err = parseLastError(oh !== undefined ? oh.lastError : storedError);
     return {
-      id: o.id,
-      name: o.name,
-      url: o.url,
-      desiredState: o.desiredState,
-      videoEncoding: o.videoEncoding,
-      audioEncoding: o.audioEncoding,
+      ...base,
       status:
         (oh?.status as OutputStatusView["status"] | undefined) ?? "stopped",
       bitrateKbps: oh?.bitrateKbps ?? null,
@@ -108,23 +125,39 @@ export function buildOutputViews(
       lastError: err?.message ?? null,
       lastErrorAt: err?.ts ?? null,
       renditionId: oh?.renditionId ?? null,
-      ready: oh?.ready ?? null,
+      ready: null,
+      isSharedEncode: false,
       sharedEncode: null,
     };
-  });
-  const renditions = views.filter((o) => isRenditionUrl(o.url));
-  const byKey = new Map(renditions.map((r) => [recipeOfRendition(r).key, r]));
+  };
+  const views = outputs.map((o) => viewOf(o, health?.[o.id], o.lastError));
+  const encodeViews = Object.entries(sharedEncodes ?? {}).map(([id, e]) => ({
+    ...viewOf(
+      {
+        id,
+        name: e.name,
+        url: "",
+        desiredState: e.wanted ? "running" : "stopped",
+        videoEncoding: e.videoEncoding,
+        audioEncoding: e.audioEncoding,
+      },
+      e,
+      null,
+    ),
+    ready: e.ready,
+    isSharedEncode: true,
+  }));
+  const byKey = new Map(encodeViews.map((r) => [recipeOfRendition(r).key, r]));
   for (const o of views) {
-    if (isRenditionUrl(o.url)) continue;
     const key = encodeRecipe(o)?.key;
-    const rendition = key ? byKey.get(key) : undefined;
-    if (!rendition) continue;
+    const encode = key ? byKey.get(key) : undefined;
+    if (!encode) continue;
     // An output that started while it was alone with its recipe runs direct
     // until it next starts; it only reads the encode once health says so.
-    if (o.status === "running" && o.renditionId !== rendition.id) continue;
-    o.sharedEncode = rendition;
+    if (o.status === "running" && o.renditionId !== encode.id) continue;
+    o.sharedEncode = encode;
   }
-  return views;
+  return [...views, ...encodeViews];
 }
 
 function lastErrorLine(output: OutputStatusView): string {

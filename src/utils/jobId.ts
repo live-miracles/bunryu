@@ -9,3 +9,19 @@ export function outputJobId(outputId: string): string {
 export function pipelineOutputJobIdPrefix(pipelineId: number): string {
   return `output:${pipelineId}-`;
 }
+
+// A shared encode's Job: `encode:<pipelineId>:<recipe key>`, the key being
+// `<video>_a<audio>` (utils/renditions.ts). The shared encode's own id, the one the
+// API and the dashboard use, is the part after `encode:`.
+export function encodeJobId(encodeId: string): string {
+  return `encode:${encodeId}`;
+}
+
+export function encodeIdOf(jobId: string): string {
+  return jobId.slice("encode:".length);
+}
+
+// The History rows of every shared encode of one pipeline start with this.
+export function pipelineEncodeJobIdPrefix(pipelineId: number): string {
+  return `encode:${pipelineId}:`;
+}

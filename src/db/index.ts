@@ -13,7 +13,12 @@ import type {
   PipelineLogEvent,
 } from "../types.ts";
 import { readAppConfig } from "../utils/appConfig.ts";
-import { outputJobId, pipelineOutputJobIdPrefix } from "../utils/jobId.ts";
+import {
+  outputJobId,
+  pipelineEncodeJobIdPrefix,
+  pipelineOutputJobIdPrefix,
+} from "../utils/jobId.ts";
+import { currentCrashRecord, toLastErrorString } from "../utils/lastError.ts";
 import { setupDatabaseSchema } from "./schema.ts";
 
 const PIPELINE_SELECT =
@@ -40,28 +45,6 @@ const OUTPUT_WARNING_HISTORY_LIMIT = 5;
 // history order alone, with no separate timestamp/marker to keep in sync. The
 // one exception is a stop that followed repeated failures (failedAttempts), which
 // stays current while the output remains stopped.
-function toLastErrorString(error: OutputErrorRecord | null): string | null {
-  return error ? `${error.lastTs ?? error.ts}\n${error.message}` : null;
-}
-
-// Warnings are informational and do not affect whether a crash is current.
-// A stop that followed repeated failed attempts also counts as current, but only
-// while the output stays stopped: starting it again hides it without a new record.
-function currentCrashRecord(
-  history: OutputErrorRecord[],
-  desiredState: string,
-): OutputErrorRecord | null {
-  const latest = history.filter((e) => e.kind !== "warning").at(-1);
-  if (!latest) return null;
-  if (latest.kind === "crash")
-    return latest.recoveredTs === undefined ? latest : null;
-  return latest.kind === "stopped" &&
-    latest.failedAttempts &&
-    desiredState === "stopped"
-    ? latest
-    : null;
-}
-
 function trimOutputErrorHistory(
   history: OutputErrorRecord[],
 ): OutputErrorRecord[] {
@@ -596,6 +579,9 @@ export function createDb(dbPath?: string): Db {
         stmtDeleteJobHistoryPrefix.run({
           prefix: pipelineOutputJobIdPrefix(id),
         });
+        stmtDeleteJobHistoryPrefix.run({
+          prefix: pipelineEncodeJobIdPrefix(id),
+        });
         return sqlite.prepare("DELETE FROM pipelines WHERE id = ?").run(id);
       })();
       if (result.changes > 0) bumpConfigRev();
@@ -691,6 +677,9 @@ export function createDb(dbPath?: string): Db {
       const result = sqlite.transaction(() => {
         stmtDeleteJobHistoryPrefix.run({
           prefix: pipelineOutputJobIdPrefix(pipelineId),
+        });
+        stmtDeleteJobHistoryPrefix.run({
+          prefix: pipelineEncodeJobIdPrefix(pipelineId),
         });
         return stmtDeleteOutputsForPipeline.run(pipelineId);
       })();
