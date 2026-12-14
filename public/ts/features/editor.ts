@@ -344,6 +344,9 @@ function syncBackupBoxes(busyReason: string | null): void {
   const form = backupFormState(boxes.backup.checked, busyReason);
   boxes.backup.disabled = form.backupDisabled;
   boxes.autoSwitch.disabled = form.autoSwitchDisabled;
+  const row = document.getElementById("pipe-auto-switch-row");
+  row?.classList.toggle("hidden", !boxes.backup.checked);
+  row?.classList.toggle("flex", boxes.backup.checked);
   boxes.hint.textContent = form.reason ?? BACKUP_HINT;
   boxes.backup.title = form.reason ?? "";
   boxes.autoSwitch.title = form.reason ?? "";
