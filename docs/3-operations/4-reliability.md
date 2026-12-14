@@ -602,20 +602,30 @@ encoder reconnecting and **outputs are not restarted**, with two exceptions.
   switch until the request confirms it, and the health field `inputMismatch` warns
   beforehand; it is advice, never a problem or a verdict.
 
-Recovery. The Switcher is restarted when its process crashes, after 1, 2, 4, 8, then 16 s
-(no jitter); a run of 60 s clears the streak. An exit while the on-air input is not
+Recovery. The Switcher is a [Job](../adr/0010-one-job-module-runs-every-long-running-ffmpeg.md)
+like an output or a shared encode, owned by its pipeline (`switcher:<pipelineId>`), so it has the
+same supervision: it is restarted when its process crashes, after 1, 2, 4, 8, then 16 s (with
+jitter); a run of 60 s with progress clears the streak; and the stall watchdog restarts a
+process whose `-progress` output stops moving. An exit while the on-air input is not
 publishing is that input going away (FFmpeg reads its end and exits): the Switcher is idle,
-with no failure, error line or back-off, and starts when the input publishes again. The next
-health poll after an exit tells the two apart (up to 5 s, nothing restarts meanwhile). A
-failure streak is one `switcher_failed` line
-in the pipeline log (error) and a `switcher_recovered` line ends it; every exit is a
+and starts when the input publishes again. The next health poll after such an exit tells the two
+apart (up to 5 s); in between the exit is recorded as a crash and retried, and once the poll
+sees the input gone the Job is no longer wanted, so it is stopped, its status shows no error and
+the entry stays in History for a few seconds only. A failure streak is one `switcher_failed`
+line in the pipeline log (error) and a `switcher_recovered` line ends it; every exit is a
 `switcher-exited` diagnostics event with the stderr tail. A stop is SIGTERM, then SIGKILL
-after 5 s, and a new process starts only after the old one has exited. An input that does
-not deliver for 10 s ends the process (`-rw_timeout`), so a dead input does not leave it
-hanging. When SRS receives the plain key but does not serve it, the cure is to restart the
-Switcher (the stream's publisher), not to kick a publisher. Starting and stopping the server
-starts and stops the Switchers, and a Switcher FFmpeg left behind by a crashed server is
-killed at startup. Timestamps: the Switcher shifts the input's timeline with
+after 5 s, and a new process starts only after the old one has exited: a switch is a stop, a
+wait for exit and a start of the one Job, so two publishers never share the plain key. An
+input that does not deliver for 10 s ends the process (`-rw_timeout`), so a dead input does
+not leave it hanging. A start that fails (the process cannot be spawned) is not retried at
+once; the Job's backstop starts it within about a minute. When SRS receives the plain key but
+does not serve it, the cure is to restart the Switcher (the stream's publisher), not to kick a
+publisher. Its CPU, RAM and bitrate are measured like an output's, a stall or a high CPU is
+the Switcher's warning (`warningReason`), and its History is stored like an output's
+(`GET /api/pipelines/:id/switcher/history`), so it survives a restart of the server and is
+deleted with the pipeline. The Overview lists it in the Pipeline processes table. Starting and
+stopping the server starts and stops the Switchers, and a Switcher FFmpeg left behind by a
+crashed server is killed at startup. Timestamps: the Switcher shifts the input's timeline with
 `-output_ts_offset` by the seconds since the pipeline's first Switcher start, so the plain key's
 timeline continues across a switch (the epoch restarts after 60 s without a process).
 

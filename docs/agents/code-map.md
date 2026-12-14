@@ -34,11 +34,14 @@ only: correct an entry when a change makes it stale, and add one only for a new 
   and the encode id (`sharedEncodeId`, `parseSharedEncodeId`); `src/utils/jobId.ts` the Job id
   formats; `src/utils/lastError.ts` the last-error text of a Job's History. The dashboard twins
   are in `public/ts/core/renditions.ts`.
-- `src/services/switcher.ts` - the Switcher: one supervised copy FFmpeg per pipeline with
-  backup on, republishing the on-air input (`main_<key>` or `back_<key>`) onto the plain key.
-  `createSwitcher` takes `spawn` and the clock as parameters; it owns the switch (stop, wait for
-  exit, start), the back-off, the epoch behind `-output_ts_offset`, the History ring (20 events,
-  memory only), `swapAgeMs` (read by `inputLifecycle.ts`'s hold; a crash counts only while its input still publishes) and `publishProtocol`
+- `src/services/switcher.ts` - the Switcher: one copy FFmpeg per pipeline with
+  backup on, republishing the on-air input (`main_<key>` or `back_<key>`) onto the plain key. It
+  is a `JobOwner` of `services/jobs.ts` (job id `switcher:<pipelineId>`, `utils/jobId.ts`), whose
+  source is `direct` (it reads its own stream, gated only by the owner's `list()`, not by the
+  plain key's readiness), so supervision, back-off, watchdogs and History are the Job's.
+  `createSwitcher` takes the runner and the clock; it owns the switch (`jobs.restart`: stop,
+  wait for exit, start), `retire`/`resume` for a pipeline being deleted, the epoch behind
+  `-output_ts_offset`, `swapAgeMs` (read by `inputLifecycle.ts`'s hold; a crash counts only while its input still publishes) and `publishProtocol`
   (the protocol `inputLifecycle.ts` trusts for such a pipeline, because SRS reports the first
   publisher's). `buildSwitcherArgs` and `isSwitcherFfmpegArgs` are in `utils/ffmpeg.ts` (the
   latter finds orphans at startup, `killOrphanedSwitchers`). `health.ts` shows its state as

@@ -2450,12 +2450,13 @@ switch in the Backup tab" as its text: the sentence is the separate `switchHint`
 is advice about the other input and must not turn the pipeline's alert, status or Problems
 into something an operator has to clear.
 
-**History.** The Switcher keeps the last 20 events of each pipeline in memory (served by
-`GET /api/pipelines/:id/switcher/history`) and writes every switch, restart and failure to the
-diagnostics and the persisted pipeline log (`switched`, `switcher_restarted`, `switcher_failed`
-once per failure streak, `switcher_recovered`). A table of its own would need a schema bump and
-a retention rule for events that the pipeline log already keeps with its own retention; the
-cost is that the ring is lost at a restart of the server.
+**History.** The Switcher is a Job ([ADR 0010](../adr/0010-one-job-module-runs-every-long-running-ffmpeg.md)),
+so its crashes and recoveries are stored in the Job History table like an output's (served by
+`GET /api/pipelines/:id/switcher/history`, kept across a restart, deleted with the pipeline). Every
+switch, restart and failure is also written to the diagnostics and the persisted pipeline log
+(`switched`, `switcher_restarted`, `switcher_failed` once per failure streak,
+`switcher_recovered`). The earlier in-memory ring of 20 events, lost at a restart, was removed with
+the Switcher's own supervisor.
 
 **Other rules.** Restarts, back-off and the stop sequence are in
 [Reliability](../3-operations/4-reliability.md#the-switcher-of-a-pipeline-with-backup-on) (no
@@ -2484,8 +2485,8 @@ destinations were not tried; a Switcher stopped by SIGKILL mid-publish with a ha
 socket keeps the key busy in SRS until its publish timeout.
 
 **Revisit when:** an SRT reader loss after a switch shows up in practice (a GOP-aligned or
-jitter-buffered Switcher, or a separate program stream, are the alternatives), or the History
-should survive a restart.
+jitter-buffered Switcher, or a separate program stream, are the alternatives), or the
+Switcher's History should record the switches too (it holds crashes only).
 
 ### Automatic switch from the health poll, on a missing publisher only
 

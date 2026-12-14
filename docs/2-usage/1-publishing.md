@@ -50,7 +50,9 @@ While the on-air input is not publishing and the other one is, the panel says "B
 switch in the Backup tab" (or Main). The **Preview** button shows the input of the tab you are on.
 The **Switcher** card has a status dot (left half the Switcher's FFmpeg, right half the on-air
 input it copies), **Restart**, the input it reads, its uptime, the number of readers on the plain
-key, a count of consecutive failures when there are any, and **History**. Restart asks first; it
+key, a count of consecutive failures when there are any, and **History**. The Overview's
+Pipeline processes table has the same process as a row, "Switcher (Backup)", with its CPU, RAM
+and bitrate and the History and Restart buttons. Restart asks first; it
 restarts no output, and viewers see a short freeze. A pipeline that is on its backup input shows
 an **On backup** badge in its header, in the sidebar, in the Status view and in the Overview's
 Inputs table. There a pipeline with backup on takes two rows, **Main** and **Backup**, under
@@ -104,8 +106,9 @@ through the swap, so the input is not reported offline and no output is restarte
   and one whose on-air input stopped publishing waits idle until it publishes again.
   `POST /api/pipelines/:id/switcher/restart` restarts it by hand; it
   restarts no output. The Switcher is also restarted when SRS does not serve the plain key.
-- `GET /api/pipelines/:id/switcher/history` lists the last 20 switcher events (started, switched,
-  restarted, stopped, exited, start-failed). Each switch and each restart is also a line in the
+- `GET /api/pipelines/:id/switcher/history` is the Switcher's History, stored like an output's
+  (it survives a server restart and goes with the pipeline): its crashes and recoveries. Each
+  switch and each restart is a line in the
   pipeline log (`switched`, `switcher_restarted`, `switcher_failed`, `switcher_recovered`) and a
   `switcher-*` diagnostics event; the stream key and passphrase are never in them.
 

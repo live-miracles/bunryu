@@ -223,10 +223,12 @@ name, its pipeline's name or its destination URL, so a full URL or a stream key 
 shows how many rows are left ("20 of 500").
 
 Under Outputs, a **Pipeline processes** table (shown only while the server has any) has one row
-per process the server runs for a pipeline besides its outputs, today one per
-[shared encode](#shared-encodes), labelled "Satsang_Hall · Shared encode 720p": status, issues,
+per process the server runs for a pipeline besides its outputs: one per
+[shared encode](#shared-encodes), labelled "Satsang_Hall · Shared encode 720p", and one per
+[Switcher](1-publishing.md#backup-input) of a pipeline with backup on, "Satsang_Hall · Switcher
+(Backup)" (named for the input on air): status, issues,
 uptime, bitrate, CPU, RAM, a History button and a Restart button (after a confirmation; the
-outputs reading it reconnect), the same as an output row. The tabs and the Outputs search box
+outputs reading a shared encode reconnect, while a Switcher restart restarts no output), the same as an output row. The tabs and the Outputs search box
 filter it too (the search matches the pipeline name or the process label). Its CPU and RAM are part of the Outs column of the usage table
 at the top.
 
