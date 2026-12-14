@@ -4292,7 +4292,7 @@ describe("pipelines with a backup input: the Switcher feeds the plain key", () =
           outputsRestart: false,
         };
       },
-      switchStartedAt: () => null,
+      swapAgeMs: () => null,
       publishProtocol: () => null,
       status: () => report,
       restart(id: number, why: string) {

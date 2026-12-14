@@ -40,6 +40,10 @@ export interface PipelineInputs {
   // when both publish and match, or one is not publishing or not yet probed.
   mismatch(pipeline: { id: number; streamKey: string }): string | null;
   isLive(pipelineId: number, input: PipelineInput): boolean;
+  // How many times the health poll has looked at SRS for this pipeline (not while SRS was
+  // unreachable): a reading made before an event is older than the event while this is the
+  // same number as at the event.
+  observations(pipelineId: number): number;
   getProtocol(pipelineId: number, input: PipelineInput): InputProtocol | null;
   status(
     pipeline: { id: number; streamKey: string },
@@ -80,6 +84,8 @@ export function createPipelineInputs({
     backup: pipelineMaps.map<Publisher>(),
   };
 
+  const observed = pipelineMaps.map<number>();
+
   function forget(pipelineId: number, input: PipelineInput): void {
     publishers[input].delete(pipelineId);
     probes[input].clear(pipelineId);
@@ -97,6 +103,7 @@ export function createPipelineInputs({
         return;
       }
       if (!srsReachable) return;
+      observed.set(id, (observed.get(id) ?? 0) + 1);
       for (const input of PIPELINE_INPUTS) {
         const name = inputStreamName(pipeline.streamKey, input);
         const stream = liveStreams.get(`live/${name}`);
@@ -175,6 +182,8 @@ export function createPipelineInputs({
     },
 
     isLive: (pipelineId, input) => publishers[input].has(pipelineId),
+
+    observations: (pipelineId) => observed.get(pipelineId) ?? 0,
 
     getProtocol: (pipelineId, input) =>
       publishers[input].get(pipelineId)?.protocol ?? null,

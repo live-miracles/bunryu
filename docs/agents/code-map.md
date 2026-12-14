@@ -31,7 +31,7 @@ only: correct an entry when a change makes it stale, and add one only for a new 
   backup on, republishing the on-air input (`<key>_main` or `<key>_backup`) onto the plain key.
   `createSwitcher` takes `spawn` and the clock as parameters; it owns the switch (stop, wait for
   exit, start), the back-off, the epoch behind `-output_ts_offset`, the History ring (20 events,
-  memory only), `switchStartedAt` (read by `inputLifecycle.ts`'s hold) and `publishProtocol`
+  memory only), `swapAgeMs` (read by `inputLifecycle.ts`'s hold; a crash counts only while its input still publishes) and `publishProtocol`
   (the protocol `inputLifecycle.ts` trusts for such a pipeline, because SRS reports the first
   publisher's). `buildSwitcherArgs` and `isSwitcherFfmpegArgs` are in `utils/ffmpeg.ts` (the
   latter finds orphans at startup, `killOrphanedSwitchers`). `health.ts` shows its state as

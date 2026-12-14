@@ -168,6 +168,8 @@ const switcher = createSwitcher({
     getProtocol: (pipelineId, input) =>
       healthService.pipelineInputs.getProtocol(pipelineId, input),
     mismatch: (pipeline) => healthService.pipelineInputs.mismatch(pipeline),
+    observations: (pipelineId) =>
+      healthService.pipelineInputs.observations(pipelineId),
   },
   urls: srsSwitcherUrls,
   spawn: spawnSwitcherFfmpeg,
@@ -360,7 +362,7 @@ async function main(): Promise<void> {
   healthService.start();
   // After the health service: a Switcher runs on what its polls see publishing. One a previous
   // instance left would hold its pipeline's key, so those are asked to end first.
-  killOrphanedSwitchers();
+  killOrphanedSwitchers(diagnostics);
   switcher.start();
   // After the health service: a report needs its first poll. Off until Key Vault is set up in Settings.
   keyVaultReporter.start();

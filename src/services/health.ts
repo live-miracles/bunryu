@@ -164,16 +164,12 @@ interface OutputHealth {
 // its process when the stream it publishes is not served.
 export type HealthSwitcher = Pick<
   Switcher,
-  | "switchStartedAt"
-  | "publishProtocol"
-  | "status"
-  | "restart"
-  | "requestAutoSwitch"
+  "swapAgeMs" | "publishProtocol" | "status" | "restart" | "requestAutoSwitch"
 >;
 
 // For a health service with no Switcher: no pipeline has backup on.
 const NO_SWITCHER: HealthSwitcher = {
-  switchStartedAt: () => null,
+  swapAgeMs: () => null,
   publishProtocol: () => null,
   status: () => null,
   restart: () => false,

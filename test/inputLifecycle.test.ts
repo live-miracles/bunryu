@@ -111,7 +111,10 @@ function setup(t: TestContext) {
     },
     inputState,
     switcher: {
-      switchStartedAt: (id) => switches.get(id) ?? null,
+      swapAgeMs: (id) => {
+        const startedAt = switches.get(id);
+        return startedAt === undefined ? null : Date.now() - startedAt;
+      },
       publishProtocol: (id) => published.get(id) ?? null,
     },
     probes: {

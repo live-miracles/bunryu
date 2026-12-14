@@ -570,11 +570,13 @@ loopback and publishes it onto the plain key. Everything downstream (outputs, sh
 encodes, preview, probes) reads the plain key as before, so a switch looks to them like an
 encoder reconnecting and **outputs are not restarted**, with two exceptions.
 
-- **Hold.** While a swap is under way the input lifecycle keeps the pipeline "connected" for
-  at most 10 s, so the gap (0.8 to 1.2 s measured on RTMP, well under the 5 s after which SRS closes a shared
+- **Hold.** While a swap Bunryu makes is under way (a switch, a restart, or a crash of the
+  process while its input still publishes) the input lifecycle keeps the pipeline
+  "connected" for at most 10 s, so the gap (0.8 to 1.2 s measured on RTMP, well under the 5 s after which SRS closes a shared
   encode's publish) is not an input outage and the
   return does not trigger the restart of non-running outputs. After 10 s the input is
-  offline as for any outage. `input-hold-started` and `input-hold-ended` (`returned` or
+  offline as for any outage. The on-air input really dropping is no swap and is never held.
+  `input-hold-started` and `input-hold-ended` (`returned` or
   `expired`) diagnostics events record it.
 - **A different format or protocol restarts the outputs once.** A switch between inputs
   that differ in probed format restarts the running outputs by the
@@ -586,8 +588,12 @@ encoder reconnecting and **outputs are not restarted**, with two exceptions.
   switch until the request confirms it, and the health field `inputMismatch` warns
   beforehand; it is advice, never a problem or a verdict.
 
-Recovery. The Switcher is restarted when its process exits, after 1, 2, 4, 8, then 16 s
-(no jitter); a run of 60 s clears the streak. A failure streak is one `switcher_failed` line
+Recovery. The Switcher is restarted when its process crashes, after 1, 2, 4, 8, then 16 s
+(no jitter); a run of 60 s clears the streak. An exit while the on-air input is not
+publishing is that input going away (FFmpeg reads its end and exits): the Switcher is idle,
+with no failure, error line or back-off, and starts when the input publishes again. The next
+health poll after an exit tells the two apart (up to 5 s, nothing restarts meanwhile). A
+failure streak is one `switcher_failed` line
 in the pipeline log (error) and a `switcher_recovered` line ends it; every exit is a
 `switcher-exited` diagnostics event with the stderr tail. A stop is SIGTERM, then SIGKILL
 after 5 s, and a new process starts only after the old one has exited. An input that does

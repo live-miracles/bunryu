@@ -87,9 +87,9 @@ export interface InputLifecycleDeps {
     "restartPipelineOutputs" | "restartRunningOutputs" | "takeInputFault"
   >;
   inputState: InputState;
-  // When the pipeline's Switcher last started a swap of its publisher (a switch, a restart,
-  // a crash and its restart), null if it never did: see SWITCH_HOLD_MS.
-  switcher: Pick<Switcher, "switchStartedAt" | "publishProtocol">;
+  // How long ago the pipeline's Switcher started a swap of its publisher (a switch, a
+  // restart, a crash and its restart), null if it never did: see SWITCH_HOLD_MS.
+  switcher: Pick<Switcher, "swapAgeMs" | "publishProtocol">;
   probes: Pick<ProbeScheduler, "ensure" | "clear" | "suspect">;
   diagnostics?: DiagnosticsLogger;
 }
@@ -211,17 +211,13 @@ export function createInputLifecycle({
       // input connected (nothing is logged, cleared or restarted) instead of treating the
       // swap as an input that went away and came back.
       if (srsReachable && prevConnected && !stream) {
-        const switchStartedAt = switcher.switchStartedAt(id);
-        const now = Date.now();
-        if (
-          switchStartedAt !== null &&
-          now - switchStartedAt < SWITCH_HOLD_MS
-        ) {
+        const swapAgeMs = switcher.swapAgeMs(id);
+        if (swapAgeMs !== null && swapAgeMs < SWITCH_HOLD_MS) {
           if (!holdStartedAt.has(id)) {
-            holdStartedAt.set(id, now);
+            holdStartedAt.set(id, Date.now());
             diagnostics?.event("input-hold-started", {
               pipelineId: id,
-              switchStartedMs: now - switchStartedAt,
+              switchStartedMs: swapAgeMs,
               holdMs: SWITCH_HOLD_MS,
             });
           }

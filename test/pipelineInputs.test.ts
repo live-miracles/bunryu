@@ -105,6 +105,16 @@ describe("pipeline inputs (main and backup)", () => {
     assert.equal(inputs.isLive(1, "backup"), false);
   });
 
+  test("each look at SRS counts, one made while SRS was unreachable does not", () => {
+    const { inputs, poll } = setup();
+    assert.equal(inputs.observations(1), 0);
+    poll([srsStream("key01_aaaa_main")]);
+    poll([], PIPELINE, false);
+    assert.equal(inputs.observations(1), 1);
+    poll([]);
+    assert.equal(inputs.observations(1), 2);
+  });
+
   test("the protocol of an input follows how it publishes, per input", () => {
     const { inputs, poll } = setup();
     poll([

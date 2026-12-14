@@ -96,8 +96,9 @@ and no output is restarted on the return.
   Make both encoders send the same format and `inputMismatch` stays `null`.
 - An SRT input is cut mid-GOP: SRS keeps no GOP cache for SRT, so the first frames after a switch
   can show decoder errors (for example "non-existing PPS") until the next keyframe.
-- If the Switcher's FFmpeg exits it is restarted with a back-off of 1, 2, 4, 8, then 16 s, and a
-  run of 60 s clears the streak. `POST /api/pipelines/:id/switcher/restart` restarts it by hand; it
+- A Switcher that crashes is restarted after a back-off ([Reliability](../3-operations/4-reliability.md#the-switcher-of-a-pipeline-with-backup-on)),
+  and one whose on-air input stopped publishing waits idle until it publishes again.
+  `POST /api/pipelines/:id/switcher/restart` restarts it by hand; it
   restarts no output. The Switcher is also restarted when SRS does not serve the plain key.
 - `GET /api/pipelines/:id/switcher/history` lists the last 20 switcher events (started, switched,
   restarted, stopped, exited, start-failed). Each switch and each restart is also a line in the
