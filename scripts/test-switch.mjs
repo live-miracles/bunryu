@@ -10,11 +10,13 @@
 //   mismatch  a backup input of another resolution: the Advice shows, a switch is refused
 //             until confirmRestart, and the running outputs restart once
 //   srt       a backup input over SRT while main is RTMP: the same, for a protocol mismatch
+//   drop      the on-air encoder stops and starts again: the Switcher idles (no failure, no hold
+//             of the dropped input) and runs again when the input publishes
 //   both      a backup input that differs in protocol and in resolution at once: the same, and
 //             each running output restarts once, not once for each rule
 //
 // Usage:  scripts/test-stack.sh start
-//         node scripts/test-switch.mjs [switch|mismatch|srt|both|all] [--switches N]
+//         node scripts/test-switch.mjs [switch|mismatch|srt|both|drop|all] [--switches N]
 //         scripts/test-stack.sh stop
 //
 // The stack's own pipeline 1 is left alone; this creates its own. Exits 1 if a check fails.
@@ -296,7 +298,7 @@ async function setUp() {
       videoEncoding,
     });
   }
-  encoder(`${streamKey}_main`, { pattern: "testsrc" });
+  const main = encoder(`${streamKey}_main`, { pattern: "testsrc" });
   const backup = encoder(`${streamKey}_backup`, { pattern: "testsrc2" });
   const live = await waitFor(async () => {
     const h = await pipelineHealth();
@@ -322,7 +324,7 @@ async function setUp() {
       : "outputs did not all start",
   );
   await sleep(10_000);
-  return { backup };
+  return { main, backup };
 }
 
 // ── scenarios ───────────────────────────────────────────────────────────────
@@ -407,14 +409,15 @@ async function scenarioSwitch() {
 // Switch to the backup input with outputs running, which restarts them: refused without
 // confirmRestart, accepted with it, the outputs restarted once.
 async function mismatchSwitch(label, advicePattern) {
-  const advice = await waitFor(
-    async () => (await pipelineHealth()).inputMismatch,
-    40_000,
-  );
+  // The format part of the advice waits for the other input's probe.
+  const advice = await waitFor(async () => {
+    const text = (await pipelineHealth()).inputMismatch ?? "";
+    return advicePattern.test(text) ? text : null;
+  }, 40_000);
   check(
     `${label}: the pipeline shows the Advice`,
-    advicePattern.test(advice ?? ""),
-    advice ?? "none",
+    !!advice,
+    advice ?? "no matching advice",
   );
   const before = outputSnapshot(await pipelineHealth());
   const since = Date.now();
@@ -511,7 +514,9 @@ async function scenarioSrt(backup) {
     "protocol mismatch: switching back to RTMP leaves every output running",
     Object.values(health.outputs).every((o) => o.status === "running") &&
       !health.input.isSrt,
-    `${starts} FFmpeg starts`,
+    `${starts} FFmpeg starts; outputs ${Object.values(health.outputs)
+      .map((o) => o.status)
+      .join(",")}; isSrt ${health.input.isSrt}`,
   );
   return other;
 }
@@ -532,9 +537,41 @@ async function scenarioBoth(backup) {
   return other;
 }
 
+// The on-air encoder goes away: FFmpeg of the Switcher ends with its input, which is the input
+// leaving and no failure of the Switcher.
+async function scenarioDrop(main) {
+  console.log("\n== the on-air input drops and comes back ==");
+  await returnToMain();
+  const since = Date.now();
+  await stopEncoder(main);
+  // FFmpeg ends with its input, or is stopped by the poll that sees the input gone; either
+  // way the Switcher is idle, the input is reported down and nothing failed.
+  const dropped = await waitFor(async () => {
+    const h = await pipelineHealth();
+    return h.switcher.state === "idle" && !h.input.connected ? h : null;
+  }, 30_000);
+  check(
+    "the Switcher is idle, not failing, and the input is reported down",
+    !!dropped && dropped.switcher.failures === 0,
+    dropped ? `${dropped.switcher.failures} failures` : "never went idle",
+  );
+  check(
+    "no Switcher failure was recorded",
+    diagnosticsEvents("switcher-exited", since).length === 0,
+  );
+  const again = encoder(`${streamKey}_main`, { pattern: "testsrc" });
+  const back = await settled("main");
+  check(
+    "the Switcher runs again, with no failure streak, once the input publishes",
+    !!back && back.switcher.failures === 0,
+    back ? `${back.switcher.starts} processes started` : "did not settle",
+  );
+  return again;
+}
+
 // ── main ────────────────────────────────────────────────────────────────────
 
-let { backup } = await setUp();
+let { main, backup } = await setUp();
 if (scenario === "switch" || scenario === "all") await scenarioSwitch();
 if (scenario === "mismatch" || scenario === "all")
   backup = await scenarioMismatch(backup);
@@ -542,6 +579,7 @@ if (scenario === "srt" || scenario === "all")
   backup = await scenarioSrt(backup);
 if (scenario === "both" || scenario === "all")
   backup = await scenarioBoth(backup);
+if (scenario === "drop" || scenario === "all") main = await scenarioDrop(main);
 console.log(
   `\n${results.filter(Boolean).length} of ${results.length} checks passed`,
 );

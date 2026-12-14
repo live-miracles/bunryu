@@ -83,7 +83,8 @@ node scripts/test-switch.mjs switch --switches 8   # outputs keep their FFmpeg a
 node scripts/test-switch.mjs mismatch             # another resolution: advice, 409, confirmRestart, one restart
 node scripts/test-switch.mjs srt                  # an SRT backup next to an RTMP main, and back
 node scripts/test-switch.mjs both                 # SRT and another resolution at once: one restart each
-node scripts/test-switch.mjs all                  # the four (about 8 minutes)
+node scripts/test-switch.mjs drop                 # the on-air encoder stops and returns: Switcher idles, no failure
+node scripts/test-switch.mjs all                  # the five (about 9 minutes)
 $H stop
 ```
 
