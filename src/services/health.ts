@@ -67,6 +67,7 @@ import {
   type ServingFinding,
   STREAM_NOT_SERVED_CODE,
 } from "../utils/streamServing.ts";
+import { createAutoSwitch } from "./autoSwitch.ts";
 import { pipelineDiagnosticsOf } from "./healthDiagnostics.ts";
 import { createHostMonitor, type HostAlert } from "./hostMonitor.ts";
 import { createInputLifecycle, type PollStaggers } from "./inputLifecycle.ts";
@@ -159,7 +160,11 @@ interface OutputHealth {
 // its process when the stream it publishes is not served.
 export type HealthSwitcher = Pick<
   Switcher,
-  "switchStartedAt" | "publishProtocol" | "status" | "restart"
+  | "switchStartedAt"
+  | "publishProtocol"
+  | "status"
+  | "restart"
+  | "requestAutoSwitch"
 >;
 
 // For a health service with no Switcher: no pipeline has backup on.
@@ -168,6 +173,12 @@ const NO_SWITCHER: HealthSwitcher = {
   publishProtocol: () => null,
   status: () => null,
   restart: () => false,
+  requestAutoSwitch: () => ({
+    ok: false,
+    reason: "backup-off",
+    error: "Backup input is off for this pipeline",
+    outputsRestart: false,
+  }),
 };
 
 // A stream the poll checks for being served: a pipeline's plain key, or a shared encode's
@@ -383,6 +394,13 @@ export function createHealthService(
     relay: srtRelayService,
     diagnostics,
   });
+  const autoSwitch = createAutoSwitch({
+    db,
+    inputs: pipelineInputs,
+    switcher,
+    now: () => Date.now(),
+    diagnostics,
+  });
 
   // Streams SRS receives but serves to no reader (see utils/streamServing.ts): a pipeline's
   // input and each shared encode's internal stream. Keyed `input:<pipelineId>` and
@@ -537,6 +555,7 @@ export function createHealthService(
     relayErrorLog.keepOnly(activePipelineIds);
     probes.keepOnly(activePipelineIds);
     pipelineInputs.keepOnly(activePipelineIds);
+    autoSwitch.keepOnly(activePipelineIds);
 
     const outputRows = db.listOutputs();
     const watchedStreams = new Set<string>();
@@ -696,9 +715,12 @@ export function createHealthService(
       // the last known live state and fires no spurious offline/online transitions
       // or mass restarts.
       const s = srsReachable ? liveByPath.get(path) : undefined;
+      pipelineInputs.observe(pipeline, liveByPath, srsReachable, staggers);
+      // Before the input lifecycle looks at the plain key: a switch starts the hold that
+      // keeps that key's input connected through the swap.
+      autoSwitch.evaluate(pipeline, srsReachable);
       const { connected: displayConnected, isSrt: nowSrtInput } =
         inputLifecycle.observe(pipeline, s, srsReachable, staggers);
-      pipelineInputs.observe(pipeline, liveByPath, srsReachable, staggers);
 
       const outputsHealth: Record<string, OutputHealth> = {};
       for (const outId of outputsByPipeline.get(pipeline.id) ?? []) {
@@ -791,7 +813,7 @@ export function createHealthService(
         rawBondingStatus.inputActive,
         now,
       );
-      alerts.push(...legAlerts);
+      alerts.push(...legAlerts, ...autoSwitch.alerts(pipeline.id, now));
       if (srsReachable && clientsKnown) {
         const finding = checkServing(
           {

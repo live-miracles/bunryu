@@ -38,6 +38,11 @@ only: correct an entry when a change makes it stale, and add one only for a new 
   `switcher` and the mismatch advice (`pipelineInputs.mismatch`) as `inputMismatch`, and asks it
   to restart when SRS does not serve a backup pipeline's plain key. The routes are in
   `api/pipelines.ts`; `scripts/test-switch.mjs` is the acceptance run on the test stack.
+- `src/services/autoSwitch.ts` - the `autoSwitch` setting's rules: once per pipeline per health
+  poll, `health.ts` calls `evaluate` (after `pipelineInputs.observe`, before the input
+  lifecycle), and it asks the Switcher for `requestAutoSwitch`. Holds the wait, the once-a-minute
+  bound and the last on-air input's protocol and format in memory, and raises the
+  `input-auto-switched` alert (`alerts`). The constants (`AUTO_SWITCH_*`) are not configuration.
 - `src/services/health.ts` - the 5 s poll behind `/api/health`: SRS and relay state,
   alerts, the per-minute diagnostics snapshot. It reads state from these modules:
   - `inputLifecycle.ts` keeps each pipeline's input between polls (connect and

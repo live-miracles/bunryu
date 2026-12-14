@@ -2477,6 +2477,57 @@ socket keeps the key busy in SRS until its publish timeout.
 jitter-buffered Switcher, or a separate program stream, are the alternatives), or the History
 should survive a restart.
 
+### Automatic switch from the health poll, on a missing publisher only
+
+**Decision (December 2026,** [#46](https://github.com/live-miracles/bunryu/issues/46)**):** a
+pipeline with `autoSwitch` on switches to its other input when the on-air input has been seen
+down at two health polls in a row and the other is publishing with a passing probe. The
+decision is `services/autoSwitch.ts`, called once per pipeline per poll before the input
+lifecycle looks at the plain key; it asks the Switcher for `requestAutoSwitch`, the manual
+switch marked as automatic and never allowed to confirm a restart of the outputs.
+
+- **The wait is 4 s.** The poll runs every 5 s, so the first poll that sees the input down
+  starts the wait and the next one ends it: 5 to 10 s after the drop, with a 5 s SRS publish
+  timeout in front for an encoder that stays connected but silent. The wait is under the poll
+  interval on purpose: at exactly 5 s the poll's own jitter would push a switch to the third
+  poll. It rides out an encoder that reconnects within a poll or two. The hold rule (10 s from
+  the swap's start, which the switch renews because the decision runs before the lifecycle
+  looks) keeps outputs from restarting either way.
+- **No `on_unpublish` wake-up.** SRS can call a hook when a publisher goes away, which would
+  cut the detection to about 3 s. Left out: it needs a new hook route and a second path that
+  must agree with the poll (confirm with the streams API, race with the poll), and the hold
+  rule already means outputs do not restart, so the extra seconds are seconds without a picture
+  on the plain key only. **Revisit** if the diagnostics show that the 5 to 10 s matter, that is,
+  `auto-switch` events with `downMs` near 10 s that operators report as too slow, or a
+  destination that gives up inside the gap.
+- **A missing publisher only: no black, frozen or silent picture detection.** It would mean
+  decoding the on-air input all the time (a decoder per pipeline, against the 50-pipeline
+  ceiling), or a filter such as `freezedetect` in the Switcher, which turns a copy process into
+  an encode. The false positives are worse than the failure: a still slide, a black between
+  items, a quiet moment and a muted track are all legitimate on air, and a wrong automatic
+  switch is itself an outage. An encoder that freezes but keeps sending is for the operator.
+- **At most one attempt a minute, in memory.** A flapping input must not make the pipeline
+  swing between two inputs that are both unreliable, and a switch that fails must not be
+  retried in a loop. The state is not stored: it only matters inside a minute, and a restart
+  of the server restarting the wait is safe.
+- **Never to the other input only because it came back, and never across a mismatch.** The
+  first is the rule's own shape (only an on-air input that is down acts). The second: a switch
+  to an input of another protocol or format restarts the running outputs, and an automatic
+  action that interrupts every destination is worse than the input being down, so an operator
+  confirms it. The reference is the last on-air input as seen while it was up (it is gone from
+  the inputs' state once down); with nothing known, as after a restart, the outputs are waiting
+  on the input anyway and the switch is made. The refusal is one `auto_switch_held` line, so
+  the operator knows the backup was ready.
+- **The alert is a timestamp.** `input-auto-switched` is a warning for 5 minutes after the
+  switch (the flapping alert's window), derived from the time of the last switch rather than
+  held by an alert hold: nothing to clear and nothing sticky. It is an input alert, so it
+  turns the pipeline's input to a warning.
+
+**Evidence:** unit tests drive the decision with a clock and fakes (both directions, the wait,
+the bound, an unusable other input, both down, a mismatch, a refused and a throwing switch,
+manual switches not counted); `test/health.test.ts` runs it through the poll. Not run on the
+real stack.
+
 ## Ingest protection
 
 ### Don't ban abusive ingest clients with fail2ban

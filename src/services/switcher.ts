@@ -230,6 +230,14 @@ export interface Switcher {
     to: PipelineInput,
     confirmRestart: boolean,
   ): SwitchResult;
+  // The switch the auto-switch decides on (services/autoSwitch.ts): the same, marked in the
+  // History, the pipeline log and the diagnostics as automatic, with `reason`. It never
+  // confirms a restart of the outputs: a switch that needs one is refused.
+  requestAutoSwitch(
+    pipelineId: number,
+    to: PipelineInput,
+    reason: string,
+  ): SwitchResult;
   // Replaces the process by a new one on the same input: nothing downstream restarts. False
   // when the pipeline has no Switcher (no such pipeline, or backup off).
   restart(pipelineId: number, why: string): boolean;
@@ -550,6 +558,73 @@ export function createSwitcher({
     }
   }
 
+  function switchTo(
+    pipelineId: number,
+    to: PipelineInput,
+    confirmRestart: boolean,
+    automaticReason: string | null,
+  ): SwitchResult {
+    const pipeline = db.getPipeline(pipelineId);
+    const refuse = (
+      reason: SwitchRefusal,
+      error: string,
+      outputsRestart = false,
+    ): SwitchResult => ({ ok: false, reason, error, outputsRestart });
+    if (!pipeline) return refuse("not-found", "Pipeline not found");
+    if (!pipeline.backup)
+      return refuse("backup-off", "Backup input is off for this pipeline");
+    const from = pipeline.onAir;
+    if (to === from) {
+      return {
+        ok: true,
+        switched: false,
+        from,
+        to,
+        outputsRestart: false,
+      };
+    }
+    if (!inputs.isLive(pipelineId, to)) {
+      return refuse("not-publishing", `The ${to} input is not publishing`);
+    }
+    const differ = inputs.mismatch(pipeline);
+    const running = db
+      .listOutputsForPipeline(pipelineId)
+      .some((o) => o.desiredState === "running");
+    const outputsRestart = differ !== null && running;
+    if (outputsRestart && !confirmRestart) {
+      return refuse(
+        "needs-confirmation",
+        `${differ}. Switching restarts the running outputs: confirm to switch`,
+        true,
+      );
+    }
+    db.setPipelineOnAir(pipelineId, to);
+    const slot = slotOf(pipelineId);
+    slot.switchStartedAt = now();
+    // The new input is no reason to wait for the old one's back-off.
+    slot.retryAtMs = null;
+    const how =
+      automaticReason === null ? "" : ` automatically: ${automaticReason}`;
+    const text = `Switched from ${from} to ${to}${how}`;
+    record(slot, "switched", to, text);
+    diagnostics?.event("switcher-switched", {
+      pipelineId,
+      from,
+      to,
+      outputsRestart,
+      automatic: automaticReason !== null,
+      ...(automaticReason === null ? {} : { reason: automaticReason }),
+    });
+    appendPipelineLogSafe(
+      db,
+      pipelineId,
+      automaticReason === null ? "switched" : "switched_auto",
+      `${text}${outputsRestart ? "; the running outputs restart (the inputs differ)" : ""}`,
+    );
+    void reconcilePipeline(pipelineId);
+    return { ok: true, switched: true, from, to, outputsRestart };
+  }
+
   const service: Switcher = {
     start() {
       if (timer || stopped) return;
@@ -596,62 +671,11 @@ export function createSwitcher({
       }
     },
 
-    requestSwitch(pipelineId, to, confirmRestart) {
-      const pipeline = db.getPipeline(pipelineId);
-      const refuse = (
-        reason: SwitchRefusal,
-        error: string,
-        outputsRestart = false,
-      ): SwitchResult => ({ ok: false, reason, error, outputsRestart });
-      if (!pipeline) return refuse("not-found", "Pipeline not found");
-      if (!pipeline.backup)
-        return refuse("backup-off", "Backup input is off for this pipeline");
-      const from = pipeline.onAir;
-      if (to === from) {
-        return {
-          ok: true,
-          switched: false,
-          from,
-          to,
-          outputsRestart: false,
-        };
-      }
-      if (!inputs.isLive(pipelineId, to)) {
-        return refuse("not-publishing", `The ${to} input is not publishing`);
-      }
-      const differ = inputs.mismatch(pipeline);
-      const running = db
-        .listOutputsForPipeline(pipelineId)
-        .some((o) => o.desiredState === "running");
-      const outputsRestart = differ !== null && running;
-      if (outputsRestart && !confirmRestart) {
-        return refuse(
-          "needs-confirmation",
-          `${differ}. Switching restarts the running outputs: confirm to switch`,
-          true,
-        );
-      }
-      db.setPipelineOnAir(pipelineId, to);
-      const slot = slotOf(pipelineId);
-      slot.switchStartedAt = now();
-      // The new input is no reason to wait for the old one's back-off.
-      slot.retryAtMs = null;
-      record(slot, "switched", to, `Switched from ${from} to ${to}`);
-      diagnostics?.event("switcher-switched", {
-        pipelineId,
-        from,
-        to,
-        outputsRestart,
-      });
-      appendPipelineLogSafe(
-        db,
-        pipelineId,
-        "switched",
-        `Switched from ${from} to ${to}${outputsRestart ? "; the running outputs restart (the inputs differ)" : ""}`,
-      );
-      void reconcilePipeline(pipelineId);
-      return { ok: true, switched: true, from, to, outputsRestart };
-    },
+    requestSwitch: (pipelineId, to, confirmRestart) =>
+      switchTo(pipelineId, to, confirmRestart, null),
+
+    requestAutoSwitch: (pipelineId, to, reason) =>
+      switchTo(pipelineId, to, false, reason),
 
     restart(pipelineId, why) {
       const pipeline = db.getPipeline(pipelineId);

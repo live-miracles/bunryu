@@ -148,6 +148,7 @@ export const INPUT_ALERT_CODES = new Set([
   "input-interlaced",
   "input-keyframe-interval",
   "stream-not-served",
+  "input-auto-switched",
 ]);
 
 export function parsePipelines(

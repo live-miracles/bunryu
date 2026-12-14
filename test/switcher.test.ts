@@ -437,6 +437,72 @@ describe("Switcher: the switch request", () => {
   });
 });
 
+describe("Switcher: automatic switches", () => {
+  test("an automatic switch is marked as one, with its reason, in the History, the log and the diagnostics", async (t) => {
+    const h = setup(t);
+    await h.settle();
+    const result = h.switcher.requestAutoSwitch(
+      1,
+      "backup",
+      "Main stopped publishing",
+    );
+    assert.deepEqual(result, {
+      ok: true,
+      switched: true,
+      from: "main",
+      to: "backup",
+      outputsRestart: false,
+    });
+    assert.equal(h.pipeline.onAir, "backup");
+    assert.equal(h.switcher.switchStartedAt(1), h.clock.now);
+    assert.equal(
+      h.switcher.history(1).find((e) => e.kind === "switched")?.message,
+      "Switched from main to backup automatically: Main stopped publishing",
+    );
+    assert.deepEqual(h.logs.at(-1), {
+      event: "switched_auto",
+      message:
+        "Switched from main to backup automatically: Main stopped publishing",
+    });
+    assert.deepEqual(
+      h.events.find((e) => e.event === "switcher-switched"),
+      {
+        event: "switcher-switched",
+        pipelineId: 1,
+        from: "main",
+        to: "backup",
+        outputsRestart: false,
+        automatic: true,
+        reason: "Main stopped publishing",
+      },
+    );
+  });
+
+  test("an operator's switch is not marked automatic", async (t) => {
+    const h = setup(t);
+    await h.settle();
+    h.switcher.requestSwitch(1, "backup", false);
+    assert.equal(h.logs.at(-1)?.event, "switched");
+    assert.equal(
+      h.events.find((e) => e.event === "switcher-switched")?.automatic,
+      false,
+    );
+  });
+
+  test("an automatic switch never confirms a restart of the outputs on its own", async (t) => {
+    const h = setup(t);
+    h.outputs.push({ desiredState: "running" });
+    h.setMismatch("Main and Backup differ");
+    const result = h.switcher.requestAutoSwitch(
+      1,
+      "backup",
+      "Main stopped publishing",
+    );
+    assert.equal(result.ok, false);
+    assert.equal(h.pipeline.onAir, "main");
+  });
+});
+
 describe("Switcher: failures and restarts", () => {
   test("a crash is restarted after a back-off that grows to 16 s, and each one is recorded", async (t) => {
     const h = setup(t);
