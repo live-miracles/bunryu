@@ -4151,7 +4151,7 @@ describe("shared renditions", async () => {
       );
       assert.match(
         db.recordsFor("1-2", "stopped")[0].message,
-        /^Shared encode restarted/,
+        /^Shared encode restarted: input format changed/,
       );
       service.shutdown();
     });

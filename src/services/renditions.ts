@@ -366,8 +366,12 @@ export function createSharedEncodes(
       for (const dep of dependentsOf(id)) {
         jobs.restart(
           outputJobId(dep.id),
-          "Shared encode restarted by user",
-          "shared encode restarted by user",
+          why
+            ? `Shared encode restarted: ${why}`
+            : "Shared encode restarted by user",
+          why
+            ? `shared encode restarted: ${why}`
+            : "shared encode restarted by user",
         );
       }
       return jobs.restart(

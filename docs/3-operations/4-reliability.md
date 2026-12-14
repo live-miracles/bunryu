@@ -544,7 +544,8 @@ the new publisher is compared with the last successful one for that pipeline.
 - Each change is an `input-format-changed` diagnostics event (outputs restarted,
   `suppressed`), and a held-back restart an `input-format-deferred-restart` event when it
   runs; each is a line in the pipeline log, and a "Restarted: input format changed
-  from … to …" record in each output's History (a deliberate stop, not a crash).
+  from … to …" record in each output's History (a deliberate stop, not a crash); an output
+  that reads a shared encode records "Shared encode restarted: input format changed …".
 
 Restarting outputs automatically whenever the input restarts is **not implemented**
 because the server cannot reliably tell an encoder restart from a network
