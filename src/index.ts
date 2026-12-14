@@ -47,7 +47,6 @@ import { createSrtRelayService } from "./services/srtRelay.ts";
 import {
   createSwitcher,
   killOrphanedSwitchers,
-  spawnSwitcherFfmpeg,
   srsSwitcherUrls,
 } from "./services/switcher.ts";
 import type { Db } from "./types.ts";
@@ -186,8 +185,7 @@ const switcher = createSwitcher({
       healthService.pipelineInputs.observations(pipelineId),
   },
   urls: srsSwitcherUrls,
-  spawn: spawnSwitcherFfmpeg,
-  now: Date.now,
+  jobs,
   diagnostics,
 });
 const healthService = createHealthService(
@@ -380,7 +378,6 @@ async function main(): Promise<void> {
   // After the health service: a Switcher runs on what its polls see publishing. One a previous
   // instance left would hold its pipeline's key, so those are asked to end first.
   killOrphanedSwitchers(diagnostics);
-  switcher.start();
   // After the health service: a report needs its first poll. Off until Key Vault is set up in Settings.
   keyVaultReporter.start();
 
@@ -422,7 +419,6 @@ function shutdown(signal: string): void {
   // uncaughtException handler would keep the process alive, ignoring a second signal.
   const step = <T>(name: string, fn: () => T): T | undefined =>
     runLogged(`shutdown-${name}`, fn, diagnostics);
-  step("switcher", () => switcher.shutdown());
   const killedJobIds = step("jobs", () => jobs.shutdown()) ?? [];
   step("key-vault", () => keyVaultReporter.shutdown());
   step("health", () => healthService.shutdown());

@@ -1,16 +1,15 @@
-import childProcess from "node:child_process";
-import type { Db, Pipeline, PipelineInput } from "../types.ts";
+import type {
+  Db,
+  OutputErrorRecord,
+  Pipeline,
+  PipelineInput,
+} from "../types.ts";
 import { readAppConfig } from "../utils/appConfig.ts";
-import {
-  createLoopFailureReporter,
-  type DiagnosticsLogger,
-} from "../utils/diagnostics.ts";
-import {
-  buildSwitcherArgs,
-  ffmpegEnv,
-  isSwitcherFfmpegArgs,
-} from "../utils/ffmpeg.ts";
+import type { DiagnosticsLogger } from "../utils/diagnostics.ts";
+import { buildSwitcherArgs, isSwitcherFfmpegArgs } from "../utils/ffmpeg.ts";
 import { inputStreamName } from "../utils/inputKeys.ts";
+import { switcherJobId } from "../utils/jobId.ts";
+import { currentCrashRecord } from "../utils/lastError.ts";
 import { appendPipelineLogSafe } from "../utils/pipelineLog.ts";
 import { findPidsByExecutable } from "../utils/procStats.ts";
 import {
@@ -21,6 +20,13 @@ import {
 } from "../utils/srs.ts";
 import { readSrsConfigValues } from "../utils/srsConfig.ts";
 import type { InputProtocol } from "./inputState.ts";
+import type {
+  JobDecl,
+  JobOwner,
+  JobPlan,
+  JobRunner,
+  JobSource,
+} from "./jobs.ts";
 import type { PipelineInputs } from "./pipelineInputs.ts";
 
 // The Switcher of a pipeline with backup on: one copy-mode FFmpeg that reads the on-air input
@@ -28,42 +34,18 @@ import type { PipelineInputs } from "./pipelineInputs.ts";
 // key, over the same protocol. Outputs, shared encodes, the preview and the probes read that
 // key as they always did, so a switch is, to them, an encoder reconnecting (ADR 0009).
 //
-// It is not an output: no row, no desired state, nothing stored. What should run is derived
-// at every pass: backup on and the on-air input publishing, whether or not outputs run. Each
-// pipeline's work is serial (one process at a time, and the old one has exited before the next
-// starts: SRS refuses a second publisher on a key that has one), and a failed process comes
-// back after a bounded back-off. It is kept much simpler than outputs.ts on purpose.
+// It is not an output: no row, no desired state. It is a Job of the Job module (ADR 0010),
+// `switcher:<pipelineId>`, and this owner only says what should run: backup on and the on-air
+// input publishing, whether or not outputs run. The spec is the input and its protocol, so a
+// switch is a spec change, which the runner carries out as stop, wait for the exit, start:
+// never two publishers on the key (SRS refuses a second one). Retries with back-off, the
+// stall, socket and memory watchdogs, History and the stats are the Job module's.
 
-const RECONCILE_INTERVAL_MS = 1000;
-// After the Nth failure in a row the next start waits the Nth step (the last for ever
-// after). A run of STABLE_RUN_MS ends the streak.
-const RETRY_DELAYS_MS = [1000, 2000, 4000, 8000, 16000];
-const STABLE_RUN_MS = 60_000;
-const SIGKILL_DELAY_MS = 5000;
 // The timestamp offset counts from the pipeline's epoch, the start of its first process. With
 // no process for this long the readers of the key have had a gap longer than any swap, so a
 // new epoch starts: the offset must not grow for ever (FLV timestamps wrap at 49 days).
 const EPOCH_IDLE_RESET_MS = 60_000;
-const HISTORY_LIMIT = 20;
-const STDERR_TAIL_CHARS = 2000;
-const HISTORY_STDERR_CHARS = 500;
-
-export type SwitcherEventKind =
-  | "started"
-  | "switched"
-  | "restarted"
-  | "stopped"
-  | "exited"
-  | "start-failed";
-
-// One entry of a Switcher's History, kept in memory (ADR 0009): the pipeline log has the
-// switches and failures that outlive a restart of the server.
-export interface SwitcherEvent {
-  ts: number;
-  kind: SwitcherEventKind;
-  input: PipelineInput | null;
-  message: string;
-}
+const SHORT_ERROR_CHARS = 200;
 
 // running: a process on the on-air input. switching: a swap is under way (old one stopping,
 // new one starting). retrying: failed, waiting out the back-off. idle: nothing to run
@@ -83,6 +65,15 @@ export interface SwitcherStatus {
   failures: number;
   nextRetryAtMs: number | null;
   lastError: string | null;
+  // The Job module's measurements and warning, as an output's.
+  bitrateKbps: number | null;
+  cpuPercent: number | null;
+  memoryUsageBytes: number | null;
+  memoryLimitBytes: number | null;
+  warningReason: string | null;
+  warningSinceMs: number | null;
+  // Whether the Switcher has a stored History.
+  hasHistory: boolean;
 }
 
 export type SwitchRefusal =
@@ -108,18 +99,6 @@ export type SwitchResult =
       outputsRestart: boolean;
     };
 
-export interface SwitcherProcess {
-  readonly pid?: number | undefined;
-  readonly stdout: NodeJS.ReadableStream | null;
-  readonly stderr: NodeJS.ReadableStream | null;
-  kill(signal: NodeJS.Signals): boolean;
-  on(
-    event: "close",
-    listener: (code: number | null, signal: NodeJS.Signals | null) => void,
-  ): this;
-  on(event: "error", listener: (error: Error) => void): this;
-}
-
 export interface SwitcherUrls {
   // Where a process reads the stream `name` from, and publishes it to, over `protocol`.
   pull(name: string, protocol: InputProtocol): string;
@@ -134,113 +113,18 @@ export interface SwitcherDeps {
     | "setPipelineOnAir"
     | "listOutputsForPipeline"
     | "appendPipelineLog"
+    | "getJobHistory"
   >;
   inputs: Pick<
     PipelineInputs,
     "isLive" | "getProtocol" | "mismatch" | "observations"
   >;
   urls: SwitcherUrls;
-  spawn: (args: string[]) => SwitcherProcess;
-  now: () => number;
+  jobs: JobRunner;
   diagnostics?: DiagnosticsLogger;
 }
 
-// An exit nobody asked for, until the next look at SRS says why (see reconcilePipeline).
-interface UnexplainedExit {
-  at: number;
-  input: PipelineInput;
-  // PipelineInputs.observations when it happened.
-  observed: number;
-  pid: number | null;
-  code: number | null;
-  signal: NodeJS.Signals | null;
-  ranMs: number;
-  stderr: string;
-}
-
-// The running FFmpeg and the memory a pipeline's Switcher keeps.
-interface Slot {
-  child: SwitcherProcess | null;
-  // The input `child` reads.
-  input: PipelineInput | null;
-  // The protocol of the latest process, which is the one the plain key is published with.
-  protocol: InputProtocol | null;
-  // Resolves when `child` has closed.
-  closed: Promise<void> | null;
-  // Why the process was asked to stop; null while it was not (an exit then is a failure).
-  stopWhy: string | null;
-  killTimer: NodeJS.Timeout | null;
-  startedAtMs: number | null;
-  stderrTail: string;
-  starts: number;
-  failures: number;
-  retryAtMs: number | null;
-  lastError: string | null;
-  // Replace the running process by a new one on the same input.
-  restartRequested: boolean;
-  // The process ended by itself and SRS has not been looked at since: whether the on-air
-  // input went away (FFmpeg reads its end and exits) or FFmpeg crashed is not known yet.
-  unexplainedExit: UnexplainedExit | null;
-  // When a swap of the publisher of the plain key last began (a switch Bunryu made, a
-  // restart it asked for, a crash): see SWITCH_HOLD_MS.
-  switchStartedAt: number | null;
-  epochMs: number | null;
-  stoppedAtMs: number | null;
-  // Whether this streak of failures has its pipeline log line already.
-  failureLogged: boolean;
-  working: boolean;
-  history: SwitcherEvent[];
-}
-
-function newSlot(): Slot {
-  return {
-    child: null,
-    input: null,
-    protocol: null,
-    closed: null,
-    stopWhy: null,
-    killTimer: null,
-    startedAtMs: null,
-    stderrTail: "",
-    starts: 0,
-    failures: 0,
-    retryAtMs: null,
-    lastError: null,
-    restartRequested: false,
-    unexplainedExit: null,
-    switchStartedAt: null,
-    epochMs: null,
-    stoppedAtMs: null,
-    failureLogged: false,
-    working: false,
-    history: [],
-  };
-}
-
-function lastLine(text: string): string {
-  const line = text.trim().split("\n").pop() ?? "";
-  return line.length > 200 ? `${line.slice(0, 197)}...` : line;
-}
-
-function isNoSuchProcess(err: unknown): boolean {
-  return err instanceof Error && "code" in err && err.code === "ESRCH";
-}
-
-function describeExit(
-  code: number | null,
-  signal: NodeJS.Signals | null,
-): string {
-  return signal ? `signal ${signal}` : `code ${code}`;
-}
-
 export interface Switcher {
-  // Starts the pass that runs, replaces and stops processes as the pipelines call for.
-  start(): void;
-  // Kills every process without waiting and starts no other.
-  shutdown(): void;
-  // One pass over all pipelines. Resolves when each has done what it could do at once (a
-  // process that is still stopping is waited for by the next pass).
-  reconcile(): Promise<void>;
   // Puts `to` on air. `confirmRestart` says the caller knows that inputs which differ restart
   // the running outputs once: without it that switch is refused.
   requestSwitch(
@@ -268,430 +152,215 @@ export interface Switcher {
   // protocol in its stream stats while the key has readers, so after a swap to an input of
   // the other protocol its own report is stale (ADR 0009).
   publishProtocol(pipelineId: number): InputProtocol | null;
+  // Stops the Switcher and waits for its process to exit, and keeps it stopped until
+  // `resume`: the caller deletes the pipeline next, and a stop that came after the delete
+  // would leave a History row for a pipeline id the next new pipeline is given.
+  retire(pipelineId: number): Promise<void>;
+  resume(pipelineId: number): void;
   // Null when the pipeline has no Switcher (backup off).
   status(
     pipeline: Pick<Pipeline, "id" | "backup" | "onAir">,
   ): SwitcherStatus | null;
-  history(pipelineId: number): SwitcherEvent[];
+  // The stored History of the Switcher, as an output's.
+  history(pipelineId: number): OutputErrorRecord[];
+}
+
+function isNoSuchProcess(err: unknown): boolean {
+  return err instanceof Error && "code" in err && err.code === "ESRCH";
+}
+
+function shortError(message: string): string {
+  const line = message.trim().split("\n").pop() ?? "";
+  return line.length > SHORT_ERROR_CHARS
+    ? `${line.slice(0, SHORT_ERROR_CHARS - 3)}...`
+    : line;
+}
+
+function pipelineIdOf(jobId: string): number {
+  return Number(jobId.slice("switcher:".length));
+}
+
+// The input the latest process was planned on, for the status and the hold rule.
+interface Planned {
+  input: PipelineInput;
+  protocol: InputProtocol;
+  starts: number;
+}
+
+// A process that failed on its own: whether it is a swap of the key's publisher or only the
+// input ending is told by whether that input still publishes (see swapAgeMs).
+interface Crash {
+  at: number;
+  input: PipelineInput;
 }
 
 export function createSwitcher({
   db,
   inputs,
   urls,
-  spawn,
-  now,
+  jobs,
   diagnostics,
 }: SwitcherDeps): Switcher {
-  const slots = new Map<number, Slot>();
-  const failures = createLoopFailureReporter("switcher", diagnostics);
-  let timer: NodeJS.Timeout | null = null;
-  let stopped = false;
+  const planned = new Map<number, Planned>();
+  const crashes = new Map<number, Crash>();
+  // When a swap of the publisher of the plain key last began (a switch Bunryu made, a
+  // restart it asked for): see SWITCH_HOLD_MS.
+  const switchStartedAt = new Map<number, number>();
+  const epochMs = new Map<number, number>();
+  const lastRunningAt = new Map<number, number>();
+  // Pipelines being deleted: nothing is wanted of them (see Switcher.retire).
+  const retiring = new Set<number>();
+  // Pipelines whose current streak of failures has its pipeline log line already.
+  const failureLogged = new Set<number>();
 
-  function slotOf(pipelineId: number): Slot {
-    let slot = slots.get(pipelineId);
-    if (!slot) {
-      slot = newSlot();
-      slots.set(pipelineId, slot);
-    }
-    return slot;
+  const labelOf = (input: PipelineInput) =>
+    `Switcher (${input === "main" ? "Main" : "Backup"})`;
+
+  function currentError(
+    jobId: string,
+    wanted: boolean,
+  ): OutputErrorRecord | null {
+    return currentCrashRecord(
+      db.getJobHistory(jobId),
+      wanted ? "running" : "stopped",
+    );
   }
 
-  function record(
-    slot: Slot,
-    kind: SwitcherEventKind,
-    input: PipelineInput | null,
-    message: string,
-  ): void {
-    slot.history.push({ ts: now(), kind, input, message });
-    if (slot.history.length > HISTORY_LIMIT) slot.history.shift();
+  // What should run for a pipeline: its on-air input, while it publishes.
+  function declOf(pipeline: Pipeline): JobDecl {
+    const id = switcherJobId(pipeline.id);
+    const input = pipeline.onAir;
+    const protocol = inputs.getProtocol(pipeline.id, input);
+    const wanted =
+      pipeline.backup &&
+      !retiring.has(pipeline.id) &&
+      inputs.isLive(pipeline.id, input) &&
+      protocol !== null;
+    const error = currentError(id, wanted);
+    return {
+      id,
+      label: labelOf(input),
+      pipelineId: pipeline.id,
+      spec: { input, protocol },
+      wanted,
+      currentErrorAtMs: error ? (error.lastTs ?? error.ts) : null,
+    };
   }
 
-  // The input that should be read now, or null for none.
-  function wanted(
-    pipeline: Pick<Pipeline, "id" | "backup" | "onAir">,
-  ): PipelineInput | null {
-    return pipeline.backup && inputs.isLive(pipeline.id, pipeline.onAir)
-      ? pipeline.onAir
-      : null;
+  // Nothing waits for the runner's next pass after a switch or a restart: a Job that is
+  // not running starts now, a retrying one does not wait out its back-off.
+  function nudge(pipelineId: number): void {
+    const id = switcherJobId(pipelineId);
+    const state = jobs.state(id);
+    if (state === "retrying") jobs.kick(id, 0);
+    else if (state === null) jobs.reconcile();
   }
 
-  // Why nothing should run on the input a process had.
-  function whyNotRunning(pipeline: Pipeline | undefined): string {
-    if (!pipeline) return "the pipeline was deleted";
-    if (!pipeline.backup) return "backup is off";
-    const input = wanted(pipeline);
-    return input === null
-      ? "the on-air input is not publishing"
-      : `switch to the ${input} input`;
-  }
-
-  function onClose(
-    pipelineId: number,
-    slot: Slot,
-    child: SwitcherProcess,
-    resolve: () => void,
-    exit: { code: number | null; signal: NodeJS.Signals | null },
-  ): void {
-    if (slot.child !== child) {
-      resolve();
-      return;
-    }
-    if (slot.killTimer) clearTimeout(slot.killTimer);
-    const at = now();
-    const input = slot.input;
-    const ranMs = at - (slot.startedAtMs ?? at);
-    const why = slot.stopWhy;
-    const pid = child.pid ?? null;
-    slot.child = null;
-    slot.input = null;
-    slot.startedAtMs = null;
-    slot.stopWhy = null;
-    slot.killTimer = null;
-    slot.stoppedAtMs = at;
-    if (why !== null) {
-      recordStopped(pipelineId, slot, input, why, {
-        pid,
-        ranMs,
-        ...exit,
-      });
-    } else if (input !== null) {
-      // The process ended by itself: a crash, or the input it read went away. Which one is
-      // for reconcilePipeline to say, from what SRS shows after this moment.
-      if (ranMs >= STABLE_RUN_MS) endStreak(pipelineId, slot, false);
-      slot.unexplainedExit = {
-        at,
-        input,
-        observed: inputs.observations(pipelineId),
-        pid,
-        ...exit,
-        ranMs,
-        stderr: slot.stderrTail.trim(),
-      };
-    }
-    resolve();
-    if (why === null) void reconcilePipeline(pipelineId);
-  }
-
-  function recordStopped(
-    pipelineId: number,
-    slot: Slot,
-    input: PipelineInput | null,
-    why: string,
-    fields: Record<string, unknown>,
-  ): void {
-    record(slot, "stopped", input, `Stopped: ${why}`);
-    diagnostics?.event("switcher-stopped", {
-      pipelineId,
-      input,
-      why,
-      ...fields,
-    });
-  }
-
-  // An exit nobody asked for is explained by SRS: the input it read still publishes, so
-  // FFmpeg failed (a failure, back-off); or it does not, so FFmpeg ended with its input and
-  // the Switcher is idle until the input publishes again. SRS is seen through the health poll,
-  // so an input that went away just before the exit still seems to publish until the next
-  // look: that look is waited for (the plain key stays held meanwhile, see swapAgeMs).
-  // Returns false while it is.
-  function explainExit(
-    pipelineId: number,
-    slot: Slot,
-    pipeline: Pipeline | undefined,
-  ): boolean {
-    const exit = slot.unexplainedExit;
-    if (exit === null) return true;
-    const inputStillPublishes =
-      pipeline?.backup === true &&
-      pipeline.onAir === exit.input &&
-      inputs.isLive(pipelineId, exit.input);
-    if (
-      inputStillPublishes &&
-      inputs.observations(pipelineId) === exit.observed
-    ) {
-      return false;
-    }
-    slot.unexplainedExit = null;
-    const how = describeExit(exit.code, exit.signal);
-    if (inputStillPublishes) {
-      slot.switchStartedAt = exit.at;
-      const detail = exit.stderr.slice(-HISTORY_STDERR_CHARS);
-      fail(pipelineId, slot, {
-        kind: "exited",
-        input: exit.input,
-        message: `ffmpeg exited (${how}) after ${Math.round(exit.ranMs / 1000)} s${detail ? `: ${detail}` : ""}`,
-        shortMessage: lastLine(exit.stderr) || how,
-        fields: {
-          pid: exit.pid,
-          code: exit.code,
-          signal: exit.signal,
-          ranMs: exit.ranMs,
-          stderrTail: exit.stderr || null,
-        },
-      });
-    } else {
-      recordStopped(
-        pipelineId,
-        slot,
-        exit.input,
-        `${whyNotRunning(pipeline)} (ffmpeg ended with ${how})`,
-        {
-          pid: exit.pid,
-          ranMs: exit.ranMs,
-          code: exit.code,
-          signal: exit.signal,
-          endedByItself: true,
-        },
-      );
-    }
-    return true;
-  }
-
-  // A failure of the process or of starting it: the streak, the back-off, the evidence.
-  function fail(
-    pipelineId: number,
-    slot: Slot,
-    failure: {
-      kind: "exited" | "start-failed";
-      input: PipelineInput | null;
-      message: string;
-      shortMessage: string;
-      fields: Record<string, unknown>;
+  const owner: JobOwner = {
+    prefix: "switcher:",
+    name: "switcher",
+    eventKeys: { subject: "pipelineId", label: "switcherName" },
+    list(): JobDecl[] {
+      const pipelines = db.listPipelines();
+      const present = new Set(pipelines.map((p) => p.id));
+      for (const map of [
+        planned,
+        crashes,
+        switchStartedAt,
+        epochMs,
+        lastRunningAt,
+      ]) {
+        for (const id of map.keys()) if (!present.has(id)) map.delete(id);
+      }
+      for (const id of retiring) if (!present.has(id)) retiring.delete(id);
+      for (const id of failureLogged)
+        if (!present.has(id)) failureLogged.delete(id);
+      const decls: JobDecl[] = [];
+      for (const pipeline of pipelines) {
+        if (!pipeline.backup) continue;
+        const id = switcherJobId(pipeline.id);
+        if (jobs.isRunning(id)) lastRunningAt.set(pipeline.id, Date.now());
+        if (
+          failureLogged.has(pipeline.id) &&
+          jobs.isRunning(id) &&
+          jobs.stats(id).failures === 0
+        ) {
+          recovered(pipeline.id);
+        }
+        const decl = declOf(pipeline);
+        if (decl.wanted) decls.push(decl);
+      }
+      return decls;
     },
-  ): void {
-    const { kind, input, message, shortMessage, fields } = failure;
-    slot.failures++;
-    const delay =
-      RETRY_DELAYS_MS[Math.min(slot.failures, RETRY_DELAYS_MS.length) - 1];
-    slot.retryAtMs = now() + delay;
-    slot.lastError = shortMessage;
-    record(slot, kind, input, message);
-    diagnostics?.event(
-      kind === "exited" ? "switcher-exited" : "switcher-start-failed",
-      {
-        pipelineId,
+    get(id: string): JobDecl | null {
+      const pipeline = db.getPipeline(pipelineIdOf(id));
+      return pipeline?.backup ? declOf(pipeline) : null;
+    },
+    source(): JobSource {
+      return { kind: "direct" };
+    },
+    plan(decl: JobDecl): JobPlan {
+      const pipeline = db.getPipeline(decl.pipelineId);
+      if (!pipeline) throw new Error("Pipeline not found");
+      const input = decl.spec.input as PipelineInput;
+      const protocol = decl.spec.protocol as InputProtocol | null;
+      if (protocol === null)
+        throw new Error(`The ${input} input has no known protocol`);
+      const at = Date.now();
+      const last = lastRunningAt.get(pipeline.id);
+      let epoch = epochMs.get(pipeline.id);
+      if (
+        epoch === undefined ||
+        (last !== undefined && at - last > EPOCH_IDLE_RESET_MS)
+      ) {
+        epoch = at;
+        epochMs.set(pipeline.id, epoch);
+      }
+      lastRunningAt.set(pipeline.id, at);
+      const offsetSec = (at - epoch) / 1000;
+      const streamName = inputStreamName(pipeline.streamKey, input);
+      const inputUrl = urls.pull(streamName, protocol);
+      const destination = urls.publish(pipeline.streamKey, protocol);
+      planned.set(pipeline.id, {
         input,
-        failures: slot.failures,
-        retryInMs: delay,
-        ...fields,
-      },
-    );
-    console.warn(
-      `[switcher] pipeline ${pipelineId}: ${message}; retrying in ${delay / 1000} s`,
-    );
-    if (!slot.failureLogged) {
-      slot.failureLogged = true;
+        protocol,
+        starts: (planned.get(pipeline.id)?.starts ?? 0) + 1,
+      });
+      return {
+        args: buildSwitcherArgs(inputUrl, destination, offsetSec),
+        inputUrl,
+        destination,
+        upstream: null,
+        stream: { app: "live", name: streamName },
+        memoryEncoding: "copy",
+        logInputInfo: false,
+      };
+    },
+    eventFields: () => ({}),
+    onFailed(id: string, reason: string): void {
+      const pipelineId = pipelineIdOf(id);
+      const input = planned.get(pipelineId)?.input;
+      if (input) crashes.set(pipelineId, { at: Date.now(), input });
+      if (failureLogged.has(pipelineId)) return;
+      failureLogged.add(pipelineId);
       appendPipelineLogSafe(
         db,
         pipelineId,
         "switcher_failed",
-        `Switcher ${kind === "exited" ? "stopped unexpectedly" : "could not start"} (${slot.lastError}); restarting with back-off`,
+        `Switcher stopped unexpectedly (${shortError(reason)}); restarting with back-off`,
       );
-    }
-  }
+    },
+  };
+  jobs.register(owner);
 
-  // The streak of failures is over: the process has run long enough.
-  function endStreak(pipelineId: number, slot: Slot, announce: boolean): void {
-    if (slot.failures === 0) return;
-    const count = slot.failures;
-    slot.failures = 0;
-    slot.failureLogged = false;
-    slot.lastError = null;
-    if (announce) {
-      diagnostics?.event("switcher-recovered", { pipelineId, failures: count });
-      appendPipelineLogSafe(
-        db,
-        pipelineId,
-        "switcher_recovered",
-        `Switcher running again after ${count} ${count === 1 ? "failure" : "failures"}`,
-      );
-    }
-  }
-
-  function startChild(
-    pipeline: Pipeline,
-    slot: Slot,
-    input: PipelineInput,
-    protocol: InputProtocol,
-  ): void {
-    const at = now();
-    if (
-      slot.epochMs === null ||
-      (slot.stoppedAtMs !== null && at - slot.stoppedAtMs > EPOCH_IDLE_RESET_MS)
-    ) {
-      slot.epochMs = at;
-    }
-    const offsetSec = (at - slot.epochMs) / 1000;
-    let child: SwitcherProcess;
-    try {
-      child = spawn(
-        buildSwitcherArgs(
-          urls.pull(inputStreamName(pipeline.streamKey, input), protocol),
-          urls.publish(pipeline.streamKey, protocol),
-          offsetSec,
-        ),
-      );
-    } catch (err) {
-      const text = err instanceof Error ? err.message : String(err);
-      fail(pipeline.id, slot, {
-        kind: "start-failed",
-        input,
-        message: `Could not start ffmpeg on the ${input} input: ${text}`,
-        shortMessage: text,
-        fields: { error: text },
-      });
-      return;
-    }
-    slot.child = child;
-    slot.input = input;
-    slot.protocol = protocol;
-    slot.startedAtMs = at;
-    slot.stderrTail = "";
-    slot.stopWhy = null;
-    slot.retryAtMs = null;
-    slot.stoppedAtMs = null;
-    slot.starts++;
-    let resolveClosed = () => {};
-    slot.closed = new Promise<void>((resolve) => {
-      resolveClosed = resolve;
-    });
-    // Both pipes stay open (see outputs.ts): progress on stdout is read and dropped, and when
-    // this process dies ffmpeg gets SIGPIPE on its next write and ends instead of orphaned.
-    child.stdout?.resume();
-    child.stderr?.on("data", (chunk: Buffer | string) => {
-      slot.stderrTail = (slot.stderrTail + String(chunk)).slice(
-        -STDERR_TAIL_CHARS,
-      );
-    });
-    child.on("error", (err) => {
-      diagnostics?.event("switcher-process-error", {
-        pipelineId: pipeline.id,
-        error: err.message,
-      });
-    });
-    child.on("close", (code, signal) =>
-      onClose(pipeline.id, slot, child, resolveClosed, { code, signal }),
-    );
-    record(
-      slot,
-      "started",
-      input,
-      `Started on the ${input} input (${protocol}, pid ${child.pid ?? "unknown"})`,
-    );
-    diagnostics?.event("switcher-started", {
-      pipelineId: pipeline.id,
-      input,
-      protocol,
-      pid: child.pid ?? null,
-      offsetSec,
-      starts: slot.starts,
-    });
-  }
-
-  // A process that is already gone is what a signal is for. Any other failure leaves a
-  // process running that should not, and is evidence.
-  function signalChild(
-    pipelineId: number,
-    child: SwitcherProcess,
-    signal: NodeJS.Signals,
-  ): void {
-    try {
-      child.kill(signal);
-    } catch (err) {
-      if (isNoSuchProcess(err)) return;
-      diagnostics?.event("switcher-signal-failed", {
-        pipelineId,
-        pid: child.pid ?? null,
-        signal,
-        error: err instanceof Error ? err.message : String(err),
-      });
-    }
-  }
-
-  async function stopChild(
-    pipelineId: number,
-    slot: Slot,
-    why: string,
-  ): Promise<void> {
-    const { child, closed } = slot;
-    if (!child || !closed) return;
-    if (slot.stopWhy === null) {
-      slot.stopWhy = why;
-      slot.killTimer = setTimeout(
-        () => signalChild(pipelineId, child, "SIGKILL"),
-        SIGKILL_DELAY_MS,
-      );
-      slot.killTimer.unref?.();
-      signalChild(pipelineId, child, "SIGTERM");
-    }
-    await closed;
-  }
-
-  // One pipeline, one step at a time: stop what should not run (and wait for its exit), then
-  // start what should. A request that arrives while a stop is awaited is seen by the next turn
-  // of the loop, which decides again from the pipeline as it is then.
-  async function reconcilePipeline(pipelineId: number): Promise<void> {
-    const slot = slotOf(pipelineId);
-    if (slot.working) return;
-    slot.working = true;
-    try {
-      for (;;) {
-        const pipeline = db.getPipeline(pipelineId);
-        const input = pipeline ? wanted(pipeline) : null;
-        if (!pipeline?.backup) slot.protocol = null;
-        if (!slot.child && !explainExit(pipelineId, slot, pipeline)) return;
-        if (slot.child) {
-          if (input === slot.input && !slot.restartRequested) {
-            if (
-              slot.failures > 0 &&
-              now() - (slot.startedAtMs ?? now()) >= STABLE_RUN_MS
-            ) {
-              endStreak(pipelineId, slot, true);
-            }
-            return;
-          }
-          const why = slot.restartRequested
-            ? "restart"
-            : whyNotRunning(pipeline);
-          await stopChild(pipelineId, slot, why);
-          slot.restartRequested = false;
-          continue;
-        }
-        if (stopped || !pipeline || input === null) return;
-        if (slot.retryAtMs !== null && now() < slot.retryAtMs) return;
-        const protocol = inputs.getProtocol(pipelineId, input);
-        if (!protocol) return;
-        startChild(pipeline, slot, input, protocol);
-        return;
-      }
-    } finally {
-      slot.working = false;
-    }
-  }
-
-  // A switch or a restart asked for replaces the process that ended by itself: it is not
-  // waited for, and its evidence is kept.
-  function explainExitAsReplaced(
-    pipelineId: number,
-    slot: Slot,
-    why: string,
-  ): void {
-    const exit = slot.unexplainedExit;
-    if (exit === null) return;
-    slot.unexplainedExit = null;
-    recordStopped(
+  function recovered(pipelineId: number): void {
+    failureLogged.delete(pipelineId);
+    diagnostics?.event("switcher-recovered", { pipelineId });
+    appendPipelineLogSafe(
+      db,
       pipelineId,
-      slot,
-      exit.input,
-      `${why} (ffmpeg had ended with ${describeExit(exit.code, exit.signal)})`,
-      {
-        pid: exit.pid,
-        ranMs: exit.ranMs,
-        code: exit.code,
-        signal: exit.signal,
-        endedByItself: true,
-      },
+      "switcher_recovered",
+      "Switcher running again",
     );
   }
 
@@ -736,15 +405,10 @@ export function createSwitcher({
       );
     }
     db.setPipelineOnAir(pipelineId, to);
-    const slot = slotOf(pipelineId);
-    explainExitAsReplaced(pipelineId, slot, `switch to the ${to} input`);
-    slot.switchStartedAt = now();
-    // The new input is no reason to wait for the old one's back-off.
-    slot.retryAtMs = null;
+    switchStartedAt.set(pipelineId, Date.now());
     const how =
       automaticReason === null ? "" : ` automatically: ${automaticReason}`;
     const text = `Switched from ${from} to ${to}${how}`;
-    record(slot, "switched", to, text);
     diagnostics?.event("switcher-switched", {
       pipelineId,
       from,
@@ -759,54 +423,15 @@ export function createSwitcher({
       automaticReason === null ? "switched" : "switched_auto",
       `${text}${outputsRestart ? "; the running outputs restart (the inputs differ)" : ""}`,
     );
-    void reconcilePipeline(pipelineId);
+    // The new input is a new spec: the process on the old one is stopped, its exit waited
+    // for, and the next one started. The restart's note is the History record of the switch.
+    if (!jobs.restart(switcherJobId(pipelineId), text, "switch")) {
+      nudge(pipelineId);
+    }
     return { ok: true, switched: true, from, to, outputsRestart };
   }
 
-  const service: Switcher = {
-    start() {
-      if (timer || stopped) return;
-      timer = setInterval(
-        () => void service.reconcile(),
-        RECONCILE_INTERVAL_MS,
-      );
-      timer.unref?.();
-    },
-
-    shutdown() {
-      stopped = true;
-      if (timer) clearInterval(timer);
-      timer = null;
-      for (const [pipelineId, slot] of slots) {
-        if (slot.killTimer) clearTimeout(slot.killTimer);
-        // The exit that follows is the stop, not a failure to recover from.
-        if (slot.child) {
-          slot.stopWhy = "server shutdown";
-          signalChild(pipelineId, slot.child, "SIGKILL");
-        }
-      }
-    },
-
-    async reconcile() {
-      try {
-        const pipelines = db.listPipelines();
-        const present = new Set(pipelines.map((p) => p.id));
-        const ids = new Set([...present, ...slots.keys()]);
-        await Promise.all(
-          [...ids].map(async (id) => {
-            await reconcilePipeline(id);
-            // A deleted pipeline's process is stopped by the pass above; then it is forgotten.
-            const slot = slots.get(id);
-            if (!present.has(id) && slot && !slot.child && !slot.working)
-              slots.delete(id);
-          }),
-        );
-        failures.succeeded();
-      } catch (err) {
-        failures.failed(err);
-      }
-    },
-
+  return {
     requestSwitch: (pipelineId, to, confirmRestart) =>
       switchTo(pipelineId, to, confirmRestart, null),
 
@@ -816,14 +441,8 @@ export function createSwitcher({
     restart(pipelineId, why) {
       const pipeline = db.getPipeline(pipelineId);
       if (!pipeline?.backup) return false;
-      const slot = slotOf(pipelineId);
-      explainExitAsReplaced(pipelineId, slot, "restart");
-      slot.switchStartedAt = now();
-      slot.retryAtMs = null;
-      slot.failures = 0;
-      slot.failureLogged = false;
-      if (slot.child) slot.restartRequested = true;
-      record(slot, "restarted", pipeline.onAir, `Restart: ${why}`);
+      switchStartedAt.set(pipelineId, Date.now());
+      crashes.delete(pipelineId);
       diagnostics?.event("switcher-restarted", {
         pipelineId,
         input: pipeline.onAir,
@@ -835,65 +454,84 @@ export function createSwitcher({
         "switcher_restarted",
         `Switcher restarted: ${why}`,
       );
-      void reconcilePipeline(pipelineId);
+      if (!jobs.restart(switcherJobId(pipelineId), `Restarted: ${why}`, why)) {
+        nudge(pipelineId);
+      }
       return true;
     },
 
-    swapAgeMs(pipelineId) {
-      const slot = slots.get(pipelineId);
-      if (!slot) return null;
-      // An exit not explained yet is a swap only while its input still publishes.
-      const exit = slot.unexplainedExit;
-      const unexplained =
-        exit !== null && inputs.isLive(pipelineId, exit.input) ? exit.at : null;
-      const startedAt =
-        unexplained === null || slot.switchStartedAt === null
-          ? (unexplained ?? slot.switchStartedAt)
-          : Math.max(unexplained, slot.switchStartedAt);
-      return startedAt === null ? null : now() - startedAt;
+    async retire(pipelineId) {
+      retiring.add(pipelineId);
+      await jobs.retire(switcherJobId(pipelineId));
     },
 
-    publishProtocol: (pipelineId) => slots.get(pipelineId)?.protocol ?? null,
+    resume(pipelineId) {
+      retiring.delete(pipelineId);
+      // The runner's pass would not start it: it never saw the Switcher unwanted.
+      jobs.kick(switcherJobId(pipelineId), 0);
+    },
+
+    swapAgeMs(pipelineId) {
+      // A crash is a swap only while its input still publishes.
+      const crash = crashes.get(pipelineId);
+      const crashedAt =
+        crash && inputs.isLive(pipelineId, crash.input) ? crash.at : null;
+      const switchedAt = switchStartedAt.get(pipelineId) ?? null;
+      const startedAt =
+        crashedAt === null || switchedAt === null
+          ? (crashedAt ?? switchedAt)
+          : Math.max(crashedAt, switchedAt);
+      return startedAt === null ? null : Date.now() - startedAt;
+    },
+
+    publishProtocol: (pipelineId) =>
+      db.getPipeline(pipelineId)?.backup
+        ? (planned.get(pipelineId)?.protocol ?? null)
+        : null,
 
     status(pipeline) {
       if (!pipeline.backup) return null;
-      const slot = slots.get(pipeline.id) ?? newSlot();
-      const input = wanted(pipeline);
-      const state: SwitcherState = slot.child
-        ? input === slot.input && slot.stopWhy === null
-          ? "running"
-          : "switching"
-        : input === null
-          ? "idle"
-          : slot.retryAtMs !== null
-            ? "retrying"
-            : "switching";
+      const id = switcherJobId(pipeline.id);
+      const decl = owner.get(id);
+      const wanted = decl?.wanted === true;
+      const jobState = jobs.state(id);
+      const alive = jobs.isRunning(id) || jobState === "stopping";
+      const plan = planned.get(pipeline.id);
+      let state: SwitcherState;
+      if (!wanted) state = alive ? "switching" : "idle";
+      else if (jobState === "running" && plan?.input === pipeline.onAir)
+        state = "running";
+      else if (jobState === "retrying") state = "retrying";
+      else state = "switching";
+      const stats = jobs.stats(id);
+      const history = db.getJobHistory(id);
+      // An input that went away is not a failure to show: only a wanted Switcher has one.
+      const error = wanted ? currentCrashRecord(history, "running") : null;
       return {
         state,
         onAir: pipeline.onAir,
-        input: slot.input,
-        pid: slot.child?.pid ?? null,
-        startedAtMs: slot.startedAtMs,
-        starts: slot.starts,
-        failures: slot.failures,
-        nextRetryAtMs: slot.child ? null : slot.retryAtMs,
-        lastError: slot.lastError,
+        input: alive ? (plan?.input ?? null) : null,
+        pid: stats.pid,
+        startedAtMs: stats.startedAtMs,
+        starts: plan?.starts ?? 0,
+        failures: stats.failures,
+        nextRetryAtMs: stats.nextRetryAtMs,
+        lastError: error ? shortError(error.message) : null,
+        bitrateKbps: stats.bitrateKbps,
+        cpuPercent: stats.cpuPercent,
+        memoryUsageBytes: stats.memoryUsageBytes,
+        memoryLimitBytes: stats.memoryLimitBytes,
+        warningReason: stats.warningReason,
+        warningSinceMs: stats.warningSinceMs,
+        hasHistory: history.length > 0,
       };
     },
 
-    history: (pipelineId) => [...(slots.get(pipelineId)?.history ?? [])],
+    history: (pipelineId) => db.getJobHistory(switcherJobId(pipelineId)),
   };
-  return service;
 }
 
-// The Switcher with the real FFmpeg and SRS on this host.
-export function spawnSwitcherFfmpeg(args: string[]): SwitcherProcess {
-  return childProcess.spawn(readAppConfig().ffmpegPath, args, {
-    stdio: ["ignore", "pipe", "pipe"],
-    env: ffmpegEnv(),
-  });
-}
-
+// The Switcher with SRS on this host.
 export const srsSwitcherUrls: SwitcherUrls = {
   pull: (name, protocol) =>
     protocol === "srt" ? srtPullUrl(name) : rtmpPullUrl(name),

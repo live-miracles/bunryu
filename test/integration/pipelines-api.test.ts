@@ -6,11 +6,8 @@ import { createDb } from "../../src/db/index.ts";
 import type { OutputService } from "../../src/services/outputs.ts";
 import type { PreviewService } from "../../src/services/preview.ts";
 import type { SrtRelayService } from "../../src/services/srtRelay.ts";
-import type {
-  Switcher,
-  SwitcherEvent,
-  SwitchResult,
-} from "../../src/services/switcher.ts";
+import type { Switcher, SwitchResult } from "../../src/services/switcher.ts";
+import type { OutputErrorRecord } from "../../src/types.ts";
 import type { DiagnosticsLogger } from "../../src/utils/diagnostics.ts";
 import { dispatch } from "../helpers/http.ts";
 
@@ -57,7 +54,7 @@ function makeFakeSwitcher() {
   const answers: {
     switchResult: SwitchResult;
     restartable: boolean;
-    history: SwitcherEvent[];
+    history: OutputErrorRecord[];
   } = {
     switchResult: {
       ok: true,
@@ -69,7 +66,16 @@ function makeFakeSwitcher() {
     restartable: true,
     history: [],
   };
-  const switcher: Pick<Switcher, "requestSwitch" | "restart" | "history"> = {
+  const switcher: Pick<
+    Switcher,
+    "requestSwitch" | "restart" | "history" | "retire" | "resume"
+  > = {
+    retire: async (id) => {
+      calls.push(["retire", id]);
+    },
+    resume: (id) => {
+      calls.push(["resume", id]);
+    },
     requestSwitch: (...args) => {
       calls.push(["requestSwitch", ...args]);
       return answers.switchResult;
@@ -755,6 +761,23 @@ describe("Pipelines API integration", () => {
       assert.equal(harness.db.getPipeline(p.id), undefined);
     });
 
+    test("stops the Switcher before the pipeline goes, and none when the delete is refused", async () => {
+      const harness = createHarness();
+      const p = harness.db.createPipeline();
+      const busy = harness.db.createOutput({
+        pipelineId: p.id,
+        name: "U",
+        url: "rtmp://u",
+      });
+      harness.db.setOutputDesiredState(busy.id, "running");
+      await harness.request("DELETE", `/api/pipelines/${p.id}`);
+      assert.deepEqual(harness.switcher.calls, []);
+
+      harness.db.setOutputDesiredState(busy.id, "stopped");
+      await harness.request("DELETE", `/api/pipelines/${p.id}`);
+      assert.deepEqual(harness.switcher.calls, [["retire", p.id]]);
+    });
+
     test("stops the preview and every output, then deletes the pipeline and cascades its outputs", async () => {
       const harness = createHarness();
       const p = harness.db.createPipeline();
@@ -1104,10 +1127,9 @@ describe("Pipelines API integration", () => {
 
     test("GET /switcher/history lists the Switcher's History", async () => {
       const { harness, id } = withPipeline();
-      const entry: SwitcherEvent = {
+      const entry: OutputErrorRecord = {
         ts: 5,
-        kind: "switched",
-        input: "backup",
+        kind: "stopped",
         message: "Switched from main to backup",
       };
       harness.switcher.answers.history = [entry];

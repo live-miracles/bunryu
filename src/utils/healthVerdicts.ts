@@ -100,7 +100,14 @@ const SWITCHER_VERDICTS: Record<
 export function switcherVerdict(status: {
   state: SwitcherState;
   lastError: string | null;
+  // A running process the Job watchdog has a concern about (as an output's warning).
+  warningReason?: string | null;
 }): InputVerdict {
+  if (status.state === "running" && status.warningReason)
+    return {
+      status: "warn",
+      issues: [{ severity: "warning", message: status.warningReason }],
+    };
   return SWITCHER_VERDICTS[status.state](status.lastError);
 }
 

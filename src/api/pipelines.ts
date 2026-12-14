@@ -56,7 +56,10 @@ export function registerPipelineApi(
   srtRelayService: SrtRelayService,
   kickStream: KickStream,
   diagnostics: DiagnosticsLogger,
-  switcher: Pick<Switcher, "requestSwitch" | "restart" | "history">,
+  switcher: Pick<
+    Switcher,
+    "requestSwitch" | "restart" | "history" | "retire" | "resume"
+  >,
 ): void {
   // Disconnects whoever publishes on a key the pipeline no longer has (replaced or
   // deleted): the key is no pipeline's by now, so the publisher's reconnect is refused
@@ -308,6 +311,7 @@ export function registerPipelineApi(
     previewService.stop(id);
     const outputs = db.listOutputsForPipeline(id);
     await Promise.all(outputs.map((o) => outputService.retire(o.id)));
+    await switcher.retire(id);
 
     // The key is read before the row goes, and its publisher is disconnected after, so
     // the reconnect is refused.
@@ -318,6 +322,7 @@ export function registerPipelineApi(
       diagnostics.event("pipeline-deleted", { pipelineId: id });
       return null;
     } catch (error) {
+      switcher.resume(id);
       return {
         error:
           error instanceof Error ? error.message : "could not delete pipeline",

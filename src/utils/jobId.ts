@@ -25,3 +25,9 @@ export function encodeIdOf(jobId: string): string {
 export function pipelineEncodeJobIdPrefix(pipelineId: number): string {
   return `encode:${pipelineId}:`;
 }
+
+// A pipeline's Switcher Job: `switcher:<pipelineId>`. One per pipeline, so its
+// History is deleted by the exact id (a prefix would match pipeline 30 for 3).
+export function switcherJobId(pipelineId: number): string {
+  return `switcher:${pipelineId}`;
+}

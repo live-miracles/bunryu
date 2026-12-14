@@ -17,6 +17,7 @@ import {
   outputJobId,
   pipelineEncodeJobIdPrefix,
   pipelineOutputJobIdPrefix,
+  switcherJobId,
 } from "../utils/jobId.ts";
 import { currentCrashRecord, toLastErrorString } from "../utils/lastError.ts";
 import { setupDatabaseSchema } from "./schema.ts";
@@ -582,6 +583,7 @@ export function createDb(dbPath?: string): Db {
         stmtDeleteJobHistoryPrefix.run({
           prefix: pipelineEncodeJobIdPrefix(id),
         });
+        stmtDeleteJobHistory.run(switcherJobId(id));
         return sqlite.prepare("DELETE FROM pipelines WHERE id = ?").run(id);
       })();
       if (result.changes > 0) bumpConfigRev();

@@ -4441,6 +4441,13 @@ describe("pipelines with a backup input: the Switcher feeds the plain key", () =
       failures: 0,
       nextRetryAtMs: null,
       lastError: null,
+      bitrateKbps: null,
+      cpuPercent: null,
+      memoryUsageBytes: null,
+      memoryLimitBytes: null,
+      warningReason: null,
+      warningSinceMs: null,
+      hasHistory: false,
     };
     return {
       restarts,

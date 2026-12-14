@@ -6,7 +6,7 @@ import path from "node:path";
 import { describe, test } from "node:test";
 import BetterSqlite3 from "better-sqlite3";
 import { createDb } from "../src/db/index.ts";
-import { outputJobId } from "../src/utils/jobId.ts";
+import { outputJobId, switcherJobId } from "../src/utils/jobId.ts";
 
 const require = createRequire(import.meta.url);
 
@@ -781,6 +781,17 @@ describe("Output CRUD", () => {
       db.listOutputs().find((out) => out.id === o.id),
       undefined,
     );
+  });
+
+  test("deleting a pipeline deletes its Switcher's History and no other", () => {
+    const db = makeDb();
+    const p = db.createPipeline();
+    const other = db.createPipeline();
+    db.addJobHistory(switcherJobId(p.id), "Switched", "stopped");
+    db.addJobHistory(switcherJobId(other.id), "Switched", "stopped");
+    db.deletePipeline(p.id);
+    assert.deepEqual(db.getJobHistory(switcherJobId(p.id)), []);
+    assert.equal(db.getJobHistory(switcherJobId(other.id)).length, 1);
   });
 
   test("createOutput rejects a pipelineId that does not exist (FK constraint)", () => {

@@ -415,4 +415,18 @@ describe("the verdict on a Switcher", () => {
     );
     assert.deepEqual(of("idle"), { status: "off", issues: [] });
   });
+
+  test("a running Switcher the watchdog has a concern about is a warning", () => {
+    assert.deepEqual(
+      switcherVerdict({
+        state: "running",
+        lastError: null,
+        warningReason: "Timestamp discontinuities",
+      }),
+      {
+        status: "warn",
+        issues: [{ severity: "warning", message: "Timestamp discontinuities" }],
+      },
+    );
+  });
 });
