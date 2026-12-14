@@ -340,7 +340,14 @@ export interface SwitcherStatus {
   failures: number;
   nextRetryAtMs: number | null;
   lastError: string | null;
+  // The server's verdict on the process (src/utils/healthVerdicts.ts switcherVerdict).
+  verdict: Verdict;
 }
+
+// The Switcher as the views hold it: its verdict with the issues' hints added.
+export type SwitcherView = Omit<SwitcherStatus, "verdict"> & {
+  verdict: StatusVerdict;
+};
 
 // One entry of the Switcher's History (GET /api/pipelines/:id/switcher/history).
 export interface SwitcherEvent {
@@ -576,7 +583,7 @@ export interface PipelineView {
   // With backup on: each input as its tab shows it, with the server's verdict on it. null
   // otherwise (and before the first poll that sees the pipeline).
   inputTabs: Record<PipelineInput, InputTab> | null;
-  switcher: SwitcherStatus | null;
+  switcher: SwitcherView | null;
   inputMismatch: string | null;
   switchHint: string | null;
   // Your outputs. Shared-encode rows are kept apart in `renditions` so every

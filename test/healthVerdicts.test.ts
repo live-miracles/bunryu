@@ -8,6 +8,7 @@ import type { Output, Pipeline } from "../src/types.ts";
 import {
   buildHealthVerdicts,
   type PipelineStatusHealth,
+  switcherVerdict,
   UNKNOWN_VERDICT,
 } from "../src/utils/healthVerdicts.ts";
 import type { InputStatusEntry } from "../src/utils/inputStatus.ts";
@@ -387,5 +388,25 @@ describe("the verdicts of the two inputs of a backup pipeline", () => {
       alerts: [],
     });
     assert.deepEqual(verdicts.backupInputs, {});
+  });
+});
+
+describe("the verdict on a Switcher", () => {
+  test("running is good, a swap is a warning, a failed one an error with its last error, idle is off", () => {
+    const of = (
+      state: "running" | "switching" | "retrying" | "idle",
+      lastError: string | null = null,
+    ) => switcherVerdict({ state, lastError });
+    assert.deepEqual(of("running"), { status: "good", issues: [] });
+    assert.deepEqual(of("switching"), { status: "warn", issues: [] });
+    assert.deepEqual(of("retrying", "exit 1"), {
+      status: "error",
+      issues: [{ severity: "error", message: "Failed: exit 1" }],
+    });
+    assert.equal(
+      of("retrying").issues[0].message,
+      "Failed; trying again shortly",
+    );
+    assert.deepEqual(of("idle"), { status: "off", issues: [] });
   });
 });

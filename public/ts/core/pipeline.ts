@@ -243,7 +243,9 @@ export function parsePipelines(
       input,
       alerts: ph?.alerts ?? [],
       inputTabs,
-      switcher: ph?.switcher ?? null,
+      switcher: ph?.switcher
+        ? { ...ph.switcher, verdict: toStatusVerdict(ph.switcher.verdict) }
+        : null,
       inputMismatch: ph?.inputMismatch ?? null,
       switchHint: ph?.switchHint ?? null,
       outs,

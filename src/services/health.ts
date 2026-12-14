@@ -11,6 +11,8 @@ import {
 import {
   buildHealthVerdicts,
   type HealthVerdicts,
+  type InputVerdict,
+  switcherVerdict,
 } from "../utils/healthVerdicts.ts";
 import {
   inputStreamName,
@@ -199,8 +201,8 @@ export interface PipelineHealth {
   input: InputHealth;
   outputs: Record<string, OutputHealth>;
   alerts: PipelineAlert[];
-  // The pipeline's Switcher; null with backup off.
-  switcher: SwitcherStatus | null;
+  // The pipeline's Switcher with the server's verdict on its process; null with backup off.
+  switcher: (SwitcherStatus & { verdict: InputVerdict }) | null;
   // Advice, never a Problem and in no verdict: with both inputs publishing and differing in
   // protocol or format, what switching between them does (see PipelineInputs.mismatch).
   inputMismatch: string | null;
@@ -708,6 +710,10 @@ export function createHealthService(
         viaSwitcher: false,
       });
     };
+    const switcherHealth = (pipeline: Pipeline): PipelineHealth["switcher"] => {
+      const status = switcher.status(pipeline);
+      return status && { ...status, verdict: switcherVerdict(status) };
+    };
     const pipelinesHealth: Record<string, PipelineHealth> = {};
     const staggers: PollStaggers = { ffprobe: 0, restart: 0 };
     for (const pipeline of pipelines) {
@@ -913,7 +919,7 @@ export function createHealthService(
         input,
         outputs: outputsHealth,
         alerts: alertEpisodes.track(pipeline.id, alerts, now),
-        switcher: switcher.status(pipeline),
+        switcher: switcherHealth(pipeline),
         inputMismatch: pipeline.backup
           ? pipelineInputs.mismatch(pipeline)
           : null,

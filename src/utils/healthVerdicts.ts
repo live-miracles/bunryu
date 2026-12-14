@@ -1,3 +1,4 @@
+import type { SwitcherState } from "../services/switcher.ts";
 import type { Output, Pipeline, PipelineInput } from "../types.ts";
 import {
   type InputStatus,
@@ -70,6 +71,36 @@ export interface VerdictSource {
   // By pipeline id. A pipeline, or one of its outputs, that the last poll has not seen
   // yet is not in it; it gets the verdict of something not connected or not running.
   health: Record<string, PipelineStatusHealth | undefined>;
+}
+
+// The verdict on a pipeline's Switcher process, which the dashboard's Switcher row shows as
+// the left half of its dot. Idle (nothing to copy: the on-air input is not publishing) is
+// off, not a failure: the input's own verdict says what is wrong.
+const SWITCHER_VERDICTS: Record<
+  SwitcherState,
+  (lastError: string | null) => InputVerdict
+> = {
+  running: () => ({ status: "good", issues: [] }),
+  switching: () => ({ status: "warn", issues: [] }),
+  retrying: (lastError) => ({
+    status: "error",
+    issues: [
+      {
+        severity: "error",
+        message: lastError
+          ? `Failed: ${lastError}`
+          : "Failed; trying again shortly",
+      },
+    ],
+  }),
+  idle: () => ({ status: "off", issues: [] }),
+};
+
+export function switcherVerdict(status: {
+  state: SwitcherState;
+  lastError: string | null;
+}): InputVerdict {
+  return SWITCHER_VERDICTS[status.state](status.lastError);
 }
 
 // What a verdict is when it could not be worked out: neither fine nor failed, and it

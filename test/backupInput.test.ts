@@ -20,7 +20,7 @@ import type {
   PipelineView,
   SrtBondingStatus,
   StatusVerdict,
-  SwitcherStatus,
+  SwitcherView,
 } from "../public/ts/types.ts";
 
 // The rules read only a few fields of a pipeline; a fixture sets those and meets the real
@@ -326,7 +326,7 @@ describe("the pipeline view of a backup pipeline", () => {
 });
 
 describe("the Switcher card's row", () => {
-  const switcher = (over: Partial<SwitcherStatus>): SwitcherStatus => ({
+  const switcher = (over: Partial<SwitcherView>): SwitcherView => ({
     state: "running",
     onAir: "main",
     input: "main",
@@ -336,10 +336,11 @@ describe("the Switcher card's row", () => {
     failures: 0,
     nextRetryAtMs: null,
     lastError: null,
+    verdict: verdict("good"),
     ...over,
   });
   const withSwitcher = (
-    s: SwitcherStatus | null,
+    s: SwitcherView | null,
     onAir: PipelineInput = "main",
   ) => {
     const p = backupPipeline(onAir);
@@ -361,16 +362,19 @@ describe("the Switcher card's row", () => {
     assert.equal(row?.canRestart, true);
   });
 
-  test("while switching it is a warning and cannot be restarted", () => {
+  test("while switching it cannot be restarted and reads no input", () => {
     const row = switcherRow(
       withSwitcher(switcher({ state: "switching", input: null })),
     );
-    assert.equal(row?.switcher.status, "warn");
     assert.equal(row?.canRestart, false);
     assert.equal(row?.from, null);
   });
 
-  test("a failed Switcher waiting to retry is an error with the last error", () => {
+  test("the left half is the server's verdict on the process, as sent", () => {
+    const failed: StatusVerdict = {
+      status: "error",
+      issues: [{ severity: "error", message: "Failed: exit 1" }],
+    };
     const row = switcherRow(
       withSwitcher(
         switcher({
@@ -378,20 +382,24 @@ describe("the Switcher card's row", () => {
           input: null,
           pid: null,
           failures: 2,
-          lastError: "exit 1",
+          verdict: failed,
         }),
       ),
     );
-    assert.equal(row?.switcher.status, "error");
-    assert.deepEqual(row?.switcher.issues, [
-      { severity: "error", message: "Failed: exit 1" },
-    ]);
+    assert.deepEqual(row?.switcher, failed);
     assert.equal(row?.failures, 2);
     assert.equal(row?.canRestart, true);
   });
 
   test("idle, because the on-air input is not publishing, greys both halves", () => {
-    const p = withSwitcher(switcher({ state: "idle", input: null, pid: null }));
+    const p = withSwitcher(
+      switcher({
+        state: "idle",
+        input: null,
+        pid: null,
+        verdict: verdict("off"),
+      }),
+    );
     const row = switcherRow(p);
     assert.equal(row?.idle, true);
     assert.equal(row?.switcher.status, "off");

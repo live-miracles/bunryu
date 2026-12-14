@@ -4564,7 +4564,10 @@ describe("pipelines with a backup input: the Switcher feeds the plain key", () =
       { id: 2, name: "Plain", streamKey: "key12" },
     ]);
     const snap = await getSnapshot(app);
-    assert.deepEqual(snap.pipelines["1"].switcher, switcher.report);
+    assert.deepEqual(snap.pipelines["1"].switcher, {
+      ...switcher.report,
+      verdict: { status: "good", issues: [] },
+    });
     assert.equal(snap.pipelines["1"].inputMismatch, null);
     assert.equal(snap.pipelines["2"].inputMismatch, null);
     service.shutdown();

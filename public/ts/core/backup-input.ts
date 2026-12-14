@@ -1,5 +1,5 @@
-import type { PipelineInput, PipelineView } from "../types.ts";
-import type { InputStatus, StatusIssue } from "./status.ts";
+import type { PipelineInput, PipelineView, StatusVerdict } from "../types.ts";
+import type { InputStatus } from "./status.ts";
 
 // What the dashboard draws for a pipeline with a backup input (see GLOSSARY.md): the Main and
 // Backup tabs, the badge, the "From" column. The server decides every status and sentence
@@ -172,17 +172,11 @@ export function pipelineNotices(
   );
 }
 
-// One side of the Switcher row's dot: its colour and the problems behind it.
-export interface SwitcherSide {
-  status: InputStatus;
-  issues: StatusIssue[];
-}
-
 export interface SwitcherRow {
-  // The left half of the dot: the Switcher's own process.
-  switcher: SwitcherSide;
+  // The left half of the dot: the Switcher's own process, as the server's verdict has it.
+  switcher: StatusVerdict;
   // The right half: the on-air input, which is what the Switcher copies.
-  input: SwitcherSide;
+  input: StatusVerdict;
   // Nothing to copy because the on-air input is not publishing: both halves are grey.
   idle: boolean;
   // The input its process reads ("Main" or "Backup"); null while there is none.
@@ -194,36 +188,19 @@ export interface SwitcherRow {
   canRestart: boolean;
 }
 
+const GREY: StatusVerdict = { status: "off", issues: [] };
+
 // The Switcher card's row, from the server's Switcher status and its verdict on the on-air
 // input; null without backup. It reuses the shared encode row's look (features/shared-encodes.ts).
 export function switcherRow(pipeline: PipelineView): SwitcherRow | null {
   const status = pipeline.backup ? pipeline.switcher : null;
   if (!status) return null;
   const idle = status.state === "idle";
-  const onAir = pipeline.inputTabs?.[pipeline.onAir].input.verdict;
-  const own: SwitcherSide =
-    status.state === "running"
-      ? { status: "good", issues: [] }
-      : status.state === "switching"
-        ? { status: "warn", issues: [] }
-        : status.state === "retrying"
-          ? {
-              status: "error",
-              issues: [
-                {
-                  severity: "error",
-                  message: status.lastError
-                    ? `Failed: ${status.lastError}`
-                    : "Failed; trying again shortly",
-                },
-              ],
-            }
-          : { status: "off", issues: [] };
   return {
-    switcher: own,
+    switcher: status.verdict,
     input: idle
-      ? { status: "off", issues: [] }
-      : { status: onAir?.status ?? "off", issues: onAir?.issues ?? [] },
+      ? GREY
+      : (pipeline.inputTabs?.[pipeline.onAir].input.verdict ?? GREY),
     idle,
     from: status.input ? LABELS[status.input] : null,
     startedAtMs: status.startedAtMs,
