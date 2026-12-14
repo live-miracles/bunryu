@@ -18,6 +18,7 @@ import {
   validateOutputUrl,
 } from "../utils/ffmpeg.ts";
 import { parseName, parseWatchUrl } from "../utils/inputLimits.ts";
+import { outputJobId } from "../utils/jobId.ts";
 import { parseId } from "../utils/parseId.ts";
 import { isRenditionOutput } from "../utils/renditions.ts";
 
@@ -320,7 +321,7 @@ export function registerOutputApi(
       return res.status(404).json({ error: "Output not found" });
     }
 
-    return res.json(db.getOutputErrorHistory(outId));
+    return res.json(db.getJobHistory(outputJobId(outId)));
   });
 
   app.post(

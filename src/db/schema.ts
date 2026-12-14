@@ -4,7 +4,7 @@ import type Database from "better-sqlite3";
 // migrations: a database stamped with another version, or one that has tables but
 // no stamp, is refused at startup (see DatabaseSchemaError) and has to be
 // recreated. Only an empty database is stamped.
-export const SCHEMA_VERSION = 7;
+export const SCHEMA_VERSION = 8;
 
 export class DatabaseSchemaError extends Error {}
 
@@ -54,8 +54,7 @@ export function setupDatabaseSchema(db: Database.Database): void {
     // single destination (url + audioEncoding). The pull protocol isn't stored
     // — it's derived at runtime from how the input is currently published (SRT
     // input -> SRT pull, RTMP input -> RTMP pull).
-    // last_error stores up to ten recent ffmpeg failures, stops and warnings as
-    // JSON: [{ts:<ms>,message:<text>,kind}].
+    // An output's History is in job_history, under the Job id `output:<id>`.
     db.prepare(
       `CREATE TABLE IF NOT EXISTS outputs (
             id              TEXT PRIMARY KEY,
@@ -67,13 +66,34 @@ export function setupDatabaseSchema(db: Database.Database): void {
             url             TEXT NOT NULL DEFAULT '',
             audio_encoding  TEXT NOT NULL DEFAULT 'copy',
             watch_url       TEXT NOT NULL DEFAULT '',
-            last_error      TEXT,
             FOREIGN KEY(pipeline_id) REFERENCES pipelines(id) ON DELETE CASCADE
         )`,
     ).run();
 
     db.prepare(
       `CREATE INDEX IF NOT EXISTS idx_outputs_pipeline ON outputs(pipeline_id)`,
+    ).run();
+
+    // A Job's History (ADR 0010): its starts, failures, stops, warnings and recoveries,
+    // keyed by Job id (`output:<id>`) and capped per Job by db/index.ts (ten records, at
+    // most five of them warnings). No foreign key, as a Job id is not one table's key:
+    // whoever deletes the Job's subject deletes its rows (see deleteOutput).
+    db.prepare(
+      `CREATE TABLE IF NOT EXISTS job_history (
+            id              INTEGER PRIMARY KEY AUTOINCREMENT,
+            job_id          TEXT NOT NULL,
+            ts              INTEGER NOT NULL,
+            kind            TEXT NOT NULL CHECK (kind IN ('crash', 'stopped', 'warning', 'started')),
+            message         TEXT NOT NULL,
+            failed_attempts INTEGER,
+            count           INTEGER,
+            last_ts         INTEGER,
+            recovered_ts    INTEGER
+        )`,
+    ).run();
+
+    db.prepare(
+      `CREATE INDEX IF NOT EXISTS idx_job_history_job ON job_history(job_id, id)`,
     ).run();
 
     db.prepare(

@@ -5,6 +5,7 @@ import { registerOutputApi } from "../../src/api/outputs.ts";
 import { createDb } from "../../src/db/index.ts";
 import type { OutputService } from "../../src/services/outputs.ts";
 import type { Db, Output, Pipeline } from "../../src/types.ts";
+import { outputJobId } from "../../src/utils/jobId.ts";
 import { dispatch } from "../helpers/http.ts";
 
 // An output the test expects to be stored; the assertion narrows getOutput's null.
@@ -788,7 +789,7 @@ describe("Outputs API integration", () => {
       const harness = createHarness();
       const p = harness.db.createPipeline();
       const r = makeRendition(harness, p);
-      harness.db.setOutputLastError(r.id, "boom", "crash");
+      harness.db.addJobHistory(outputJobId(r.id), "boom", "crash");
       const base = `/api/pipelines/${p.id}/outputs/${r.id}/errors`;
 
       const got = await harness.request("GET", base);
@@ -1283,7 +1284,7 @@ describe("Outputs API integration", () => {
         name: "X",
         url: "rtmp://x",
       });
-      harness.db.setOutputLastError(o.id, "boom", "crash");
+      harness.db.addJobHistory(outputJobId(o.id), "boom", "crash");
 
       const res = await harness.request(
         "GET",

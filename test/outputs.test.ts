@@ -145,8 +145,8 @@ function makeDb() {
       return output;
     },
     errorRecords: [] as ErrorRecord[],
-    setOutputLastError(
-      _id: string,
+    addJobHistory(
+      _jobId: string,
       message: string,
       kind?: string | null,
       failedAttempts?: number,
@@ -371,10 +371,10 @@ describe("output watchdog", () => {
     service.shutdown();
   });
 
-  test("still kills stalled output when recording last_error fails", async (t) => {
+  test("still kills stalled output when recording History fails", async (t) => {
     const proc = new FakeFfmpeg();
     const db = makeDb();
-    db.setOutputLastError = () => {
+    db.addJobHistory = () => {
       throw new Error("database busy");
     };
     const createOutputService = await loadOutputService(t, proc);
@@ -2537,7 +2537,7 @@ describe("restartPipelineOutputs", () => {
       listOutputsForPipeline(pipelineId: number) {
         return outputs.filter((o) => o.pipelineId === pipelineId);
       },
-      setOutputLastError(_id: string, message: string, kind?: string | null) {
+      addJobHistory(_jobId: string, message: string, kind?: string | null) {
         db.lastError = `${Date.now()}\n${message}`;
         db.lastErrorKind = kind;
       },
@@ -3316,8 +3316,12 @@ describe("shared renditions", async () => {
         id === 1 ? { id: 1, name: "Live", streamKey: "stream-key" } : null,
       getOutput: (id: string) => outputs.get(id) ?? null,
       listOutputsForPipeline: () => [...outputs.values()],
-      setOutputLastError(id: string, message: string, kind?: string | null) {
-        db.errorRecords.push({ id, message, kind });
+      addJobHistory(jobId: string, message: string, kind?: string | null) {
+        db.errorRecords.push({
+          id: jobId.replace(/^output:/, ""),
+          message,
+          kind,
+        });
       },
       recordsFor(id: string, kind?: string) {
         return db.errorRecords.filter(
@@ -4540,8 +4544,8 @@ describe("recovery from a crash", () => {
     const output = db.getOutput("out1");
     assert.ok(output);
     output.lastError = `${crashedAtMs}\nboom`;
-    db.markOutputRecovered = (id: string) => {
-      db.recovered.push(id);
+    db.markJobRecovered = (jobId: string) => {
+      db.recovered.push(jobId.replace(/^output:/, ""));
       output.lastError = null;
       return 3;
     };

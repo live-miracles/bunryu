@@ -140,7 +140,7 @@ function setup({
           hasErrorHistory: false,
         },
       ],
-      getOutputErrorHistory: () => [],
+      getJobHistory: () => [],
     } as unknown as KeyVaultReporterDeps["db"]);
   const reporter = createKeyVaultReporter({
     getConfig: () => {

@@ -17,6 +17,7 @@ import {
   logsInputInfo,
   validateOutputUrl,
 } from "../utils/ffmpeg.ts";
+import { outputJobId } from "../utils/jobId.ts";
 import {
   createProcCpuTracker,
   findPidsByExecutable,
@@ -587,8 +588,8 @@ export function createOutputService(
     if (r[noted]) return;
     r[noted] = true;
     try {
-      db.setOutputLastError(
-        outputId,
+      db.addJobHistory(
+        outputJobId(outputId),
         message,
         kind === "startFailure" ? "crash" : "warning",
       );
@@ -605,8 +606,8 @@ export function createOutputService(
   // 'stopped' record it ends an earlier crash's claim to be the current error.
   function noteUserStart(output: Output, sourceReady: boolean): void {
     try {
-      db.setOutputLastError(
-        output.id,
+      db.addJobHistory(
+        outputJobId(output.id),
         sourceReady
           ? "Started manually"
           : "Started manually; waiting for its source to be ready",
@@ -661,7 +662,7 @@ export function createOutputService(
     detail: string,
   ): void {
     if (!streak) {
-      db.setOutputLastError(output.id, detail, "stopped");
+      db.addJobHistory(outputJobId(output.id), detail, "stopped");
       return;
     }
     const message = `Stopped after ${streak.attempts} failed attempts${
@@ -675,7 +676,12 @@ export function createOutputService(
       threshold: STOPPED_AFTER_FAILURES,
       lastFailure: streak.lastFailure,
     });
-    db.setOutputLastError(output.id, message, "stopped", streak.attempts);
+    db.addJobHistory(
+      outputJobId(output.id),
+      message,
+      "stopped",
+      streak.attempts,
+    );
   }
 
   function scheduleRetry(output: Output): void {
@@ -944,7 +950,7 @@ export function createOutputService(
   ) {
     if (!claimBurstHistory(outputId, cls, startedAtMs)) return;
     try {
-      db.setOutputLastError(outputId, text, "warning");
+      db.addJobHistory(outputJobId(outputId), text, "warning");
     } catch (err) {
       console.warn(
         red(`[outputs] ${outputId} failed to record warning history:`),
@@ -1454,7 +1460,11 @@ export function createOutputService(
           return;
         }
         try {
-          db.setOutputLastError(outputId, buildError(source.text), "crash");
+          db.addJobHistory(
+            outputJobId(outputId),
+            buildError(source.text),
+            "crash",
+          );
         } catch {
           /* non-critical; still restart the stuck process */
         }
@@ -1563,7 +1573,7 @@ export function createOutputService(
     if (!(Number.parseInt(output.lastError, 10) < startedAtMs)) return;
     let crashes: number | null;
     try {
-      crashes = db.markOutputRecovered(output.id);
+      crashes = db.markJobRecovered(outputJobId(output.id));
     } catch (err) {
       console.warn(
         red(`[outputs] ${output.id} could not record its recovery:`),
@@ -1652,8 +1662,8 @@ export function createOutputService(
       if (now - startedAtMs >= OUTPUT_WATCHDOG_WARMUP_MS) {
         if (rssBytes != null && rssBytes >= limitBytes) {
           try {
-            db.setOutputLastError(
-              outputId,
+            db.addJobHistory(
+              outputJobId(outputId),
               buildMemoryWatchdogError(
                 outputId,
                 proc,
@@ -1755,7 +1765,7 @@ export function createOutputService(
     for (const dep of dependentsOf(rendition)) {
       affected.push(dep.id);
       try {
-        db.setOutputLastError(dep.id, message, "crash");
+        db.addJobHistory(outputJobId(dep.id), message, "crash");
       } catch {
         /* non-critical */
       }
@@ -2012,8 +2022,8 @@ export function createOutputService(
           if (!wasWatchdog) {
             const detail = stderrTail.trim();
             const exitStr = `exit=${code ?? signal}`;
-            db.setOutputLastError(
-              output.id,
+            db.addJobHistory(
+              outputJobId(output.id),
               detail ? `${exitStr}\n${detail}` : exitStr,
               "crash",
             );

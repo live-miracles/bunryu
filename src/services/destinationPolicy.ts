@@ -1,6 +1,7 @@
 import type { Db } from "../types.ts";
 import { checkOutputDestination } from "../utils/destination.ts";
 import type { DiagnosticsLogger } from "../utils/diagnostics.ts";
+import { outputJobId } from "../utils/jobId.ts";
 import { createRestreamLoopChecker } from "../utils/restreamLoop.ts";
 import { wantStopped } from "./outputDesiredState.ts";
 import type { OutputService } from "./outputs.ts";
@@ -33,8 +34,8 @@ export async function enforceDestinationPolicy(
           if (!reason) return;
           blockedCount++;
           wantStopped(db, outputService, output.id);
-          db.setOutputLastError(
-            output.id,
+          db.addJobHistory(
+            outputJobId(output.id),
             `Output stopped: ${reason}`,
             "crash",
           );

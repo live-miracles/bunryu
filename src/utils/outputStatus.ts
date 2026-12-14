@@ -56,7 +56,7 @@ export interface OutputIssue {
   message: string;
 }
 
-// last_error is stored as "<ts_ms>\n<message>".
+// Output.lastError is "<ts_ms>\n<message>" (derived from the History in db/).
 function parseLastError(
   raw: string | null,
 ): { message: string; ts: number } | null {
