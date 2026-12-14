@@ -158,12 +158,14 @@ export function buildHealthVerdicts(
       verdicts.inputs[pipeline.id] = unknown();
     }
 
-    if (health?.inputs) {
+    // A pipeline with backup the poll has not seen yet has no `inputs` block: both inputs are
+    // off, as the plain input of a new pipeline is.
+    if (health?.inputs || pipeline.backup) {
       try {
         verdicts.backupInputs[pipeline.id] = {
-          main: inputHealth(toInputStatusEntry(health.inputs.main.input), []),
+          main: inputHealth(toInputStatusEntry(health?.inputs?.main.input), []),
           backup: inputHealth(
-            toInputStatusEntry(health.inputs.backup.input),
+            toInputStatusEntry(health?.inputs?.backup.input),
             [],
           ),
         };

@@ -387,6 +387,18 @@ describe("the verdicts of the two inputs of a backup pipeline", () => {
     );
   });
 
+  test("a backup pipeline the poll has not seen yet has both inputs off, not unknown", () => {
+    const verdicts = buildHealthVerdicts({
+      pipelines: pipelines.map((p) => ({ ...p, backup: true })),
+      outputs: [],
+      health: {},
+    });
+    assert.deepEqual(verdicts.backupInputs[1], {
+      main: { status: "off", issues: [] },
+      backup: { status: "off", issues: [] },
+    });
+  });
+
   test("a pipeline without backup has none", () => {
     const verdicts = verdictsFor([], {
       input: inputEntry({}),
