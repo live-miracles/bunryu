@@ -700,6 +700,34 @@ describe("input lifecycle: protocol change under a live input", () => {
     assert.equal(formatRestarts.length, 1, "only on the change");
   });
 
+  // The protocol rule restarts at once, the format rule when the new publisher has been
+  // probed. Both restart the outputs that started before the publisher changed, and an output
+  // the first restarted starts after it, so the second finds it started late enough.
+  test("a switch to an input that differs in protocol and in format restarts each output once, not once per rule", (t) => {
+    const { observe, lifecycle, formatRestarts, tick } = setup(t);
+    observe(stream());
+    lifecycle.noteProbe(1, probeResult(1920));
+    tick(3 * SEC);
+    const changedAt = Date.now();
+    observe(
+      stream({
+        tcUrl: "srt://x:10080",
+        publish: { active: true, cid: "cid-2" },
+      }),
+    );
+    // The outputs the first rule restarted are running again from here on.
+    const restartedStartAt = changedAt + 1;
+    tick(2 * SEC);
+    lifecycle.noteProbe(1, probeResult(1280));
+    assert.equal(formatRestarts.length, 2);
+    assert.match(formatRestarts[0].why, /protocol changed/);
+    assert.match(formatRestarts[1].why, /format changed/);
+    assert.ok(
+      formatRestarts[1].since <= restartedStartAt,
+      "the format rule leaves an output the protocol rule restarted alone",
+    );
+  });
+
   // SRS keeps the stream's tcUrl of the first publisher while any reader is connected: after
   // the Switcher swaps RTMP for SRT the stream still says rtmp, so the Switcher's own protocol
   // is the one that counts.
