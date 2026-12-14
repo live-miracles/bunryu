@@ -46,10 +46,11 @@ export function shownInput(
   return chosen ?? pipeline.onAir;
 }
 
-// The pipeline as the tab of `input` shows it: that input's own media, relay and verdict in
-// place of the pipeline's (which are the on-air input as the Switcher passes it on), the
-// name and URLs encoders publish it to, and none of the pipeline's relay alerts, which belong
-// to the plain key.
+// The pipeline as the tab of `input` shows it: that input's own media and relay blocks in place
+// of the pipeline's (which are the on-air input as the Switcher passes it on), and the name and
+// URLs encoders publish it to. The alerts of the plain key (the input's own checks, the relay's)
+// and the verdict that includes them describe the on-air input, so only its tab keeps them; a
+// standby input shows its own verdict alone.
 export function inputTabView(
   pipeline: PipelineView,
   input: PipelineInput,
@@ -57,11 +58,18 @@ export function inputTabView(
   const tab = pipeline.backup ? pipeline.inputTabs?.[input] : undefined;
   if (!tab) return pipeline;
   const urls = pipeline.inputs[input];
+  const onAir = input === pipeline.onAir;
   return {
     ...pipeline,
-    input: tab.input,
+    input: onAir
+      ? {
+          ...tab.input,
+          alerts: pipeline.input.alerts,
+          verdict: pipeline.input.verdict,
+        }
+      : tab.input,
     srtBonding: tab.srtBonding,
-    alerts: [],
+    alerts: onAir ? pipeline.alerts : [],
     // Encoders publish to this input's own name and URLs.
     streamKey: `${pipeline.streamKey}_${input}`,
     rtmpPublishUrl: urls.rtmpPublishUrl,

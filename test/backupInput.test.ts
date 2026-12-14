@@ -122,6 +122,26 @@ describe("the Main and Backup tabs", () => {
     assert.equal(p.input.connected, true);
   });
 
+  test("the on-air tab keeps what the plain key's alerts say about the input and the relay", () => {
+    const p = backupPipeline("main", tab(true, "good"), tab(true, "good"));
+    p.input = {
+      connected: true,
+      alerts: [{ code: "input-auto-switched" }],
+      verdict: {
+        status: "warn",
+        issues: [{ severity: "warning", message: "Switched automatically" }],
+      },
+    } as unknown as PipelineView["input"];
+    const view = inputTabView(p, "main");
+    assert.equal(view.input.verdict.status, "warn");
+    assert.deepEqual(view.input.alerts, [{ code: "input-auto-switched" }]);
+    assert.deepEqual(view.alerts, [{ code: "srt-packet-loss" }]);
+    // The standby tab has neither.
+    const standby = inputTabView(p, "backup");
+    assert.equal(standby.input.verdict.status, "good");
+    assert.deepEqual(standby.alerts, []);
+  });
+
   test("a pipeline without backup is its own view", () => {
     const p = plainPipeline();
     assert.equal(inputTabView(p, "main"), p);
