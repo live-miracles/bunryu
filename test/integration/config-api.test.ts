@@ -155,24 +155,27 @@ describe("Config API integration", () => {
     assert.equal(pipeline.backup, true);
     assert.equal(pipeline.autoSwitch, true);
     assert.equal(pipeline.onAir, "main");
-    for (const input of ["main", "backup"]) {
+    for (const [input, prefix] of [
+      ["main", "main_"],
+      ["backup", "back_"],
+    ]) {
       const urls = pipeline.inputs[input];
       assert.match(
         urls.rtmpPublishUrl,
         new RegExp(
-          `^rtmp://stream\\.example\\.com:\\d+/live/${p.streamKey}_${input}$`,
+          `^rtmp://stream\\.example\\.com:\\d+/live/${prefix}${p.streamKey}$`,
         ),
       );
       assert.match(urls.srtPublishUrl, /^srt:\/\/stream\.example\.com:/);
       assert.ok(
         urls.srtPublishUrl.includes(
-          `streamid=#!::r=live/${p.streamKey}_${input},m=publish`,
+          `streamid=#!::r=live/${prefix}${p.streamKey},m=publish`,
         ),
       );
       assert.match(urls.srtPublishUrl, /srs-secret-pass/);
       assert.equal(
         urls.rtmpPublishUrlLocal,
-        `rtmp://localhost:${new URL(urls.rtmpPublishUrl).port}/live/${p.streamKey}_${input}`,
+        `rtmp://localhost:${new URL(urls.rtmpPublishUrl).port}/live/${prefix}${p.streamKey}`,
       );
       assert.match(urls.srtPublishUrlLocal, /^srt:\/\/localhost:/);
     }
