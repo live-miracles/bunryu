@@ -144,6 +144,7 @@ http
       for (const [id, p] of Object.entries<any>(ctx.health.pipelines)) {
         healthByPipeline[id] = {
           input: p.input,
+          inputs: p.inputs,
           outputs: p.outputs,
           alerts: p.alerts,
         };

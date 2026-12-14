@@ -31,11 +31,11 @@ real_text = {
 prefix = {
     'Banners and top bar': 'B', 'Input status': 'I', 'Input alerts': 'IA', 'SRT relay': 'R',
     'SRT relay alerts': 'RA', 'Output status': 'O', 'Output warnings': 'W', 'Shared encodes': 'SE',
-    'Status page': 'S', 'Pipeline list (sidebar)': 'P', 'Output advice': 'A',
+    'Status page': 'S', 'Pipeline list (sidebar)': 'P', 'Output advice': 'A', 'Backup input': 'BK',
 }
 order = ['Banners and top bar', 'Input status', 'Input alerts', 'SRT relay', 'SRT relay alerts',
          'Output status', 'Output warnings', 'Shared encodes', 'Status page', 'Pipeline list (sidebar)',
-         'Output advice']
+         'Output advice', 'Backup input']
 intro = {
     'Banners and top bar': 'Shown on every page, above the content. Banners stack if several apply. The host alerts (CPU, memory, disk) are computed by the server; the banners and the top bar’s colours both read them.',
     'Input status': 'The input’s own state. Overview → Inputs table (Issues column), the left half of the pipeline dot, and the input dot on the Status page.',
@@ -47,6 +47,7 @@ intro = {
     'Shared encodes': 'Outputs of one pipeline that need the same encode share one FFmpeg encode. Overview → Shared encodes table.',
     'Status page': 'The Status view: a card per pipeline with a dot per output, the Rejected publishers card, and the Recent problems list.',
     'Pipeline list (sidebar)': 'The two-half dot next to each pipeline in the sidebar.',
+    'Backup input': 'A pipeline with backup on: the Main and Backup tabs, the Switcher card, the On backup badge and the advice lines. The tab views are on the pipeline page; the badge and From column are on the Overview and Status pages. Every state here is a fixture the proxy builds from the real health rules.',
     'Output advice': 'Tips about how an output is configured, and the note that an output was stopped after repeated failures. Each is one yellow line on the output card (pipeline page). On the Status page and the Overview the output gets a yellow outline round its dot (a stopped one is a grey dot with the outline) and the line in its hover text or Issues column. They change no colour, no count and are not a Problem.',
 }
 captions = {
@@ -54,6 +55,7 @@ captions = {
     'ov-inputs': 'Overview → Inputs table', 'ov-outputs': 'Overview → Outputs table',
     'ov-relay': 'Overview → SRT Relay table', 'ov-shared': 'Overview → Shared encodes table',
     'status-card': 'Status page → pipeline card', 'status-top': 'Status page → top',
+    'backup-panel': 'Pipeline page → header, Main/Backup tabs and Switcher card',
     'sidebar-dot': 'Pipeline list → hover on the dot', 'pipeline-input': 'Pipeline page → the input', 'relay-card': 'Pipeline page → SRT Relay card (its problems are listed in it)', 'card-hint': 'Pipeline page → hover on the ⓘ next to the problem (the hint)', 'out-card': 'Pipeline page → output card',
     'out-hint': 'Pipeline page → hover on the ⓘ next to the error',
     'status-problems': 'Status page → Recent problems', 'sidebar-rejected': 'Overview → sidebar, below the pipelines',

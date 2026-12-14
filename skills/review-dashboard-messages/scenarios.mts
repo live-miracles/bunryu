@@ -17,6 +17,7 @@ export type Shot =
   | { kind: "status-top" }
   | { kind: "sidebar-dot" }
   | { kind: "pipeline-input" }
+  | { kind: "backup-panel"; tab?: "main" | "backup" }
   | { kind: "relay-card" }
   | { kind: "card-hint"; card: "input" | "relay" }
   | { kind: "out-card"; out?: number }
@@ -73,6 +74,60 @@ const hostAlert = (
     message,
     sinceMs: now() - sinceAgoMs,
   });
+
+// A pipeline with backup on (the baseline's pipeline 1): both inputs as the server reports them
+// in `inputs`, the plain key carrying the on-air one, and the Switcher running on it.
+const INPUT_OFF = {
+  connected: false,
+  mediaOk: null,
+  mediaError: null,
+  recvBitrateKbps: null,
+  uptimeMs: null,
+  readers: 0,
+  publisherIp: null,
+  publisherType: null,
+  video: null,
+  audio: null,
+  audioTracks: [],
+  keyframes: null,
+};
+interface BackupFixture {
+  onAir?: "main" | "backup";
+  // Patches to one input's own health (INPUT_OFF for one that is not publishing).
+  main?: Record<string, unknown>;
+  backup?: Record<string, unknown>;
+  switcher?: Record<string, unknown>;
+  switchHint?: string;
+  inputMismatch?: string;
+}
+function backupOn(c: Ctx, f: BackupFixture = {}): void {
+  const onAir = f.onAir ?? "main";
+  const live = JSON.parse(JSON.stringify(P(c).input));
+  const inputs = {
+    main: { input: { ...live, ...f.main }, srtBonding: P(c).srtBonding },
+    backup: { input: { ...live, ...f.backup }, srtBonding: P(c).srtBonding },
+  };
+  const config = c.config.pipelines.find((p: any) => String(p.id) === "1");
+  Object.assign(config, { backup: true, onAir, autoSwitch: false });
+  Object.assign(P(c), {
+    input: { ...inputs[onAir].input },
+    inputs,
+    switchHint: f.switchHint ?? null,
+    inputMismatch: f.inputMismatch ?? null,
+    switcher: {
+      state: inputs[onAir].input.connected ? "running" : "idle",
+      onAir,
+      input: inputs[onAir].input.connected ? onAir : null,
+      pid: 4343,
+      startedAtMs: now() - 95_000,
+      starts: 1,
+      failures: 0,
+      nextRetryAtMs: null,
+      lastError: null,
+      ...f.switcher,
+    },
+  });
+}
 
 function srtInput(c: Ctx): void {
   inp(c, {
@@ -294,6 +349,108 @@ export const catalog: Entry[] = [
         "CPU is saturated: tasks waited 58% of the last 10 s for a CPU.",
       );
     },
+  },
+
+  // ───────────────────────── Backup input ─────────────────────────
+  {
+    id: "bk-ok",
+    section: "Backup input",
+    title: "Backup on, Main on air (reference)",
+    when: "A pipeline with backup on, both inputs publishing, Main on air. The Main and Backup tabs show a dot each (green live, yellow warning, red error, grey not publishing) and an “On air” mark; the Switcher card shows its dot, the input it reads, its uptime and its readers.",
+    shots: [{ kind: "backup-panel" }, { kind: "ov-inputs" }],
+    apply: (c) => backupOn(c),
+  },
+  {
+    id: "bk-on-backup",
+    section: "Backup input",
+    title: "On backup",
+    when: "The on-air input is Backup. A yellow “On backup” badge shows in the pipeline header, the sidebar, the Status card and beside the name in the Overview’s Inputs table, whose From column names Backup. It is a badge, not a problem: it changes no status or count.",
+    clears: "When Main is switched back on air.",
+    shots: [
+      { kind: "backup-panel" },
+      { kind: "ov-inputs" },
+      { kind: "status-card" },
+    ],
+    apply: (c) => backupOn(c, { onAir: "backup" }),
+  },
+  {
+    id: "bk-hint",
+    section: "Backup input",
+    title: "On-air input is down and the other is live",
+    when: "The on-air input is not publishing and the other input is: the server’s `switchHint`, “Backup is live: switch in the Backup tab” (or Main). It is advice: shown as a yellow line under the tabs, in the sidebar and Status hover text and the Overview’s Issues column, and it changes no status or count. The offline input itself is the pipeline’s usual “not connected” state.",
+    clears: "When the on-air input publishes again, or the switch is made.",
+    shots: [{ kind: "backup-panel", tab: "backup" }, { kind: "ov-inputs" }],
+    apply: (c) =>
+      backupOn(c, {
+        onAir: "main",
+        main: INPUT_OFF,
+        switchHint: "Backup is live: switch in the Backup tab",
+      }),
+  },
+  {
+    id: "bk-mismatch",
+    section: "Backup input",
+    title: "Main and Backup differ in format",
+    when: "The server’s `inputMismatch`: the two inputs differ in protocol or in probed stream format, so a switch restarts the outputs. A yellow line under the tabs states the difference, and the Switch button’s confirmation says “Switching restarts N outputs.” (N = outputs wanted running). Advice only.",
+    clears: "When both encoders send the same format.",
+    shots: [{ kind: "backup-panel", tab: "backup" }, { kind: "ov-inputs" }],
+    apply: (c) =>
+      backupOn(c, {
+        inputMismatch:
+          "Main and Backup differ in format (h264 1920x1080 vs h264 1280x720): switching between them restarts the outputs",
+      }),
+  },
+  {
+    id: "bk-standby-down",
+    section: "Backup input",
+    title: "Standby input is not publishing",
+    when: "The input that is not on air has no publisher. Its tab dot is grey and its panel says “Backup is not publishing. Encoders publish to the URLs below.”; the Switch button is disabled. It is never in the pipeline’s status, a Problem or a count, because a standby may be off on purpose.",
+    clears: "When an encoder publishes to it.",
+    shots: [{ kind: "backup-panel", tab: "backup" }, { kind: "ov-inputs" }],
+    apply: (c) => backupOn(c, { backup: INPUT_OFF }),
+  },
+  {
+    id: "bk-standby-weak",
+    section: "Backup input",
+    title: "Standby input has a warning",
+    when: "The standby input is publishing but fails an input check (here a bitrate under 200 kb/s). The warning shows on its own tab, with a yellow dot, and nowhere else: not in the pipeline’s status, the sidebar or the Overview.",
+    clears:
+      "When the input passes its checks, or on-air it would become the pipeline’s own warning.",
+    shots: [{ kind: "backup-panel", tab: "backup" }, { kind: "ov-inputs" }],
+    apply: (c) => backupOn(c, { backup: { recvBitrateKbps: 96 } }),
+  },
+  {
+    id: "bk-auto-switched",
+    section: "Backup input",
+    title: "Switched to Backup automatically",
+    when: "Automatic switching moved the pipeline to the other input (the `input-auto-switched` alert, kept for 5 minutes): a yellow warning on the input, “Switched to Backup automatically: Main stopped publishing”, with a hint. The Switcher’s History says “automatically”.",
+    clears: "5 minutes after the switch.",
+    shots: [{ kind: "backup-panel" }, { kind: "ov-inputs" }],
+    apply: (c) => {
+      backupOn(c, { onAir: "backup", main: INPUT_OFF });
+      alert(
+        c,
+        "input-auto-switched",
+        "Switched to Backup automatically: Main stopped publishing",
+      );
+    },
+  },
+  {
+    id: "bk-switcher-failed",
+    section: "Backup input",
+    title: "The Switcher’s FFmpeg keeps failing",
+    when: "The Switcher is retrying after its FFmpeg exited (back-off 1 to 16 s): its dot is red, the card shows “Failed: <last error>” and the number of consecutive failures; Restart is available. The fixture keeps the input connected; in reality the plain key has no publisher while the Switcher is down, so after the 10 s hold the outputs see the input as offline.",
+    clears: "When the Switcher’s FFmpeg runs again.",
+    shots: [{ kind: "backup-panel" }, { kind: "ov-inputs" }],
+    apply: (c) =>
+      backupOn(c, {
+        switcher: {
+          state: "retrying",
+          failures: 3,
+          lastError: "ffmpeg exited with code 1",
+          nextRetryAtMs: now() + 8000,
+        },
+      }),
   },
 
   // ───────────────────────── Input ─────────────────────────

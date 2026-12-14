@@ -197,6 +197,38 @@ async function takeShot(
         text: await ev(`${stats}.innerText.replace(/\\s+/g,' ').trim()`),
       };
     }
+    case "backup-panel": {
+      // The pipeline header, Main/Backup tabs with their advice, the input's panel and the
+      // Switcher card, on the tab asked for (the on-air one by default).
+      if (shot.tab) {
+        await ev(
+          `document.querySelector('[data-input-tab=${shot.tab}]')?.click()`,
+        );
+        await sleep(500);
+      }
+      await send("Input.dispatchMouseEvent", {
+        type: "mouseMoved",
+        x: 5,
+        y: 5,
+      });
+      await sleep(400);
+      const ids = [
+        "input-tabs",
+        "input-notices",
+        "input-stats-container",
+        "switcher-card",
+      ];
+      const els = ids.map((i) => `document.getElementById('${i}')`);
+      const head = `document.getElementById('pipe-on-backup-badge')?.parentElement`;
+      const r = await rectOf(`${head},${els.join(",")}`);
+      if (!r || r.w < 2 || r.h < 2) return null;
+      return {
+        file: await clip(name, r),
+        text: await ev(
+          `[${head},${els.join(",")}].filter(e=>e&&e.offsetParent!==null).map(e=>e.innerText.replace(/\\s+/g,' ').trim()).join(' | ')`,
+        ),
+      };
+    }
     case "relay-card": {
       // The SRT Relay card in the second column: its problems are listed in it (no hover).
       await send("Input.dispatchMouseEvent", {
@@ -319,6 +351,7 @@ async function captureEntry(e: Entry): Promise<void> {
         ? `${APP}/?view=status`
         : e.pipelineView ||
             shot.kind === "pipeline-input" ||
+            shot.kind === "backup-panel" ||
             shot.kind === "relay-card" ||
             shot.kind === "card-hint" ||
             shot.kind === "out-card" ||

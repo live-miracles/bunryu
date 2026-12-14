@@ -27,7 +27,7 @@ as data.
   `clears`, the `shots` to take, and `apply`, which edits the payloads). Shot kinds: `banner`,
   `topbar`, `ov-inputs|outputs|relay|shared` (Overview tables), `status-dot` (hover on the input
   dot or an output's dot), `status-card`, `status-top`, `sidebar-dot`, `out-card`, `out-hint`,
-  `pipeline-input` (the input's stats on the pipeline page), `relay-card` (the SRT Relay card: its
+  `pipeline-input` (the input's stats on the pipeline page), `backup-panel` (the header, Main/Backup tabs, input panel and Switcher card of a pipeline with backup on; `tab` picks the tab), `relay-card` (the SRT Relay card: its
   problems are listed in it, the circle has no hover), `card-hint` (the hint behind the ⓘ on the
   first problem line of the input's or the relay's card; skipped when there is none), `status-problems`,
   `sidebar-rejected`. The end of `scenarios.mts` adds `sidebar-dot` to every input, relay, output
