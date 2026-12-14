@@ -65,6 +65,7 @@ import {
   type ServingFinding,
   STREAM_NOT_SERVED_CODE,
 } from "../utils/streamServing.ts";
+import { createAutoSwitch } from "./autoSwitch.ts";
 import { pipelineDiagnosticsOf } from "./healthDiagnostics.ts";
 import { createHostMonitor, type HostAlert } from "./hostMonitor.ts";
 import { createInputLifecycle, type PollStaggers } from "./inputLifecycle.ts";
@@ -72,7 +73,6 @@ import type { InputState } from "./inputState.ts";
 import { createLegTracker } from "./legTracker.ts";
 import { isProbeUsable, type KeyframeStats } from "./mediaProbe.ts";
 import type { OutputService } from "./outputs.ts";
-import { createAutoSwitch } from "./autoSwitch.ts";
 import { createPipelineInputs } from "./pipelineInputs.ts";
 import { createProbeScheduler } from "./probeScheduler.ts";
 import type { ProcessUsages } from "./resourceUsage.ts";

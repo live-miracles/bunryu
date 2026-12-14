@@ -6,8 +6,8 @@ import {
   AUTO_SWITCH_MIN_SPACING_MS,
   createAutoSwitch,
 } from "../src/services/autoSwitch.ts";
-import type { ProbeResult } from "../src/services/mediaProbe.ts";
 import type { InputProtocol } from "../src/services/inputState.ts";
+import type { ProbeResult } from "../src/services/mediaProbe.ts";
 import type { ProbeStatus } from "../src/services/probeScheduler.ts";
 import type { SwitchResult } from "../src/services/switcher.ts";
 import type { Pipeline, PipelineInput } from "../src/types.ts";
