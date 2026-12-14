@@ -82,7 +82,8 @@ $H start
 node scripts/test-switch.mjs switch --switches 8   # outputs keep their FFmpeg across switches both ways
 node scripts/test-switch.mjs mismatch             # another resolution: advice, 409, confirmRestart, one restart
 node scripts/test-switch.mjs srt                  # an SRT backup next to an RTMP main, and back
-node scripts/test-switch.mjs all                  # the three (about 6 minutes)
+node scripts/test-switch.mjs both                 # SRT and another resolution at once: one restart each
+node scripts/test-switch.mjs all                  # the four (about 8 minutes)
 $H stop
 ```
 

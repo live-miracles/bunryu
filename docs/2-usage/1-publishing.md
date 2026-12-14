@@ -62,7 +62,8 @@ advice, listed in the hover text and the Overview's Issues column but not counte
 With backup on, encoders publish to `<stream-key>_main` and `<stream-key>_backup` (the URLs in
 the table below with that name in place of the key), over RTMP or SRT, with the same secret as the
 key (masked as `key05_••••••••_main`). The plain `<stream-key>` then takes only a publisher on the
-server itself, the Switcher, and is refused from outside. With backup off `_main` and `_backup`
+server itself (the Switcher; the hook cannot tell it from another local publisher, see the
+[security review](../3-operations/6-security-review.md#with-backup-on-the-plain-stream-key-is-accepted-from-loopback-not-from-the-switcher-alone)), and is refused from outside. With backup off `_main` and `_backup`
 are refused and the plain key works as it always has. The setting alone decides; the server never
 guesses from which key an encoder used. A refused attempt is listed under **Rejected publishers**
 with its reason, "backup is off for this pipeline" or "backup is on: publish to `_main` or
@@ -81,9 +82,9 @@ see a short freeze." When Main and Backup differ in format and an output is want
 in `GET /api/config`). The Switcher stops its FFmpeg, waits for it to exit (SRS takes one
 publisher per key), and starts one on the other input. Outputs and shared encodes keep running:
 to them a switch is an encoder reconnecting, about 0.8 to 1.2 s of no data on the plain key in the
-measured RTMP runs (an output keeps its process; its History shows no restart). The Switcher
-keeps the pipeline "connected" for up to 10 s while it swaps, so the input is not reported offline
-and no output is restarted on the return.
+measured RTMP runs (an output keeps its process; its History shows no restart). The pipeline stays "connected"
+through the swap, so the input is not reported offline and no output is restarted on the return
+([hold](../3-operations/4-reliability.md#the-switcher-of-a-pipeline-with-backup-on)).
 
 - A switch to the input already on air is a no-op and answers `200` with `switched: false`.
 - `409` with `reason: "not-publishing"` when the other input has no publisher, and
@@ -124,8 +125,9 @@ that reconnects within a poll or two is not switched away from.
   the server clears it.
 - It never switches between inputs that differ in protocol or format (see
   [Switching inputs](#switching-inputs)), because that restarts the outputs and needs your
-  confirmation. The input then stays down, and the pipeline log says why
-  (`auto_switch_held`).
+  confirmation. The other input is compared with the on-air one as it last looked while it
+  published, so this holds while the on-air input is down. The input then stays down, and the
+  pipeline log says why (`auto_switch_held`).
 - Every automatic switch raises the `input-auto-switched` warning on the pipeline, "Switched to
   Backup automatically: Main stopped publishing", for 5 minutes. The pipeline log has it as a
   `switched_auto` warning (in Events), the Switcher's History says "automatically" with the

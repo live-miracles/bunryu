@@ -113,7 +113,9 @@ and they're also hardened at the SRS/relay layer:
   `live`, are rejected before any restream starts. Regenerating a pipeline's key, or
   deleting the pipeline, also disconnects whoever still publishes on the old key. A pipeline
   with backup on also takes `<key>_main` and `<key>_backup`, with the same secret, and its
-  plain key only from this host; with backup off those two names are refused (see
+  plain key only from this host (any local publisher, not only the Switcher: see the
+  [security review](6-security-review.md#with-backup-on-the-plain-stream-key-is-accepted-from-loopback-not-from-the-switcher-alone));
+  with backup off those two names are refused (see
   [Backup input](../2-usage/1-publishing.md#backup-input)).
 - `on_play` rejects any playback request not from loopback, so the public
   ports are ingest-only — nothing can pull a stream back out through SRS

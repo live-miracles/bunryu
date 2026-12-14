@@ -28,6 +28,10 @@ _Avoid_: primary, main feed
 Whichever of the main input and the backup input the pipeline's outputs currently get.
 _Avoid_: active input, live input, program feed
 
+**Standby input**:
+Whichever of the main input and the backup input is not the on-air one. It is checked less than the on-air input, and it being down or weak is no Problem for the pipeline. Not an SRT link: a bonded group's idle link is a standby leg.
+_Avoid_: off-air input, inactive input
+
 **Switcher**:
 The process that copies a pipeline's on-air input onto its stream key, so that its outputs keep reading the same stream when the operator switches between main and backup.
 _Avoid_: forwarder, program feed, shared encode (it encodes nothing)

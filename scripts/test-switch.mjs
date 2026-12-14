@@ -10,9 +10,11 @@
 //   mismatch  a backup input of another resolution: the Advice shows, a switch is refused
 //             until confirmRestart, and the running outputs restart once
 //   srt       a backup input over SRT while main is RTMP: the same, for a protocol mismatch
+//   both      a backup input that differs in protocol and in resolution at once: the same, and
+//             each running output restarts once, not once for each rule
 //
 // Usage:  scripts/test-stack.sh start
-//         node scripts/test-switch.mjs [switch|mismatch|srt|all] [--switches N]
+//         node scripts/test-switch.mjs [switch|mismatch|srt|both|all] [--switches N]
 //         scripts/test-stack.sh stop
 //
 // The stack's own pipeline 1 is left alone; this creates its own. Exits 1 if a check fails.
@@ -404,12 +406,16 @@ async function scenarioSwitch() {
 
 // Switch to the backup input with outputs running, which restarts them: refused without
 // confirmRestart, accepted with it, the outputs restarted once.
-async function mismatchSwitch(label) {
+async function mismatchSwitch(label, advicePattern) {
   const advice = await waitFor(
     async () => (await pipelineHealth()).inputMismatch,
     40_000,
   );
-  check(`${label}: the pipeline shows the Advice`, !!advice, advice ?? "none");
+  check(
+    `${label}: the pipeline shows the Advice`,
+    advicePattern.test(advice ?? ""),
+    advice ?? "none",
+  );
   const before = outputSnapshot(await pipelineHealth());
   const since = Date.now();
   const refused = await api(
@@ -483,7 +489,7 @@ async function scenarioMismatch(backup) {
     size: "320x180",
     pattern: "testsrc2",
   });
-  await mismatchSwitch("format mismatch");
+  await mismatchSwitch("format mismatch", /differ in format/);
   return other;
 }
 
@@ -495,7 +501,7 @@ async function scenarioSrt(backup) {
     pattern: "testsrc2",
     srt: true,
   });
-  await mismatchSwitch("protocol mismatch");
+  await mismatchSwitch("protocol mismatch", /differ in protocol/);
   // And back to the RTMP main input: the protocol changes the other way.
   const since = Date.now();
   await returnToMain();
@@ -510,6 +516,22 @@ async function scenarioSrt(backup) {
   return other;
 }
 
+async function scenarioBoth(backup) {
+  console.log("\n== backup input over SRT and of another resolution ==");
+  await returnToMain();
+  await stopEncoder(backup);
+  const other = encoder(`${streamKey}_backup`, {
+    size: "320x180",
+    pattern: "testsrc2",
+    srt: true,
+  });
+  await mismatchSwitch(
+    "protocol and format mismatch",
+    /differ in protocol .* and format/,
+  );
+  return other;
+}
+
 // ── main ────────────────────────────────────────────────────────────────────
 
 let { backup } = await setUp();
@@ -518,6 +540,8 @@ if (scenario === "mismatch" || scenario === "all")
   backup = await scenarioMismatch(backup);
 if (scenario === "srt" || scenario === "all")
   backup = await scenarioSrt(backup);
+if (scenario === "both" || scenario === "all")
+  backup = await scenarioBoth(backup);
 console.log(
   `\n${results.filter(Boolean).length} of ${results.length} checks passed`,
 );

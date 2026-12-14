@@ -2440,8 +2440,12 @@ protocol rule never fired), so for a pipeline with backup on the lifecycle takes
 the Switcher (`publishProtocol`), not from SRS. The API refuses a mismatched switch with `409
 needs-confirmation` until the request says `confirmRestart: true`, and health carries the
 same fact as `inputMismatch`, computed on the server from the two inputs' protocol and probes
-(only while both are live; advice, not a problem, so it is in no verdict and not in the Key
-Vault status).
+(while the other input publishes, against the on-air input as it last looked while it
+published, so a switch away from a dead input asks too; advice, not a problem, so it is in no
+verdict and not in the Key Vault status). The input down alert does not carry "Backup is live:
+switch in the Backup tab" as its text: the sentence is the separate `switchHint` notice, which
+is advice about the other input and must not turn the pipeline's alert, status or Problems
+into something an operator has to clear.
 
 **History.** The Switcher keeps the last 20 events of each pipeline in memory (served by
 `GET /api/pipelines/:id/switcher/history`) and writes every switch, restart and failure to the
@@ -2450,8 +2454,11 @@ once per failure streak, `switcher_recovered`). A table of its own would need a 
 a retention rule for events that the pipeline log already keeps with its own retention; the
 cost is that the ring is lost at a restart of the server.
 
-**Other rules.** Back-off 1, 2, 4, 8, 16 s without jitter (one process per pipeline, so no
-herd), a 60 s run clears the streak, SIGTERM then SIGKILL after 5 s. The Switcher is the
+**Other rules.** Restarts, back-off and the stop sequence are in
+[Reliability](../3-operations/4-reliability.md#the-switcher-of-a-pipeline-with-backup-on) (no
+jitter: one process per pipeline, so no herd). An exit that comes with the on-air input going
+away is not a failure: FFmpeg ends when its input does, so the next health poll decides between
+that and a crash, and the Switcher idles until the input publishes again. The Switcher is the
 publisher of a backup pipeline's plain key, so when SRS receives it but serves nothing the cure
 is to restart the Switcher, not to kick a publisher; the relay-admission rule and the
 publisher's description in health do not mistake its loopback SRT publish for the relay; and the
@@ -2490,9 +2497,10 @@ switch marked as automatic and never allowed to confirm a restart of the outputs
   starts the wait and the next one ends it: 5 to 10 s after the drop, with a 5 s SRS publish
   timeout in front for an encoder that stays connected but silent. The wait is under the poll
   interval on purpose: at exactly 5 s the poll's own jitter would push a switch to the third
-  poll. It rides out an encoder that reconnects within a poll or two. The hold rule (10 s from
-  the swap's start, which the switch renews because the decision runs before the lifecycle
-  looks) keeps outputs from restarting either way.
+  poll. It rides out an encoder that reconnects within a poll or two. The
+  [hold rule](../3-operations/4-reliability.md#the-switcher-of-a-pipeline-with-backup-on), which
+  the switch renews because the decision runs before the lifecycle looks, keeps outputs from
+  restarting either way.
 - **No `on_unpublish` wake-up.** SRS can call a hook when a publisher goes away, which would
   cut the detection to about 3 s. Left out: it needs a new hook route and a second path that
   must agree with the poll (confirm with the streams API, race with the poll), and the hold
@@ -2509,14 +2517,17 @@ switch marked as automatic and never allowed to confirm a restart of the outputs
 - **At most one attempt a minute, in memory.** A flapping input must not make the pipeline
   swing between two inputs that are both unreliable, and a switch that fails must not be
   retried in a loop. The state is not stored: it only matters inside a minute, and a restart
-  of the server restarting the wait is safe.
+  of the server restarting the wait is safe. The 5 s poll interval is fixed; the one-minute
+  bound and the 5-minute alert window are chosen, not measured: no incident or benchmark sits
+  behind them. Revisit if operators see a switch held back too long or a warning that outlives
+  its use.
 - **Never to the other input only because it came back, and never across a mismatch.** The
   first is the rule's own shape (only an on-air input that is down acts). The second: a switch
   to an input of another protocol or format restarts the running outputs, and an automatic
   action that interrupts every destination is worse than the input being down, so an operator
-  confirms it. The reference is the last on-air input as seen while it was up (it is gone from
-  the inputs' state once down); with nothing known, as after a restart, the outputs are waiting
-  on the input anyway and the switch is made. The refusal is one `auto_switch_held` line, so
+  confirms it. The reference is the last on-air input as seen while it was up (the comparison
+  is `PipelineInputs.mismatch`, the one a manual switch asks too); with nothing known, as after
+  a restart, the outputs are waiting on the input anyway and the switch is made. The refusal is one `auto_switch_held` line, so
   the operator knows the backup was ready.
 - **The alert is a timestamp.** `input-auto-switched` is a warning for 5 minutes after the
   switch (the flapping alert's window), derived from the time of the last switch rather than

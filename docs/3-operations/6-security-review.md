@@ -217,15 +217,24 @@ publish hook sees the connection's address and nothing else, so it cannot tell t
 from any other publisher on this host: a connection that arrives through the Goryu relay
 comes from loopback too, and so does an output that restreams into this server on
 `localhost`. Someone who holds the plain key and the SRT passphrase can therefore still
-publish the plain key through the relay, and an output's destination can still name it. The
-plain key is a secret that backup mode no longer hands to encoders, is shown only in the
-dashboard behind its login, and is reachable only from the host or through a handshake that
-needs the passphrase. What such a publisher can do is what the
-holder of any stream key can do today: feed that one pipeline. Restream loop detection treats `_main` and `_backup` as the pipeline's
-own input, so an output cannot be pointed at them from the same pipeline. The Switcher's command line has the
-stream key in it, as every output's does, and its diagnostics and pipeline log lines redact
-the key and the passphrase. Revisit if the Switcher needs a credential of its own (a second
-key, or a source port the hook checks).
+publish the plain key through the relay, and an output's destination can still name it.
+
+The same exception applies to the hook's protocol rule. A key that is live over RTMP refuses
+a publish over SRT, and the reverse, so that SRS's stale stream statistics cannot misreport
+the protocol; the Switcher's own swap to an input of the other protocol arrives before the
+health poll has seen the old publisher go, so for a backup pipeline's plain key that rule is
+skipped for every loopback publisher. Any local publisher, not only the Switcher, can
+therefore take the key over by the other protocol, with the same effect as publishing it
+at all.
+
+The plain key is a secret that is not given to encoders when backup is on, is shown only in
+the dashboard behind its login, and is reachable only from the host or through a handshake
+that needs the passphrase. What such a publisher can do is what the holder of any stream key
+can do today: feed that one pipeline. Restream loop detection treats `_main` and `_backup` as
+the pipeline's own input, so an output cannot be pointed at them from the same pipeline. The
+Switcher's command line has the stream key in it, as every output's does, and its diagnostics
+and pipeline log lines redact the key and the passphrase. Revisit if the Switcher needs a
+credential of its own (a second key, or a source port the hook checks).
 
 ### The dashboard and FFmpeg share one user
 

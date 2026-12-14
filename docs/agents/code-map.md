@@ -40,8 +40,8 @@ only: correct an entry when a change makes it stale, and add one only for a new 
   `api/pipelines.ts`; `scripts/test-switch.mjs` is the acceptance run on the test stack.
 - `src/services/autoSwitch.ts` - the `autoSwitch` setting's rules: once per pipeline per health
   poll, `health.ts` calls `evaluate` (after `pipelineInputs.observe`, before the input
-  lifecycle), and it asks the Switcher for `requestAutoSwitch`. Holds the wait, the once-a-minute
-  bound and the last on-air input's protocol and format in memory, and raises the
+  lifecycle), and it asks the Switcher for `requestAutoSwitch`. Holds the wait and the once-a-minute
+  bound in memory, takes the comparison of the two inputs from `pipelineInputs.mismatch`, and raises the
   `input-auto-switched` alert (`alerts`). The constants (`AUTO_SWITCH_*`) are not configuration.
 - `src/services/health.ts` - the 5 s poll behind `/api/health`: SRS and relay state,
   alerts, the per-minute diagnostics snapshot. It reads state from these modules:
@@ -61,7 +61,8 @@ only: correct an entry when a change makes it stale, and add one only for a new 
     plain stream key only (what outputs, previews, verdicts and alerts follow).
   - `pipelineInputs.ts` is the same for the two inputs of a pipeline with backup on
     (`<key>_main`, `<key>_backup`): per (pipeline, input) whether SRS has a publisher, its
-    protocol, an ffprobe result and the relay's status for its stream id. It is a separate
+    protocol, an ffprobe result and the relay's status for its stream id, and how each input last
+    looked, for `mismatch` (the one comparison of two inputs, `utils/inputShape.ts`). It is a separate
     module on purpose, so it cannot change what the plain-key observation does: it restarts
     no output, sets no verdict and writes no pipeline log line. Its probes are two more
     `probeScheduler` instances (`keyframeChecks: false`, no feed to the format-restart rule),

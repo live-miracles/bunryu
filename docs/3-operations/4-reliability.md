@@ -611,34 +611,26 @@ the first seconds can show decoder errors until the next keyframe. See
 
 ### Automatic switch
 
+What it switches on and the bounds a pipeline sees are in
+[Publishing](../2-usage/1-publishing.md#automatic-switch), the reasons and the thresholds in the
+[design decision](../4-reference/3-design-decisions.md#automatic-switch-from-the-health-poll-on-a-missing-publisher-only).
 A pipeline with `autoSwitch` on (backup on too) is looked at once per health poll
-(`services/autoSwitch.ts`); with either off it costs one comparison. It switches to the other
-input when the on-air one has been seen down at two polls in a row (4 s, a little under the
-poll interval, so 5 to 10 s after the drop) and the other one is publishing with a passing
-probe. Its bounds:
+(`services/autoSwitch.ts`); with either off it costs one comparison. Its state is in memory: a
+restart of the server forgets the minute's bound and how long an input has been down. SRS
+being unreachable restarts the 4 s wait.
 
-- **Once a minute per pipeline.** An attempt, a refused or failed one included, starts the
-  minute, so a failure is retried at most once a minute and never in a loop. A manual switch
-  goes straight to the Switcher: neither counted nor blocked. The state is in memory: a
-  restart of the server forgets it, and so forgets how long an input has been down.
-- **Never because the other input returned.** Only an on-air input that is down can cause a
-  switch; both down is nothing but the usual not-connected state. SRS being unreachable
-  restarts the 4 s wait.
-- **Never across a mismatch.** When the other input differs in protocol or format from the
-  last on-air one (as seen while it was up), the outputs would restart, so the switch is left
-  to the operator, who confirms it.
 - **Evidence, bounded.** A switch raises the `input-auto-switched` warning alert for 5 minutes
   (an alert episode, ended after 6 quiet polls like the others), a `switched_auto` pipeline
   log line, the Switcher History entry and the `switcher-switched` and `auto-switch`
   diagnostics events. A reason for not switching (`mismatch`, `rate-limited`, `refused`) is one
   `auto_switch_held` log line and one `auto-switch-held` diagnostics event per reason per pipeline
   per 5 minutes, however long it lasts. An error in the decision is an `auto-switch-failed`
-  event (then `auto-switch-recovered`), and the poll carries on.
+  event (then `auto-switch-recovered`), and the poll carries on. Turning the setting off, or
+  backup off, takes the warning with it.
 
 The switch starts the [hold](#the-switcher-of-a-pipeline-with-backup-on) like any other,
 and the poll decides before it looks at the plain key, so the outputs see the swap as an
-encoder reconnecting. The reasons and what was left out are in the
-[design decision](../4-reference/3-design-decisions.md#automatic-switch-from-the-health-poll-on-a-missing-publisher-only).
+encoder reconnecting.
 
 ## SRT-input output stalls
 
