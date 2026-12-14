@@ -8,6 +8,7 @@ import type {
 } from "../services/probeScheduler.ts";
 import type { SrtRelayStreamStatus } from "../services/srtRelay.ts";
 import type { Output, PipelineInput } from "../types.ts";
+import { INPUT_LABELS, otherInput } from "./inputKeys.ts";
 import {
   extractStreamResource,
   type SrsClient,
@@ -277,8 +278,8 @@ export function switchHint(
   onAir: PipelineInput,
   live: Record<PipelineInput, boolean>,
 ): string | null {
-  const other: PipelineInput = onAir === "main" ? "backup" : "main";
+  const other = otherInput(onAir);
   if (live[onAir] || !live[other]) return null;
-  const name = other === "main" ? "Main" : "Backup";
+  const name = INPUT_LABELS[other];
   return `${name} is live: switch in the ${name} tab`;
 }

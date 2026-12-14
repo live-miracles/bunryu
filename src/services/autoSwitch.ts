@@ -3,12 +3,11 @@ import {
   createLoopFailureReporter,
   type DiagnosticsLogger,
 } from "../utils/diagnostics.ts";
+import { INPUT_LABELS, otherInput } from "../utils/inputKeys.ts";
 import { createLogThrottle } from "../utils/logThrottle.ts";
 import { appendPipelineLogSafe } from "../utils/pipelineLog.ts";
 import { createPipelineMaps } from "../utils/pipelineMaps.ts";
 import type { RaisedAlert } from "../utils/srtLinkAlerts.ts";
-import { inputFormatOf } from "./inputLifecycle.ts";
-import type { InputProtocol } from "./inputState.ts";
 import type { PipelineInputStatus } from "./pipelineInputs.ts";
 import type { Switcher } from "./switcher.ts";
 
@@ -47,12 +46,7 @@ const MAX_REPORT_KEYS = 500;
 
 export const AUTO_SWITCH_ALERT_CODE = "input-auto-switched";
 
-const NAMES: Record<PipelineInput, string> = {
-  main: "Main",
-  backup: "Backup",
-};
-
-type InputView = Pick<PipelineInputStatus, "live" | "protocol" | "probe">;
+type InputView = Pick<PipelineInputStatus, "live" | "probe">;
 
 export interface AutoSwitchDeps {
   db: Pick<Db, "appendPipelineLog">;
@@ -61,6 +55,7 @@ export interface AutoSwitchDeps {
       pipeline: { id: number; streamKey: string },
       input: PipelineInput,
     ): InputView;
+    mismatch(pipeline: { id: number; onAir: PipelineInput }): string | null;
   };
   switcher: Pick<Switcher, "requestAutoSwitch">;
   now: () => number;
@@ -82,13 +77,6 @@ export interface AutoSwitch {
   keepOnly(activePipelineIds: Set<number>): void;
 }
 
-// What the last on-air input looked like while it was up, for the comparison with the
-// input that would replace it after it is gone. A field is null until seen.
-interface Reference {
-  protocol: InputProtocol | null;
-  format: string | null;
-}
-
 interface Switched {
   atMs: number;
   alert: string;
@@ -104,7 +92,6 @@ export function createAutoSwitch({
   const maps = createPipelineMaps();
   // When the on-air input was first seen down; absent while it is up.
   const downSince = maps.map<number>();
-  const references = maps.map<Reference>();
   const lastAttemptAt = maps.map<number>();
   const lastSwitch = maps.map<Switched>();
   const failures = createLoopFailureReporter("auto-switch", diagnostics);
@@ -115,41 +102,8 @@ export function createAutoSwitch({
 
   function forget(pipelineId: number): void {
     downSince.delete(pipelineId);
-    references.delete(pipelineId);
     lastAttemptAt.delete(pipelineId);
-  }
-
-  function rememberOnAir(pipelineId: number, status: InputView): void {
-    const reference = references.get(pipelineId) ?? {
-      protocol: null,
-      format: null,
-    };
-    reference.protocol = status.protocol ?? reference.protocol;
-    if (status.probe?.ok && status.probe.result) {
-      reference.format = inputFormatOf(status.probe.result);
-    }
-    references.set(pipelineId, reference);
-  }
-
-  // Why the other input differs from the last on-air one in a way that restarts the outputs
-  // (the comparison of PipelineInputs.mismatch), or null. What is not known does not differ.
-  function difference(reference: Reference | undefined, other: InputView) {
-    if (!reference) return null;
-    const differences: string[] = [];
-    if (
-      reference.protocol &&
-      other.protocol &&
-      reference.protocol !== other.protocol
-    ) {
-      differences.push(`protocol (${reference.protocol} vs ${other.protocol})`);
-    }
-    if (reference.format && other.probe?.ok && other.probe.result) {
-      const format = inputFormatOf(other.probe.result);
-      if (format !== reference.format) {
-        differences.push(`format (${reference.format} vs ${format})`);
-      }
-    }
-    return differences.length === 0 ? null : differences.join(" and ");
+    lastSwitch.delete(pipelineId);
   }
 
   // Why no switch was made, for the operator who wonders: once per interval per reason.
@@ -180,11 +134,10 @@ export function createAutoSwitch({
     const { id } = pipeline;
     const at = now();
     const from = pipeline.onAir;
-    const to: PipelineInput = from === "main" ? "backup" : "main";
+    const to = otherInput(from);
     const onAir = inputs.status(pipeline, from);
     if (onAir.live) {
       downSince.delete(id);
-      rememberOnAir(id, onAir);
       return;
     }
     const since = downSince.get(id) ?? at;
@@ -194,12 +147,12 @@ export function createAutoSwitch({
     // Both down, or the other one not proven yet: the usual input-down state, nothing more.
     if (!other.live || !other.probe?.ok) return;
 
-    const differs = difference(references.get(id), other);
+    const differs = inputs.mismatch(pipeline);
     if (differs !== null) {
       held(
         id,
         "mismatch",
-        `Not switched to ${NAMES[to]} automatically: ${NAMES[from]} and ${NAMES[to]} differ in ${differs}, so switching restarts the outputs. Switch by hand to confirm`,
+        `Not switched to ${INPUT_LABELS[to]} automatically: ${differs}. Switch by hand to confirm`,
         { from, to, differences: differs },
       );
       return;
@@ -209,20 +162,20 @@ export function createAutoSwitch({
       held(
         id,
         "rate-limited",
-        `Not switched to ${NAMES[to]} automatically: the last automatic switch attempt was ${Math.round((at - last) / 1000)} s ago (at most one a minute)`,
+        `Not switched to ${INPUT_LABELS[to]} automatically: the last automatic switch attempt was ${Math.round((at - last) / 1000)} s ago (at most one a minute)`,
         { from, to, lastAttemptMsAgo: at - last },
       );
       return;
     }
 
     lastAttemptAt.set(id, at);
-    const reason = `${NAMES[from]} stopped publishing`;
+    const reason = `${INPUT_LABELS[from]} stopped publishing`;
     const result = switcher.requestAutoSwitch(id, to, reason);
     if (!result.ok) {
       held(
         id,
         "refused",
-        `Automatic switch to ${NAMES[to]} failed: ${result.error}`,
+        `Automatic switch to ${INPUT_LABELS[to]} failed: ${result.error}`,
         { from, to, refusal: result.reason },
       );
       return;
@@ -230,7 +183,7 @@ export function createAutoSwitch({
     if (!result.switched) return;
     lastSwitch.set(id, {
       atMs: at,
-      alert: `Switched to ${NAMES[to]} automatically: ${reason}`,
+      alert: `Switched to ${INPUT_LABELS[to]} automatically: ${reason}`,
     });
     // The input that went down starts again as a reference only when it is on air again.
     downSince.delete(id);

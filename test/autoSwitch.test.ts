@@ -2,11 +2,9 @@ import assert from "node:assert/strict";
 import { describe, type TestContext, test } from "node:test";
 import {
   AUTO_SWITCH_ALERT_MS,
-  AUTO_SWITCH_DOWN_MS,
   AUTO_SWITCH_MIN_SPACING_MS,
   createAutoSwitch,
 } from "../src/services/autoSwitch.ts";
-import type { InputProtocol } from "../src/services/inputState.ts";
 import type { ProbeResult } from "../src/services/mediaProbe.ts";
 import type { ProbeStatus } from "../src/services/probeScheduler.ts";
 import type { SwitchResult } from "../src/services/switcher.ts";
@@ -51,7 +49,6 @@ function probeOf(width = 1920, sampleRate = 48000): ProbeStatus {
 
 interface InputFixture {
   live: boolean;
-  protocol: InputProtocol | null;
   probe: ProbeStatus | null;
 }
 
@@ -69,9 +66,11 @@ function setup(t: TestContext, over: Partial<Pipeline> = {}) {
     ...over,
   };
   const inputs: Record<PipelineInput, InputFixture> = {
-    main: { live: true, protocol: "rtmp", probe: probeOf() },
-    backup: { live: true, protocol: "rtmp", probe: probeOf() },
+    main: { live: true, probe: probeOf() },
+    backup: { live: true, probe: probeOf() },
   };
+  // What PipelineInputs.mismatch answers: its comparison is tested in pipelineInputs.test.ts.
+  let mismatch: string | null = null;
   const switches: { to: PipelineInput; reason: string }[] = [];
   const logs: { event: string; message: string }[] = [];
   const events: ({ event: string } & Record<string, unknown>)[] = [];
@@ -82,6 +81,7 @@ function setup(t: TestContext, over: Partial<Pipeline> = {}) {
     },
     inputs: {
       status: (_pipeline, input) => inputs[input],
+      mismatch: () => mismatch,
     },
     switcher: {
       requestAutoSwitch: (_id, to, reason) => {
@@ -108,6 +108,9 @@ function setup(t: TestContext, over: Partial<Pipeline> = {}) {
     events,
     clock,
     alerts: () => autoSwitch.alerts(1, clock.now),
+    setMismatch: (value: string | null) => {
+      mismatch = value;
+    },
     setResult: (value: SwitchResult | "throw" | null) => {
       result = value;
     },
@@ -145,10 +148,6 @@ describe("auto-switch: when the on-air input is down", () => {
     assert.deepEqual(h.switches, [
       { to: "main", reason: "Backup stopped publishing" },
     ]);
-  });
-
-  test("the wait is shorter than one poll interval, so it means two polls", () => {
-    assert.ok(AUTO_SWITCH_DOWN_MS > 0 && AUTO_SWITCH_DOWN_MS < POLL_MS);
   });
 
   test("an input that comes back before the next poll is no reason to switch", (t) => {
@@ -333,52 +332,24 @@ describe("auto-switch: at most one a minute", () => {
 });
 
 describe("auto-switch: inputs that differ", () => {
-  function mainDownWith(h: ReturnType<typeof setup>) {
+  test("an input that differs in a way that restarts the outputs is not switched to, and says why", (t) => {
+    const h = setup(t);
+    h.setMismatch(
+      "Main and Backup differ in protocol (rtmp vs srt): switching between them restarts the outputs",
+    );
     h.pollFor(POLL_MS);
     h.inputs.main.live = false;
     h.pollFor(6 * POLL_MS);
-  }
-
-  test("a protocol that differs from the last on-air input's is not switched to, and says why", (t) => {
-    const h = setup(t);
-    h.inputs.backup.protocol = "srt";
-    mainDownWith(h);
     assert.deepEqual(h.switches, []);
     const held = h.logs.filter((l) => l.event === "auto_switch_held");
     assert.equal(held.length, 1);
     assert.match(held[0].message, /protocol \(rtmp vs srt\)/);
     assert.match(held[0].message, /restarts the outputs/);
+    assert.match(held[0].message, /Switch by hand to confirm/);
     assert.equal(
       h.events.find((e) => e.event === "auto-switch-held")?.reason,
       "mismatch",
     );
-  });
-
-  test("a format that differs is not switched to either", (t) => {
-    const h = setup(t);
-    h.inputs.backup.probe = probeOf(1280);
-    mainDownWith(h);
-    assert.deepEqual(h.switches, []);
-    assert.match(
-      h.logs.find((l) => l.event === "auto_switch_held")?.message ?? "",
-      /format/,
-    );
-  });
-
-  test("the same protocol and format switch", (t) => {
-    const h = setup(t);
-    mainDownWith(h);
-    assert.equal(h.switches.length, 1);
-  });
-
-  test("with nothing known about the last on-air input (a fresh start), the switch is made", (t) => {
-    const h = setup(t);
-    h.inputs.main.live = false;
-    h.inputs.backup.protocol = "srt";
-    h.inputs.backup.probe = probeOf(1280);
-    h.poll();
-    h.poll();
-    assert.equal(h.switches.length, 1);
   });
 });
 
@@ -398,6 +369,17 @@ describe("auto-switch: the alert", () => {
     h.clock.now += AUTO_SWITCH_ALERT_MS - POLL_MS - 1;
     assert.equal(h.alerts().length, 1);
     h.clock.now += POLL_MS + 1;
+    assert.deepEqual(h.alerts(), []);
+  });
+
+  test("turning automatic switching off takes the warning with it", (t) => {
+    const h = setup(t);
+    h.inputs.main.live = false;
+    h.poll();
+    h.poll();
+    assert.equal(h.alerts().length, 1);
+    h.pipeline.autoSwitch = false;
+    h.poll();
     assert.deepEqual(h.alerts(), []);
   });
 

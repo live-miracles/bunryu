@@ -12,7 +12,7 @@ import {
   test,
 } from "node:test";
 import express from "express";
-
+import type { HealthSwitcher } from "../src/services/health.ts";
 import {
   type HealthService,
   type HealthSnapshot,
@@ -27,7 +27,6 @@ import type {
   SrtRelayService,
   SrtRelayStreamStatus,
 } from "../src/services/srtRelay.ts";
-import type { HealthSwitcher } from "../src/services/health.ts";
 import type { SwitcherStatus } from "../src/services/switcher.ts";
 import type { Db, Output, Pipeline, PipelineInput } from "../src/types.ts";
 import type { DiagnosticsLogger } from "../src/utils/diagnostics.ts";
@@ -856,7 +855,7 @@ describe("createHealthService poll orchestration", () => {
       send_bytes: 0,
     });
     const db = makeFakeDb([
-      { id: 1, name: "On", streamKey: "key01_a", backup: true },
+      { id: 1, name: "On", streamKey: "key01_a", backup: true, onAir: "main" },
       { id: 2, name: "Off", streamKey: "key02_b", backup: false },
     ]);
     const service = createHealthService(

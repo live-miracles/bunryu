@@ -10,7 +10,12 @@ import type { SrtRelayStreamStatus } from "../src/services/srtRelay.ts";
 import type { PipelineInput } from "../src/types.ts";
 import type { SrsStream } from "../src/utils/srs.ts";
 
-const PIPELINE = { id: 1, streamKey: "key01_aaaa", backup: true };
+const PIPELINE = {
+  id: 1,
+  streamKey: "key01_aaaa",
+  backup: true,
+  onAir: "main" as PipelineInput,
+};
 
 function srsStream(
   name: string,
@@ -306,6 +311,39 @@ describe("mismatch between the main and the backup input", () => {
       inputs.mismatch(PIPELINE) ?? "",
       /differ in protocol \(.*\) and format \(/,
     );
+  });
+
+  test("with the on-air input down, the other is compared with how the on-air one last looked", () => {
+    const { inputs, main, backup, poll } = setup();
+    poll(both());
+    main.statuses.set(1, probeOf(1920));
+    backup.statuses.set(1, probeOf(1280));
+    poll(both());
+    assert.match(inputs.mismatch(PIPELINE) ?? "", /differ in format/);
+
+    poll([srsStream("key01_aaaa_backup")]);
+    assert.equal(inputs.isLive(1, "main"), false);
+    assert.match(
+      inputs.mismatch(PIPELINE) ?? "",
+      /differ in format \(h264 High 4\.0 1920x1080.* vs h264 High 4\.0 1280x1080/,
+      "a switch away from a dead input is as much a change of format",
+    );
+    assert.equal(
+      inputs.mismatch({ ...PIPELINE, onAir: "backup" }),
+      null,
+      "nothing to switch to while the other input is down",
+    );
+  });
+
+  test("turning backup off forgets how the inputs looked", () => {
+    const { inputs, main, backup, poll } = setup();
+    poll(both());
+    main.statuses.set(1, probeOf(1920));
+    backup.statuses.set(1, probeOf(1280));
+    poll(both());
+    poll([], { ...PIPELINE, backup: false });
+    poll([srsStream("key01_aaaa_backup")]);
+    assert.equal(inputs.mismatch(PIPELINE), null);
   });
 
   test("nothing is said while an input is down or not probed yet", () => {

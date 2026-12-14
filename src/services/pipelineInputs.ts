@@ -1,9 +1,19 @@
 import type { PipelineInput } from "../types.ts";
 import type { DiagnosticsLogger } from "../utils/diagnostics.ts";
-import { inputStreamName, PIPELINE_INPUTS } from "../utils/inputKeys.ts";
+import {
+  INPUT_LABELS,
+  inputStreamName,
+  otherInput,
+  PIPELINE_INPUTS,
+} from "../utils/inputKeys.ts";
+import {
+  type InputShape,
+  inputDifferences,
+  inputFormatOf,
+} from "../utils/inputShape.ts";
 import { createPipelineMaps } from "../utils/pipelineMaps.ts";
 import { type SrsStream, srtPublishStreamId } from "../utils/srs.ts";
-import { inputFormatOf, type PollStaggers } from "./inputLifecycle.ts";
+import type { PollStaggers } from "./inputLifecycle.ts";
 import type { InputProtocol } from "./inputState.ts";
 import type { ProbeScheduler, ProbeStatus } from "./probeScheduler.ts";
 import type { SrtRelayService, SrtRelayStreamStatus } from "./srtRelay.ts";
@@ -35,10 +45,11 @@ export interface PipelineInputs {
     srsReachable: boolean,
     staggers: Pick<PollStaggers, "ffprobe">,
   ): void;
-  // Why the on-air switch between the inputs would change what the outputs read (the inputs
+  // Why switching to the pipeline's other input would change what the outputs read (the inputs
   // differ in protocol, or in the format the outputs' headers depend on): a sentence, or null
-  // when both publish and match, or one is not publishing or not yet probed.
-  mismatch(pipeline: { id: number; streamKey: string }): string | null;
+  // when they match, or the other one is not publishing or not yet probed. The on-air input
+  // counts as it was when it last published, so the answer holds while it is down.
+  mismatch(pipeline: { id: number; onAir: PipelineInput }): string | null;
   isLive(pipelineId: number, input: PipelineInput): boolean;
   // How many times the health poll has looked at SRS for this pipeline (not while SRS was
   // unreachable): a reading made before an event is older than the event while this is the
@@ -83,6 +94,12 @@ export function createPipelineInputs({
     main: pipelineMaps.map<Publisher>(),
     backup: pipelineMaps.map<Publisher>(),
   };
+  // How each input last looked while it published, kept after it goes away: what a switch
+  // away from a dead on-air input is compared with.
+  const lastShapes: Record<PipelineInput, Map<number, InputShape>> = {
+    main: pipelineMaps.map<InputShape>(),
+    backup: pipelineMaps.map<InputShape>(),
+  };
 
   const observed = pipelineMaps.map<number>();
 
@@ -91,11 +108,23 @@ export function createPipelineInputs({
     probes[input].clear(pipelineId);
   }
 
+  // What the input is now, for the parts that are known now; null while it is not publishing.
+  function currentShape(id: number, input: PipelineInput): InputShape | null {
+    const publisher = publishers[input].get(id);
+    if (!publisher) return null;
+    const probe = probes[input].status(id);
+    return {
+      protocol: publisher.protocol,
+      format: probe?.ok && probe.result ? inputFormatOf(probe.result) : null,
+    };
+  }
+
   return {
     observe(pipeline, liveStreams, srsReachable, staggers) {
       const { id } = pipeline;
       if (!pipeline.backup) {
         for (const input of PIPELINE_INPUTS) {
+          lastShapes[input].delete(id);
           if (publishers[input].has(id) || probes[input].status(id)) {
             forget(id, input);
           }
@@ -149,36 +178,30 @@ export function createPipelineInputs({
         if (probes[input].ensure(id, name, protocol, staggers.ffprobe)) {
           staggers.ffprobe++;
         }
+        const shape = currentShape(id, input);
+        if (shape) {
+          lastShapes[input].set(id, {
+            protocol: shape.protocol,
+            format: shape.format ?? lastShapes[input].get(id)?.format ?? null,
+          });
+        }
       }
     },
 
     mismatch(pipeline) {
-      const main = publishers.main.get(pipeline.id);
-      const backup = publishers.backup.get(pipeline.id);
-      if (!main || !backup) return null;
-      const differences: string[] = [];
-      if (main.protocol !== backup.protocol) {
-        differences.push(`protocol (${main.protocol} vs ${backup.protocol})`);
-      }
-      // The same comparison the format-change rule makes (inputLifecycle.ts), on probes that
-      // succeeded: an input that is not probed yet is not known to differ.
-      const mainProbe = probes.main.status(pipeline.id);
-      const backupProbe = probes.backup.status(pipeline.id);
-      if (
-        mainProbe?.result &&
-        backupProbe?.result &&
-        mainProbe.ok &&
-        backupProbe.ok
-      ) {
-        const mainFormat = inputFormatOf(mainProbe.result);
-        const backupFormat = inputFormatOf(backupProbe.result);
-        if (mainFormat !== backupFormat) {
-          differences.push(`format (${mainFormat} vs ${backupFormat})`);
-        }
-      }
+      const onAir = pipeline.onAir;
+      const other = currentShape(pipeline.id, otherInput(onAir));
+      if (!other) return null;
+      const last = lastShapes[onAir].get(pipeline.id);
+      const now = currentShape(pipeline.id, onAir);
+      const reference: InputShape = {
+        protocol: now?.protocol ?? last?.protocol ?? null,
+        format: now?.format ?? last?.format ?? null,
+      };
+      const differences = inputDifferences(reference, other);
       return differences.length === 0
         ? null
-        : `Main and Backup differ in ${differences.join(" and ")}: switching between them restarts the outputs`;
+        : `${INPUT_LABELS.main} and ${INPUT_LABELS.backup} differ in ${differences.join(" and ")}: switching between them restarts the outputs`;
     },
 
     isLive: (pipelineId, input) => publishers[input].has(pipelineId),

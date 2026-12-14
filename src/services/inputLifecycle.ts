@@ -1,6 +1,7 @@
 import type { Db } from "../types.ts";
 import type { DiagnosticsLogger } from "../utils/diagnostics.ts";
 import { formatDuration } from "../utils/duration.ts";
+import { inputFormatOf } from "../utils/inputShape.ts";
 import { appendPipelineLogSafe } from "../utils/pipelineLog.ts";
 import { createPipelineMaps } from "../utils/pipelineMaps.ts";
 import type { SrsStream, SrsStreamVideo } from "../utils/srs.ts";
@@ -46,39 +47,6 @@ const PUBLISHER_RECONNECTED_ALERT_MS = 30_000;
 // that, and under the 7 s after which a destination such as SRS drops an idle publisher. A
 // swap that takes longer is an ordinary disconnect.
 export const SWITCH_HOLD_MS = 10_000;
-
-// The part of a probe that running outputs depend on, as one comparable string: what a
-// copy output writes into its codec headers once, at start (video codec, profile, level
-// and size; each audio track's codec, profile, sample rate and channels). A change in any
-// of it leaves a running output with a stale header, which a receiver that trusts the
-// header can fail on (an encoder switching Main to High, or to a higher level). Frame rate
-// and bitrate are no part of a header (see the frame-rate alert); track tags and PIDs
-// neither. Identical tracks are shown once, so ten like tracks stay one short phrase.
-export function inputFormatOf(result: ProbeResult): string {
-  const v = result.video;
-  const video = v
-    ? [v.codec, v.profile, v.level, `${v.width}x${v.height}`]
-        .filter(Boolean)
-        .join(" ")
-    : "no video";
-  const tracks = result.audioTracks.map((a) =>
-    [
-      a.codec,
-      a.profile,
-      a.sampleRate ? `${a.sampleRate} Hz` : "",
-      a.channels ? `${a.channels}ch` : "",
-    ]
-      .filter(Boolean)
-      .join(" "),
-  );
-  const n = tracks.length;
-  const distinct = [...new Set(tracks)];
-  const detail =
-    n === 0
-      ? ""
-      : ` (${distinct.length === 1 ? distinct[0] : tracks.join("; ")})`;
-  return `${video}, ${n} audio track${n === 1 ? "" : "s"}${detail}`;
-}
 
 export interface InputLifecycleDeps {
   db: Pick<Db, "appendPipelineLog">;

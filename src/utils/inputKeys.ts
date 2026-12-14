@@ -2,6 +2,16 @@ import type { PipelineInput } from "../types.ts";
 
 export const PIPELINE_INPUTS: readonly PipelineInput[] = ["main", "backup"];
 
+// The input's name in the dashboard and in the sentences the server writes.
+export const INPUT_LABELS: Record<PipelineInput, string> = {
+  main: "Main",
+  backup: "Backup",
+};
+
+export function otherInput(input: PipelineInput): PipelineInput {
+  return input === "main" ? "backup" : "main";
+}
+
 // The SRS stream name an encoder publishes a pipeline's main or backup input to. The plain
 // `<streamKey>` belongs to the pipeline itself (what its outputs read).
 export function inputStreamName(
