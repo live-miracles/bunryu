@@ -76,6 +76,10 @@ _Avoid_: profile (for the whole choice), transcode (for copy)
 One FFmpeg process that encodes once for the outputs of a pipeline that need the same encoding, which then forward the result in copy mode.
 _Avoid_: rendition (the name of its rows in the code and the database)
 
+**Job**:
+A long-running FFmpeg process the server keeps running for an output, a shared encode or a Switcher: started once, restarted when it fails, and watched. Written "FFmpeg job" where the context is not clear.
+_Avoid_: supervisor, managed process (SRS, the relay and this server), worker, flow
+
 **Desired state**:
 Whether the operator wants an output running or stopped. It is saved, so running outputs start again after a restart or when the input returns.
 _Avoid_: target state, enabled

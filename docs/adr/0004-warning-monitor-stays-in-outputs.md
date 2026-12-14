@@ -1,6 +1,6 @@
 # The FFmpeg warning and progress monitor stays inside `outputs.ts`
 
-Status: accepted, 2026-10-30. The monitor was not extracted; only the two pure parsers moved out of the closure (same file) and the gaps below were tested.
+Status: accepted, 2026-10-30. The monitor was not extracted; only the two pure parsers moved out of the closure (same file) and the gaps below were tested. Amended by [ADR 0010](0010-one-job-module-runs-every-long-running-ffmpeg.md): the monitor moves, still together with the lifecycle, into the Job module.
 
 An architecture review proposed moving the per-run monitoring in `src/services/outputs.ts` (timestamp-warning bursts, warning episodes, progress and speed parsing, the card warning) into its own module. About 330 lines would move, which looks like an easy win for testability.
 
