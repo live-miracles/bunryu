@@ -2,7 +2,7 @@ import childProcess from "node:child_process";
 import net from "node:net";
 import type { Express } from "express";
 import type { SrsEvent } from "../services/health.ts";
-import type { InputState } from "../services/inputState.ts";
+import type { InputProtocol, InputState } from "../services/inputState.ts";
 import type { PipelineInputs } from "../services/pipelineInputs.ts";
 import {
   createRejectedPublishes,
@@ -17,6 +17,7 @@ import {
   inputStreamName,
   matchStreamName,
   PIPELINE_INPUTS,
+  type StreamNameForm,
 } from "../utils/inputKeys.ts";
 import { createLogThrottle } from "../utils/logThrottle.ts";
 import { isRenditionOutput, RENDITION_APP } from "../utils/renditions.ts";
@@ -133,6 +134,23 @@ export function registerSrsHooks(
     }
     return assignedKeys.has(stream) ? "assigned" : "unknown";
   };
+
+  // Whether a name's publisher is live, and over which protocol, as the health poll saw it.
+  // Each name is its own stream: the plain key as the pipeline's input, `_main` and `_backup`
+  // as the inputs of its own.
+  const publisherOf = (
+    pipelineId: number,
+    form: StreamNameForm,
+  ): { live: boolean; protocol: InputProtocol | null } =>
+    form === "plain"
+      ? {
+          live: inputState.isLive(pipelineId),
+          protocol: inputState.getProtocol(pipelineId),
+        }
+      : {
+          live: pipelineInputs.isLive(pipelineId, form),
+          protocol: pipelineInputs.getProtocol(pipelineId, form),
+        };
 
   const crossProtocolLog = createLogThrottle({
     intervalMs: CROSS_PROTOCOL_LOG_INTERVAL_MS,
@@ -278,16 +296,7 @@ export function registerSrsHooks(
     // after switching an already-live pipeline's publisher to SRT. Reject a
     // cross-protocol publish to an already-live pipeline outright so this
     // can't happen; the existing stream must be stopped first.
-    // Each name is its own stream: the plain key as the pipeline's input, `_main` and
-    // `_backup` as the health poll saw them.
-    const live =
-      form === "plain"
-        ? inputState.isLive(pipeline.id)
-        : pipelineInputs.isLive(pipeline.id, form);
-    const currentProtocol =
-      form === "plain"
-        ? inputState.getProtocol(pipeline.id)
-        : pipelineInputs.getProtocol(pipeline.id, form);
+    const { live, protocol: currentProtocol } = publisherOf(pipeline.id, form);
     // The one exception is the Switcher swapping a backup pipeline's plain key to an input that
     // publishes the other protocol: the new publish arrives before the poll has seen the old
     // one go, and refusing it would leave the key without a publisher.

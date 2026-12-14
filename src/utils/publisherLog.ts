@@ -1,3 +1,5 @@
+import type { PipelineInput } from "../types.ts";
+
 // Says who is publishing an input, for the pipeline log and the diagnostics.
 //
 // SRS reports the publisher's address, except for SRT that came through goryu: the
@@ -36,7 +38,7 @@ export function describePublisherSource(params: {
   ip: string | null;
   // The input the pipeline's Switcher republishes, when the publisher is that Switcher
   // (a pipeline with backup on): it is neither an encoder nor the relay.
-  switcherInput: string | null;
+  switcherInput: PipelineInput | null;
   loopback: boolean;
   relay: RelayInputView;
   waitedMs: number;
