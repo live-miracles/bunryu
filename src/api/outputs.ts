@@ -1,6 +1,5 @@
 import type { Express } from "express";
 import {
-  isOutputInUse,
   pipelineBusyReason,
   wantRunning,
   wantStopped,
@@ -229,11 +228,14 @@ export function registerOutputApi(
     });
     if ("error" in parsed) return res.status(400).json({ error: parsed.error });
     const { name } = parsed.config;
-    // A changed destination or encoding restarts an output that is in use: the
-    // Job module sees the new spec on its next pass, stops the process, waits
-    // for it to exit and starts it again. A new name or watch link never does.
+    // A changed destination or encoding restarts a running process: the Job module
+    // sees the new spec, stops the process, waits for it to exit and starts it
+    // again. An output wanted running without a process (waiting for its input or
+    // a retry) just starts with the new settings; one being stopped is not
+    // restarted. A new name or watch link never restarts.
     const restarted =
-      isOutputInUse(output, outputService) &&
+      output.desiredState === "running" &&
+      outputService.state(outId) === "running" &&
       (parsed.config.url !== output.url ||
         parsed.config.videoEncoding !== output.videoEncoding ||
         parsed.config.audioEncoding !== output.audioEncoding);
@@ -253,6 +255,7 @@ export function registerOutputApi(
         `[outputs] user update requested: ${outId} (${name})${restarted ? " restarting" : ""}`,
       ),
     );
+    outputService.reconcile();
     return res.json({ ...updated, restarted });
   });
 

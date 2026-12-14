@@ -68,6 +68,14 @@ function makeFakeOutputService() {
     restartPipelineOutputs() {
       return 0;
     },
+    // A running fake output has a process that is not being stopped.
+    state(id: string) {
+      return statuses.get(id) === "running" ? ("running" as const) : null;
+    },
+    reconciled: 0,
+    reconcile() {
+      this.reconciled++;
+    },
     shutdown() {},
   };
 }
@@ -1044,7 +1052,7 @@ describe("Outputs API integration", () => {
       );
     });
 
-    test("a spec edit restarts an output running in the process layer even if desiredState is stopped", async () => {
+    test("a spec edit of an output not wanted running does not report a restart, even while its process still runs", async () => {
       const harness = createHarness();
       const p = harness.db.createPipeline();
       const o = harness.db.createOutput({
@@ -1052,7 +1060,8 @@ describe("Outputs API integration", () => {
         name: "X",
         url: "rtmp://x",
       });
-      // Simulate a stale-running process the DB doesn't know about yet.
+      // A process still running while the output is no longer wanted: the runner
+      // stops it, it does not restart it.
       await harness.outputService.start(o.id);
 
       const res = await harness.request(
@@ -1064,10 +1073,10 @@ describe("Outputs API integration", () => {
         },
       );
       assert.equal(res.status, 200);
-      assert.equal(res.body.restarted, true);
+      assert.equal(res.body.restarted, false);
     });
 
-    test("a spec edit restarts an output whose desiredState is running", async () => {
+    test("a spec edit of an output wanted running but with no process (waiting for input, retrying) does not report a restart", async () => {
       const harness = createHarness();
       const p = harness.db.createPipeline();
       const o = harness.db.createOutput({
@@ -1086,7 +1095,8 @@ describe("Outputs API integration", () => {
         },
       );
       assert.equal(res.status, 200);
-      assert.equal(res.body.restarted, true);
+      assert.equal(res.body.restarted, false);
+      assert.equal(storedOutput(harness.db, o.id).url, "rtmp://new");
     });
 
     describe("while the output is running", () => {
@@ -1100,6 +1110,7 @@ describe("Outputs API integration", () => {
           audioEncoding: "0",
         });
         harness.db.setOutputDesiredState(o.id, "running");
+        void harness.outputService.start(o.id);
         return { harness, p, o };
       };
 
@@ -1157,6 +1168,11 @@ describe("Outputs API integration", () => {
 
           assert.equal(res.status, 200, JSON.stringify(res.body));
           assert.equal(res.body.restarted, true);
+          assert.equal(
+            harness.outputService.reconciled,
+            1,
+            "the runner is asked to apply the edit now, not at its next tick",
+          );
           const stored = storedOutput(harness.db, o.id);
           assert.equal(stored.name, "Renamed");
           assert.equal(stored.desiredState, "running");

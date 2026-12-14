@@ -21,6 +21,7 @@ import {
   type JobPlan,
   type JobRunner,
   type JobSource,
+  type JobState,
   RESTART_STAGGER_MS,
 } from "./jobs.ts";
 import type { SharedEncodes } from "./renditions.ts";
@@ -79,6 +80,12 @@ export interface OutputService {
     startedBeforeMs: number,
   ): number;
   restartPipelineOutputs(pipelineId: number, staggerBase?: number): number;
+  // What the output's Job is doing (see JobState); null when it has no process,
+  // no start in progress and no retry pending.
+  state(outputId: string): JobState | null;
+  // Applies the owners' declarations now instead of at the runner's next tick (after
+  // an edit). A failure is logged, never thrown: the tick applies it a second later.
+  reconcile(): void;
   // Whether a watchdog killed one of this pipeline's outputs for getting no data from its
   // input, or for an output that stopped progressing, within the last 30 s. Reading it
   // clears it. The health poll uses it to look at the input's media again, since an
@@ -296,6 +303,12 @@ export function createOutputService(
 
     takeInputFault(pipelineId: number): boolean {
       return jobs.takeInputFault(pipelineId);
+    },
+
+    state: (outputId: string) => jobs.state(outputJobId(outputId)),
+
+    reconcile(): void {
+      runLogged("reconcile-after-edit", () => jobs.reconcile(), diagnostics);
     },
 
     restartPipelineOutputs(pipelineId: number, staggerBase = 0): number {

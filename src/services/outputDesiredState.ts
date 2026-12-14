@@ -45,7 +45,7 @@ export function wantStopped(
 }
 
 // The one rule for "in use", for every check that refuses a change while an output is busy
-// (editing its settings, changing the pipeline's key, deleting or clearing outputs, deleting a
+// (changing the pipeline's key, deleting or clearing outputs, deleting a
 // pipeline or a group, resetting the SRT passphrase). An output is in use while it is wanted
 // running or its process has not finished: still exiting after a stop, or waiting to retry
 // after a crash. A shared encode counts in `pipelineBusyReason`, so a change waits the grace a shared

@@ -144,7 +144,8 @@ output runs. Changing the destination or an encoding makes the button read **Sav
 restart**: the server stops the output's FFmpeg, waits for it to exit and starts it
 again once with the new settings (its History says "Restarted: settings edited",
 not a failure), so the destination sees a short break. A new name or watch link reads
-**Save** and never restarts anything. An output that is stopped is only saved. There is
+**Save** and never restarts anything. An output that is stopped is only saved; one waiting
+for its input or for a retry starts with the new settings when it next starts. There is
 no Restart button on an output, only Start and Stop.
 
 - If an output was already running alone and you add a second output with the same
