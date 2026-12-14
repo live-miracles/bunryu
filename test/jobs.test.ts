@@ -389,7 +389,7 @@ describe("Job exit", () => {
 });
 
 describe("a Job that reads another Job", () => {
-  test("a reader restarted with its upstream does not start on the upstream's exiting process", async (t) => {
+  test("a reader restarted with its upstream starts again at once, without waiting for the new upstream", async (t) => {
     const { runner, decls, procs, upstreams } = await setup(t);
     decls.set("test:enc", decl("test:enc", "rtmp://127.0.0.1/rendition/e"));
     decls.set("test:r", decl("test:r", "rtmp://dest.example/live/r"));
@@ -397,37 +397,25 @@ describe("a Job that reads another Job", () => {
     await runner.start("test:enc");
     procs[0].stdout.write("total_size=1000\n");
     await flush();
-    assert.equal(runner.isReady("test:enc"), true);
     await runner.start("test:r");
     assert.equal(procs.length, 2);
 
-    // As SharedEncodes.restart: the reader first, then its upstream.
+    // As SharedEncodes.restart: the reader first, then its upstream. SRS keeps
+    // the new reader connected to the rendition through the new encode's
+    // publish; waiting for the new encode's data kept the readers off air for
+    // seconds after a switch to an input of another protocol.
     runner.restart("test:r", "Restarted with its encode", "encode restart");
     runner.restart("test:enc", "Restarted", "restart");
-    assert.equal(
-      runner.isReady("test:enc"),
-      false,
-      "a stopping Job is not ready",
-    );
     procs[1].exit();
     await sleep(50);
-    assert.equal(
-      procs.length,
-      2,
-      "the reader waits for a new upstream process",
-    );
+    assert.equal(procs.length, 3, "the reader starts again at once");
+    assert.equal(procs[2].args.at(-1), "rtmp://dest.example/live/r");
 
     procs[0].exit();
-    await sleep(20);
-    assert.equal(procs.length, 3, "the upstream starts again");
-    procs[2].stdout.write("total_size=1000\n");
-    await sleep(1100);
-    assert.equal(
-      procs.length,
-      4,
-      "the reader starts once the new one is ready",
-    );
-    assert.equal(procs[3].args.at(-1), "rtmp://dest.example/live/r");
+    await sleep(50);
+    assert.equal(procs.length, 4, "the upstream starts again");
+    assert.equal(procs[3].args.at(-1), "rtmp://127.0.0.1/rendition/e");
+    assert.equal(runner.state("test:r"), "running", "one reader process");
   });
 });
 

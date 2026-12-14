@@ -614,15 +614,13 @@ export function createJobRunner(deps: {
 
   // A Job is ready once its process runs and has written data, which for a
   // publisher means SRS accepted its publish. Local on purpose: no waiting for
-  // the health poll. A process being stopped or killed by a watchdog is not
-  // ready: a reader started on it would lose its feed moments later.
+  // the health poll. A process being stopped still counts: SharedEncodes.restart
+  // stops the readers first, and a reader started on the encode's exiting process
+  // stays connected to SRS through the new encode's publish (a reader that does
+  // lose its feed is retried as usual). Waiting for the new encode instead holds
+  // every reader off air until it has written data.
   function isReady(id: string): boolean {
-    return (
-      processes.has(id) &&
-      !stopRequested.has(id) &&
-      !watchdogKills.has(id) &&
-      (progress.get(id)?.lastTotalSize ?? 0) > 0
-    );
+    return processes.has(id) && (progress.get(id)?.lastTotalSize ?? 0) > 0;
   }
 
   function upstreamOf(id: string): string | null {
