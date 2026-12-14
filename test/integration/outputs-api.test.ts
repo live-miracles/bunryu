@@ -544,7 +544,7 @@ describe("Outputs API integration", () => {
       assert.equal(storedOutput(harness.db, o.id).watchUrl, "");
     });
 
-    test("a running output can change it without a restart, and its other settings stay locked", async () => {
+    test("a running output can change it without a restart", async () => {
       const harness = createHarness();
       const p = harness.db.createPipeline();
       const o = harness.db.createOutput({
@@ -563,6 +563,7 @@ describe("Outputs API integration", () => {
         },
       );
       assert.equal(res.status, 200);
+      assert.equal(res.body.restarted, false);
       const stored = storedOutput(harness.db, o.id);
       assert.equal(stored.watchUrl, url);
       assert.equal(stored.url, "rtmp://x");
@@ -589,16 +590,6 @@ describe("Outputs API integration", () => {
         },
       );
       assert.equal(bad.status, 400);
-      const locked = await harness.request(
-        "POST",
-        `/api/pipelines/${p.id}/outputs/${o.id}`,
-        {
-          watchUrl: url,
-          url: "rtmp://new",
-        },
-      );
-      assert.equal(locked.status, 409);
-      assert.equal(storedOutput(harness.db, o.id).url, "rtmp://x");
     });
   });
 
@@ -992,6 +983,7 @@ describe("Outputs API integration", () => {
       assert.equal(res.status, 200);
       assert.equal(res.body.name, "New");
       assert.equal(res.body.url, "rtmp://new");
+      assert.equal(res.body.restarted, false);
     });
 
     test("fields left out of an edit keep their stored values", async () => {
@@ -1029,7 +1021,7 @@ describe("Outputs API integration", () => {
       );
     });
 
-    test("409s when the output is running in the process layer even if desiredState is stopped", async () => {
+    test("a spec edit restarts an output running in the process layer even if desiredState is stopped", async () => {
       const harness = createHarness();
       const p = harness.db.createPipeline();
       const o = harness.db.createOutput({
@@ -1048,10 +1040,11 @@ describe("Outputs API integration", () => {
           url: "rtmp://new",
         },
       );
-      assert.equal(res.status, 409);
+      assert.equal(res.status, 200);
+      assert.equal(res.body.restarted, true);
     });
 
-    test("409s when desiredState is running", async () => {
+    test("a spec edit restarts an output whose desiredState is running", async () => {
       const harness = createHarness();
       const p = harness.db.createPipeline();
       const o = harness.db.createOutput({
@@ -1069,7 +1062,8 @@ describe("Outputs API integration", () => {
           url: "rtmp://new",
         },
       );
-      assert.equal(res.status, 409);
+      assert.equal(res.status, 200);
+      assert.equal(res.body.restarted, true);
     });
 
     describe("while the output is running", () => {
@@ -1099,6 +1093,7 @@ describe("Outputs API integration", () => {
 
         assert.equal(res.status, 200);
         assert.equal(res.body.name, "Renamed");
+        assert.equal(res.body.restarted, false);
         const stored = storedOutput(harness.db, o.id);
         assert.equal(stored.name, "Renamed");
         assert.equal(stored.url, "rtmp://x");
@@ -1122,13 +1117,13 @@ describe("Outputs API integration", () => {
         assert.equal(storedOutput(harness.db, o.id).name, "Old");
       });
 
-      const carried: [string, Record<string, string>][] = [
+      const specEdits: [string, Record<string, string>][] = [
         ["url", { url: "rtmp://new" }],
         ["videoEncoding", { videoEncoding: "720p" }],
         ["audioEncoding", { audioEncoding: "copy" }],
       ];
-      for (const [label, extra] of carried) {
-        test(`an edit that carries ${label} is still refused with 409, even with the same value`, async () => {
+      for (const [label, extra] of specEdits) {
+        test(`an edit of ${label} is saved and reports restarted: true`, async () => {
           const { harness, p, o } = runningOutput();
 
           const res = await harness.request(
@@ -1137,10 +1132,29 @@ describe("Outputs API integration", () => {
             { name: "Renamed", ...extra },
           );
 
-          assert.equal(res.status, 409);
-          assert.equal(storedOutput(harness.db, o.id).name, "Old");
+          assert.equal(res.status, 200, JSON.stringify(res.body));
+          assert.equal(res.body.restarted, true);
+          const stored = storedOutput(harness.db, o.id);
+          assert.equal(stored.name, "Renamed");
+          assert.equal(stored.desiredState, "running");
+          for (const [key, value] of Object.entries(extra)) {
+            assert.equal(stored[key as keyof typeof stored], value);
+          }
         });
       }
+
+      test("sending the stored settings again is not a spec change", async () => {
+        const { harness, p, o } = runningOutput();
+
+        const res = await harness.request(
+          "POST",
+          `/api/pipelines/${p.id}/outputs/${o.id}`,
+          { name: "Renamed", url: "rtmp://x", audioEncoding: "0" },
+        );
+
+        assert.equal(res.status, 200);
+        assert.equal(res.body.restarted, false);
+      });
 
       test("an output running in the process layer can be renamed too", async () => {
         const harness = createHarness();
