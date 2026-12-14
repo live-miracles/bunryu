@@ -7,7 +7,7 @@ import type {
   ProbeStatus,
 } from "../services/probeScheduler.ts";
 import type { SrtRelayStreamStatus } from "../services/srtRelay.ts";
-import type { Output } from "../types.ts";
+import type { Output, PipelineInput } from "../types.ts";
 import {
   extractStreamResource,
   type SrsClient,
@@ -268,4 +268,17 @@ export function buildPipelineHealth(r: PipelineReadings): {
   };
 
   return { input, srtBonding };
+}
+
+// What to tell the operator when the on-air input is down but the other one publishes: the
+// pipeline has a feed that is one switch away. Null while the on-air input is live, or when
+// both are down (the usual "no input" case).
+export function switchHint(
+  onAir: PipelineInput,
+  live: Record<PipelineInput, boolean>,
+): string | null {
+  const other: PipelineInput = onAir === "main" ? "backup" : "main";
+  if (live[onAir] || !live[other]) return null;
+  const name = other === "main" ? "Main" : "Backup";
+  return `${name} is live: switch in the ${name} tab`;
 }

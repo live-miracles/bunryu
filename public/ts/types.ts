@@ -398,6 +398,8 @@ export interface HealthVerdicts {
   inputs: Record<string, Verdict>;
   // By output id, shared encodes included.
   outputs: Record<string, OutputVerdict>;
+  // By pipeline id, with backup on: the verdict on each of the two inputs, for its tab.
+  backupInputs: Record<string, Record<PipelineInput, Verdict>>;
 }
 
 // A verdict as the views hold it, with the hints added to its issues (see toStatusVerdict).

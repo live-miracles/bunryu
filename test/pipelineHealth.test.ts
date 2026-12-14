@@ -22,6 +22,7 @@ import {
   localSrtTargets,
   type PipelineReadings,
   relayAdmission,
+  switchHint,
 } from "../src/utils/pipelineHealth.ts";
 import type {
   SrsClient,
@@ -520,5 +521,24 @@ describe("buildPipelineHealth", () => {
     );
     assert.equal(second.healthReason, null);
     assert.equal(second.recent, legRecent);
+  });
+});
+
+describe("switchHint", () => {
+  test("names the other input when the on-air one is down and the other is live", () => {
+    assert.equal(
+      switchHint("main", { main: false, backup: true }),
+      "Backup is live: switch in the Backup tab",
+    );
+    assert.equal(
+      switchHint("backup", { main: true, backup: false }),
+      "Main is live: switch in the Main tab",
+    );
+  });
+
+  test("says nothing while the on-air input is live, or when both are down", () => {
+    assert.equal(switchHint("main", { main: true, backup: true }), null);
+    assert.equal(switchHint("main", { main: true, backup: false }), null);
+    assert.equal(switchHint("main", { main: false, backup: false }), null);
   });
 });

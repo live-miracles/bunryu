@@ -9,7 +9,7 @@ import type { TestContext } from "node:test";
 import { after, afterEach, beforeEach, describe, test } from "node:test";
 import type { InputState } from "../src/services/inputState.ts";
 import type { PreviewService } from "../src/services/preview.ts";
-import type { Db } from "../src/types.ts";
+import type { Db, PipelineInput } from "../src/types.ts";
 import { freshImport } from "./helpers/freshImport.ts";
 
 const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), "bunryu-preview-"));
@@ -53,6 +53,7 @@ interface PipelineRow {
   id: number;
   name: string;
   streamKey: string;
+  backup?: boolean;
 }
 
 // The preview service only reads pipelines, so the fake database has only getPipeline.
@@ -116,8 +117,9 @@ async function startWithPlaylist(
   service: PreviewService,
   pipelineId: number,
   audioTrackCount: number,
+  input: PipelineInput | null = null,
 ) {
-  const startPromise = service.start(pipelineId, audioTrackCount);
+  const startPromise = service.start(pipelineId, audioTrackCount, input);
   const playlist =
     audioTrackCount > 1
       ? path.join(tempDir, "hls", String(pipelineId), "v0.m3u8")
@@ -284,9 +286,67 @@ describe("preview lifecycle", () => {
     // A second client asks for a multi-track preview while the single-track
     // one is still running: it must get the playlist the running ffmpeg
     // actually writes, and no second process may be spawned.
-    const second = await service.start(1, 3);
+    const second = await service.start(1, 3, null);
     assert.equal(second.hlsUrl, "/hls/1/index.m3u8");
     assert.equal(spawnCount, 1);
+
+    service.shutdown();
+  });
+
+  test("a pipeline with backup on previews the input asked for, over the protocol it publishes with", async (t) => {
+    const spawned: string[][] = [];
+    const createPreviewService = await loadPreviewService(t, (_cmd, args) => {
+      spawned.push(args);
+      return new FakeFfmpeg();
+    });
+    fs.writeFileSync(
+      path.join(tempDir, "srs.conf"),
+      "listen 1935;\nsrt_server {\n  enabled on;\n  listen 10080;\n}\n",
+    );
+    const protocols: Record<string, "rtmp" | "srt" | null> = {
+      main: "rtmp",
+      backup: "srt",
+    };
+    const service = createPreviewService(
+      dbWith((id) =>
+        id === 1
+          ? { id: 1, name: "Live", streamKey: "stream-key", backup: true }
+          : undefined,
+      ),
+      makeInputState(),
+      { inputProtocol: (_id, input) => protocols[input] },
+    );
+    const inputOf = (args: string[]) => args[args.indexOf("-i") + 1];
+
+    await startWithPlaylist(service, 1, 1, "main");
+    assert.equal(
+      inputOf(spawned[0]),
+      "rtmp://127.0.0.1:1935/live/stream-key_main",
+    );
+
+    // Another input replaces the running preview, the same one is not started twice.
+    await startWithPlaylist(service, 1, 1, "backup");
+    assert.equal(spawned.length, 2);
+    assert.match(inputOf(spawned[1]), /^srt:\/\/.*stream-key_backup/);
+    await service.start(1, 1, "backup");
+    assert.equal(spawned.length, 2);
+
+    service.shutdown();
+  });
+
+  test("an input asked for while backup is off is refused and never spawns", async (t) => {
+    let spawnCount = 0;
+    const createPreviewService = await loadPreviewService(t, () => {
+      spawnCount++;
+      return new FakeFfmpeg();
+    });
+    const service = createPreviewService(makeDb(), makeInputState());
+
+    await assert.rejects(
+      () => service.start(1, 1, "backup"),
+      /no backup input/,
+    );
+    assert.equal(spawnCount, 0);
 
     service.shutdown();
   });
@@ -299,7 +359,10 @@ describe("preview lifecycle", () => {
     });
     const service = createPreviewService(makeDb(), makeInputState());
 
-    await assert.rejects(() => service.start(9999), /Pipeline not found/);
+    await assert.rejects(
+      () => service.start(9999, 1, null),
+      /Pipeline not found/,
+    );
     assert.equal(spawnCount, 0);
 
     service.shutdown();
@@ -407,7 +470,7 @@ describe("preview spawn failure", () => {
     const service = createPreviewService(makeDb(), makeInputState());
 
     const startedAt = Date.now();
-    await assert.rejects(service.start(1, 1), /EAGAIN/);
+    await assert.rejects(service.start(1, 1, null), /EAGAIN/);
     assert.ok(
       Date.now() - startedAt < 2000,
       "must not wait for the playlist timeout",
@@ -418,7 +481,7 @@ describe("preview spawn failure", () => {
       "no preview entry may be left behind",
     );
 
-    await assert.rejects(service.start(1, 1), /EAGAIN/);
+    await assert.rejects(service.start(1, 1, null), /EAGAIN/);
     assert.equal(spawned.length, 2, "a retry must spawn again");
     service.shutdown();
   });

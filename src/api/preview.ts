@@ -1,6 +1,10 @@
 import type { Express } from "express";
 import express from "express";
-import type { PreviewService } from "../services/preview.ts";
+import {
+  PreviewRefusedError,
+  type PreviewService,
+} from "../services/preview.ts";
+import { PIPELINE_INPUTS } from "../utils/inputKeys.ts";
 import { MAX_AUDIO_TRACKS } from "../utils/inputLimits.ts";
 import { parseId } from "../utils/parseId.ts";
 import { PipelineNotFoundError } from "../utils/pipelineNotFoundError.ts";
@@ -31,11 +35,23 @@ export function registerPreviewApi(
     }
     const audioTrackCount = rawCount === undefined ? 1 : (rawCount as number);
 
+    // Which input of a pipeline with backup on to show; left out for the pipeline's own stream.
+    const rawInput: unknown = req.body?.input;
+    const input = PIPELINE_INPUTS.find((i) => i === rawInput) ?? null;
+    if (rawInput !== undefined && input === null) {
+      return res
+        .status(400)
+        .json({ error: 'input must be "main" or "backup"' });
+    }
+
     try {
-      return res.json(await previewService.start(id, audioTrackCount));
+      return res.json(await previewService.start(id, audioTrackCount, input));
     } catch (err) {
       if (err instanceof PipelineNotFoundError) {
         return res.status(404).json({ error: err.message });
+      }
+      if (err instanceof PreviewRefusedError) {
+        return res.status(409).json({ error: err.message });
       }
       return res.status(500).json({ error: String(err) });
     }

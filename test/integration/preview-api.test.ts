@@ -4,22 +4,24 @@ import type { AddressInfo } from "node:net";
 import { after, before, describe, test } from "node:test";
 import express from "express";
 import { registerPreviewApi } from "../../src/api/preview.ts";
+import { PreviewRefusedError } from "../../src/services/preview.ts";
 import { PipelineNotFoundError } from "../../src/utils/pipelineNotFoundError.ts";
 
 describe("preview start API", () => {
   let server: Server;
   let base: string;
-  const started: [number, number | undefined][] = [];
+  const started: [number, number, string | null][] = [];
 
   before(async () => {
     const app = express();
     app.use(express.json());
     registerPreviewApi(app, {
       baseDir: "/nonexistent",
-      start: async (id: number, count?: number) => {
+      start: async (id: number, count: number, input: string | null) => {
         if (id === 404) throw new PipelineNotFoundError();
         if (id === 500) throw new Error("ffmpeg exploded");
-        started.push([id, count]);
+        if (id === 409) throw new PreviewRefusedError("no backup input");
+        started.push([id, count, input]);
         return { hlsUrl: `/hls/${id}/index.m3u8` };
       },
       keepalive: () => true,
@@ -69,10 +71,18 @@ describe("preview start API", () => {
     assert.equal((await start({})).status, 200);
 
     assert.deepEqual(started.slice(-3), [
-      [1, 50],
-      [1, 1],
-      [1, 1],
+      [1, 50, null],
+      [1, 1, null],
+      [1, 1, null],
     ]);
+  });
+
+  test("passes the input of a pipeline with backup on, and refuses any other value", async () => {
+    assert.equal((await start({ input: "backup" })).status, 200);
+    assert.deepEqual(started.at(-1), [1, 1, "backup"]);
+    for (const input of ["plain", "", null, 1, ["main"]]) {
+      assert.equal((await start({ input })).status, 400, JSON.stringify(input));
+    }
   });
 
   test("an unknown pipeline is a 404, any other failure a 500 with its message", async () => {
@@ -86,6 +96,10 @@ describe("preview start API", () => {
     const missing = await post(404);
     assert.equal(missing.status, 404);
     assert.deepEqual(await missing.json(), { error: "Pipeline not found" });
+
+    const refused = await post(409);
+    assert.equal(refused.status, 409);
+    assert.deepEqual(await refused.json(), { error: "no backup input" });
 
     const broken = await post(500);
     assert.equal(broken.status, 500);

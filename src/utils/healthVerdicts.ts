@@ -1,4 +1,4 @@
-import type { Output, Pipeline } from "../types.ts";
+import type { Output, Pipeline, PipelineInput } from "../types.ts";
 import {
   type InputStatus,
   type InputStatusEntry,
@@ -45,6 +45,11 @@ export interface HealthVerdicts {
   inputs: Record<string, InputVerdict>;
   // By output id, shared-encode rows included.
   outputs: Record<string, OutputVerdict>;
+  // By pipeline id, for a pipeline with backup on: the verdict on each of its two inputs, which
+  // the Main and Backup tabs show. `inputs` above is the pipeline's own (its on-air input as
+  // the Switcher passes it on): the standby input being off or failing is on its tab only,
+  // never in the pipeline's status or the Problems.
+  backupInputs: Record<string, Record<PipelineInput, InputVerdict>>;
 }
 
 // The part of a health snapshot's per-pipeline entry that decides the verdicts.
@@ -52,6 +57,11 @@ export type PipelineStatusHealth = {
   input: Partial<InputStatusEntry> & { connected: boolean };
   outputs: Record<string, OutputHealthEntry>;
   alerts?: readonly PipelineAlert[];
+  // Each input of a pipeline with backup on (PipelineHealth.inputs); null or left out otherwise.
+  inputs?: Record<
+    PipelineInput,
+    { input: Partial<InputStatusEntry> & { connected: boolean } }
+  > | null;
 };
 
 export interface VerdictSource {
@@ -88,7 +98,11 @@ export function buildHealthVerdicts(
   ) => void = () => {},
 ): HealthVerdicts {
   const outputsOf = outputsByPipeline(source.outputs);
-  const verdicts: HealthVerdicts = { inputs: {}, outputs: {} };
+  const verdicts: HealthVerdicts = {
+    inputs: {},
+    outputs: {},
+    backupInputs: {},
+  };
 
   for (const pipeline of source.pipelines) {
     const health = source.health[String(pipeline.id)];
@@ -103,6 +117,24 @@ export function buildHealthVerdicts(
     } catch (err) {
       onError("input", String(pipeline.id), err);
       verdicts.inputs[pipeline.id] = unknown();
+    }
+
+    if (health?.inputs) {
+      try {
+        verdicts.backupInputs[pipeline.id] = {
+          main: inputHealth(toInputStatusEntry(health.inputs.main.input), []),
+          backup: inputHealth(
+            toInputStatusEntry(health.inputs.backup.input),
+            [],
+          ),
+        };
+      } catch (err) {
+        onError("input", String(pipeline.id), err);
+        verdicts.backupInputs[pipeline.id] = {
+          main: unknown(),
+          backup: unknown(),
+        };
+      }
     }
 
     let views;

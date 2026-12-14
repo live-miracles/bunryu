@@ -536,7 +536,11 @@ describe("createHealthService poll orchestration", () => {
       throw new Error("database is locked");
     };
     const snapshot = await getSnapshot(app);
-    assert.deepEqual(snapshot.verdicts, { inputs: {}, outputs: {} });
+    assert.deepEqual(snapshot.verdicts, {
+      inputs: {},
+      outputs: {},
+      backupInputs: {},
+    });
     assert.equal(typeof snapshot.srsReachable, "boolean");
     const failed = diagnostics.events.find(
       (e) => e.event === "status-verdict-failed",
@@ -615,7 +619,7 @@ describe("createHealthService poll orchestration", () => {
     // The response is the snapshot plus the verdicts worked out when it is asked for.
     const { verdicts, ...served } = await getSnapshot(app);
     assert.deepEqual(served, JSON.parse(JSON.stringify(seen[0])));
-    assert.deepEqual(verdicts, { inputs: {}, outputs: {} });
+    assert.deepEqual(verdicts, { inputs: {}, outputs: {}, backupInputs: {} });
     const failed = events.filter(
       (e) => e.event === "health-snapshot-listener-failed",
     );
@@ -4376,6 +4380,43 @@ describe("pipelines with a backup input: the Switcher feeds the plain key", () =
     assert.deepEqual(snap.pipelines["1"].switcher, switcher.report);
     assert.equal(snap.pipelines["1"].inputMismatch, null);
     assert.equal(snap.pipelines["2"].inputMismatch, null);
+    service.shutdown();
+  });
+
+  test("each input of a backup pipeline has its own input block, and a hint when only the other one is live", async (t) => {
+    const backupStream = plainStream({
+      id: "s11b",
+      name: "key11_backup",
+      publish: { active: true, cid: "pub-11b" },
+      tcUrl: "rtmp://x/live",
+    });
+    const srs = fakeSrs({
+      streams: [backupStream],
+      clients: [
+        publisherClient({
+          id: "pub-11b",
+          stream: "s11b",
+          ip: "203.0.113.9",
+        }),
+      ],
+    });
+    const { service, app } = await run(t, srs, [
+      pipeline,
+      { id: 2, name: "Plain", streamKey: "key12" },
+    ]);
+    const snap = await getSnapshot(app);
+    const inputs = snap.pipelines["1"].inputs;
+    assert.ok(inputs);
+    assert.equal(inputs.main.input.connected, false);
+    assert.equal(inputs.backup.input.connected, true);
+    assert.equal(inputs.backup.input.publisherIp, "203.0.113.9");
+    assert.equal(inputs.backup.input.isSrt, false);
+    assert.equal(
+      snap.pipelines["1"].switchHint,
+      "Backup is live: switch in the Backup tab",
+    );
+    assert.equal(snap.pipelines["2"].inputs, null);
+    assert.equal(snap.pipelines["2"].switchHint, null);
     service.shutdown();
   });
 });

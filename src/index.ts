@@ -147,7 +147,11 @@ const srtRelayService = createSrtRelayService(diagnostics);
 const resourceUsage = createResourceUsage({
   relayPid: () => srtRelayService.getStats().pid,
 });
-const previewService = createPreviewService(db, inputState);
+const previewService = createPreviewService(db, inputState, {
+  // The health service is made after this one: it is asked when a preview starts.
+  inputProtocol: (pipelineId, input) =>
+    healthService.pipelineInputs.getProtocol(pipelineId, input),
+});
 const renditionReconciler = createRenditionReconciler(
   db,
   outputService,

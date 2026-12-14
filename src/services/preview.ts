@@ -2,12 +2,17 @@ import type { ChildProcess } from "node:child_process";
 import childProcess from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
-import type { Db } from "../types.ts";
+import type { Db, PipelineInput } from "../types.ts";
 import { readAppConfig } from "../utils/appConfig.ts";
 import { ffmpegEnv, INPUT_TIMEOUT_US } from "../utils/ffmpeg.ts";
+import { inputStreamName } from "../utils/inputKeys.ts";
 import { MAX_AUDIO_TRACKS } from "../utils/inputLimits.ts";
 import { PipelineNotFoundError } from "../utils/pipelineNotFoundError.ts";
-import type { InputState } from "./inputState.ts";
+import {
+  type InputProtocol,
+  type InputState,
+  inputPullUrl,
+} from "./inputState.ts";
 
 const FFMPEG_CMD = readAppConfig().ffmpegPath;
 const STDERR_TAIL_BYTES = 2000;
@@ -58,10 +63,18 @@ async function waitForPlaylist(
   );
 }
 
+// A request the pipeline's settings rule out (an input asked for while backup is off).
+export class PreviewRefusedError extends Error {}
+
 export interface PreviewService {
+  // `input`: which input of a pipeline with backup on to show (its `_main` or `_backup`
+  // stream, over the protocol that input publishes with); null for the pipeline's own
+  // stream, which is what its outputs read. A pipeline has one preview: asking for another
+  // input replaces the running one.
   start(
     pipelineId: number,
-    audioTrackCount?: number,
+    audioTrackCount: number,
+    input: PipelineInput | null,
   ): Promise<{ hlsUrl: string }>;
   keepalive(pipelineId: number): boolean;
   stop(pipelineId: number): void;
@@ -70,6 +83,11 @@ export interface PreviewService {
 }
 
 export interface PreviewServiceOptions {
+  // The protocol a pipeline's main or backup input publishes with, null while it does not.
+  inputProtocol?: (
+    pipelineId: number,
+    input: PipelineInput,
+  ) => InputProtocol | null;
   ttlMs?: number;
   reapIntervalMs?: number;
   killDelayMs?: number;
@@ -81,6 +99,8 @@ interface PreviewEntry {
   // second start on the same pipeline — recomputing it from the new request's
   // track count could name a playlist the running ffmpeg never writes.
   hlsUrl: string;
+  // The input it shows; null for the pipeline's own stream.
+  input: PipelineInput | null;
   lastKeepaliveMs: number;
 }
 
@@ -141,23 +161,39 @@ export function createPreviewService(
 
   async function start(
     pipelineId: number,
-    audioTrackCount = 1,
+    audioTrackCount: number,
+    input: PipelineInput | null,
   ): Promise<{ hlsUrl: string }> {
     const pipeline = db.getPipeline(pipelineId);
     if (!pipeline) throw new PipelineNotFoundError();
+    if (input !== null && !pipeline.backup) {
+      throw new PreviewRefusedError(
+        "This pipeline has no backup input: preview its stream",
+      );
+    }
 
     // Pull the input back over its own protocol. Default to RTMP until known.
-    const inputProtocol = inputState.getProtocol(pipelineId) ?? "rtmp";
-    const inputUrl = inputState.pullUrl(pipelineId, pipeline.streamKey);
+    const inputProtocol =
+      input === null
+        ? (inputState.getProtocol(pipelineId) ?? "rtmp")
+        : (options.inputProtocol?.(pipelineId, input) ?? "rtmp");
+    const inputUrl =
+      input === null
+        ? inputState.pullUrl(pipelineId, pipeline.streamKey)
+        : inputPullUrl(
+            inputStreamName(pipeline.streamKey, input),
+            inputProtocol,
+          );
 
     // A preview is already running: refresh its keepalive and hand back the
     // URL it was started with (its playlist layout may differ from what this
-    // request's track count would produce).
+    // request's track count would produce). One of another input is stopped first.
     const existing = previews.get(pipelineId);
-    if (existing) {
+    if (existing && existing.input === input) {
       existing.lastKeepaliveMs = Date.now();
       return { hlsUrl: existing.hlsUrl };
     }
+    if (existing) doStop(pipelineId);
 
     // Multiple audio tracks (only possible on an SRT input) become switchable
     // HLS renditions via a master playlist; otherwise a single media playlist.
@@ -285,7 +321,12 @@ export function createPreviewService(
       },
     );
 
-    previews.set(pipelineId, { proc, hlsUrl, lastKeepaliveMs: Date.now() });
+    previews.set(pipelineId, {
+      proc,
+      hlsUrl,
+      input,
+      lastKeepaliveMs: Date.now(),
+    });
     console.log(
       `[preview] ${pipelineId} started pid=${proc.pid} ${inputProtocol} multiTrack=${multiTrack} tracks=${audioTrackCount}`,
     );

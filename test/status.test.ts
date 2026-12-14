@@ -147,6 +147,7 @@ describe("parsePipelines attaches the server verdicts", () => {
             issues: [{ severity: "warning", message: "Falling behind" }],
           },
         },
+        backupInputs: {},
       },
     });
     assert.deepEqual(pipeline.input.verdict, { status: "good", issues: [] });
@@ -157,7 +158,7 @@ describe("parsePipelines attaches the server verdicts", () => {
   test("an input or output the server sent no verdict for is unknown", () => {
     const [pipeline] = parsePipelines(config, {
       pipelines: {},
-      verdicts: { inputs: {}, outputs: {} },
+      verdicts: { inputs: {}, outputs: {}, backupInputs: {} },
     });
     assert.equal(pipeline.input.verdict.status, "warn");
     assert.equal(pipeline.outs[0].verdict.status, "warn");

@@ -341,3 +341,51 @@ describe("health verdicts: one that cannot be worked out", () => {
     assert.equal(verdicts.outputs["1-1"].status, "good");
   });
 });
+
+describe("the verdicts of the two inputs of a backup pipeline", () => {
+  const bothInputs = (
+    main: Partial<InputStatusEntry>,
+    backup: Partial<InputStatusEntry>,
+  ) => ({
+    main: { input: inputEntry(main) },
+    backup: { input: inputEntry(backup) },
+  });
+
+  test("each input has its own verdict, and the standby one being off changes nothing of the pipeline's", () => {
+    const verdicts = verdictsFor([], {
+      input: inputEntry({}),
+      outputs: {},
+      alerts: [],
+      inputs: bothInputs({}, { connected: false }),
+    });
+    assert.equal(verdicts.inputs[1].status, "good");
+    assert.deepEqual(verdicts.backupInputs[1], {
+      main: { status: "good", issues: [] },
+      backup: { status: "off", issues: [] },
+    });
+  });
+
+  test("a failing standby input is an error on its own entry only", () => {
+    const verdicts = verdictsFor([], {
+      input: inputEntry({}),
+      outputs: {},
+      alerts: [],
+      inputs: bothInputs({}, { mediaOk: false, mediaError: "Invalid data" }),
+    });
+    assert.equal(verdicts.inputs[1].status, "good");
+    assert.equal(verdicts.backupInputs[1].backup.status, "error");
+    assert.equal(
+      verdicts.backupInputs[1].backup.issues[0].message,
+      "Invalid data",
+    );
+  });
+
+  test("a pipeline without backup has none", () => {
+    const verdicts = verdictsFor([], {
+      input: inputEntry({}),
+      outputs: {},
+      alerts: [],
+    });
+    assert.deepEqual(verdicts.backupInputs, {});
+  });
+});

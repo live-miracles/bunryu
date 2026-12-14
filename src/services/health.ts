@@ -1,6 +1,6 @@
 import path from "node:path";
 import type { Express } from "express";
-import type { Db, Output, PipelineInput } from "../types.ts";
+import type { Db, Output, Pipeline, PipelineInput } from "../types.ts";
 import { createAlertEpisodes } from "../utils/alertEpisodes.ts";
 import { type AlertHold, createAlertHold } from "../utils/alertHold.ts";
 import { readAppConfig } from "../utils/appConfig.ts";
@@ -12,6 +12,7 @@ import {
   buildHealthVerdicts,
   type HealthVerdicts,
 } from "../utils/healthVerdicts.ts";
+import { inputStreamName, PIPELINE_INPUTS } from "../utils/inputKeys.ts";
 import { createLogThrottle } from "../utils/logThrottle.ts";
 import { parseId } from "../utils/parseId.ts";
 import {
@@ -21,6 +22,7 @@ import {
   isLoopbackIp,
   localSrtTargets,
   type SrsPublisherInfo,
+  switchHint,
 } from "../utils/pipelineHealth.ts";
 import {
   appendPipelineLogSafe,
@@ -176,6 +178,12 @@ interface ServedStream {
   viaSwitcher: boolean;
 }
 
+// One input of a pipeline with backup on: its `input` block and relay block.
+export interface PipelineInputHealth {
+  input: InputHealth;
+  srtBonding: PipelineHealth["srtBonding"];
+}
+
 export interface PipelineHealth {
   input: InputHealth;
   outputs: Record<string, OutputHealth>;
@@ -185,6 +193,14 @@ export interface PipelineHealth {
   // Advice, never a Problem and in no verdict: with both inputs publishing and differing in
   // protocol or format, what switching between them does (see PipelineInputs.mismatch).
   inputMismatch: string | null;
+  // What each input is doing, as the dashboard's Main and Backup tabs show it (the same
+  // blocks as `input` and `srtBonding`, for that input's own stream); null with backup off.
+  // Only the on-air input's status is the pipeline's: the other one being down is not a
+  // Problem and shows on its tab.
+  inputs: Record<PipelineInput, PipelineInputHealth> | null;
+  // "Backup is live: switch in the Backup tab" while the on-air input is down and the other
+  // one publishes (switchHint); else null.
+  switchHint: string | null;
   srtBonding: SrtRelayStreamStatus & {
     acceptedBySrs: boolean;
     publishConflict: boolean;
@@ -283,6 +299,11 @@ export function createHealthService(
     diagnostics,
   });
   const srtRecent = createSrtRecentTracker();
+  // The same for each input of a pipeline with backup on, for its tab's relay card.
+  const inputSrtRecent: Record<
+    PipelineInput,
+    ReturnType<typeof createSrtRecentTracker>
+  > = { main: createSrtRecentTracker(), backup: createSrtRecentTracker() };
   // Goryu's latest error per stream, kept in the pipeline log and the diagnostics before
   // the relay drops it with the session. Repeats are merged: utils/relayErrorLog.ts.
   const relayErrorLog = createRelayErrorLog();
@@ -510,6 +531,9 @@ export function createHealthService(
     legTracker.keepOnly(activePipelineIds);
     inputState.keepOnly(activePipelineIds);
     srtRecent.keepOnly(activePipelineIds);
+    for (const input of PIPELINE_INPUTS) {
+      inputSrtRecent[input].keepOnly(activePipelineIds);
+    }
     relayErrorLog.keepOnly(activePipelineIds);
     probes.keepOnly(activePipelineIds);
     pipelineInputs.keepOnly(activePipelineIds);
@@ -623,6 +647,46 @@ export function createHealthService(
     for (const client of clients) {
       if (client.publish && client.id) publisherByCid.set(client.id, client);
     }
+    // One input of a pipeline with backup on, from its own SRS stream (`<key>_main` or
+    // `<key>_backup`). Its keyframe check is the plain key's, which carries the same picture,
+    // so only the on-air input has one. Leg health and alerts of its relay stream are not
+    // tracked: they are the plain key's, which a Switcher feeds.
+    const backupInputHealth = (
+      pipeline: Pipeline,
+      which: PipelineInput,
+    ): PipelineInputHealth => {
+      const status = pipelineInputs.status(pipeline, which);
+      const stream = srsReachable
+        ? liveByPath.get(`live/${inputStreamName(pipeline.streamKey, which)}`)
+        : undefined;
+      const publisher = stream?.publish?.cid
+        ? publisherByCid.get(stream.publish.cid)
+        : undefined;
+      const now = Date.now();
+      const raw = status.relay;
+      return buildPipelineHealth({
+        stream,
+        publisher,
+        clientsKnown,
+        connected: status.live,
+        protocol: status.protocol,
+        uptimeMs: status.liveSinceMs === null ? null : now - status.liveSinceMs,
+        probe: {
+          status: status.probe,
+          inFlightSince: null,
+          keyframes:
+            which === pipeline.onAir ? probes.keyframes(pipeline.id) : null,
+        },
+        relay: {
+          status: raw,
+          expectedLegs: raw.input.legs.length,
+          legHealth: new Map(),
+          recent: inputSrtRecent[which].update(pipeline.id, now, raw),
+        },
+        localSrtPublisherConflict: false,
+        viaSwitcher: false,
+      });
+    };
     const pipelinesHealth: Record<string, PipelineHealth> = {};
     const staggers: PollStaggers = { ffprobe: 0, restart: 0 };
     for (const pipeline of pipelines) {
@@ -821,6 +885,18 @@ export function createHealthService(
         inputMismatch: pipeline.backup
           ? pipelineInputs.mismatch(pipeline)
           : null,
+        inputs: pipeline.backup
+          ? {
+              main: backupInputHealth(pipeline, "main"),
+              backup: backupInputHealth(pipeline, "backup"),
+            }
+          : null,
+        switchHint: pipeline.backup
+          ? switchHint(pipeline.onAir, {
+              main: pipelineInputs.isLive(pipeline.id, "main"),
+              backup: pipelineInputs.isLive(pipeline.id, "backup"),
+            })
+          : null,
         srtBonding,
       };
     }
@@ -965,7 +1041,7 @@ export function createHealthService(
       );
     } catch (err) {
       reportVerdictError("verdicts", "all", err);
-      return { inputs: {}, outputs: {} };
+      return { inputs: {}, outputs: {}, backupInputs: {} };
     }
   }
 
