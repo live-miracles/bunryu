@@ -48,6 +48,7 @@ export type PipelineLogEvent =
   | "leg_recovered"
   | "switched"
   | "switched_auto"
+  | "auto_switch_held"
   | "switcher_restarted"
   | "switcher_failed"
   | "switcher_recovered";
