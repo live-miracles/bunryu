@@ -1483,7 +1483,7 @@ const publishModeLive = new Map<string, PublishMode | null>();
 let publishCopyValues: string[] = [];
 let publishCardWired = false;
 let publishCardPipelineId: string | null = null;
-// The name the card shows (the pipeline's stream key, or its `_main` / `_backup` name), which
+// The name the card shows (the pipeline's stream key, or its `main_` / `back_` name), which
 // keys its mode choice and revealed rows: each tab of a backup pipeline has its own.
 let publishCardName: string | null = null;
 // Secret rows revealed with the eye button, until the time given.

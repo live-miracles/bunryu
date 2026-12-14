@@ -67,7 +67,7 @@ async function waitForPlaylist(
 export class PreviewRefusedError extends Error {}
 
 export interface PreviewService {
-  // `input`: which input of a pipeline with backup on to show (its `_main` or `_backup`
+  // `input`: which input of a pipeline with backup on to show (its `main_` or `back_`
   // stream, over the protocol that input publishes with); null for the pipeline's own
   // stream, which is what its outputs read. A pipeline has one preview: asking for another
   // input replaces the running one.

@@ -327,13 +327,13 @@ describe("preview lifecycle", () => {
     await startWithPlaylist(service, 1, 1, "main");
     assert.equal(
       inputOf(spawned[0]),
-      "rtmp://127.0.0.1:1935/live/stream-key_main",
+      "rtmp://127.0.0.1:1935/live/main_stream-key",
     );
 
     // Another input replaces the running preview, the same one is not started twice.
     await startWithPlaylist(service, 1, 1, "backup");
     assert.equal(spawned.length, 2);
-    assert.match(inputOf(spawned[1]), /^srt:\/\/.*stream-key_backup/);
+    assert.match(inputOf(spawned[1]), /^srt:\/\/.*back_stream-key/);
     await service.start(1, 1, "backup");
     assert.equal(spawned.length, 2);
 

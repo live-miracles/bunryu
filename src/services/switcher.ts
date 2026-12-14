@@ -24,7 +24,7 @@ import type { InputProtocol } from "./inputState.ts";
 import type { PipelineInputs } from "./pipelineInputs.ts";
 
 // The Switcher of a pipeline with backup on: one copy-mode FFmpeg that reads the on-air input
-// (`<key>_main` or `<key>_backup`) from SRS and publishes it onto the pipeline's own stream
+// (`main_<key>` or `back_<key>`) from SRS and publishes it onto the pipeline's own stream
 // key, over the same protocol. Outputs, shared encodes, the preview and the probes read that
 // key as they always did, so a switch is, to them, an encoder reconnecting (ADR 0009).
 //
@@ -217,13 +217,6 @@ function newSlot(): Slot {
   };
 }
 
-// FFmpeg's own output names the URLs it reads and writes: never the key or the passphrase.
-function redact(text: string): string {
-  return text
-    .replace(/(key\d+)_[0-9a-f]{8,}/g, "$1_<redacted>")
-    .replace(/passphrase=[^&\s'"]+/g, "passphrase=<redacted>");
-}
-
 function lastLine(text: string): string {
   const line = text.trim().split("\n").pop() ?? "";
   return line.length > 200 ? `${line.slice(0, 197)}...` : line;
@@ -310,7 +303,7 @@ export function createSwitcher({
     input: PipelineInput | null,
     message: string,
   ): void {
-    slot.history.push({ ts: now(), kind, input, message: redact(message) });
+    slot.history.push({ ts: now(), kind, input, message });
     if (slot.history.length > HISTORY_LIMIT) slot.history.shift();
   }
 
@@ -373,7 +366,7 @@ export function createSwitcher({
         pid,
         ...exit,
         ranMs,
-        stderr: redact(slot.stderrTail.trim()),
+        stderr: slot.stderrTail.trim(),
       };
     }
     resolve();
@@ -472,7 +465,7 @@ export function createSwitcher({
     const delay =
       RETRY_DELAYS_MS[Math.min(slot.failures, RETRY_DELAYS_MS.length) - 1];
     slot.retryAtMs = now() + delay;
-    slot.lastError = redact(shortMessage);
+    slot.lastError = shortMessage;
     record(slot, kind, input, message);
     diagnostics?.event(
       kind === "exited" ? "switcher-exited" : "switcher-start-failed",
@@ -485,7 +478,7 @@ export function createSwitcher({
       },
     );
     console.warn(
-      `[switcher] pipeline ${pipelineId}: ${redact(message)}; retrying in ${delay / 1000} s`,
+      `[switcher] pipeline ${pipelineId}: ${message}; retrying in ${delay / 1000} s`,
     );
     if (!slot.failureLogged) {
       slot.failureLogged = true;

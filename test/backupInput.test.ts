@@ -51,12 +51,12 @@ const backupPipeline = (
     streamKey: "key01_abc",
     inputs: {
       main: {
-        rtmpPublishUrl: "rtmp://h/live/key01_abc_main",
-        srtPublishUrl: "srt://h/key01_abc_main",
+        rtmpPublishUrl: "rtmp://h/live/main_key01_abc",
+        srtPublishUrl: "srt://h/main_key01_abc",
       },
       backup: {
-        rtmpPublishUrl: "rtmp://h/live/key01_abc_backup",
-        srtPublishUrl: "srt://h/key01_abc_backup",
+        rtmpPublishUrl: "rtmp://h/live/back_key01_abc",
+        srtPublishUrl: "srt://h/back_key01_abc",
       },
     },
     input: { connected: true, verdict: verdict("good") },
@@ -115,9 +115,9 @@ describe("the Main and Backup tabs", () => {
     assert.deepEqual(view.alerts, []);
     assert.equal(view.backup, true);
     // Encoders publish to that input's own name and URLs.
-    assert.equal(view.streamKey, "key01_abc_backup");
-    assert.equal(view.rtmpPublishUrl, "rtmp://h/live/key01_abc_backup");
-    assert.equal(view.srtPublishUrl, "srt://h/key01_abc_backup");
+    assert.equal(view.streamKey, "back_key01_abc");
+    assert.equal(view.rtmpPublishUrl, "rtmp://h/live/back_key01_abc");
+    assert.equal(view.srtPublishUrl, "srt://h/back_key01_abc");
     // The pipeline itself is untouched.
     assert.equal(p.input.connected, true);
   });

@@ -2,8 +2,8 @@
 // as rows of "label, value, copy". The value is shown shortened where
 // it is long, and masked where it is a secret (stream key, stream ID, passphrase);
 // copying always gives the real value, and the dashboard can reveal a secret row for a
-// few seconds. A stream key keeps its `keyNN_` prefix visible (not secret, and it says
-// which key it is); the passphrase is masked whole.
+// few seconds. A stream key is masked whole, except the `main_` or `back_` in front of
+// an input's name; the passphrase is masked whole.
 
 // SRT means the SRT relay (single link or bonded): it gives link statistics and alerts,
 // which SRT sent straight to SRS cannot, so that port is not offered here.
@@ -59,18 +59,11 @@ export function liveDotMode(pipeline: LiveInput): PublishMode | null {
     : livePublishMode(pipeline);
 }
 
-// A stream key with everything after its `keyNN_` prefix masked, except the `_main` or
-// `_backup` that names one of a pipeline's two inputs.
+// A stream key masked whole, keeping the `main_` or `back_` that names one of a
+// pipeline's two inputs.
 export function maskKey(key: string): string {
-  const input = /_(?:main|backup)$/.exec(key);
-  const suffix = input ? input[0] : "";
-  const name = suffix ? key.slice(0, -suffix.length) : key;
-  const underscore = name.indexOf("_");
-  return (
-    (underscore > 0 && underscore <= 8
-      ? name.slice(0, underscore + 1) + MASK
-      : MASK) + suffix
-  );
+  const input = /^(?:main|back)_/.exec(key);
+  return (input ? input[0] : "") + MASK;
 }
 
 interface Secret {

@@ -1291,7 +1291,7 @@ export const catalog: Entry[] = [
         omitted: 0,
         rejected: [
           {
-            label: "key07_a1b2…",
+            label: "a1b2…",
             kind: "publish",
             reason: "unknown",
             protocol: "rtmp",
@@ -1302,7 +1302,7 @@ export const catalog: Entry[] = [
             streamsCapped: false,
           },
           {
-            label: "key05_…",
+            label: "main_3f9a…",
             kind: "publish",
             reason: "unknown",
             protocol: "srt",
@@ -1324,7 +1324,7 @@ export const catalog: Entry[] = [
             streamsCapped: false,
           },
           {
-            label: "key01_…",
+            label: "c07e…",
             kind: "play",
             reason: "assigned",
             protocol: "srt",

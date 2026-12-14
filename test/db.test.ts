@@ -30,22 +30,15 @@ function withDbFile(fn: (file: string) => void) {
 // ── Stream keys ───────────────────────────────────────
 
 describe("Stream keys", () => {
-  test("a new pipeline gets its own key, named for its id", () => {
-    const db = makeDb();
-    const first = db.createPipeline();
-    const second = db.createPipeline();
-    assert.match(first.streamKey, /^key01_[a-f0-9]{32}$/);
-    assert.match(second.streamKey, /^key02_[a-f0-9]{32}$/);
-    assert.notEqual(first.streamKey, second.streamKey);
-  });
-
-  test("a pipeline id of 100 or more makes a longer prefix, still unique", () => {
+  test("each new pipeline gets its own key: 32 random hex characters", () => {
     const db = makeDb();
     const keys = new Set<string>();
-    for (let i = 0; i < 101; i++) keys.add(db.createPipeline().streamKey);
+    for (let i = 0; i < 101; i++) {
+      const key = db.createPipeline().streamKey;
+      assert.match(key, /^[a-f0-9]{32}$/);
+      keys.add(key);
+    }
     assert.equal(keys.size, 101);
-    assert.match(must(db.getPipeline(100)).streamKey, /^key100_[a-f0-9]{32}$/);
-    assert.match(must(db.getPipeline(101)).streamKey, /^key101_[a-f0-9]{32}$/);
   });
 
   test("a deleted pipeline's id is reused with a different key, so the old key stays invalid", () => {
@@ -55,7 +48,6 @@ describe("Stream keys", () => {
     assert.ok(db.deletePipeline(old.id));
     const reused = db.createPipeline();
     assert.equal(reused.id, old.id);
-    assert.equal(reused.streamKey.slice(0, 5), old.streamKey.slice(0, 5));
     assert.notEqual(reused.streamKey, old.streamKey);
     assert.equal(
       db.listPipelines().some((p) => p.streamKey === old.streamKey),
@@ -80,15 +72,14 @@ describe("Stream keys", () => {
     });
   });
 
-  test("regeneratePipelineKey keeps the prefix, replaces the random part and bumps the config revision", () => {
+  test("regeneratePipelineKey gives a new random key and bumps the config revision", () => {
     const db = makeDb();
     db.createPipeline();
     const p = db.createPipeline();
     const other = must(db.getPipeline(1)).streamKey;
     const rev = db.getConfigRev();
     const after = must(db.regeneratePipelineKey(p.id));
-    assert.equal(after.streamKey.slice(0, 5), "key02");
-    assert.match(after.streamKey, /^key02_[a-f0-9]{32}$/);
+    assert.match(after.streamKey, /^[a-f0-9]{32}$/);
     assert.notEqual(after.streamKey, p.streamKey);
     assert.equal(must(db.getPipeline(p.id)).streamKey, after.streamKey);
     assert.equal(must(db.getPipeline(1)).streamKey, other);
@@ -173,7 +164,7 @@ describe("Pipeline CRUD", () => {
   test("createPipeline returns a pipeline with a stream key", () => {
     const p = makeDb().createPipeline();
     assert.ok(p.id > 0);
-    assert.ok(p.streamKey.startsWith("key"));
+    assert.match(p.streamKey, /^[a-f0-9]{32}$/);
   });
 
   test("getPipeline returns the created pipeline", () => {

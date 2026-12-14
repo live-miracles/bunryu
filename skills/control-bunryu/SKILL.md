@@ -79,7 +79,7 @@ api GET /api/health | jq '.pipelines | map_values({connected: .input.connected, 
 
 | Task                                       | Call                                                                                                                                               |
 | ------------------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Create a pipeline                          | `api POST /api/pipelines` → `{ id, name, streamKey, … }` (a key of its own, `keyNN_…`)                                                             |
+| Create a pipeline                          | `api POST /api/pipelines` → `{ id, name, streamKey, … }` (a key of its own, 32 hex)                                                                |
 | Rename it                                  | `api POST /api/pipelines/<id> '{"name":"Main"}'`                                                                                                   |
 | Replace its stream key                     | `api POST /api/pipelines/<id>/regenerate-key` (409 while an output is running; disconnects the old key's publisher, so ask first)                  |
 | Publish URLs                               | `api GET /api/config`, the pipeline's `rtmpPublishUrl`, `srtPublishUrl` (contain the key: give them to the user, don't log them)                   |

@@ -7,13 +7,14 @@
 // Goryu even connects and streams at full bitrate until SRS refuses the
 // downstream publish), and without this the only trace is a journal line.
 //
-// Names shaped like a stream key ("key01_<secret>") are tracked one entry per
-// key label. Every other name (empty, a typo, a key missing its "keyNN_" prefix,
-// a scan) is folded into one aggregate entry per protocol, so the map is bounded
-// no matter what a public RTMP port is sent. The aggregate also counts distinct
-// names (by a short in-memory hash, never the name) so the dashboard can say how
-// many different streams it stands for. The secret part of a key, and any
-// other name, is never stored, returned or logged — only the label.
+// Names shaped like a stream key (32 hex, optionally with "main_" or "back_" in front) are
+// tracked one entry per label: the optional prefix and the key's first 4 hex characters
+// ("main_3f9a…"). Every other name (empty, a typo, a key cut short, a scan) is folded
+// into one aggregate entry per protocol, so the map is bounded no matter what a public
+// RTMP port is sent. The aggregate also counts distinct names (by a short in-memory
+// hash, never the name) so the dashboard can say how many different streams it stands
+// for. The rest of a key, and any other name, is never stored, returned or logged — only
+// the label.
 
 import { createHash } from "node:crypto";
 import { createLogThrottle } from "../utils/logThrottle.ts";
@@ -31,16 +32,17 @@ export type KeyState = "assigned" | "unknown" | "backup-off" | "backup-on";
 export type RejectedKind = "publish" | "play";
 
 export interface RejectedPublish {
-  // "key01" — the non-secret prefix of the stream key. Empty for the
-  // 'unrecognized' aggregate, which stands for every non-key name.
+  // "3f9a…" or "main_3f9a…": the first 4 hex characters of the stream key, with its
+  // input prefix. Empty for the 'unrecognized' aggregate, which stands for every non-key
+  // name.
   label: string;
   // 'publish': on_publish refused it. 'play': on_play refused a non-loopback
   // play request (a viewer, or an encoder whose SRT stream id lacks m=publish).
   kind: RejectedKind;
   // 'assigned': the key belongs to a pipeline (a play, or a publish to an app other than
-  // live). 'unknown': right label but the secret does not match any key (a stale key
+  // live). 'unknown': a key-shaped name that matches no key (a stale key
   // after a regenerate or a delete, or a typo). 'unrecognized': not shaped like a key.
-  // 'backup-off': the pipeline's _main or _backup input, which has backup off.
+  // 'backup-off': the pipeline's main_ or back_ input, which has backup off.
   // 'backup-on': the pipeline's plain key from outside, which has backup on.
   reason: RejectedPublishReason;
   protocol: "rtmp" | "srt";
@@ -61,8 +63,9 @@ export interface RecordResult {
   suppressed: number;
 }
 
-// The digits are the pipeline id (two or more); bounded so a hostile name cannot make a long label.
-const KEY_LABEL_RE = /^(key\d{1,6})_/;
+// A whole stream key, optionally with an input prefix. Capture 1: the prefix and the key's
+// first 4 hex characters, which is all that is kept of it.
+const KEY_NAME_RE = /^((?:(?:main|back)_)?[0-9a-f]{4})[0-9a-f]{28}$/;
 const OTHER_BUCKET = "";
 const OTHER_LABEL = "";
 // A stuck encoder (or the relay retrying a refused SRT publish every second)
@@ -102,7 +105,7 @@ export interface RejectedPublishes {
 }
 
 export function isKeyShaped(stream: string): boolean {
-  return KEY_LABEL_RE.test(stream);
+  return KEY_NAME_RE.test(stream);
 }
 
 export function createRejectedPublishes(
@@ -148,7 +151,8 @@ export function createRejectedPublishes(
     kind: RejectedKind = "publish",
   ): RecordResult {
     const at = now();
-    const label = KEY_LABEL_RE.exec(stream)?.[1] ?? OTHER_BUCKET;
+    const head = KEY_NAME_RE.exec(stream)?.[1];
+    const label = head ? `${head}…` : OTHER_BUCKET;
 
     // Key-shaped names get their own entry; everything else shares one per
     // protocol, which (unlike key labels) needs no size guard.

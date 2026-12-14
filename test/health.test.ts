@@ -867,8 +867,8 @@ describe("createHealthService poll orchestration", () => {
       undefined,
       fakeSrs({
         streams: [
-          stream("key01_a_main"),
-          stream("key02_b_main"),
+          stream("main_key01_a"),
+          stream("main_key02_b"),
           stream("key02_b"),
         ],
       }),
@@ -4571,7 +4571,7 @@ describe("pipelines with a backup input: the Switcher feeds the plain key", () =
     const db = makeFakeDb([{ ...pipeline, autoSwitch: true }]);
     const switcher = fakeSwitcher();
     const srs = fakeSrs({
-      streams: [plainStream({ name: "key11_backup" })],
+      streams: [plainStream({ name: "back_key11" })],
       clients: [],
     });
     const service = createHealthService(
@@ -4623,7 +4623,7 @@ describe("pipelines with a backup input: the Switcher feeds the plain key", () =
       undefined,
       undefined,
       fakeSrs({
-        streams: [plainStream({ name: "key11_backup" })],
+        streams: [plainStream({ name: "back_key11" })],
         clients: [],
       }),
       switcher,
@@ -4651,7 +4651,7 @@ describe("pipelines with a backup input: the Switcher feeds the plain key", () =
     } as unknown as SrtRelayService;
     const idOf = (name: string) => `#!::r=live/${name},m=publish`;
     statusByStream.set(
-      idOf("key11_main"),
+      idOf("main_key11"),
       makeBondingStatus({
         forwardedPackets: 111,
         lastError: "main leg refused",
@@ -4665,7 +4665,7 @@ describe("pipelines with a backup input: the Switcher feeds the plain key", () =
       }),
     );
     statusByStream.set(
-      idOf("key11_backup"),
+      idOf("back_key11"),
       makeBondingStatus({
         forwardedPackets: 222,
         input: { legs: [makeLeg({ ip: "203.0.113.20" })] },
@@ -4733,7 +4733,7 @@ describe("pipelines with a backup input: the Switcher feeds the plain key", () =
   test("each input of a backup pipeline has its own input block, and a hint when only the other one is live", async (t) => {
     const backupStream = plainStream({
       id: "s11b",
-      name: "key11_backup",
+      name: "back_key11",
       publish: { active: true, cid: "pub-11b" },
       tcUrl: "rtmp://x/live",
     });

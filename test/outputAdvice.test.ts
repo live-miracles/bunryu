@@ -434,8 +434,8 @@ describe("backupKeyAdvice", () => {
     const show = withKey(2, "Show", "kB", true, []);
     const plain = withKey(3, "Plain", "kC", false, []);
     const feed = withKey(1, "Feed", "kA", false, [
-      out("1-1", "Main", at("kB_main")),
-      out("1-2", "Backup", at("kB_backup")),
+      out("1-1", "Main", at("main_kB")),
+      out("1-2", "Backup", at("back_kB")),
       out("1-3", "Plain", at("kC")),
       out("1-4", "Elsewhere", "rtmp://other.example.net/live/kB"),
     ]);
@@ -443,9 +443,7 @@ describe("backupKeyAdvice", () => {
   });
 
   test("an output into a backup pipeline's own input counts for a loop", () => {
-    const a = withKey(1, "A", "kA", true, [
-      out("1-1", "Loop", at("kA_backup")),
-    ]);
+    const a = withKey(1, "A", "kA", true, [out("1-1", "Loop", at("back_kA"))]);
     assert.match(restreamLoops([a]).get("1-1") ?? "", /^Loops back/);
   });
 });

@@ -3,6 +3,9 @@ import { describe, test } from "node:test";
 
 import { createRejectedPublishes } from "../src/services/rejectedPublishes.ts";
 
+// A stream key is 32 hex characters; the store keeps only the first 4.
+const key = (head: string, fill = "0") => head + fill.repeat(28);
+
 function clockedStore() {
   let t = 1_000_000;
   const store = createRejectedPublishes(() => t);
@@ -15,78 +18,82 @@ function clockedStore() {
 }
 
 describe("rejected publishes store", () => {
-  test("keeps one entry per key label and counts attempts", () => {
+  test("keeps one entry per key label (its first 4 hex characters) and counts attempts", () => {
     const { store, advance } = clockedStore();
-    store.record("key01_a", "unknown", "srt", "127.0.0.1");
+    store.record(key("a1a1"), "unknown", "srt", "127.0.0.1");
     advance(1000);
-    store.record("key01_a", "unknown", "srt", "127.0.0.1");
-    store.record("key02_b", "unknown", "rtmp", "203.0.113.1");
+    store.record(key("a1a1"), "unknown", "srt", "127.0.0.1");
+    store.record(key("b2b2"), "unknown", "rtmp", "203.0.113.1");
 
     const list = store.list();
     assert.equal(list.length, 2);
-    const k1 = list.find((e) => e.label === "key01");
+    const k1 = list.find((e) => e.label === "a1a1…");
     assert.ok(k1);
     assert.equal(k1.attempts, 2);
     assert.equal(k1.reason, "unknown");
-    assert.equal(list.find((e) => e.label === "key02")?.reason, "unknown");
+    assert.equal(list.find((e) => e.label === "b2b2…")?.reason, "unknown");
   });
 
-  test("a refused _main or _backup name is listed by its key label with the backup reason, never its secret or suffix", () => {
+  test("a refused main_ or back_ name is listed by its prefix and first 4 hex characters, never the rest", () => {
     const { store } = clockedStore();
-    store.record("key01_secret_main", "backup-off", "srt", "203.0.113.5");
-    store.record("key02_secret", "backup-on", "rtmp", "203.0.113.6");
+    store.record(
+      `main_${key("a1a1", "f")}`,
+      "backup-off",
+      "srt",
+      "203.0.113.5",
+    );
+    store.record(key("b2b2", "f"), "backup-on", "rtmp", "203.0.113.6");
 
     const list = store.list();
     assert.deepEqual(list.map((e) => [e.label, e.reason]).sort(), [
-      ["key01", "backup-off"],
-      ["key02", "backup-on"],
+      ["b2b2…", "backup-on"],
+      ["main_a1a1…", "backup-off"],
     ]);
-    assert.ok(!JSON.stringify(list).includes("secret"));
-    assert.ok(!JSON.stringify(list).includes("main"));
+    assert.ok(!JSON.stringify(list).includes("ffff"));
   });
 
   test("lists the most recent attempt first with its age", () => {
     const { store, advance } = clockedStore();
-    store.record("key01_a", "unknown", "rtmp", null);
+    store.record(key("a1a1"), "unknown", "rtmp", null);
     advance(5000);
-    store.record("key02_b", "unknown", "rtmp", null);
+    store.record(key("b2b2"), "unknown", "rtmp", null);
     advance(2000);
 
     const list = store.list();
     assert.deepEqual(
       list.map((e) => [e.label, e.lastAttemptAgoMs]),
       [
-        ["key02", 2000],
-        ["key01", 7000],
+        ["b2b2…", 2000],
+        ["a1a1…", 7000],
       ],
     );
   });
 
   test("drops entries that have not retried within the retention window", () => {
     const { store, advance } = clockedStore();
-    store.record("key01_a", "unknown", "rtmp", null);
+    store.record(key("a1a1"), "unknown", "rtmp", null);
     advance(5 * 60_000 + 1);
     assert.deepEqual(store.list(), []);
   });
 
   test("throttles repeated log lines per label and reports the suppressed count", () => {
     const { store, advance } = clockedStore();
-    const first = store.record("key01_a", "unknown", "srt", null);
+    const first = store.record(key("a1a1"), "unknown", "srt", null);
     assert.equal(first.shouldLog, true);
     for (let i = 0; i < 5; i++) {
       advance(1000);
       assert.equal(
-        store.record("key01_a", "unknown", "srt", null).shouldLog,
+        store.record(key("a1a1"), "unknown", "srt", null).shouldLog,
         false,
       );
     }
     // A different key still logs immediately.
     assert.equal(
-      store.record("key02_a", "unknown", "srt", null).shouldLog,
+      store.record(key("b2b2"), "unknown", "srt", null).shouldLog,
       true,
     );
     advance(60_000);
-    const again = store.record("key01_a", "unknown", "srt", null);
+    const again = store.record(key("a1a1"), "unknown", "srt", null);
     assert.equal(again.shouldLog, true);
     assert.equal(again.suppressed, 5);
   });
@@ -138,23 +145,33 @@ describe("rejected publishes store", () => {
     assert.equal(entry.streams, 1);
   });
 
-  test("a label with three or more digits (pipeline 100 and up) is tracked by its own label", () => {
+  test("only exactly 32 lowercase hex characters, with or without an input prefix, is key-shaped", () => {
     const { store } = clockedStore();
-    store.record("key100_a", "unknown", "rtmp", null);
-    store.record("key07_a", "unknown", "rtmp", null);
+    for (const name of [
+      key("a1a1").slice(0, -1),
+      `${key("a1a1")}0`,
+      key("A1A1"),
+      `backup_${key("a1a1")}`,
+      `${key("a1a1")}_main`,
+    ])
+      store.record(name, "unknown", "rtmp", null);
+    store.record(`back_${key("a1a1")}`, "unknown", "rtmp", null);
     assert.deepEqual(
       store
         .list()
-        .map((e) => e.label)
+        .map((e) => [e.label, e.reason])
         .sort(),
-      ["key07", "key100"],
+      [
+        ["", "unrecognized"],
+        ["back_a1a1…", "unknown"],
+      ],
     );
   });
 
   test("a key label always counts as one stream", () => {
     const { store } = clockedStore();
-    store.record("key01_a", "unknown", "srt", null);
-    store.record("key01_b", "unknown", "srt", null);
+    store.record(key("a1a1"), "unknown", "srt", null);
+    store.record(key("a1a1", "b"), "unknown", "srt", null);
     const [entry] = store.list();
     assert.equal(entry.streams, 1);
     assert.equal(entry.streamsCapped, false);
@@ -162,9 +179,9 @@ describe("rejected publishes store", () => {
 
   test("keeps play and publish rejections of the same key as separate entries", () => {
     const { store } = clockedStore();
-    store.record("key01_a", "unknown", "srt", null);
+    store.record(key("a1a1"), "unknown", "srt", null);
     const play = store.record(
-      "key01_a",
+      key("a1a1"),
       "assigned",
       "srt",
       "203.0.113.7",
@@ -178,7 +195,7 @@ describe("rejected publishes store", () => {
     const playEntry = list.find((e) => e.kind === "play");
     assert.ok(playEntry);
     assert.equal(playEntry.reason, "assigned");
-    assert.equal(playEntry.label, "key01");
+    assert.equal(playEntry.label, "a1a1…");
   });
 
   test("aggregates unrecognized play names separately from publish names", () => {
@@ -199,7 +216,12 @@ describe("rejected publishes store", () => {
   test("stays bounded under a flood of distinct key labels", () => {
     const { store } = clockedStore();
     for (let i = 0; i < 1000; i++)
-      store.record(`key${i % 1000}_x`, "unknown", "rtmp", null);
+      store.record(
+        key(i.toString(16).padStart(4, "0")),
+        "unknown",
+        "rtmp",
+        null,
+      );
     assert.ok(store.list().length <= 200);
   });
 });
@@ -213,18 +235,18 @@ describe("rejected publishes suppressed-count flush", () => {
       (line) => lines.push(line),
     );
     assert.equal(
-      store.record("key01_a", "unknown", "srt", "127.0.0.1").shouldLog,
+      store.record(key("a1a1"), "unknown", "srt", "127.0.0.1").shouldLog,
       true,
     );
     for (let i = 0; i < 3; i += 1) {
       t += 1000;
-      store.record("key01_a", "unknown", "srt", "127.0.0.1");
+      store.record(key("a1a1"), "unknown", "srt", "127.0.0.1");
     }
     // The attempts stop; the dashboard's next list() runs the prune.
     t += 61_000;
     store.list();
     assert.equal(lines.length, 1);
-    assert.match(lines[0], /3 more rejected publish attempts for key01/);
+    assert.match(lines[0], /3 more rejected publish attempts for a1a1…/);
     // Flushed once, not again on the next prune.
     t += 61_000;
     store.list();

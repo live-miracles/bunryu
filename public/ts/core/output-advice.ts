@@ -4,6 +4,7 @@ import type {
   PipelineInput,
   PipelineView,
 } from "../types.ts";
+import { inputStreamName } from "./backup-input.ts";
 import { lastErrorLine } from "./status.ts";
 
 // Advice about how an output or pipeline is configured, as opposed to what is happening to
@@ -157,7 +158,7 @@ function ingestResolver(
     byKey.set(p.streamKey, { pipeline: p, input: null });
     if (p.backup) {
       for (const input of ["main", "backup"] as const) {
-        byKey.set(`${p.streamKey}_${input}`, { pipeline: p, input });
+        byKey.set(inputStreamName(p.streamKey, input), { pipeline: p, input });
       }
     }
     for (const url of [

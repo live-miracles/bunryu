@@ -12,14 +12,14 @@ import {
 } from "../public/ts/core/publish-modes.ts";
 
 const ctx = {
-  rtmpUrl: "rtmp://live.example.org:1935/live/key01_abcdef",
-  streamKey: "key01_abcdef",
+  rtmpUrl: "rtmp://live.example.org:1935/live/3f9a0c1d5e7b2a4c6d8e0f1a2b3c4d5e",
+  streamKey: "3f9a0c1d5e7b2a4c6d8e0f1a2b3c4d5e",
   passphrase: "pass phrase+1",
   relayPort: 10081,
   relayUrl:
-    "srt://live.example.org:10081?mode=caller&streamid=#!::r=live/key01_abcdef,m=publish&passphrase=pass%20phrase%2B1&pbkeylen=16",
+    "srt://live.example.org:10081?mode=caller&streamid=#!::r=live/3f9a0c1d5e7b2a4c6d8e0f1a2b3c4d5e,m=publish&passphrase=pass%20phrase%2B1&pbkeylen=16",
   relayBondedUrl:
-    "srt://live.example.org:10081?mode=caller&grouptype=broadcast&streamid=#!::r=live/key01_abcdef,m=publish&passphrase=pass%20phrase%2B1&pbkeylen=16",
+    "srt://live.example.org:10081?mode=caller&grouptype=broadcast&streamid=#!::r=live/3f9a0c1d5e7b2a4c6d8e0f1a2b3c4d5e,m=publish&passphrase=pass%20phrase%2B1&pbkeylen=16",
 };
 
 // The row with this label; a missing one fails the test where it is looked up.
@@ -53,35 +53,46 @@ describe("livePublishMode", () => {
 describe("maskSecrets", () => {
   test("masks a secret in plain and URL-encoded form and ignores an empty one", () => {
     const secrets = [
-      { value: "key01_abcdef", masked: maskKey("key01_abcdef") },
+      {
+        value: "3f9a0c1d5e7b2a4c6d8e0f1a2b3c4d5e",
+        masked: maskKey("3f9a0c1d5e7b2a4c6d8e0f1a2b3c4d5e"),
+      },
       { value: "", masked: MASK },
       { value: "pass phrase+1", masked: MASK },
     ];
-    assert.equal(maskSecrets("a/key01_abcdef/b", secrets), `a/key01_${MASK}/b`);
+    assert.equal(
+      maskSecrets("a/3f9a0c1d5e7b2a4c6d8e0f1a2b3c4d5e/b", secrets),
+      `a/${MASK}/b`,
+    );
     assert.equal(maskSecrets("x=pass%20phrase%2B1", secrets), `x=${MASK}`);
   });
 
-  test("the key inside an input's _main or _backup name is masked, the suffix stays readable", () => {
+  test("the key inside an input's main_ or back_ name is masked, the prefix stays readable", () => {
     const secrets = [
-      { value: "key05_abcdef", masked: maskKey("key05_abcdef") },
+      {
+        value: "3f9a0c1d5e7b2a4c6d8e0f1a2b3c4d5e",
+        masked: maskKey("3f9a0c1d5e7b2a4c6d8e0f1a2b3c4d5e"),
+      },
     ];
     assert.equal(
-      maskSecrets("rtmp://h/live/key05_abcdef_main", secrets),
-      `rtmp://h/live/key05_${MASK}_main`,
+      maskSecrets(
+        "rtmp://h/live/main_3f9a0c1d5e7b2a4c6d8e0f1a2b3c4d5e",
+        secrets,
+      ),
+      `rtmp://h/live/main_${MASK}`,
     );
     assert.equal(
       maskSecrets(
-        "srt://h?streamid=#!::r=live/key05_abcdef_backup,m=publish",
+        "srt://h?streamid=#!::r=live/back_3f9a0c1d5e7b2a4c6d8e0f1a2b3c4d5e,m=publish",
         secrets,
       ),
-      `srt://h?streamid=#!::r=live/key05_${MASK}_backup,m=publish`,
+      `srt://h?streamid=#!::r=live/back_${MASK},m=publish`,
     );
   });
 
-  test("a stream key keeps its keyNN_ prefix; one without a short prefix is masked whole", () => {
-    assert.equal(maskKey("key01_abcdef"), `key01_${MASK}`);
+  test("a stream key is masked whole", () => {
+    assert.equal(maskKey("3f9a0c1d5e7b2a4c6d8e0f1a2b3c4d5e"), MASK);
     assert.equal(maskKey("abcdefghijkl"), MASK);
-    assert.equal(maskKey("averylongprefix_abc"), MASK);
   });
 });
 
@@ -92,11 +103,11 @@ describe("publishRows", () => {
       rows.map((r) => [r.label, r.shown, r.secret]),
       [
         ["Server URL", "rtmp://live.example.org:1935/live", false],
-        ["Stream key", `key01_${MASK}`, true],
-        ["Full URL", `rtmp://live.example.org:1935/live/key01_${MASK}`, false],
+        ["Stream key", MASK, true],
+        ["Full URL", `rtmp://live.example.org:1935/live/${MASK}`, false],
       ],
     );
-    assert.equal(rows[1].value, "key01_abcdef");
+    assert.equal(rows[1].value, "3f9a0c1d5e7b2a4c6d8e0f1a2b3c4d5e");
     assert.equal(rows[2].value, ctx.rtmpUrl);
     assert.equal(rows[2].primary, true);
   });
@@ -108,16 +119,16 @@ describe("publishRows", () => {
       [
         ["Host", "live.example.org"],
         ["Port", "10081"],
-        ["Stream ID", "#!::r=live/key01_abcdef,m=publish"],
+        ["Stream ID", "#!::r=live/3f9a0c1d5e7b2a4c6d8e0f1a2b3c4d5e,m=publish"],
         ["Passphrase", "pass phrase+1"],
         ["Single-link URL", ctx.relayUrl],
         ["Bonded URL", ctx.relayBondedUrl],
       ],
     );
-    assert.equal(rows[2].shown, `#!::r=live/key01_${MASK},m=publish`);
+    assert.equal(rows[2].shown, `#!::r=live/${MASK},m=publish`);
     assert.equal(rows[3].shown, MASK);
     const shown = rows.map((r) => r.shown).join("\n");
-    assert.ok(!shown.includes("key01_abcdef"));
+    assert.ok(!shown.includes("3f9a0c1d5e7b2a4c6d8e0f1a2b3c4d5e"));
     assert.ok(!shown.includes("phrase+1") && !shown.includes("phrase%2B1"));
     assert.ok(row(rows, "Bonded URL").value.includes("grouptype=broadcast"));
     assert.ok(!row(rows, "Single-link URL").value.includes("grouptype"));
@@ -127,24 +138,34 @@ describe("publishRows", () => {
 });
 
 describe("the key of a backup pipeline's input", () => {
-  test("keeps its _main or _backup ending visible when masked", () => {
-    assert.equal(maskKey("key05_abcdef_main"), `key05_${MASK}_main`);
-    assert.equal(maskKey("key05_abcdef_backup"), `key05_${MASK}_backup`);
-    assert.equal(maskKey("key05_abcdef"), `key05_${MASK}`);
+  test("keeps its main_ or back_ prefix visible when masked", () => {
+    assert.equal(
+      maskKey("main_3f9a0c1d5e7b2a4c6d8e0f1a2b3c4d5e"),
+      `main_${MASK}`,
+    );
+    assert.equal(
+      maskKey("back_3f9a0c1d5e7b2a4c6d8e0f1a2b3c4d5e"),
+      `back_${MASK}`,
+    );
+    assert.equal(maskKey("3f9a0c1d5e7b2a4c6d8e0f1a2b3c4d5e"), MASK);
   });
 
   test("the rows show the masked name and copy the real one", () => {
     const main = {
       ...ctx,
-      streamKey: "key01_abcdef_main",
-      rtmpUrl: "rtmp://live.example.org:1935/live/key01_abcdef_main",
+      streamKey: "main_3f9a0c1d5e7b2a4c6d8e0f1a2b3c4d5e",
+      rtmpUrl:
+        "rtmp://live.example.org:1935/live/main_3f9a0c1d5e7b2a4c6d8e0f1a2b3c4d5e",
     };
     const rtmp = publishRows("rtmp", main);
     assert.equal(
       row(rtmp, "Full URL").shown,
-      `rtmp://live.example.org:1935/live/key01_${MASK}_main`,
+      `rtmp://live.example.org:1935/live/main_${MASK}`,
     );
-    assert.equal(row(rtmp, "Stream key").shown, `key01_${MASK}_main`);
-    assert.equal(row(rtmp, "Stream key").value, "key01_abcdef_main");
+    assert.equal(row(rtmp, "Stream key").shown, `main_${MASK}`);
+    assert.equal(
+      row(rtmp, "Stream key").value,
+      "main_3f9a0c1d5e7b2a4c6d8e0f1a2b3c4d5e",
+    );
   });
 });

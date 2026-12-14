@@ -9,16 +9,15 @@ using (marked with a green dot; an encoder sending SRT straight to SRS opens the
 without the dot, since the card does not offer that port), and until the mode changes
 again a mode you picked stays. Each row shows a value, shortened with an ellipsis if it is long, and a
 copy button (two overlapping squares): server URL, key, stream ID or passphrase separately for encoders
-that ask for them in separate fields, and the full publish URL (SRT has two: **Single-link URL** for an ordinary encoder, and **Bonded URL** for one that sends over several links). The stream key and
-stream ID are masked after their `keyNN_` prefix (`key01_••••••••`) and the passphrase
-entirely; the eye button beside each shows the real value for 15 s, for typing it
+that ask for them in separate fields, and the full publish URL (SRT has two: **Single-link URL** for an ordinary encoder, and **Bonded URL** for one that sends over several links). The stream key, the
+key in the stream ID and the passphrase are masked whole (`••••••••`; an input of a pipeline with
+backup on keeps its prefix, `main_••••••••`); the eye button beside each shows the real value for 15 s, for typing it
 into an encoder by hand. Copy always copies the real value.
 
 ## The stream key
 
-Each pipeline has its own stream key, made when the pipeline is created, such as
-`key07_<32 random hex characters>`: the number is the pipeline's, and the rest is the secret
-that lets an encoder publish to it. Two pipelines never share a key, and a key goes away with
+Each pipeline has its own stream key, made when the pipeline is created, 32 random hex
+characters: the secret that lets an encoder publish to it. Two pipelines never share a key, and a key goes away with
 its pipeline (a pipeline created later never gets it back).
 
 To retire a key (an encoder was misconfigured, or the key leaked), open the pipeline's **Edit**
@@ -44,7 +43,7 @@ whichever input feeds it.
 
 In the dashboard a pipeline with backup on has a **Main** and a **Backup** tab above its input
 panel, each with a dot for that input (green live, yellow warning, red error, grey not publishing) and an **On air** mark on the one
-feeding the outputs. A tab shows that input's own probe, bitrate and publish URLs; the Publish card names `<key>_main` or `<key>_backup`.
+feeding the outputs. A tab shows that input's own probe, bitrate and publish URLs; the Publish card names `main_<key>` or `back_<key>`.
 The **Switch to Main** / **Switch to Backup** button sits beside the tabs, on the tab that is
 not on air; it is disabled, and the panel says "Backup is not publishing" (or Main), while that input is not publishing.
 While the on-air input is not publishing and the other one is, the panel says "Backup is live:
@@ -63,15 +62,15 @@ toward the pipeline's status: a standby input that is down or weak is shown on i
 makes the pipeline a Problem. The "switch in the Backup tab" line and the format difference are
 advice, listed in the hover text and the Overview's Issues column but not counted as problems.
 
-With backup on, encoders publish to `<stream-key>_main` and `<stream-key>_backup` (the URLs in
+With backup on, encoders publish to `main_<stream-key>` and `back_<stream-key>` (the URLs in
 the table below with that name in place of the key), over RTMP or SRT, with the same secret as the
-key (masked as `key05_••••••••_main`). The plain `<stream-key>` then takes only a publisher on the
+key (masked as `main_••••••••`). The plain `<stream-key>` then takes only a publisher on the
 server itself (the Switcher; the hook cannot tell it from another local publisher, see the
-[security review](../3-operations/6-security-review.md#with-backup-on-the-plain-stream-key-is-accepted-from-loopback-not-from-the-switcher-alone)), and is refused from outside. With backup off `_main` and `_backup`
-are refused and the plain key works as it always has. The setting alone decides; the server never
+[security review](../3-operations/6-security-review.md#with-backup-on-the-plain-stream-key-is-accepted-from-loopback-not-from-the-switcher-alone)), and is refused from outside. With backup off `main_` and `back_`
+names are refused and the plain key works as it always has. The setting alone decides; the server never
 guesses from which key an encoder used. A refused attempt is listed under **Rejected publishers**
-with its reason, "backup is off for this pipeline" or "backup is on: publish to `_main` or
-`_backup`". Turning the setting on or off disconnects whoever publishes to a name the pipeline then
+with its reason, "backup is off for this pipeline" or "backup is on: publish to `main_…` or
+`back_…`". Turning the setting on or off disconnects whoever publishes to a name the pipeline then
 stops taking, and regenerating the key or deleting the pipeline disconnects all three names.
 
 ### Switching inputs

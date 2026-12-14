@@ -565,7 +565,7 @@ dependable basis for any future automatic restart would be the media timeline it
 ## The Switcher of a pipeline with backup on
 
 A pipeline with [backup on](../2-usage/1-publishing.md#backup-input) has one supervised
-copy FFmpeg, the Switcher, that reads the on-air input (`<key>_main` or `<key>_backup`) on
+copy FFmpeg, the Switcher, that reads the on-air input (`main_<key>` or `back_<key>`) on
 loopback and publishes it onto the plain key. Everything downstream (outputs, shared
 encodes, preview, probes) reads the plain key as before, so a switch looks to them like an
 encoder reconnecting and **outputs are not restarted**, with two exceptions.

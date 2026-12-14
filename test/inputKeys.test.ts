@@ -7,43 +7,44 @@ import {
 } from "../src/utils/inputKeys.ts";
 
 const pipelines = [
-  { id: 1, streamKey: "key01_aaaa" },
-  { id: 2, streamKey: "key02_bbbb" },
+  { id: 1, streamKey: "aaaa" },
+  { id: 2, streamKey: "bbbb" },
 ];
 
 describe("input stream names", () => {
-  test("an input's stream name is the pipeline's key with the input as suffix", () => {
-    assert.equal(inputStreamName("key01_aaaa", "main"), "key01_aaaa_main");
-    assert.equal(inputStreamName("key01_aaaa", "backup"), "key01_aaaa_backup");
+  test("an input's stream name is the pipeline's key with main_ or back_ in front", () => {
+    assert.equal(inputStreamName("aaaa", "main"), "main_aaaa");
+    assert.equal(inputStreamName("aaaa", "backup"), "back_aaaa");
     assert.deepEqual([...PIPELINE_INPUTS], ["main", "backup"]);
   });
 
   test("a name is matched to its pipeline and which of its three forms it is", () => {
-    assert.deepEqual(matchStreamName(pipelines, "key01_aaaa"), {
+    assert.deepEqual(matchStreamName(pipelines, "aaaa"), {
       pipeline: pipelines[0],
       form: "plain",
     });
-    assert.deepEqual(matchStreamName(pipelines, "key02_bbbb_main"), {
+    assert.deepEqual(matchStreamName(pipelines, "main_bbbb"), {
       pipeline: pipelines[1],
       form: "main",
     });
-    assert.deepEqual(matchStreamName(pipelines, "key02_bbbb_backup"), {
+    assert.deepEqual(matchStreamName(pipelines, "back_bbbb"), {
       pipeline: pipelines[1],
       form: "backup",
     });
   });
 
-  test("a name that is not exactly a key or a key with one suffix matches nothing", () => {
+  test("a name that is not exactly a key or a key with one prefix matches nothing", () => {
     for (const name of [
       "",
-      "key01_aaa",
-      "key01_aaaa_",
-      "key01_aaaa_other",
-      "key01_aaaa_main_main",
-      "key01_aaaa_Main",
-      "key01_aaaa_main2",
-      "x_key01_aaaa",
-      "key03_cccc_main",
+      "aaa",
+      "_aaaa",
+      "other_aaaa",
+      "main_main_aaaa",
+      "Main_aaaa",
+      "backup_aaaa",
+      "main2_aaaa",
+      "aaaa_main",
+      "main_cccc",
     ]) {
       assert.equal(matchStreamName(pipelines, name), undefined, name);
     }

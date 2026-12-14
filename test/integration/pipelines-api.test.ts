@@ -86,11 +86,11 @@ function makeFakeSwitcher() {
   return { calls, answers, switcher };
 }
 
-// The streams a key's publishers can be on: the plain key and its _main and _backup inputs.
+// The streams a key's publishers can be on: the plain key and its main_ and back_ inputs.
 const streamsOfKey = (key: string) => [
   `live/${key}`,
-  `live/${key}_main`,
-  `live/${key}_backup`,
+  `live/main_${key}`,
+  `live/back_${key}`,
 ];
 
 function createHarness() {
@@ -138,15 +138,15 @@ describe("Pipelines API integration", () => {
       const res = await harness.request("POST", "/api/pipelines");
       assert.equal(res.status, 201);
       assert.ok(res.body.id > 0);
-      assert.ok(res.body.streamKey.startsWith("key"));
+      assert.match(res.body.streamKey, /^[a-f0-9]{32}$/);
     });
 
-    test("every pipeline created gets a different key of its own, named for its id", async () => {
+    test("every pipeline created gets a different key of its own", async () => {
       const harness = createHarness();
       const first = await harness.request("POST", "/api/pipelines");
       const second = await harness.request("POST", "/api/pipelines");
-      assert.match(first.body.streamKey, /^key01_[a-f0-9]{32}$/);
-      assert.match(second.body.streamKey, /^key02_[a-f0-9]{32}$/);
+      assert.match(first.body.streamKey, /^[a-f0-9]{32}$/);
+      assert.match(second.body.streamKey, /^[a-f0-9]{32}$/);
       assert.equal("streamKeyId" in first.body, false);
     });
   });
@@ -553,8 +553,8 @@ describe("Pipelines API integration", () => {
       harness.kicks.length = 0;
       await update(harness, p.id, { name: p.name, backup: false });
       assert.deepEqual(harness.kicks, [
-        `live/${p.streamKey}_main`,
-        `live/${p.streamKey}_backup`,
+        `live/main_${p.streamKey}`,
+        `live/back_${p.streamKey}`,
       ]);
 
       harness.kicks.length = 0;
@@ -606,7 +606,7 @@ describe("Pipelines API integration", () => {
       assert.deepEqual(harness.kicks, []);
     });
 
-    test("replaces the random part of the key, keeping its prefix and every other pipeline's key", async () => {
+    test("replaces the key with a new random one, keeping every other pipeline's key", async () => {
       const harness = createHarness();
       const a = harness.db.createPipeline();
       const b = harness.db.createPipeline();
@@ -614,7 +614,7 @@ describe("Pipelines API integration", () => {
       const res = await regenerate(harness, b.id);
 
       assert.equal(res.status, 200);
-      assert.match(res.body.streamKey, /^key02_[a-f0-9]{32}$/);
+      assert.match(res.body.streamKey, /^[a-f0-9]{32}$/);
       assert.notEqual(res.body.streamKey, b.streamKey);
       assert.equal(harness.db.getPipeline(b.id)?.streamKey, res.body.streamKey);
       assert.equal(harness.db.getPipeline(a.id)?.streamKey, a.streamKey);

@@ -2364,8 +2364,8 @@ through shows up in practice.
 ### The backup input settings and the two input names (the main input and the backup input)
 
 **Decision (December 2026):** a pipeline stores `backup`, `auto_switch` and `on_air` as
-columns (schema version 7). With backup on the publish hook takes `<key>_main` and
-`<key>_backup` and takes the plain key only from loopback; with it off the reverse. The
+columns (schema version 7). With backup on the publish hook takes `main_<key>` and
+`back_<key>` and takes the plain key only from loopback; with it off the reverse. The
 setting alone decides, so what the hook does never depends on which input is live. The
 settings change only while no output is in use (the rule behind regenerating a key), because
 what the Switcher publishes and what encoders may publish to change with them; a name or group
@@ -2394,7 +2394,7 @@ state needs the plain key's restart rules.
 **Decision (December 2026,** [ADR 0009](../adr/0009-switch-inputs-by-republishing-onto-the-pipelines-own-key.md)**):**
 each pipeline with backup on has one Switcher, a copy-mode FFmpeg
 (`-map 0 -c copy -output_ts_offset <seconds since the pipeline's first Switcher start>`) that
-reads `<key>_main` or `<key>_backup` from SRS on loopback and publishes it onto the plain key
+reads `main_<key>` or `back_<key>` from SRS on loopback and publishes it onto the plain key
 over the same protocol (`-f flv` for RTMP; `-f mpegts` with `-analyzeduration 1000000
 -probesize 500000` for SRT, because the default probing delays the publish by 5 s or more and
 the outputs gave up). Outputs, shared encodes, previews and probes read the plain key as before,

@@ -3,7 +3,7 @@
 # output ffmpeg. Never touches a developer's own `npm run dev` (8080/1985).
 # Usage: scripts/test-stack.sh start | status | publish <key> [rtmp|srt] [pattern] | unpublish <key>
 #        | flood on|off | shot <png> [js] [waitMs] | eval <js> [waitMs] | stop
-# BACKUP=1 start turns the backup input on and publishes to the _main and _backup inputs.
+# BACKUP=1 start turns the backup input on and publishes to the main_ and back_ inputs.
 set -euo pipefail
 HERE=$(cd "$(dirname "$0")" && pwd)
 REPO=$(cd "$HERE/.." && pwd)
@@ -228,8 +228,8 @@ SHIM
         -d "{\"name\":\"$n\",\"url\":\"rtmp://192.0.2.10/live/test\"}" "$B/api/pipelines/1/outputs" > /dev/null
     done
     if [ "$backup" = true ]; then
-      publish "pub-${KEY}_main" "${KEY}_main"
-      publish "pub-${KEY}_backup" "${KEY}_backup" rtmp testsrc2
+      publish "pub-main_${KEY}" "main_${KEY}"
+      publish "pub-back_${KEY}" "back_${KEY}" rtmp testsrc2
     else
       publish pub "$KEY"
     fi

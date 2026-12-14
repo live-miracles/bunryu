@@ -22,12 +22,12 @@ const target = (id: number, name: string, key: string, backup: boolean) => ({
   backup,
   ...localUrls(key),
   inputs: {
-    main: localUrls(`${key}_main`),
-    backup: localUrls(`${key}_backup`),
+    main: localUrls(`main_${key}`),
+    backup: localUrls(`back_${key}`),
   },
 });
 const pipelines = [target(7, "Plain", "key07", false)];
-const withBackup = [...pipelines, target(8, "Show", "key08", true)];
+const withBackup = [...pipelines, target(8, "Show", "8f8f", true)];
 
 describe("detectServer and buildDestinationUrl", () => {
   test("a stored URL is read back to the preset and value that produce it", () => {
@@ -153,7 +153,10 @@ describe("restream into a pipeline with backup on", () => {
       for (const key of ["8:main", "8:backup"]) {
         const built = buildDestinationUrl(server, key, withBackup);
         assert.ok("url" in built);
-        assert.match(built.url, new RegExp(`key08_${key.slice(2)}`));
+        assert.match(
+          built.url,
+          new RegExp(`/${key.endsWith("main") ? "main" : "back"}_8f8f\\b`),
+        );
         assert.deepEqual(detectServer(built.url, withBackup), { server, key });
       }
     }

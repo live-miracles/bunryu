@@ -656,8 +656,8 @@ export function createHealthService(
     for (const client of clients) {
       if (client.publish && client.id) publisherByCid.set(client.id, client);
     }
-    // One input of a pipeline with backup on, from its own SRS stream (`<key>_main` or
-    // `<key>_backup`). Its keyframe check is the plain key's, which carries the same picture,
+    // One input of a pipeline with backup on, from its own SRS stream (`main_<key>` or
+    // `back_<key>`). Its keyframe check is the plain key's, which carries the same picture,
     // so only the on-air input has one. Leg health and relay alerts are tracked for the
     // on-air input at the pipeline level (the relay stream of `onAirStreamName`), not here.
     const backupInputHealth = (

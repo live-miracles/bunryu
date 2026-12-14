@@ -136,7 +136,7 @@ export function registerSrsHooks(
   };
 
   // Whether a name's publisher is live, and over which protocol, as the health poll saw it.
-  // Each name is its own stream: the plain key as the pipeline's input, `_main` and `_backup`
+  // Each name is its own stream: the plain key as the pipeline's input, `main_<key>` and `back_<key>`
   // as the inputs of its own.
   const publisherOf = (
     pipelineId: number,
@@ -246,7 +246,7 @@ export function registerSrsHooks(
       return res.status(403).json({ code: 403 });
     }
 
-    // A pipeline's key, or its key with `_main` or `_backup` (see matchStreamName).
+    // A pipeline's key, or its key with `main_` or `back_` in front (see matchStreamName).
     const match = matchStreamName(db.listPipelines(), stream);
     if (!match) {
       noteRejection(stream, "unknown", "unknown stream key");
@@ -267,7 +267,7 @@ export function registerSrsHooks(
     }
 
     // The pipeline's backup setting decides which of its names take a publisher. With
-    // backup off only the plain key is an input. With backup on, `_main` and `_backup` are
+    // backup off only the plain key is an input. With backup on, `main_<key>` and `back_<key>` are
     // the inputs, and the plain key carries what the Switcher puts on air, so it takes only
     // a publisher on this host. That cannot tell the Switcher from another local publisher
     // (the SRT relay, a restream output): see the security review.
@@ -280,7 +280,7 @@ export function registerSrsHooks(
       noteRejection(
         stream,
         "backup-on",
-        "backup is on: publish to `_main` or `_backup`",
+        "backup is on: publish to `main_…` or `back_…`",
       );
       if (hookApp) kickRejected(hookApp, stream);
       return res.status(403).json({ code: 403 });

@@ -1,6 +1,15 @@
 import type { PipelineInput, PipelineView, StatusVerdict } from "../types.ts";
 import type { InputStatus } from "./status.ts";
 
+// The stream name an encoder publishes a pipeline's main or backup input to (the server's
+// inputStreamName): `main_<key>` or `back_<key>`.
+export function inputStreamName(
+  streamKey: string,
+  input: PipelineInput,
+): string {
+  return `${input === "main" ? "main_" : "back_"}${streamKey}`;
+}
+
 // What the dashboard draws for a pipeline with a backup input (see GLOSSARY.md): the Main and
 // Backup tabs, the badge, the Input column. The server decides every status and sentence
 // (ADR 0006); these rules only choose which of its answers a view shows. Pure, no DOM.
@@ -71,7 +80,7 @@ export function inputTabView(
     srtBonding: tab.srtBonding,
     alerts: onAir ? pipeline.alerts : [],
     // Encoders publish to this input's own name and URLs.
-    streamKey: `${pipeline.streamKey}_${input}`,
+    streamKey: inputStreamName(pipeline.streamKey, input),
     rtmpPublishUrl: urls.rtmpPublishUrl,
     srtPublishUrl: urls.srtPublishUrl,
   };

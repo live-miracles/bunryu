@@ -53,9 +53,9 @@ $H stop           # kills app, SRS, Chrome, every publisher; prints "all test po
 ```
 
 `BACKUP=1 $H start` turns [backup input](../../docs/2-usage/1-publishing.md#backup-input) on for "Test_Live"
-and publishes to `${K}_main` and `${K}_backup` (testsrc2, so the two look different) instead of
+and publishes to `main_$K` and `back_$K` (testsrc2, so the two look different) instead of
 `$K`; the outputs read the plain key once the Switcher publishes it, so `start` waits longer.
-`$H unpublish ${K}_main` takes the on-air input away. `publish`/`unpublish` track each encoder
+`$H unpublish main_$K` takes the on-air input away. `publish`/`unpublish` track each encoder
 by pid in `$WORK/pub-<key>.pid` and log to `pub-<key>.log` (`pub.pid` and `pub.log` for `$K`);
 never `pkill -f` a publisher (see Gotchas).
 
@@ -83,8 +83,8 @@ alert, by design ([Reliability](../../docs/3-operations/4-reliability.md#input-t
 
 ### Backup input switching (`scripts/test-switch.mjs`)
 
-`scripts/test-switch.mjs` creates its own pipeline with backup on, two real encoders on its `_main`
-and `_backup` names, three copy outputs plus two sharing a 720p encode with real FFmpeg, and
+`scripts/test-switch.mjs` creates its own pipeline with backup on, two real encoders on its `main_`
+and `back_` names, three copy outputs plus two sharing a 720p encode with real FFmpeg, and
 the real Switcher (the shim runs the real `objs/ffmpeg` for the Switcher's command line only):
 
 ```bash

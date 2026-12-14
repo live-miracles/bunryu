@@ -58,7 +58,7 @@ export function registerPipelineApi(
 ): void {
   // Disconnects whoever publishes on a key the pipeline no longer has (replaced or
   // deleted): the key is no pipeline's by now, so the publisher's reconnect is refused
-  // as an unknown key. That is the plain key and its _main and _backup inputs.
+  // as an unknown key. That is the plain key and its main_ and back_ inputs.
   const disconnectPublisher = (oldKey: string): void => {
     kickStream("live", oldKey);
     for (const input of PIPELINE_INPUTS) {

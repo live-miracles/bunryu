@@ -254,7 +254,7 @@ export function srtPublishUrl(
   return `${url}&passphrase=${encodeURIComponent(passphrase)}&pbkeylen=16`;
 }
 
-// The `r=` resource of an SRT stream id (`#!::r=live/key01,m=publish`), as written or
+// The `r=` resource of an SRT stream id (`#!::r=live/<key>,m=publish`), as written or
 // percent-encoded; null when there is none.
 export function extractStreamResource(value: string): string | null {
   const candidates = [value];

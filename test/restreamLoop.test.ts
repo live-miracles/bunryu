@@ -208,26 +208,26 @@ describe("restream loop checker", () => {
     );
   });
 
-  test("a pipeline's _main and _backup inputs are its input too, whichever way the loop closes", async () => {
+  test("a pipeline's main_ and back_ inputs are its input too, whichever way the loop closes", async () => {
     const { db, a, b, check } = setup();
-    for (const input of ["main", "backup"]) {
+    for (const prefix of ["main_", "back_"]) {
       assert.match(
-        text(await check(a.id, ownUrl(`${a.streamKey}_${input}`))),
+        text(await check(a.id, ownUrl(`${prefix}${a.streamKey}`))),
         /own input/,
-        input,
+        prefix,
       );
     }
     db.createOutput({
       pipelineId: b.id,
       name: "B to A's backup",
-      url: ownUrl(`${a.streamKey}_backup`),
+      url: ownUrl(`back_${a.streamKey}`),
     });
     assert.match(
-      text(await check(a.id, ownUrl(`${b.streamKey}_main`))),
+      text(await check(a.id, ownUrl(`main_${b.streamKey}`))),
       /restream loop/,
     );
     assert.equal(
-      await check(a.id, ownUrl(`${b.streamKey}_other`)),
+      await check(a.id, ownUrl(`other_${b.streamKey}`)),
       null,
       "a name that is not an input of B",
     );

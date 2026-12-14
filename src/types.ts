@@ -1,5 +1,5 @@
-// The two inputs a pipeline with backup on has: encoders publish to `<streamKey>_main` and
-// `<streamKey>_backup`, and the Switcher puts the on-air one on the plain `<streamKey>`.
+// The two inputs a pipeline with backup on has: encoders publish to `main_<streamKey>` and
+// `back_<streamKey>`, and the Switcher puts the on-air one on the plain `<streamKey>`.
 export type PipelineInput = "main" | "backup";
 
 export interface Pipeline {
@@ -139,7 +139,7 @@ export interface Db {
     name: string,
     groupId?: number | null,
   ): Pipeline | null;
-  // Replaces the random part of the pipeline's stream key, keeping its "keyNN_" prefix; null
+  // Replaces the pipeline's stream key with a new random one; null
   // when there is no such pipeline.
   regeneratePipelineKey(id: number): Pipeline | null;
   // Sets the backup input and auto-switch settings; turning backup off puts the main input on

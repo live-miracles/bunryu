@@ -18,12 +18,10 @@ import { setupDatabaseSchema } from "./schema.ts";
 const PIPELINE_SELECT =
   "SELECT id, name, stream_key, group_id, backup, auto_switch, on_air FROM pipelines";
 
-// "key07_<32 hex>": the pipeline's id, padded to two digits (more once there are 100
-// pipelines), names the pipeline in logs and in the rejected publishers list; the random
-// part is the secret. A deleted pipeline's id is reused by the next one, so it is the
-// random part that keeps an old key from working again.
-function newStreamKey(pipelineId: number): string {
-  return `key${String(pipelineId).padStart(2, "0")}_${crypto.randomBytes(16).toString("hex")}`;
+// A stream key is only a secret: 32 random hex characters. A deleted pipeline's id is
+// reused by the next one, so the key is what keeps an old key from working again.
+function newStreamKey(): string {
+  return crypto.randomBytes(16).toString("hex");
 }
 
 const PIPELINE_LOG_CAP = 100;
@@ -474,7 +472,7 @@ export function createDb(dbPath?: string): Db {
         .run(
           id,
           name,
-          newStreamKey(id),
+          newStreamKey(),
           opts.groupId ?? null,
           opts.backup ? 1 : 0,
           opts.autoSwitch ? 1 : 0,
@@ -556,7 +554,7 @@ export function createDb(dbPath?: string): Db {
     regeneratePipelineKey(id: number): Pipeline | null {
       const result = sqlite
         .prepare("UPDATE pipelines SET stream_key = ? WHERE id = ?")
-        .run(newStreamKey(id), id);
+        .run(newStreamKey(), id);
       if (result.changes === 0) return null;
       bumpConfigRev();
       return rowToPipeline(stmtGetPipeline.get(id) as Record<string, unknown>);

@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // Backup input acceptance on the isolated test stack (scripts/test-stack.sh): a pipeline with
-// backup on, two real encoders on its `_main` and `_backup` names, real copy outputs and a
+// backup on, two real encoders on its `main_` and `back_` names, real copy outputs and a
 // shared encode on the plain key, and the real Switcher between them.
 //
 //   switch    N manual switches (default 8) both ways between two inputs of one format:
@@ -298,8 +298,8 @@ async function setUp() {
       videoEncoding,
     });
   }
-  const main = encoder(`${streamKey}_main`, { pattern: "testsrc" });
-  const backup = encoder(`${streamKey}_backup`, { pattern: "testsrc2" });
+  const main = encoder(`main_${streamKey}`, { pattern: "testsrc" });
+  const backup = encoder(`back_${streamKey}`, { pattern: "testsrc2" });
   const live = await waitFor(async () => {
     const h = await pipelineHealth();
     return h?.switcher?.state === "running" && h.input.connected ? h : null;
@@ -488,7 +488,7 @@ async function scenarioMismatch(backup) {
   console.log("\n== backup input of another resolution ==");
   await returnToMain();
   await stopEncoder(backup);
-  const other = encoder(`${streamKey}_backup`, {
+  const other = encoder(`back_${streamKey}`, {
     size: "320x180",
     pattern: "testsrc2",
   });
@@ -500,7 +500,7 @@ async function scenarioSrt(backup) {
   console.log("\n== backup input over SRT while main is RTMP ==");
   await returnToMain();
   await stopEncoder(backup);
-  const other = encoder(`${streamKey}_backup`, {
+  const other = encoder(`back_${streamKey}`, {
     pattern: "testsrc2",
     srt: true,
   });
@@ -525,7 +525,7 @@ async function scenarioBoth(backup) {
   console.log("\n== backup input over SRT and of another resolution ==");
   await returnToMain();
   await stopEncoder(backup);
-  const other = encoder(`${streamKey}_backup`, {
+  const other = encoder(`back_${streamKey}`, {
     size: "320x180",
     pattern: "testsrc2",
     srt: true,
@@ -559,7 +559,7 @@ async function scenarioDrop(main) {
     "no Switcher failure was recorded",
     diagnosticsEvents("switcher-exited", since).length === 0,
   );
-  const again = encoder(`${streamKey}_main`, { pattern: "testsrc" });
+  const again = encoder(`main_${streamKey}`, { pattern: "testsrc" });
   const back = await settled("main");
   check(
     "the Switcher runs again, with no failure streak, once the input publishes",

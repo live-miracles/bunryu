@@ -149,7 +149,7 @@ export function displayedMedia(
 // does not take is a publish conflict, a mistake that keeps the pipeline offline.
 export function relayAdmission(params: {
   // The pipeline's plain key is published by its Switcher, not by the relay: the relay's
-  // stream is on the pipeline's `_main` or `_backup` name.
+  // stream is on the pipeline's `main_` or `back_` name.
   viaSwitcher: boolean;
   srtStream: boolean;
   clientsKnown: boolean;

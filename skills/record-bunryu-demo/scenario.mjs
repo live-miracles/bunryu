@@ -181,7 +181,7 @@ async function scenario(d) {
       const p = j.pipelines.find((x) => x.name === 'Main Stage');
       return p ? p.rtmpPublishUrlLocal.replace('localhost', '127.0.0.1') : 'MISSING ' + JSON.stringify(j.pipelines.map((x) => x.name));
     })()`);
-  d.log(`publish url: ${url.replace(/key\d+_\w+/, "key<redacted>")}`); // the log is not for the repo
+  d.log(`publish url: ${url.replace(/[0-9a-f]{32}/, "<key>")}`); // the log is not for the repo
   if (url.startsWith("MISSING")) throw new Error(url);
   await d.sleep(1500); // let the viewer read the Publish card
   publisher = spawn(

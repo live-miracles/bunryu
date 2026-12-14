@@ -58,7 +58,7 @@ describe("rejected attempt explanation", () => {
     );
     assert.match(
       rejectedWhy(entry({ reason: "unrecognized" })),
-      /keyNN_ prefix/,
+      /not a stream key \(a typo, or a key cut short\)/,
     );
     assert.match(
       rejectedWhy(entry({ reason: "backup-off" })),
@@ -66,7 +66,7 @@ describe("rejected attempt explanation", () => {
     );
     assert.match(
       rejectedWhy(entry({ reason: "backup-on" })),
-      /Backup is on for this pipeline.*_main or _backup/,
+      /Backup is on for this pipeline: publish to main_… or back_…/,
     );
   });
 

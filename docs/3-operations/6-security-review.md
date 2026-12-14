@@ -113,9 +113,9 @@ forwarded. For links that cross an untrusted network the same input accepts SRT,
 encrypted with a per-server passphrase checked at the handshake. The RTMP port is a
 non-default one to keep scanner noise out of the logs.
 
-A pipeline with backup on takes two more names, `<key>_main` and `<key>_backup`, with the
+A pipeline with backup on takes two more names, `main_<key>` and `back_<key>`, with the
 same secret and the same handling: refused unless the pipeline has backup on, disconnected and
-refused after a regenerate or a delete, and masked in the dashboard after the `keyNN_` prefix.
+refused after a regenerate or a delete, and masked in the dashboard except for the `main_` or `back_` prefix.
 
 A leaked key is retired by regenerating it in the pipeline's Edit dialog. The old key stops
 working at once, whoever still publishes with it is disconnected (RTMP and SRT), and its
@@ -230,10 +230,9 @@ at all.
 The plain key is a secret that is not given to encoders when backup is on, is shown only in
 the dashboard behind its login, and is reachable only from the host or through a handshake
 that needs the passphrase. What such a publisher can do is what the holder of any stream key
-can do today: feed that one pipeline. Restream loop detection treats `_main` and `_backup` as
+can do today: feed that one pipeline. Restream loop detection treats `main_<key>` and `back_<key>` as
 the pipeline's own input, so an output cannot be pointed at them from the same pipeline. The
-Switcher's command line has the stream key in it, as every output's does, and its diagnostics
-and pipeline log lines redact the key and the passphrase. Revisit if the Switcher needs a
+Switcher's command line has the stream key in it, as every output's does. Revisit if the Switcher needs a
 credential of its own (a second key, or a source port the hook checks).
 
 ### The dashboard and FFmpeg share one user
