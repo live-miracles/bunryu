@@ -78,7 +78,8 @@ In particular:
   or dashboard.
 
 **Design for robustness first, performance second.** This holds most for the
-output FFmpeg management (`src/services/outputs.ts`): keep it simple and plain so
+output FFmpeg management (the Job module `src/services/jobs.ts` and its owner
+`src/services/outputs.ts`): keep it simple and plain so
 there is less to break. It must never reach an invalid state:
 
 - an output's FFmpeg started more than once (two processes for one output);

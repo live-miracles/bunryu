@@ -1,6 +1,6 @@
 # One Job module runs every long-running FFmpeg; owners declare what they want
 
-Status: accepted, 2026-12-14, not yet implemented. Amends [ADR 0004](0004-warning-monitor-stays-in-outputs.md) and [ADR 0009](0009-switch-inputs-by-republishing-onto-the-pipelines-own-key.md). [ADR 0001](0001-robustness-before-performance-in-output-management.md) still holds.
+Status: accepted, 2026-12-14; implemented for outputs (`src/services/jobs.ts`, #48), shared encodes and Switchers to follow. Amends [ADR 0004](0004-warning-monitor-stays-in-outputs.md) and [ADR 0009](0009-switch-inputs-by-republishing-onto-the-pipelines-own-key.md). [ADR 0001](0001-robustness-before-performance-in-output-management.md) still holds.
 
 The server keeps three kinds of FFmpeg running: outputs, shared encodes and Switchers. Today outputs and shared encodes share the output service (a shared encode is a hidden output row recognised by its URL), and the Switcher has its own, simpler supervisor with no stall or memory watchdog and History kept only in memory. We decided that one module runs all three as **Jobs** (ids `output:12`, `encode:3:720p_a1`, `switcher:3`), and that each owner (outputs, shared encodes, Switchers) hands it the full set of Jobs it wants. The Job module starts what is new, stops what is missing and restarts what changed. Each owner then only says what it wants, and starting, retrying, watching and stopping exist once.
 

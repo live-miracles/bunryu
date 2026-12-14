@@ -1891,8 +1891,9 @@ a throw as `step-failed` and carries on. Requests answer errors in JSON.
 - **Surviving an error must not leave the process half-stopped.** A throw inside the
   SIGTERM handler would be swallowed by the same handler and a second SIGTERM is
   ignored, so the process would never exit. Each shutdown step is isolated.
-- **One bad row must stay one bad row.** An unparsable `outputs.last_error` made
-  every `listOutputs()` throw (watchdog, health, API). It now reads as empty history.
+- **One bad row must stay one bad row.** An unparsable History column (then
+  `outputs.last_error`, now the `job_history` table) made every `listOutputs()` throw
+  (watchdog, health, API). It read as empty history.
 - **A server error must not look like a lost connection.** Express's default 500 is
   HTML; the dashboard failed to parse it and showed the connection banner. Errors are
   JSON and the dashboard shows the status of a non-JSON answer.

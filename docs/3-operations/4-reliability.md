@@ -18,7 +18,7 @@ The app runs these recovery loops:
 | Shared encode reconciler     | One row per recipe (video encoding + single audio selection) that at least two outputs of a pipeline are configured with | Every second: creates missing rows, removes rows no output uses, starts a shared encode with its first running output, stops it 15 s after the last one | See [Shared encodes](#shared-encodes) below. Start is only requested on the stopped-to-running edge, so it never resets the output's retry back-off; a failing start is retried at most every 30 s                                                                                                                                                                                                                                                                                                                                                                                                                                                                |
 
 All output watchdogs above use the same restart path: they write a detailed
-`last_error`, kill the stuck FFmpeg process, and let the normal retry loop start a
+History entry, kill the stuck FFmpeg process, and let the normal retry loop start a
 fresh process while the output's desired state remains `running`. The socket
 watchdog is advisory: if `ss` fails or times out, it does not restart anything,
 and a socket warning does not prevent the other watchdogs from acting.
@@ -88,6 +88,19 @@ mark on the pipeline), and its History button stays yellow,
 until the output is started again. A plain stop, or a run that lasted at least 60 s,
 leaves no such mark. The stop also writes an `output-stopped-after-failures`
 diagnostics event.
+
+**Declared, not commanded.** Every output FFmpeg is a Job of the Job module
+(`src/services/jobs.ts`,
+[ADR 0010](../adr/0010-one-job-module-runs-every-long-running-ffmpeg.md)), which runs the
+start, retry, watchdogs and stop above once for every kind of process. Each second the
+outputs owner declares one Job per output from its desired state, and the module compares
+that with what runs: a Job no longer wanted is stopped; a running Job whose spec changed (URL
+or encodings) is stopped and, after its process has exited, started again ("Restarted:
+configuration changed"); a renamed output is not restarted. A deliberate stop is not a
+failure: it does not count towards the retry sequence and writes "stopped", not an error. A
+start waits while another output's process that is exiting still publishes to the same
+destination (`output-start-deferred` event), so the destination never sees two
+publishers.
 
 Input media validation is separate from the output watchdogs. The health service
 stays on the regular 5s poll, but ffprobe backs off once a publisher's probe
@@ -656,7 +669,7 @@ takes a single local TCP socket snapshot (`ss -H -tanp`) every watchdog interval
 and maps RTMP/RTMPS destination sockets back to each ffmpeg pid. After a warmup
 period, an output is marked yellow if its destination socket is missing or in a
 closing state such as `CLOSE-WAIT`; if that persists past the socket grace
-window, the watchdog records `last_error`, kills that ffmpeg process, and lets
+window, the watchdog records a History entry, kills that ffmpeg process, and lets
 the normal retry loop start a fresh output. The same retry path is used when the
 input is live but ffmpeg output bytes/time stop advancing for a sustained window.
 The dashboard shows the warning/restart reason and timestamp; the error details

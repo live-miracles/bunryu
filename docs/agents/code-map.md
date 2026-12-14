@@ -5,14 +5,20 @@ only: correct an entry when a change makes it stale, and add one only for a new 
 
 - `src/index.ts` - app bootstrap: middleware, auth gate, route registration,
   service wiring, graceful shutdown.
-- `src/services/outputs.ts` - one FFmpeg process per output: start/stop/retry,
-  stall/socket/memory watchdogs (a socket or stall restart first reads the input's
-  SRS stream into the History and event, and a no-input or stall restart notes an input
-  fault that the health poll takes with `takeInputFault`), timestamp-warning bursts and warning
-  episodes, output History writes (including a manual Start); shared-encode readiness, dependents' restart on a
-  rendition failure, `restart()` and `retire()` (stop for good before a row is deleted).
-  `outputSockets.ts` parses `ss` for
-  destination socket health.
+- `src/services/jobs.ts` - the Job module ([ADR 0010](../adr/0010-one-job-module-runs-every-long-running-ffmpeg.md)):
+  one FFmpeg process per Job (id `output:<outputId>`), the whole lifecycle. A 1 s
+  `reconcile()` compares what each owner declares with what runs (by id and spec value; a
+  label change never restarts), start/stop/retry with one back-off policy, the same-destination
+  wait (a start waits while another Job's exiting process still publishes there),
+  stall/socket/memory watchdogs (a socket or stall restart first reads the input's SRS stream
+  into the History and event, and a no-input or stall restart notes an input fault that the
+  health poll takes with `takeInputFault`), timestamp-warning bursts and warning episodes, and
+  the History writes. `outputSockets.ts` parses `ss` for destination socket health.
+- `src/services/outputs.ts` - the outputs owner of the Job module and the output service facade:
+  declares one Job per output row from `desired_state` (spec: URL and encodings; label: name),
+  plans its FFmpeg command and source (input or shared encode), shared-encode readiness,
+  dependents' restart on a rendition failure, `restart()` and `retire()` (stop for good before
+  a row is deleted), a manual Start's History.
 - `src/services/outputDesiredState.ts` - the one place a person, the destination policy or the
   shared-encode reconciler changes what an output should be doing: `wantRunning` (desired-running,
   then start, back to desired-stopped if the start throws) and `wantStopped` (desired-stopped, then
@@ -54,7 +60,7 @@ only: correct an entry when a change makes it stale, and add one only for a new 
     `SWITCH_HOLD_MS` (10 s) so the swap is not an outage.
   - `probeScheduler.ts` owns each publisher's ffprobe lifecycle: when to probe, the
     retries, the once-per-publisher keyframe check, the one re-probe an output watchdog asks
-    for (`suspect()`, read from `outputs.ts`'s `takeInputFault` by `inputLifecycle.ts`), and
+    for (`suspect()`, read from `jobs.ts`'s `takeInputFault` by `inputLifecycle.ts`), and
     cancelling it all when the publisher changes (`mediaProbe.ts` is the runner and parser).
   - `inputState.ts` holds per-input readiness and protocol and builds the pull URL
     outputs read. It, `inputLifecycle.ts` and the probe scheduler describe the pipeline's
@@ -147,8 +153,8 @@ only: correct an entry when a change makes it stale, and add one only for a new 
   read SRS and relay config; `utils/srs.ts` is the SRS HTTP API client (streams, clients, kick,
   summaries, version) and the pull/publish URLs, and its `SrsApi` is the slot the health poll
   takes, so a test says which streams and clients SRS has instead of faking `fetch`.
-- `src/db/` - SQLite schema and access (output History lives in
-  `outputs.last_error` as JSON).
+- `src/db/` - SQLite schema and access (History lives in the `job_history` table keyed by
+  Job id; an output's `lastError` is derived from it).
   A pipeline's stream key (32 random hex characters) is a column of `pipelines`, made when it is created and
   replaced by `POST /api/pipelines/:id/regenerate-key`; when a key stops being a pipeline's (replaced or
   deleted), `api/pipelines.ts` disconnects its publisher with `utils/boundedKick.ts`, the bounded kick

@@ -12,7 +12,7 @@ the steps of a change (docs, checks, redaction).
 
 ## Output management stays plain
 
-`src/services/outputs.ts` and the paths that start, stop, restart and retire an output pick the
+The Job module (`src/services/jobs.ts`), its owners (`outputs.ts`) and the paths that start, stop, restart and retire an output pick the
 implementation with fewer states, fewer moving parts and fewer places to break over a faster or
 cleverer one ([ADR 0001](docs/adr/0001-robustness-before-performance-in-output-management.md)).
 A change there is a small step, with a test of the ordering it relies on. Send back one that
@@ -28,7 +28,7 @@ judgement applies there.
   tail. Logs are private and not redacted.
 - A warning that can repeat per packet or per frame is bounded: the first of its kind, periodic
   summaries and a recovery line (`utils/logThrottle.ts`, the timestamp-warning episodes in
-  `outputs.ts`). Every suppressed line is counted, so totals stay exact.
+  `jobs.ts`). Every suppressed line is counted, so totals stay exact.
 - A tolerated error is logged with the degraded state it leaves; a bare `catch {}` needs a
   comment saying why nothing is lost.
 - Known benign noise (an upstream disconnect) is classified, not reported as an incident.
