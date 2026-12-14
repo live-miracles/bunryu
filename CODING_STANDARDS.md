@@ -108,6 +108,27 @@ Enforced by oxlint (`no-floating-promises`, `no-misused-promises`, `await-thenab
 - A change that alters behaviour, capacity, protocols or guarantees updates every page that
   describes it in the same change, and removes or corrects the text it makes wrong rather than
   appending. A stale statement is worse than a missing one.
+- To find those pages, search `docs/` and `README.md` for the feature's name, and check:
+  - **`docs/2-usage/`** for what users see and do: publishing, outputs, preview.
+  - **`docs/3-operations/`**:
+    - security, configuration (`bunryu.json` keys), reliability (watchdogs and
+      recovery);
+    - the [security review](docs/3-operations/6-security-review.md), the document
+      handed to security reviewers: when a change adds, weakens or removes a control, or
+      accepts a new risk (a default, an open port, a trust assumption), update its tables
+      and its "Points a review may raise" section;
+    - known issues: add workarounds, and remove entries that no longer apply.
+  - **`docs/4-reference/1-api.md`** for any added or changed route, request body or
+    response.
+  - **`docs/4-reference/3-design-decisions.md`** when you choose or reject an
+    approach, a component or an upstream feature. Record the decision, the reasons,
+    the evidence (measurements, test results), and when to revisit it.
+  - **`docs/1-getting-started/`**:
+    - the introduction for capacity limits or the architecture diagram, and
+      `4-sizing.md` for measured CPU/RAM costs and example machine sizes;
+    - install and Docker for install steps or pinned components.
+  - **`README.md`** only when the pitch, feature list or install steps change.
+  - **[`docs/agents/code-map.md`](docs/agents/code-map.md)** when you add a module or an entry goes stale.
 - User pages say what a feature is and how to use it. Developer pages record why: the incident,
   measurement or test behind a choice, in design decisions, reliability or sizing.
 - Each thing is said once, in the page it belongs to, and linked from elsewhere. No changelog

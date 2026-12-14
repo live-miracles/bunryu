@@ -129,41 +129,14 @@ one, one that never reads, one that refuses connections, output churn, a publish
 outage, an SRS crash, SRT destinations that fail, a CPU-saturated host, and a soak with 50 healthy outputs).
 `skills/run-bunryu/SKILL.md` documents both.
 
-Prefer small, reversible changes.
+Prefer small, reversible changes. For parallel or long work, take your own branch and
+checkout with `scripts/worktree.sh add <name>` (it links `node_modules` and `objs`;
+`remove <name>` cleans up), never the main checkout another session may be using.
 
-**Documentation is part of every change.** When you add a feature or change
-behavior, architecture, capacity, supported protocols or operational guarantees,
-find every doc page that describes it and update it in the same change. Search
-`docs/` and `README.md` for the feature's name, and check these places:
-
-- **`docs/2-usage/`** for what users see and do: publishing, outputs, preview.
-- **`docs/3-operations/`**:
-  - security, configuration (`bunryu.json` keys), reliability (watchdogs and
-    recovery);
-  - the [security review](docs/3-operations/6-security-review.md), the document
-    handed to security reviewers: when a change adds, weakens or removes a control, or
-    accepts a new risk (a default, an open port, a trust assumption), update its tables
-    and its "Points a review may raise" section, and keep it professional: reasons and
-    mitigations, no change history;
-  - known issues: add workarounds, and remove entries that no longer apply.
-- **`docs/4-reference/1-api.md`** for any added or changed route, request body or
-  response.
-- **`docs/4-reference/3-design-decisions.md`** when you choose or reject an
-  approach, a component or an upstream feature. Record the decision, the reasons,
-  the evidence (measurements, test results), and when to revisit it.
-- **`docs/1-getting-started/`**:
-  - the introduction for capacity limits or the architecture diagram, and
-    `4-sizing.md` for measured CPU/RAM costs and example machine sizes;
-  - install and Docker for install steps or pinned components.
-- **`README.md`** only when the pitch, feature list or install steps change.
-- **[`docs/agents/code-map.md`](docs/agents/code-map.md)** when you add a module or an entry goes stale.
-
-Remove or correct text that the change makes wrong; don't just append. A stale
-statement is worse than a missing one.
-
-**Keep the docs lean:** users learn what a feature is and how to use it, developers learn why,
-backed by data; each thing is said once (rules in
-[CODING_STANDARDS.md](CODING_STANDARDS.md#docs)).
+**Documentation is part of every change.** When you add a feature or change behaviour,
+architecture, capacity, protocols or operational guarantees, update every doc page that describes
+it in the same change. [CODING_STANDARDS.md](CODING_STANDARDS.md#docs) lists the pages to check
+and how to keep them lean.
 
 CI fails on a broken relative link or anchor in `README.md` or `docs/`, and on a
 docs page that `docs/README.md` does not link to. The checker is
