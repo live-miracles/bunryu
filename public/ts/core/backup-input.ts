@@ -223,3 +223,24 @@ export function switcherRow(pipeline: PipelineView): SwitcherRow | null {
     canRestart: status.state === "running" || status.state === "retrying",
   };
 }
+
+export interface BackupFormState {
+  backupDisabled: boolean;
+  autoSwitchDisabled: boolean;
+  // Why both are disabled (outputs are running), else null.
+  reason: string | null;
+}
+
+// Which of the two checkboxes in the pipeline settings can be changed. The server only takes a
+// change with no output in use (`busyReason` is its rule, pipelineBusyHint), and automatic
+// switching only exists with backup on.
+export function backupFormState(
+  backupChecked: boolean,
+  busyReason: string | null,
+): BackupFormState {
+  return {
+    backupDisabled: busyReason !== null,
+    autoSwitchDisabled: busyReason !== null || !backupChecked,
+    reason: busyReason,
+  };
+}

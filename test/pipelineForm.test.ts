@@ -7,6 +7,7 @@ const require = createRequire(import.meta.url);
 // The parts of a DOM element the dashboard code touches; a test adds the others it needs.
 interface FakeElement {
   value: string;
+  checked: boolean;
   textContent: string;
   innerHTML: string;
   disabled: boolean;
@@ -26,6 +27,7 @@ function fakeElement(value = ""): FakeElement {
   const classes = new Set<string>();
   return {
     value,
+    checked: false,
     textContent: "",
     innerHTML: "",
     disabled: false,
@@ -68,6 +70,9 @@ describe("the Add Pipeline form", () => {
       "pipe-key-fieldset": fakeElement(),
       "pipe-regenerate-key-btn": fakeElement(),
       "pipe-group-select": fakeElement(),
+      "pipe-backup-input": fakeElement(),
+      "pipe-auto-switch-input": fakeElement(),
+      "pipe-backup-hint": fakeElement(),
       "error-msg": fakeElement(),
       "error-alert": fakeElement(),
     };
@@ -221,6 +226,8 @@ describe("the Add Pipeline form", () => {
         id: "7",
         name: "Hall",
         groupId: null,
+        backup: false,
+        autoSwitch: false,
         outs: [],
         renditions: [],
       },
@@ -235,8 +242,82 @@ describe("the Add Pipeline form", () => {
 
     assert.equal(requests.length, 1);
     assert.equal(requests[0].url, "/api/pipelines/7");
-    assert.deepEqual(requests[0].body, { name: "Hall 2", groupId: null });
+    assert.deepEqual(requests[0].body, {
+      name: "Hall 2",
+      groupId: null,
+      backup: false,
+      autoSwitch: false,
+    });
     assert.equal(modalClosed, 1);
+  });
+
+  describe("Backup input", () => {
+    const hall = (fields: object, outs: unknown[] = []) => {
+      const { state } =
+        require("../public/ts/core/state.ts") as typeof import("../public/ts/core/state.ts");
+      state.pipelines = [
+        {
+          id: "7",
+          name: "Hall",
+          groupId: null,
+          outs,
+          renditions: [],
+          ...fields,
+        },
+      ] as unknown as typeof state.pipelines;
+    };
+
+    test("a new pipeline starts with backup off and automatic switching unavailable", () => {
+      editor().openAddPipeline();
+      assert.equal(elements["pipe-backup-input"].checked, false);
+      assert.equal(elements["pipe-backup-input"].disabled, false);
+      assert.equal(elements["pipe-auto-switch-input"].disabled, true);
+    });
+
+    test("Save creates it with backup on when the box is ticked, and clearing backup clears automatic switching", async () => {
+      editor().openAddPipeline();
+      elements["pipe-name-input"].value = "Stage";
+      elements["pipe-backup-input"].checked = true;
+      editor().onBackupToggle();
+      assert.equal(elements["pipe-auto-switch-input"].disabled, false);
+      elements["pipe-auto-switch-input"].checked = true;
+
+      void editor().submitPipelineForm();
+      await settle();
+      assert.deepEqual(requests[0].body, {
+        name: "Stage",
+        backup: true,
+        autoSwitch: true,
+      });
+
+      elements["pipe-backup-input"].checked = false;
+      editor().onBackupToggle();
+      assert.equal(elements["pipe-auto-switch-input"].checked, false);
+      assert.equal(elements["pipe-auto-switch-input"].disabled, true);
+    });
+
+    test("the Edit form shows the pipeline's settings, enabled while no output is in use", () => {
+      hall({ backup: true, autoSwitch: true });
+      editor().openEditPipeline("7");
+      assert.equal(elements["pipe-backup-input"].checked, true);
+      assert.equal(elements["pipe-auto-switch-input"].checked, true);
+      assert.equal(elements["pipe-backup-input"].disabled, false);
+      assert.equal(elements["pipe-auto-switch-input"].disabled, false);
+    });
+
+    test("both boxes are disabled, with the reason, while an output is in use", () => {
+      hall({ backup: true, autoSwitch: false }, [
+        { desiredState: "running", status: "running" },
+      ]);
+      editor().openEditPipeline("7");
+      assert.equal(elements["pipe-backup-input"].disabled, true);
+      assert.equal(elements["pipe-auto-switch-input"].disabled, true);
+      assert.match(elements["pipe-backup-input"].title, /Stop all outputs/);
+      assert.match(
+        elements["pipe-backup-hint"].textContent,
+        /Stop all outputs/,
+      );
+    });
   });
 
   describe("Regenerate key", () => {

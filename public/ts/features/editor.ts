@@ -1,5 +1,6 @@
 import { ansiLineToHtml } from "../core/ansi.ts";
 import * as api from "../core/api.ts";
+import { backupFormState } from "../core/backup-input.ts";
 import {
   detectServer,
   isDestinationUrl,
@@ -44,7 +45,9 @@ import {
 import type {
   ActivityEvent,
   AudioTrackInfo,
+  BackupSettings,
   OutputView,
+  PipelineView,
   ServerLogTail,
 } from "../types.ts";
 import { refreshAfterMutation } from "./dashboard.ts";
@@ -299,6 +302,70 @@ function populateGroupSelect(currentGroupId: number | null): void {
   select.innerHTML = options.join("");
 }
 
+const BACKUP_HINT =
+  "Encoders publish to a main and a backup key, and you choose which one is on air.";
+
+function backupBoxes(): {
+  backup: HTMLInputElement;
+  autoSwitch: HTMLInputElement;
+  hint: HTMLElement;
+} {
+  return {
+    backup: document.getElementById("pipe-backup-input") as HTMLInputElement,
+    autoSwitch: document.getElementById(
+      "pipe-auto-switch-input",
+    ) as HTMLInputElement,
+    hint: document.getElementById("pipe-backup-hint") as HTMLElement,
+  };
+}
+
+// Fills the two backup checkboxes and disables them as the rules say (core/backup-input.ts).
+function showBackupSettings(
+  settings: BackupSettings,
+  busyReason: string | null,
+): void {
+  const boxes = backupBoxes();
+  boxes.backup.checked = settings.backup;
+  boxes.autoSwitch.checked = settings.backup && settings.autoSwitch;
+  syncBackupBoxes(busyReason);
+}
+
+function syncBackupBoxes(busyReason: string | null): void {
+  const boxes = backupBoxes();
+  if (!boxes.backup.checked) boxes.autoSwitch.checked = false;
+  const form = backupFormState(boxes.backup.checked, busyReason);
+  boxes.backup.disabled = form.backupDisabled;
+  boxes.autoSwitch.disabled = form.autoSwitchDisabled;
+  boxes.hint.textContent = form.reason ?? BACKUP_HINT;
+  boxes.backup.title = form.reason ?? "";
+  boxes.autoSwitch.title = form.reason ?? "";
+}
+
+// The Backup input box was ticked or cleared. Outputs in use disable the boxes already, so
+// the reason is read again from the pipeline being edited.
+export function onBackupToggle(): void {
+  const id = (
+    document.getElementById("pipe-id-input") as HTMLInputElement
+  ).value.trim();
+  const pipeline = state.pipelines.find((p) => p.id === id);
+  syncBackupBoxes(pipeline ? backupBusyReason(pipeline) : null);
+}
+
+function backupBusyReason(pipeline: PipelineView): string | null {
+  return pipelineBusyHint(
+    pipeline,
+    "Stop all outputs before changing the backup input",
+  );
+}
+
+function readBackupSettings(): BackupSettings {
+  const boxes = backupBoxes();
+  return {
+    backup: boxes.backup.checked,
+    autoSwitch: boxes.backup.checked && boxes.autoSwitch.checked,
+  };
+}
+
 // The "+" opens the same dialog as Edit, empty. The stream key is made when the pipeline is
 // saved, so the key section is only in the Edit dialog.
 export function openAddPipeline(): void {
@@ -310,6 +377,7 @@ export function openAddPipeline(): void {
     "Add Pipeline";
   document.getElementById("pipe-key-fieldset")?.classList.add("hidden");
   populateGroupSelect(null);
+  showBackupSettings({ backup: false, autoSwitch: false }, null);
   pipeModal().showModal();
   nameEl.focus();
 }
@@ -335,6 +403,7 @@ export function openEditPipeline(id: string): void {
   regenBtn.disabled = busy !== null;
   regenBtn.title = busy ?? "";
   populateGroupSelect(pipeline.groupId);
+  showBackupSettings(pipeline, backupBusyReason(pipeline));
   modal.showModal();
 }
 
@@ -352,16 +421,13 @@ export async function submitPipelineForm(
     document.getElementById("pipe-group-select") as HTMLSelectElement
   ).value;
   const groupId = groupRaw === "" ? null : parseInt(groupRaw, 10);
+  const backup = readBackupSettings();
   await withBusy(btn, async () => {
     if (id === "") {
-      const created = await api.createPipeline({
-        name,
-        groupId,
-        backup: { backup: false, autoSwitch: false },
-      });
+      const created = await api.createPipeline({ name, groupId, backup });
       if (!created) return;
       setUrlParam("p", String(created.id));
-    } else if (!(await api.updatePipeline(id, name, groupId))) {
+    } else if (!(await api.updatePipeline(id, name, groupId, backup))) {
       return;
     }
     pipeModal().close();

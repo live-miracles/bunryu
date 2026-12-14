@@ -7,6 +7,7 @@ import {
   copyOutput,
   copyOutputs,
   logoutUser,
+  onBackupToggle,
   onOutServerChange,
   onSinkKeyPaste,
   openAddOutput,
@@ -248,6 +249,7 @@ const CHANGE: Record<string, Handler> = {
       previewTrackChange(),
     ),
   "srt-mode": () => syncSrtHostVisibility(),
+  "pipeline-backup": () => onBackupToggle(),
   "out-server": (el) => onOutServerChange(el as HTMLSelectElement),
 };
 const PASTE: Record<string, Handler> = {

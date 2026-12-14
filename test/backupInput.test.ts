@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { describe, test } from "node:test";
 import {
+  backupFormState,
   fromLabel,
   inputTabModels,
   inputTabView,
@@ -376,5 +377,33 @@ describe("the Switcher card's row", () => {
     assert.equal(row?.switcher.status, "off");
     assert.equal(row?.input.status, "off");
     assert.equal(row?.canRestart, false);
+  });
+});
+
+describe("the backup checkboxes in the pipeline settings", () => {
+  test("while an output is in use both are disabled, with the reason", () => {
+    const state = backupFormState(
+      true,
+      "Stop all outputs before changing the backup input",
+    );
+    assert.equal(state.backupDisabled, true);
+    assert.equal(state.autoSwitchDisabled, true);
+    assert.equal(
+      state.reason,
+      "Stop all outputs before changing the backup input",
+    );
+  });
+
+  test("with backup off, automatic switching has nothing to switch between", () => {
+    const state = backupFormState(false, null);
+    assert.equal(state.backupDisabled, false);
+    assert.equal(state.autoSwitchDisabled, true);
+    assert.equal(state.reason, null);
+  });
+
+  test("with backup on and nothing running, both can be changed", () => {
+    const state = backupFormState(true, null);
+    assert.equal(state.backupDisabled, false);
+    assert.equal(state.autoSwitchDisabled, false);
   });
 });

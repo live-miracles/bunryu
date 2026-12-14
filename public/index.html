@@ -411,6 +411,30 @@
               ></select>
             </fieldset>
           </div>
+          <fieldset class="fieldset mt-1" id="pipe-backup-fieldset">
+            <legend class="fieldset-legend">Inputs</legend>
+            <label class="flex cursor-pointer items-center gap-2 text-sm">
+              <input
+                type="checkbox"
+                id="pipe-backup-input"
+                class="checkbox checkbox-sm"
+                data-change="pipeline-backup"
+              >
+              Backup input
+            </label>
+            <label class="flex cursor-pointer items-center gap-2 pl-6 text-sm">
+              <input
+                type="checkbox"
+                id="pipe-auto-switch-input"
+                class="checkbox checkbox-sm"
+              >
+              Switch automatically when the on-air input is down
+            </label>
+            <p class="text-muted max-w-md text-xs" id="pipe-backup-hint">
+              Encoders publish to a main and a backup key, and you choose which
+              one is on air.
+            </p>
+          </fieldset>
         </div>
         <div class="modal-action">
           <form method="dialog">
@@ -812,8 +836,33 @@
                 class="badge badge-sm badge-outline hidden shrink-0"
                 id="pipe-readers-badge"
               ></span>
+              <span
+                class="badge badge-sm badge-warning hidden shrink-0"
+                id="pipe-on-backup-badge"
+                title="The outputs are fed by the Backup input"
+                >On backup</span
+              >
             </div>
           </div>
+
+          <!-- Main / Backup: one tab per input of a pipeline with backup on -->
+          <div
+            id="input-tabs"
+            class="hidden flex-wrap items-center justify-between gap-2"
+          >
+            <div
+              id="input-tab-list"
+              role="tablist"
+              class="tabs tabs-border"
+              aria-label="Input"
+            ></div>
+            <button
+              type="button"
+              id="input-switch-btn"
+              class="btn btn-xs btn-accent"
+            ></button>
+          </div>
+          <div id="input-notices" class="hidden"></div>
 
           <!-- Preview -->
           <div id="preview-section" class="hidden">
@@ -1104,6 +1153,15 @@
                 ></div>
               </div>
             </div>
+          </div>
+
+          <!-- Switcher: the copy-mode FFmpeg that puts the on-air input on the pipeline's own key -->
+          <div
+            id="switcher-card"
+            class="border-base-content/10 bg-base-100/50 hidden rounded-lg border p-2.5"
+          >
+            <div class="text-muted mb-1 text-xs font-semibold">Switcher</div>
+            <div id="switcher-row"></div>
           </div>
 
           <!-- Shared encodes: one FFmpeg encode used by several outputs of this pipeline -->

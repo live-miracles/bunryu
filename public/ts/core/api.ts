@@ -10,9 +10,11 @@ import type {
   OutputErrorRecord,
   OutputPayload,
   PipelineGroup,
+  PipelineInput,
   PipelineLog,
   RejectedPublishesData,
   SrsLogsData,
+  SwitcherEvent,
   SystemMetrics,
 } from "../types.ts";
 
@@ -85,6 +87,9 @@ async function apiRequest<T>(
     body?: unknown;
     silent?: boolean;
     timeoutMs?: number;
+    // Called with a refusal's status and body before it is shown; true means the caller deals
+    // with it, so no error is shown.
+    handleRefusal?: (status: number, body: unknown) => boolean;
   } = {},
 ): Promise<T | null> {
   const method = opts.method?.toUpperCase() || "GET";
@@ -114,7 +119,9 @@ async function apiRequest<T>(
       | (T & { error?: string })
       | undefined;
     if (!res.ok) {
-      showError(data?.error || `HTTP ${res.status}`);
+      if (!opts.handleRefusal?.(res.status, data)) {
+        showError(data?.error || `HTTP ${res.status}`);
+      }
       return null;
     }
     if (data === undefined) throw new Error("invalid JSON response");
@@ -215,18 +222,59 @@ export const createPipeline = (opts?: {
       : {}),
   });
 
+// `backup` sets the pipeline's backup input settings too; the server refuses a change of them
+// while an output is in use, and takes the unchanged ones always.
 export const updatePipeline = (
   id: string,
   name: string,
   groupId?: number | null,
+  backup?: BackupSettings,
 ) =>
   apiRequest(`/api/pipelines/${id}`, {
     method: "POST",
     body: {
       name,
       ...(groupId !== undefined ? { groupId } : {}),
+      ...backup,
     },
   });
+
+// Puts the input on air. When the two inputs differ the server first wants a confirmation that
+// the outputs restart ("needs-confirmation", nothing shown); any other refusal is shown.
+export type SwitchAnswer = "switched" | "needs-confirmation" | "refused";
+
+export async function switchInput(
+  pipelineId: string,
+  to: PipelineInput,
+  confirmRestart: boolean,
+): Promise<SwitchAnswer> {
+  let needsConfirmation = false;
+  const answer = await apiRequest(`/api/pipelines/${pipelineId}/switch`, {
+    method: "POST",
+    body: { to, confirmRestart },
+    handleRefusal: (status, body) => {
+      needsConfirmation =
+        status === 409 &&
+        typeof body === "object" &&
+        body !== null &&
+        "reason" in body &&
+        body.reason === "needs-confirmation";
+      return needsConfirmation;
+    },
+  });
+  if (answer !== null) return "switched";
+  return needsConfirmation ? "needs-confirmation" : "refused";
+}
+
+export const restartSwitcher = (pipelineId: string) =>
+  apiRequest(`/api/pipelines/${pipelineId}/switcher/restart`, {
+    method: "POST",
+  });
+
+export const getSwitcherHistory = (pipelineId: string) =>
+  apiRequest<{ history: SwitcherEvent[] }>(
+    `/api/pipelines/${pipelineId}/switcher/history`,
+  );
 
 // Sets the pipeline's backup input settings; the server refuses while an output is in use.
 export const updatePipelineBackup = (

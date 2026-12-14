@@ -342,6 +342,20 @@ export interface SwitcherStatus {
   lastError: string | null;
 }
 
+// One entry of the Switcher's History (GET /api/pipelines/:id/switcher/history).
+export interface SwitcherEvent {
+  ts: number;
+  kind:
+    | "started"
+    | "switched"
+    | "restarted"
+    | "stopped"
+    | "exited"
+    | "start-failed";
+  input: PipelineInput | null;
+  message: string;
+}
+
 // One input of a pipeline with backup on, as its tab shows it: the same blocks as the
 // pipeline's own `input` and `srtBonding`, for that input's own stream.
 export interface PipelineInputHealth {
