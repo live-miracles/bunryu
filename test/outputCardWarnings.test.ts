@@ -511,7 +511,7 @@ describe("hints on the output card", () => {
   test("a falling-behind warning gets a hint", () => {
     const html = render({
       warningReason:
-        "Output is running at 0.62x realtime and falling behind live (slow encode or destination, or the input is delivering slowly).",
+        "Running at 0.62x realtime and falling behind live (slow encode or destination, or the input is delivering slowly).",
     });
     assert.match(html, /Hint:/);
   });
@@ -519,7 +519,7 @@ describe("hints on the output card", () => {
   test("the hint is in the info icon only, not in the status dot’s hover text", () => {
     const html = render({
       warningReason:
-        "Output is running at 0.62x realtime and falling behind live (slow encode or destination, or the input is delivering slowly).",
+        "Running at 0.62x realtime and falling behind live (slow encode or destination, or the input is delivering slowly).",
     });
     assert.equal(html.match(/>Hint: /g)?.length, 1);
   });
@@ -531,7 +531,7 @@ describe("when a warning started", () => {
   test('the card shows "since 3 min ago" next to the warning, with the exact time on hover', () => {
     const html = render({
       warningReason:
-        "Output is running at 0.62x realtime and falling behind live.",
+        "Running at 0.62x realtime and falling behind live.",
       warningSinceMs: startedAt,
     });
     assert.match(html, /since 3 min ago/);
@@ -541,7 +541,7 @@ describe("when a warning started", () => {
   test("a warning without a start time shows none", () => {
     const html = render({
       warningReason:
-        "Output is running at 0.62x realtime and falling behind live.",
+        "Running at 0.62x realtime and falling behind live.",
       warningSinceMs: null,
     });
     assert.doesNotMatch(html, /since \d/);

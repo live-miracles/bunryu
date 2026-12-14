@@ -70,14 +70,14 @@ Every second the Job runner's reconcile pass starts (staggered) any output that
 should be running but has no process, no pending retry and no start in progress,
 except one whose start threw. Every 30 s a backstop also looks for outputs in
 that state on a live input and starts them (with an
-`output-restarted-by-backstop` diagnostics event); an output has to look that
+`job-restarted-by-backstop` diagnostics event); an output has to look that
 way on two checks in a row. It is what retries a start that threw. Such a start leaves
 "Start failed: <error>" in the output's History (shown in red), and a backstop
-start leaves "Watchdog: nothing was starting this output; starting it", each once
+start leaves "Watchdog: it should have been running but nothing was starting it; starting it", each once
 until the output spawns again, so a start that keeps failing does not fill the
 history. However a start is triggered (API, retry, health poll or backstop), the
 spawn itself refuses to run a second FFmpeg for an output that already has one
-(`output-start-skipped` event), so overlapping triggers cannot leave an orphaned
+(`job-start-skipped` event), so overlapping triggers cannot leave an orphaned
 process.
 
 **Outputs that never stay up.** If an output is stopped after 5 failed attempts in a
@@ -86,7 +86,7 @@ last failure ("Stopped after 5 failed attempts. Last error: Connection refused")
 the output's card shows it as one yellow line with the next step (not a Problem: no tint, and no
 mark on the pipeline), and its History button stays yellow,
 until the output is started again. A plain stop, or a run that lasted at least 60 s,
-leaves no such mark. The stop also writes an `output-stopped-after-failures`
+leaves no such mark. The stop also writes a `job-stopped-after-failures`
 diagnostics event.
 
 **Declared, not commanded.** Every output FFmpeg is a Job of the Job module
@@ -99,7 +99,7 @@ or encodings) is stopped and, after its process has exited, started again ("Rest
 configuration changed"); a renamed output is not restarted. A deliberate stop is not a
 failure: it does not count towards the retry sequence and writes "stopped", not an error. A
 start waits while another output's process that is exiting still publishes to the same
-destination (`output-start-deferred` event), so the destination never sees two
+destination (`job-start-deferred` event), so the destination never sees two
 publishers.
 
 Input media validation is separate from the output watchdogs. The health service
@@ -250,7 +250,7 @@ An output that processes media slower than realtime falls further behind live ev
 second: a slow encode or destination, or an input delivering slowly. The output
 service measures the output's media clock (`out_time` from FFmpeg's progress) against
 wall time over windows of 30 s, and when two windows in a row run below 0.9x the card
-shows "Output is running at 0.62x realtime and falling behind live". One good window
+shows "Running at 0.62x realtime and falling behind live". One good window
 clears it. It is a warning only: nothing is restarted, and it is recorded like the
 other card warnings (an `ffmpeg-warning-started` / `ffmpeg-warning-ended` pair of
 diagnostics events with `kind: falling-behind`, and a History record when it
@@ -382,7 +382,7 @@ A crash that repeats with the same first and last line (numbers blanked) is not 
 record but a count on the last one, so one failure that repeats for an hour takes one
 of the 10 slots, not all of them. When an output with a current crash has run for 60 s
 (the same limit that ends a failed-attempt streak) and is writing data, the watchdog
-tick marks that crash recovered and logs an `output-recovered` event; the crash stops
+tick marks that crash recovered and logs a `job-recovered` event; the crash stops
 being the current error, and a later crash of the same kind is a new record.
 
 The warnings that otherwise only show on the output card are recorded the same way,

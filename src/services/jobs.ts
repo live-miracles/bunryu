@@ -366,7 +366,7 @@ function killOrphanedFfmpeg(): void {
   for (const pid of findPidsByExecutable(FFMPEG_CMD, isOutputFfmpegArgs)) {
     console.warn(
       yellow(
-        `[outputs] killing orphaned ffmpeg pid=${pid} left by a previous instance`,
+        `[jobs] killing orphaned ffmpeg pid=${pid} left by a previous instance`,
       ),
     );
     try {
@@ -529,11 +529,11 @@ export function createJobRunner(deps: {
     diagnostics?.event(event, { ...keys(id), ...run, ...keys(id), ...fields });
   }
   const watchdogFailures = createLoopFailureReporter(
-    "output-watchdog",
+    "job-watchdog",
     diagnostics,
   );
   const backstopFailures = createLoopFailureReporter(
-    "output-backstop",
+    "job-backstop",
     diagnostics,
   );
   const reconcileFailures = createLoopFailureReporter(
@@ -717,7 +717,7 @@ export function createJobRunner(deps: {
         : "Started manually; waiting for its source to be ready",
       "started",
     );
-    logEvent("output-user-start", decl.id, {
+    logEvent("job-user-start", decl.id, {
       ...keys(decl.id, true),
       ...roleFields(decl.id, decl),
       sourceReady,
@@ -767,7 +767,7 @@ export function createJobRunner(deps: {
       streak.lastFailure ? `. Last error: ${streak.lastFailure}` : ""
     }`;
     console.warn(red(`${tag(id)} (${labelOf(id)}) ${message}`));
-    logEvent("output-stopped-after-failures", id, {
+    logEvent("job-stopped-after-failures", id, {
       ...keys(id, true),
       failedAttempts: streak.attempts,
       threshold: STOPPED_AFTER_FAILURES,
@@ -835,7 +835,7 @@ export function createJobRunner(deps: {
       // else the backstop (startOrphanedJobs), tries again.
       console.warn(red(`${tag(id)} auto-start failed:`), err);
       const error = err instanceof Error ? err.message : String(err);
-      logEvent("output-start-failed", id, { error });
+      logEvent("job-start-failed", id, { error });
       noteStartProblem(id, "startFailure", `Start failed: ${error}`);
     } finally {
       startLocks.delete(id);
@@ -876,7 +876,7 @@ export function createJobRunner(deps: {
     }
     p.slowWindows++;
     if (p.slowWindows < SPEED_WARN_WINDOWS) return;
-    const warning = `Output is running at ${speed.toFixed(2)}x realtime and falling behind live (slow encode or destination, or the input is delivering slowly).`;
+    const warning = `Running at ${speed.toFixed(2)}x realtime and falling behind live (slow encode or destination, or the input is delivering slowly).`;
     p.fallingBehindWarning = warning;
     warningStarted(id, "falling-behind", warning);
   }
@@ -1611,13 +1611,13 @@ export function createJobRunner(deps: {
             `${tag(decl.id)} (${decl.label}) should be running but nothing was starting it; starting it`,
           ),
         );
-        logEvent("output-restarted-by-backstop", decl.id, {
+        logEvent("job-restarted-by-backstop", decl.id, {
           [owner.eventKeys.label]: decl.label,
         });
         noteStartProblem(
           decl.id,
           "backstop",
-          "Watchdog: nothing was starting this output; starting it",
+          "Watchdog: it should have been running but nothing was starting it; starting it",
         );
         scheduleTryStart(decl.id, kicked++ * RESTART_STAGGER_MS);
       }
@@ -1657,7 +1657,7 @@ export function createJobRunner(deps: {
         `${tag(id)} (${decl.label}) recovered: running for ${formatDuration(now - startedAtMs)} after ${crashes} crash${crashes === 1 ? "" : "es"}`,
       ),
     );
-    logEvent("output-recovered", id, {
+    logEvent("job-recovered", id, {
       ...keys(id, true),
       ...roleFields(id),
       crashes,
@@ -1837,7 +1837,7 @@ export function createJobRunner(deps: {
           `${tag(id)} (${decl.label}) already has an ffmpeg process; not starting a second one`,
         ),
       );
-      logEvent("output-start-skipped", id, {
+      logEvent("job-start-skipped", id, {
         [owner.eventKeys.label]: decl.label,
         reason: "process already registered",
       });
@@ -1851,7 +1851,7 @@ export function createJobRunner(deps: {
       console.log(
         `${tag(id)} (${decl.label}) waits for pid=${blocker.pid} on the same destination to exit`,
       );
-      logEvent("output-start-deferred", id, {
+      logEvent("job-start-deferred", id, {
         [owner.eventKeys.label]: decl.label,
         reason: "destination still in use by an exiting process",
         blockerPid: blocker.pid ?? null,

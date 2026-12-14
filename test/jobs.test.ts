@@ -463,7 +463,7 @@ describe("reconcile", () => {
     await sleep(20);
     runner.reconcile();
     await sleep(20);
-    const failed = events.filter((e) => e.event === "output-start-failed");
+    const failed = events.filter((e) => e.event === "job-start-failed");
     assert.equal(failed.length, 1);
   });
 });

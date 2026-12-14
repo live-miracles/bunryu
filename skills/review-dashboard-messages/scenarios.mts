@@ -1199,13 +1199,13 @@ export const catalog: Entry[] = [
   {
     id: "out-warn-behind",
     section: "Output warnings",
-    title: "Output is running at N.NNx realtime and falling behind live",
+    title: "Running at N.NNx realtime and falling behind live",
     when: "FFmpeg’s speed is under 0.9× realtime in two consecutive 30 s windows (slow encode or destination, or the input is slow). Hint: check the destination, the network and CPU headroom.",
     shots: [{ kind: "ov-outputs" }, { kind: "status-dot", dot: 0 }],
     apply: (c) =>
       out(c, "1-1", {
         warningReason:
-          "Output is running at 0.82x realtime and falling behind live (slow encode or destination, or the input is delivering slowly).",
+          "Running at 0.82x realtime and falling behind live (slow encode or destination, or the input is delivering slowly).",
         warningSinceMs: now() - 50_000,
       }),
   },

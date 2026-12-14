@@ -670,7 +670,7 @@ async function refused(ctx) {
   const stopped = await waitFor(
     "stop recorded",
     async () =>
-      diagnosticsEvents("output-stopped-after-failures", ids.refB, since)
+      diagnosticsEvents("job-stopped-after-failures", ids.refB, since)
         .length > 0,
     15_000,
     1000,
