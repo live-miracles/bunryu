@@ -104,6 +104,8 @@ async function setup(t: TestContext) {
   t.mock.method(Math, "random", () => 1);
 
   const decls = new Map<string, JobDecl>();
+  // inputReady: the pipeline's plain key; direct: the owner's Jobs read their own stream.
+  const flags = { inputReady: true, direct: false };
   const history: Array<{ id: string; kind: string; message: string }> = [];
   const events: Array<{ event: string } & Record<string, unknown>> = [];
   const owner: JobOwner = {
@@ -112,7 +114,7 @@ async function setup(t: TestContext) {
     eventKeys: { subject: "testId", label: "testName" },
     list: () => [...decls.values()].filter((d) => d.wanted),
     get: (id) => decls.get(id) ?? null,
-    source: () => ({ kind: "input" }),
+    source: () => ({ kind: flags.direct ? "direct" : "input" }),
     plan: (d) => ({
       args: ["-i", "rtmp://127.0.0.1/live/in", String(d.spec.url)],
       inputUrl: "rtmp://127.0.0.1/live/in",
@@ -135,7 +137,7 @@ async function setup(t: TestContext) {
       markJobRecovered: () => null,
     },
     inputState: {
-      isReady: () => true,
+      isReady: () => flags.inputReady,
       isHighRes: () => false,
     } as unknown as InputState,
     diagnostics: {
@@ -150,8 +152,29 @@ async function setup(t: TestContext) {
   // Live processes publishing to `url`: never more than one.
   const liveOn = (url: string) =>
     procs.filter((p) => !p.exited && p.args.at(-1) === url).length;
-  return { runner, decls, procs, history, events, liveOn };
+  return { runner, decls, procs, history, events, liveOn, flags };
 }
+
+describe("a Job that reads its own stream", () => {
+  test("starts while the plain key is not ready", async (t) => {
+    const { runner, decls, procs, flags } = await setup(t);
+    flags.inputReady = false;
+    flags.direct = true;
+    decls.set("test:a", decl("test:a", "rtmp://dest.example/live/one"));
+    await runner.start("test:a");
+    assert.equal(procs.length, 1, "the plain key's readiness does not gate it");
+    assert.equal(runner.state("test:a"), "running");
+  });
+
+  test("a Job reading the pipeline input waits for the plain key", async (t) => {
+    const { runner, decls, procs, flags } = await setup(t);
+    flags.inputReady = false;
+    decls.set("test:a", decl("test:a", "rtmp://dest.example/live/one"));
+    await runner.start("test:a");
+    assert.equal(procs.length, 0);
+    assert.equal(runner.state("test:a"), "waiting");
+  });
+});
 
 describe("Job ordering", () => {
   test("a spec change restarts the Job only after its old process has exited", async (t) => {

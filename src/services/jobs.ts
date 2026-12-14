@@ -186,10 +186,14 @@ export interface JobDecl {
 }
 
 // Where a Job reads from: the pipeline's input, or another Job's output (null while
-// that Job does not exist yet). Either way the input must be ready.
+// that Job does not exist yet). Either way the input must be ready. "direct" is a Job
+// that reads its own stream (the Switcher reads the on-air input and publishes the
+// plain key): the pipeline's plain key says nothing about it, so its owner's list()
+// is the only gate.
 export type JobSource =
   | { kind: "input" }
-  | { kind: "job"; jobId: string | null };
+  | { kind: "job"; jobId: string | null }
+  | { kind: "direct" };
 
 // How to run a Job, computed by the owner right before each spawn.
 export interface JobPlan {
@@ -610,11 +614,16 @@ export function createJobRunner(deps: {
     const source = ownerOf(decl.id).source(decl);
     const recheckMs =
       source.kind === "job" ? UPSTREAM_RECHECK_DELAY_MS : RECHECK_DELAY_MS;
+    if (source.kind === "direct") return { ready: true, recheckMs };
     if (!inputState.isReady(decl.pipelineId))
       return { ready: false, recheckMs };
     if (source.kind === "input") return { ready: true, recheckMs };
     const ready = source.jobId !== null && isReady(source.jobId);
     return { ready, recheckMs };
+  }
+
+  function readsOwnStream(decl: JobDecl): boolean {
+    return ownerOf(decl.id).source(decl).kind === "direct";
   }
 
   function readersOf(id: string): number {
@@ -1591,7 +1600,8 @@ export function createJobRunner(deps: {
     for (const owner of owners) {
       for (const decl of owner.list()) {
         if (!decl.wanted || isActive(decl.id)) continue;
-        if (!inputState.isReady(decl.pipelineId)) continue;
+        if (!readsOwnStream(decl) && !inputState.isReady(decl.pipelineId))
+          continue;
         if (!orphansSeen.has(decl.id)) {
           orphans.add(decl.id);
           continue;
@@ -1669,7 +1679,8 @@ export function createJobRunner(deps: {
       const startedAtMs = startTimes.get(id);
       const p = progress.get(id);
       if (!startedAtMs || !p || !plan) continue;
-      if (!inputState.isReady(decl.pipelineId)) continue;
+      if (!readsOwnStream(decl) && !inputState.isReady(decl.pipelineId))
+        continue;
       // A Job reading another Job reads it, not the input: while that one is
       // not ready (restarting, or about to be restarted by its own watchdog) a
       // lack of data is not this Job's fault.
