@@ -39,6 +39,9 @@ $H start          # builds the dashboard, starts SRS+app, logs in, creates pipel
                   # outputs, prints health (~20 s). Safe to pipe through tail.
 $H status         # per-output status/warning, shared encodes (status, ready, readers)
                   # and pipeline alerts from /api/health
+K=$(cat $WORK/key)                 # the pipeline's stream key
+$H unpublish $K                    # stop the test encoder, wait for the health poll (~7 s)
+$H publish $K srt testsrc2         # publish again over SRT, another lavfi pattern
 $H flood on       # fake ffmpeg starts emitting ~80 discontinuity lines/s/output
 $H flood off
 $H shot $WORK/shot.png "history.replaceState({},'','/?p=1')" 1500
@@ -46,8 +49,15 @@ MOVE=46,194 $H shot $WORK/hover.png "history.replaceState({},'','/?p=1')" 1500
 VIEWPORT=390x844 $H shot $WORK/phone.png "window.selectPipeline('1')" 2500   # phone-sized screen
 CLIP='#outputs-toolbar' $H shot $WORK/bar.png "window.selectPipeline('1')" 2500 # one element only
 $H eval "document.querySelector('#outputs-toolbar').offsetHeight"           # prints, no PNG
-$H stop           # kills app, SRS, Chrome, publisher; prints "all test ports closed"
+$H stop           # kills app, SRS, Chrome, every publisher; prints "all test ports closed"
 ```
+
+`BACKUP=1 $H start` turns [backup input](../../docs/2-usage/1-publishing.md#backup-input) on for "Test_Live"
+and publishes to `${K}_main` and `${K}_backup` (testsrc2, so the two look different) instead of
+`$K`; the outputs read the plain key once the Switcher publishes it, so `start` waits longer.
+`$H unpublish ${K}_main` takes the on-air input away. `publish`/`unpublish` track each encoder
+by pid in `$WORK/pub-<key>.pid` and log to `pub-<key>.log` (`pub.pid` and `pub.log` for `$K`);
+never `pkill -f` a publisher (see Gotchas).
 
 `shot <png> [js] [waitMs]` rebuilds the dashboard (`npm run build:frontend`, about 1 s), logs in
 (the stack seeds the fresh DB with the password `admin`), loads the dashboard afresh, optionally
@@ -218,9 +228,8 @@ Run the repo's own tests separately with `npm test` (not part of this harness).
   sustained flood pushed the machine into thrashing (load average >80, the
   publisher died). Check `free -m` first, keep floods to a few minutes, and
   `stop` when done.
-- The test input is RTMP. To exercise the SRT _pull_ path publish SRT with the
-  pinned `objs/ffmpeg` (7.1; the system ffmpeg 8 stalls on SRS SRT pulls) to
-  `srt://127.0.0.1:31080?streamid=#!::r=live/<key>,m=publish&passphrase=<from $WORK/srs.conf>&pbkeylen=16`.
+- The test input is RTMP. To exercise the SRT _pull_ path, `unpublish` it and `publish <key> srt`;
+  that uses the pinned `objs/ffmpeg` (7.1; the system ffmpeg 8 stalls on SRS SRT pulls).
 
 ## Troubleshooting
 
@@ -230,4 +239,4 @@ Run the repo's own tests separately with `npm test` (not part of this harness).
 - `$H shot` prints a login page / blank frame → the app isn't up (`$H status`
   fails); check `$WORK/app.log`.
 - `status` shows `input {'connected': False…}` → the publisher died (look at
-  `$WORK/pub.log`); `$H stop && $H start`.
+  `$WORK/pub.log`, or `$WORK/pub-<key>.log`); `$H publish <key>` or `$H stop && $H start`.

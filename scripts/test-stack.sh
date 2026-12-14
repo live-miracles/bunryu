@@ -1,7 +1,9 @@
 #!/usr/bin/env bash
 # Isolated Bunryu test stack: own SRS, own control plane, fresh DB, fake
 # output ffmpeg. Never touches a developer's own `npm run dev` (8080/1985).
-# Usage: scripts/test-stack.sh start | status | flood on|off | shot <png> [js] [waitMs] | eval <js> [waitMs] | stop
+# Usage: scripts/test-stack.sh start | status | publish <key> [rtmp|srt] [pattern] | unpublish <key>
+#        | flood on|off | shot <png> [js] [waitMs] | eval <js> [waitMs] | stop
+# BACKUP=1 start turns the backup input on and publishes to the _main and _backup inputs.
 set -euo pipefail
 HERE=$(cd "$(dirname "$0")" && pwd)
 REPO=$(cd "$HERE/.." && pwd)
@@ -30,6 +32,37 @@ bg() {
 }
 
 listener() { lsof -ti:"$1" -sTCP:LISTEN 2> /dev/null || true; }
+
+# A test encoder publishing to <key> on the stack's SRS, tracked by $WORK/<name>.pid so `stop`
+# (and `unpublish`) end it by pid. Args: name key [rtmp|srt] [lavfi pattern].
+publish() {
+  local name=$1 key=$2 proto=${3:-rtmp} pattern=${4:-testsrc} fmt=flv
+  local url="rtmp://127.0.0.1:$RTMP_PORT/live/$key"
+  if [ "$proto" = srt ]; then
+    fmt=mpegts
+    url="srt://127.0.0.1:$SRT_PORT?streamid=#!::r=live/$key,m=publish&passphrase=bunryu-default-srt-passphrase&pbkeylen=16"
+  fi
+  bg "$WORK/$name.log" "$REPO/objs/ffmpeg" -re -f lavfi -i "$pattern=size=640x360:rate=25" -f lavfi -i sine=frequency=440 \
+    -c:v libx264 -preset ultrafast -tune zerolatency -b:v 800k -g 50 -c:a aac -b:a 64k -f $fmt "$url"
+  echo $! > "$WORK/$name.pid"
+}
+
+# The pid/log name of the encoder for <key>: `pub` for the stack's own key (scripts/test-faults.mjs
+# reads pub.pid), `pub-<key>` for any other.
+pubname() { if [ "$1" = "$(cat "$WORK/key" 2> /dev/null)" ]; then echo pub; else echo "pub-$1"; fi; }
+
+# Waits (up to 5 s) for the encoder to exit.
+unpublish() {
+  local pid
+  [ -f "$WORK/$1.pid" ] || return 0
+  pid=$(cat "$WORK/$1.pid")
+  kill "$pid" 2> /dev/null || true
+  for _ in $(seq 50); do
+    kill -0 "$pid" 2> /dev/null || break
+    sleep 0.1
+  done
+  rm -f "$WORK/$1.pid"
+}
 
 # public/js and public/output.css are gitignored build output; package.json owns the build.
 # Quiet unless the build fails.
@@ -185,22 +218,40 @@ SHIM
     echo
     curl -s -b "$WORK/cj" -X POST "$B/api/pipelines" > "$WORK/pipe.json"
     KEY=$(python3 -c "import json;print(json.load(open('$WORK/pipe.json'))['streamKey'])")
-    curl -s -b "$WORK/cj" -H 'content-type: application/json' -d '{"name":"Test_Live"}' "$B/api/pipelines/1" > /dev/null
+    backup=false
+    [ -z "${BACKUP:-}" ] || backup=true
+    curl -s -b "$WORK/cj" -H 'content-type: application/json' -d "{\"name\":\"Test_Live\",\"backup\":$backup}" \
+      "$B/api/pipelines/1" > /dev/null
+    echo "$KEY" > "$WORK/key"
     for n in A_YT B_YT A_FB B_FB; do
       curl -s -b "$WORK/cj" -H 'content-type: application/json' \
         -d "{\"name\":\"$n\",\"url\":\"rtmp://192.0.2.10/live/test\"}" "$B/api/pipelines/1/outputs" > /dev/null
     done
-    bg "$WORK/pub.log" "$REPO/objs/ffmpeg" -re -f lavfi -i testsrc=size=640x360:rate=25 -f lavfi -i sine=frequency=440 \
-      -c:v libx264 -preset ultrafast -tune zerolatency -b:v 800k -g 50 -c:a aac -b:a 64k -f flv \
-      "rtmp://127.0.0.1:$RTMP_PORT/live/$KEY"
-    echo $! > "$WORK/pub.pid"
+    if [ "$backup" = true ]; then
+      publish "pub-${KEY}_main" "${KEY}_main"
+      publish "pub-${KEY}_backup" "${KEY}_backup" rtmp testsrc2
+    else
+      publish pub "$KEY"
+    fi
+    echo "stream key $KEY (backup $backup)"
     sleep 6
     curl -s -b "$WORK/cj" -X POST "$B/api/pipelines/1/outputs/start-all"
     echo
-    sleep 8
+    # With backup on, the Switcher has to publish the plain key before the outputs can read it.
+    settle=8
+    [ "$backup" = false ] || settle=16
+    sleep "$settle"
     health
     ;;
   status) health ;;
+  publish) publish "$(pubname "${2:?key}")" "$2" "${3:-rtmp}" "${4:-testsrc}" && echo "publishing to $2" ;;
+  unpublish)
+    unpublish "$(pubname "${2:?key}")"
+    # The publish hook refuses another protocol on a key the health poll (every 5 s) still sees
+    # live, so wait for one poll: a `publish <key> srt` right after then goes through.
+    sleep 6
+    echo "stopped publishing to $2"
+    ;;
   flood)
     if [ "${2:-}" = on ]; then touch "$WORK/flood"; else rm -f "$WORK/flood"; fi
     echo "flood ${2:-off}"
@@ -214,15 +265,14 @@ SHIM
       # shellcheck disable=SC2086 # one PID per word
       [ -z "$pids" ] || kill $pids
     done
-    [ ! -f "$WORK/pub.pid" ] || {
-      kill "$(cat "$WORK/pub.pid")" 2> /dev/null || true
-      rm -f "$WORK/pub.pid"
-    }
+    for f in "$WORK"/pub*.pid; do
+      [ ! -f "$f" ] || unpublish "$(basename "$f" .pid)"
+    done
     sleep 4
     ss -ltn | grep -E ":($APP_PORT|$RTMP_PORT|$API_PORT|$SRT_PORT|$CDP_PORT)\b" || echo "all test ports closed"
     ;;
   *)
-    echo "usage: $0 start|status|flood on|off|shot <png> [js] [waitMs]|stop"
+    echo "usage: $0 start|status|publish <key> [rtmp|srt] [pattern]|unpublish <key>|flood on|off|shot <png> [js] [waitMs]|eval <js> [waitMs]|stop"
     exit 2
     ;;
 esac
