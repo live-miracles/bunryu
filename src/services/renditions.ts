@@ -240,8 +240,18 @@ export function createSharedEncodes(
       affected.push(dep.id);
       try {
         db.addJobHistory(outputJobId(dep.id), message, "crash");
-      } catch {
-        /* non-critical */
+      } catch (err) {
+        // The restart below still happens; only this record is lost.
+        const error = err instanceof Error ? err.message : String(err);
+        console.warn(
+          `[shared-encodes] ${dep.id} could not record "${message}": ${error}`,
+        );
+        diagnostics?.event("job-history-write-failed", {
+          outputId: dep.id,
+          kind: "crash",
+          message,
+          error,
+        });
       }
       if (
         jobs.failJob(

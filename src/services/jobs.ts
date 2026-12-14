@@ -502,13 +502,22 @@ export function createJobRunner(deps: {
       upstream === null ? null : subjectOf(upstream),
     );
   }
+  // Never throws: a History record lost to a database error must not stop a
+  // restart, a retry or a stop, so it is logged (with the record) instead. One
+  // line per lost record, which follows the rate of the events being recorded.
   function addHistory(
     id: string,
     message: string,
     kind: Parameters<Db["addJobHistory"]>[2],
     failedAttempts?: number,
   ): void {
-    db.addJobHistory(id, message, kind, failedAttempts);
+    try {
+      db.addJobHistory(id, message, kind, failedAttempts);
+    } catch (err) {
+      const error = err instanceof Error ? err.message : String(err);
+      console.warn(red(`${tag(id)} could not record "${message}": ${error}`));
+      logEvent("job-history-write-failed", id, { kind, message, error });
+    }
   }
 
   function logEvent(
@@ -694,31 +703,20 @@ export function createJobRunner(deps: {
       kind === "startFailure" ? "startFailureNoted" : "backstopNoted";
     if (r[noted]) return;
     r[noted] = true;
-    try {
-      addHistory(id, message, kind === "startFailure" ? "crash" : "warning");
-    } catch (err) {
-      console.warn(red(`${tag(id)} could not record "${message}":`), err);
-    }
+    addHistory(id, message, kind === "startFailure" ? "crash" : "warning");
   }
 
   // A person started the Job. Written to its History, so a later failure
   // shows who began the run and when, and to the diagnostics. Like a 'stopped'
   // record it ends an earlier crash's claim to be the current error.
   function noteUserStart(decl: JobDecl, sourceReady: boolean): void {
-    try {
-      addHistory(
-        decl.id,
-        sourceReady
-          ? "Started manually"
-          : "Started manually; waiting for its source to be ready",
-        "started",
-      );
-    } catch (err) {
-      console.warn(
-        red(`${tag(decl.id)} could not record the manual start:`),
-        err,
-      );
-    }
+    addHistory(
+      decl.id,
+      sourceReady
+        ? "Started manually"
+        : "Started manually; waiting for its source to be ready",
+      "started",
+    );
     logEvent("output-user-start", decl.id, {
       ...keys(decl.id, true),
       ...roleFields(decl.id, decl),
@@ -1531,11 +1529,7 @@ export function createJobRunner(deps: {
         ) {
           return;
         }
-        try {
-          addHistory(id, buildError(source.text), "crash");
-        } catch {
-          /* non-critical; still restart the stuck process */
-        }
+        addHistory(id, buildError(source.text), "crash");
         console.warn(yellow(logLine));
         logEvent("ffmpeg-restart", id, {
           ...keys(id, true),
@@ -1732,15 +1726,11 @@ export function createJobRunner(deps: {
 
       if (now - startedAtMs >= OUTPUT_WATCHDOG_WARMUP_MS) {
         if (rssBytes != null && rssBytes >= limitBytes) {
-          try {
-            addHistory(
-              id,
-              buildMemoryWatchdogError(id, proc, rssBytes, limitBytes, now),
-              "crash",
-            );
-          } catch {
-            /* non-critical; still restart the runaway process */
-          }
+          addHistory(
+            id,
+            buildMemoryWatchdogError(id, proc, rssBytes, limitBytes, now),
+            "crash",
+          );
           console.warn(
             yellow(
               `${tag(id)} (${decl.label}) memory limit exceeded: rss=${formatMb(
@@ -2031,14 +2021,10 @@ export function createJobRunner(deps: {
       });
 
       if (!wasStop) {
-        try {
-          if (!wasWatchdog) {
-            const detail = stderrTail.trim();
-            const exitStr = `exit=${code ?? signal}`;
-            addHistory(id, detail ? `${exitStr}\n${detail}` : exitStr, "crash");
-          }
-        } catch {
-          /* non-critical */
+        if (!wasWatchdog) {
+          const detail = stderrTail.trim();
+          const exitStr = `exit=${code ?? signal}`;
+          addHistory(id, detail ? `${exitStr}\n${detail}` : exitStr, "crash");
         }
       } else if (!shuttingDown) {
         // Deliberate stop, not a failure. Always record a 'stopped'
@@ -2052,20 +2038,16 @@ export function createJobRunner(deps: {
         // shutdown, which stops every running Job at once and would
         // otherwise flood each one's history with routine stop markers
         // on every restart/deploy.
-        try {
-          const detail = stderrTail.trim();
-          recordStop(
-            id,
-            stopStreak,
-            restartNote
-              ? detail
-                ? `${restartNote}\n${detail}`
-                : restartNote
-              : detail,
-          );
-        } catch {
-          /* non-critical */
-        }
+        const detail = stderrTail.trim();
+        recordStop(
+          id,
+          stopStreak,
+          restartNote
+            ? detail
+              ? `${restartNote}\n${detail}`
+              : restartNote
+            : detail,
+        );
       }
 
       // The owner hears of a failure (a shared encode restarts its readers).
@@ -2129,13 +2111,9 @@ export function createJobRunner(deps: {
       // marker) never fires in that case, so record it here
       // instead — otherwise an earlier crash stays the newest
       // history entry forever and keeps showing as current.
-      try {
-        const streak = stopFailures.get(id) ?? null;
-        stopFailures.delete(id);
-        recordStop(id, streak, "");
-      } catch {
-        /* non-critical */
-      }
+      const streak = stopFailures.get(id) ?? null;
+      stopFailures.delete(id);
+      recordStop(id, streak, "");
     }
   }
 

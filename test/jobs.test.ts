@@ -111,7 +111,8 @@ async function setup(t: TestContext) {
   const hooks: {
     onFailed: ((id: string, reason: string) => void) | null;
     planError: string | null;
-  } = { onFailed: null, planError: null };
+    historyError: string | null;
+  } = { onFailed: null, planError: null, historyError: null };
   const history: Array<{ id: string; kind: string; message: string }> = [];
   const events: Array<{ event: string } & Record<string, unknown>> = [];
   const owner: JobOwner = {
@@ -146,6 +147,7 @@ async function setup(t: TestContext) {
   const runner: JobRunner = createJobRunner({
     db: {
       addJobHistory(id, message, kind) {
+        if (hooks.historyError) throw new Error(hooks.historyError);
         history.push({ id, kind, message });
       },
       markJobRecovered: () => null,
@@ -315,6 +317,21 @@ describe("Job ordering", () => {
     const logged = events.find((e) => e.event === "job-owner-hook-failed");
     assert.equal(logged?.error, "owner bug");
     assert.equal(logged?.hook, "onFailed");
+  });
+
+  test("a History write that fails is logged and the Job is still retried", async (t) => {
+    const { runner, decls, procs, events, hooks } = await setup(t);
+    decls.set("test:a", decl("test:a", "rtmp://dest.example/live/one"));
+    await runner.start("test:a");
+
+    hooks.historyError = "disk I/O error";
+    procs[0].exit(1, null);
+    await flush();
+    assert.equal(runner.state("test:a"), "retrying");
+    const logged = events.find((e) => e.event === "job-history-write-failed");
+    assert.equal(logged?.testId, "a");
+    assert.equal(logged?.kind, "crash");
+    assert.equal(logged?.error, "disk I/O error");
   });
 
   test("a Job removed while it waits to retry is stopped and not retried", async (t) => {
