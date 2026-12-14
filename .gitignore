@@ -5,7 +5,7 @@
 .claude/scheduled_tasks.lock
 .claude/preview-scratch/
 CLAUDE.md
-node_modules/
+node_modules
 dist/
 public/js/
 public/output.css
@@ -14,7 +14,7 @@ data.db
 .env
 goryu.env
 *.mp4
-objs/
+objs
 build/
 hls/
 diagnostics/
