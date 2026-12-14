@@ -1776,6 +1776,11 @@ export function createJobRunner(deps: {
     }
   }
 
+  // Resolves on the process's 'close', not its 'exit': the Job forgets its process
+  // in startJob's close handler, which was registered first and so has run by then.
+  // A kill that lands between exit and close (still in `processes`) would otherwise
+  // wait for an exit that has already happened, and a waiter (retire) would act
+  // before the close handler scheduled its restart.
   function killProcess(
     id: string,
     proc: ChildProcess,
@@ -1791,7 +1796,7 @@ export function createJobRunner(deps: {
           /* already gone */
         }
       }, SIGKILL_DELAY_MS);
-      proc.once("exit", () => {
+      proc.once("close", () => {
         clearTimeout(t);
         resolve();
       });
@@ -2232,8 +2237,9 @@ export function createJobRunner(deps: {
 
     async retire(id: string): Promise<void> {
       await runner.stopAndWait(id);
-      // The kill's close handler may have scheduled a retry or a prompt
-      // restart before it saw the Job unwanted; drop it.
+      // stopAndWait resolves after the process's close handler has run, which
+      // schedules a prompt restart if the owner still declared the Job wanted
+      // at that moment; drop it.
       clearRetry(id);
     },
 

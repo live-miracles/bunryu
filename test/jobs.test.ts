@@ -293,3 +293,40 @@ describe("Job ordering", () => {
     assert.equal(procs.length, 1, "no retry after the Job was removed");
   });
 });
+
+describe("Job exit", () => {
+  // Node emits a process's 'exit' first and its 'close' (stdio drained) later; the
+  // Job forgets its process only on 'close'.
+  test("a stop between a process's exit and its close still completes", async (t) => {
+    const { runner, decls, procs } = await setup(t);
+    decls.set("test:a", decl("test:a", "rtmp://dest.example/live/one"));
+    await runner.start("test:a");
+
+    procs[0].emit("exit", 0, null);
+    decls.set("test:a", {
+      ...decl("test:a", "rtmp://dest.example/live/one"),
+      wanted: false,
+    });
+    const stopped = runner.stopAndWait("test:a").then(() => "stopped");
+    await flush();
+    procs[0].emit("close", 0, null);
+    const result = await Promise.race([stopped, sleep(200).then(() => "hung")]);
+    assert.equal(result, "stopped");
+  });
+
+  test("retire drops the restart that the stopped process's close scheduled", async (t) => {
+    const { runner, decls, procs } = await setup(t);
+    decls.set("test:a", decl("test:a", "rtmp://dest.example/live/one"));
+    await runner.start("test:a");
+
+    // Still declared wanted when the process closes: retire must still win.
+    const retired = runner.retire("test:a");
+    procs[0].emit("exit", null, "SIGTERM");
+    await flush();
+    procs[0].emit("close", null, "SIGTERM");
+    await retired;
+    await sleep(20);
+    assert.equal(procs.length, 1, "no new process after retire");
+    assert.equal(runner.state("test:a"), null);
+  });
+});
