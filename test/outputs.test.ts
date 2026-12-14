@@ -1610,13 +1610,9 @@ describe("output stop/start race", () => {
       2,
       "the backstop must start the orphaned output",
     );
+    assert.ok(diagnostics.events.some((e) => e.event === "job-start-failed"));
     assert.ok(
-      diagnostics.events.some((e) => e.event === "job-start-failed"),
-    );
-    assert.ok(
-      diagnostics.events.some(
-        (e) => e.event === "job-restarted-by-backstop",
-      ),
+      diagnostics.events.some((e) => e.event === "job-restarted-by-backstop"),
     );
 
     service.shutdown();
@@ -4459,9 +4455,7 @@ describe("manual start", () => {
         failedAttempts: undefined,
       },
     ]);
-    const event = diagnostics.events.find(
-      (e) => e.event === "job-user-start",
-    );
+    const event = diagnostics.events.find((e) => e.event === "job-user-start");
     assert.ok(event);
     assert.deepEqual(
       {
@@ -4593,9 +4587,7 @@ describe("recovery from a crash", () => {
     await sleep(40);
     assert.deepEqual(db.recovered, ["out1"]);
     assert.equal(service.getStats("out1").failures, 0);
-    const event = diagnostics.events.find(
-      (e) => e.event === "job-recovered",
-    );
+    const event = diagnostics.events.find((e) => e.event === "job-recovered");
     assert.ok(event);
     assert.deepEqual(
       { crashes: event.crashes, failures: event.failures },

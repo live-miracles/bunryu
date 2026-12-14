@@ -2181,11 +2181,7 @@ export function createJobRunner(deps: {
       if (running && processes.has(id)) {
         if (stopRequested.has(id) || watchdogKills.has(id)) continue;
         if (!sameSpec(running.decl.spec, decl.spec)) {
-          restart(
-            id,
-            "Restarted: settings edited",
-            "settings edited",
-          );
+          restart(id, "Restarted: settings edited", "settings edited");
         } else if (running.decl.label !== decl.label) {
           running.decl = { ...running.decl, label: decl.label };
         }

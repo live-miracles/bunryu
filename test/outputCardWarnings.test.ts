@@ -530,8 +530,7 @@ describe("when a warning started", () => {
 
   test('the card shows "since 3 min ago" next to the warning, with the exact time on hover', () => {
     const html = render({
-      warningReason:
-        "Running at 0.62x realtime and falling behind live.",
+      warningReason: "Running at 0.62x realtime and falling behind live.",
       warningSinceMs: startedAt,
     });
     assert.match(html, /since 3 min ago/);
@@ -540,8 +539,7 @@ describe("when a warning started", () => {
 
   test("a warning without a start time shows none", () => {
     const html = render({
-      warningReason:
-        "Running at 0.62x realtime and falling behind live.",
+      warningReason: "Running at 0.62x realtime and falling behind live.",
       warningSinceMs: null,
     });
     assert.doesNotMatch(html, /since \d/);
