@@ -597,9 +597,15 @@ export function createJobRunner(deps: {
 
   // A Job is ready once its process runs and has written data, which for a
   // publisher means SRS accepted its publish. Local on purpose: no waiting for
-  // the health poll.
+  // the health poll. A process being stopped or killed by a watchdog is not
+  // ready: a reader started on it would lose its feed moments later.
   function isReady(id: string): boolean {
-    return processes.has(id) && (progress.get(id)?.lastTotalSize ?? 0) > 0;
+    return (
+      processes.has(id) &&
+      !stopRequested.has(id) &&
+      !watchdogKills.has(id) &&
+      (progress.get(id)?.lastTotalSize ?? 0) > 0
+    );
   }
 
   function upstreamOf(id: string): string | null {

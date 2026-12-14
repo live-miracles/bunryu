@@ -106,6 +106,8 @@ async function setup(t: TestContext) {
   const decls = new Map<string, JobDecl>();
   // inputReady: the pipeline's plain key; direct: the owner's Jobs read their own stream.
   const flags = { inputReady: true, direct: false };
+  // Jobs that read another Job (a shared output reading its encode): id -> upstream id.
+  const upstreams = new Map<string, string>();
   const history: Array<{ id: string; kind: string; message: string }> = [];
   const events: Array<{ event: string } & Record<string, unknown>> = [];
   const owner: JobOwner = {
@@ -114,12 +116,16 @@ async function setup(t: TestContext) {
     eventKeys: { subject: "testId", label: "testName" },
     list: () => [...decls.values()].filter((d) => d.wanted),
     get: (id) => decls.get(id) ?? null,
-    source: () => ({ kind: flags.direct ? "direct" : "input" }),
+    source: (d) => {
+      const jobId = upstreams.get(d.id);
+      if (jobId !== undefined) return { kind: "job", jobId };
+      return { kind: flags.direct ? "direct" : "input" };
+    },
     plan: (d) => ({
       args: ["-i", "rtmp://127.0.0.1/live/in", String(d.spec.url)],
       inputUrl: "rtmp://127.0.0.1/live/in",
       destination: String(d.spec.url),
-      upstream: null,
+      upstream: upstreams.get(d.id) ?? null,
       stream: null,
       memoryEncoding: "copy",
       logInputInfo: false,
@@ -152,7 +158,7 @@ async function setup(t: TestContext) {
   // Live processes publishing to `url`: never more than one.
   const liveOn = (url: string) =>
     procs.filter((p) => !p.exited && p.args.at(-1) === url).length;
-  return { runner, decls, procs, history, events, liveOn, flags };
+  return { runner, decls, procs, history, events, liveOn, flags, upstreams };
 }
 
 describe("a Job that reads its own stream", () => {
@@ -328,5 +334,48 @@ describe("Job exit", () => {
     await sleep(20);
     assert.equal(procs.length, 1, "no new process after retire");
     assert.equal(runner.state("test:a"), null);
+  });
+});
+
+describe("a Job that reads another Job", () => {
+  test("a reader restarted with its upstream does not start on the upstream's exiting process", async (t) => {
+    const { runner, decls, procs, upstreams } = await setup(t);
+    decls.set("test:enc", decl("test:enc", "rtmp://127.0.0.1/rendition/e"));
+    decls.set("test:r", decl("test:r", "rtmp://dest.example/live/r"));
+    upstreams.set("test:r", "test:enc");
+    await runner.start("test:enc");
+    procs[0].stdout.write("total_size=1000\n");
+    await flush();
+    assert.equal(runner.isReady("test:enc"), true);
+    await runner.start("test:r");
+    assert.equal(procs.length, 2);
+
+    // As SharedEncodes.restart: the reader first, then its upstream.
+    runner.restart("test:r", "Restarted with its encode", "encode restart");
+    runner.restart("test:enc", "Restarted", "restart");
+    assert.equal(
+      runner.isReady("test:enc"),
+      false,
+      "a stopping Job is not ready",
+    );
+    procs[1].exit();
+    await sleep(50);
+    assert.equal(
+      procs.length,
+      2,
+      "the reader waits for a new upstream process",
+    );
+
+    procs[0].exit();
+    await sleep(20);
+    assert.equal(procs.length, 3, "the upstream starts again");
+    procs[2].stdout.write("total_size=1000\n");
+    await sleep(1100);
+    assert.equal(
+      procs.length,
+      4,
+      "the reader starts once the new one is ready",
+    );
+    assert.equal(procs[3].args.at(-1), "rtmp://dest.example/live/r");
   });
 });
