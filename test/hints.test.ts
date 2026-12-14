@@ -77,6 +77,7 @@ describe("alertHint", () => {
       "input-keyframe-interval",
       "input-interlaced",
       "input-flapping",
+      "input-auto-switched",
       "relay-forwarding-stalled",
     ]) {
       assert.ok(alertHint(code), `no hint for ${code}`);

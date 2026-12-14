@@ -47,19 +47,25 @@ export function shownInput(
 }
 
 // The pipeline as the tab of `input` shows it: that input's own media, relay and verdict in
-// place of the pipeline's (which are the on-air input as the Switcher passes it on), and none
-// of the pipeline's relay alerts, which belong to the plain key.
+// place of the pipeline's (which are the on-air input as the Switcher passes it on), the
+// name and URLs encoders publish it to, and none of the pipeline's relay alerts, which belong
+// to the plain key.
 export function inputTabView(
   pipeline: PipelineView,
   input: PipelineInput,
 ): PipelineView {
   const tab = pipeline.backup ? pipeline.inputTabs?.[input] : undefined;
   if (!tab) return pipeline;
+  const urls = pipeline.inputs[input];
   return {
     ...pipeline,
     input: tab.input,
     srtBonding: tab.srtBonding,
     alerts: [],
+    // Encoders publish to this input's own name and URLs.
+    streamKey: `${pipeline.streamKey}_${input}`,
+    rtmpPublishUrl: urls.rtmpPublishUrl,
+    srtPublishUrl: urls.srtPublishUrl,
   };
 }
 

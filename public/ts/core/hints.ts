@@ -82,6 +82,8 @@ const ALERT_HINTS: Record<string, string> = {
     "Set the encoder’s output to progressive scan (1080p, not 1080i): some platforms, YouTube among them, do not support interlaced video and warn of artifacts.",
   "input-flapping":
     "Check the encoder (power, crashes, cabling) and its uplink; the pipeline log lists each disconnect.",
+  "input-auto-switched":
+    "Find out why the other input went down (encoder, uplink). This one stays on air until you switch back in the other input’s tab.",
   "relay-forwarding-stalled":
     "The relay is receiving but not forwarding to SRS: see the relay and SRS logs under Server logs.",
 };

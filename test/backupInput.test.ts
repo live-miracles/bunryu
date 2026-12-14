@@ -47,6 +47,17 @@ const backupPipeline = (
   asPipeline({
     backup: true,
     onAir,
+    streamKey: "key01_abc",
+    inputs: {
+      main: {
+        rtmpPublishUrl: "rtmp://h/live/key01_abc_main",
+        srtPublishUrl: "srt://h/key01_abc_main",
+      },
+      backup: {
+        rtmpPublishUrl: "rtmp://h/live/key01_abc_backup",
+        srtPublishUrl: "srt://h/key01_abc_backup",
+      },
+    },
     input: { connected: true, verdict: verdict("good") },
     srtBonding: { inputActive: false },
     alerts: [{ code: "srt-packet-loss" }],
@@ -102,6 +113,10 @@ describe("the Main and Backup tabs", () => {
     assert.equal(view.srtBonding.inputActive, false);
     assert.deepEqual(view.alerts, []);
     assert.equal(view.backup, true);
+    // Encoders publish to that input's own name and URLs.
+    assert.equal(view.streamKey, "key01_abc_backup");
+    assert.equal(view.rtmpPublishUrl, "rtmp://h/live/key01_abc_backup");
+    assert.equal(view.srtPublishUrl, "srt://h/key01_abc_backup");
     // The pipeline itself is untouched.
     assert.equal(p.input.connected, true);
   });

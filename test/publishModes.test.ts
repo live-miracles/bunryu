@@ -125,3 +125,26 @@ describe("publishRows", () => {
     assert.ok(!bare.some((r) => r.label === "Passphrase"));
   });
 });
+
+describe("the key of a backup pipeline's input", () => {
+  test("keeps its _main or _backup ending visible when masked", () => {
+    assert.equal(maskKey("key05_abcdef_main"), `key05_${MASK}_main`);
+    assert.equal(maskKey("key05_abcdef_backup"), `key05_${MASK}_backup`);
+    assert.equal(maskKey("key05_abcdef"), `key05_${MASK}`);
+  });
+
+  test("the rows show the masked name and copy the real one", () => {
+    const main = {
+      ...ctx,
+      streamKey: "key01_abcdef_main",
+      rtmpUrl: "rtmp://live.example.org:1935/live/key01_abcdef_main",
+    };
+    const rtmp = publishRows("rtmp", main);
+    assert.equal(
+      row(rtmp, "Full URL").shown,
+      `rtmp://live.example.org:1935/live/key01_${MASK}_main`,
+    );
+    assert.equal(row(rtmp, "Stream key").shown, `key01_${MASK}_main`);
+    assert.equal(row(rtmp, "Stream key").value, "key01_abcdef_main");
+  });
+});

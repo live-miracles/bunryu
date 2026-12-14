@@ -59,12 +59,18 @@ export function liveDotMode(pipeline: LiveInput): PublishMode | null {
     : livePublishMode(pipeline);
 }
 
-// A stream key with everything after its `keyNN_` prefix masked.
+// A stream key with everything after its `keyNN_` prefix masked, except the `_main` or
+// `_backup` that names one of a pipeline's two inputs.
 export function maskKey(key: string): string {
-  const underscore = key.indexOf("_");
-  return underscore > 0 && underscore <= 8
-    ? key.slice(0, underscore + 1) + MASK
-    : MASK;
+  const input = /_(?:main|backup)$/.exec(key);
+  const suffix = input ? input[0] : "";
+  const name = suffix ? key.slice(0, -suffix.length) : key;
+  const underscore = name.indexOf("_");
+  return (
+    (underscore > 0 && underscore <= 8
+      ? name.slice(0, underscore + 1) + MASK
+      : MASK) + suffix
+  );
 }
 
 interface Secret {
