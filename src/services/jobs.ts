@@ -2069,12 +2069,26 @@ export function createJobRunner(deps: {
       }
 
       // The owner hears of a failure (a shared encode restarts its readers).
+      // Its error must not skip the retry below, nor escape from this handler.
       if (!wasStop && !shuttingDown && owner.onFailed) {
         const detail = stderrTail.trim();
         const what = wasWatchdog
           ? `watchdog: ${watchdogReason ?? "restarted"}`
           : `exit=${code ?? signal}`;
-        owner.onFailed(id, detail ? `${what}\n${detail}` : what);
+        try {
+          owner.onFailed(id, detail ? `${what}\n${detail}` : what);
+        } catch (err) {
+          const error = err instanceof Error ? err.message : String(err);
+          console.warn(
+            red(`${tag(id)} ${owner.name} failure hook failed:`),
+            err,
+          );
+          logEvent("job-owner-hook-failed", id, {
+            hook: "onFailed",
+            error,
+            stack: err instanceof Error ? (err.stack ?? null) : null,
+          });
+        }
       }
 
       if (shuttingDown) return;

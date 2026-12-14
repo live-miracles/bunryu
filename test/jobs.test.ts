@@ -108,6 +108,9 @@ async function setup(t: TestContext) {
   const flags = { inputReady: true, direct: false };
   // Jobs that read another Job (a shared output reading its encode): id -> upstream id.
   const upstreams = new Map<string, string>();
+  const hooks: { onFailed: ((id: string, reason: string) => void) | null } = {
+    onFailed: null,
+  };
   const history: Array<{ id: string; kind: string; message: string }> = [];
   const events: Array<{ event: string } & Record<string, unknown>> = [];
   const owner: JobOwner = {
@@ -131,6 +134,7 @@ async function setup(t: TestContext) {
       logInputInfo: false,
     }),
     eventFields: () => ({}),
+    onFailed: (id, reason) => hooks.onFailed?.(id, reason),
   };
   const { createJobRunner } = await freshImport<
     typeof import("../src/services/jobs.ts")
@@ -158,7 +162,17 @@ async function setup(t: TestContext) {
   // Live processes publishing to `url`: never more than one.
   const liveOn = (url: string) =>
     procs.filter((p) => !p.exited && p.args.at(-1) === url).length;
-  return { runner, decls, procs, history, events, liveOn, flags, upstreams };
+  return {
+    runner,
+    decls,
+    procs,
+    history,
+    events,
+    liveOn,
+    flags,
+    upstreams,
+    hooks,
+  };
 }
 
 describe("a Job that reads its own stream", () => {
@@ -281,6 +295,22 @@ describe("Job ordering", () => {
       ["stopped"],
     );
     assert.ok(!events.some((e) => e.event === "ffmpeg-retry-scheduled"));
+  });
+
+  test("an owner whose failure hook throws still gets its Job retried", async (t) => {
+    const { runner, decls, procs, events, hooks } = await setup(t);
+    hooks.onFailed = () => {
+      throw new Error("owner bug");
+    };
+    decls.set("test:a", decl("test:a", "rtmp://dest.example/live/one"));
+    await runner.start("test:a");
+
+    procs[0].exit(1, null);
+    await flush();
+    assert.equal(runner.state("test:a"), "retrying");
+    const logged = events.find((e) => e.event === "job-owner-hook-failed");
+    assert.equal(logged?.error, "owner bug");
+    assert.equal(logged?.hook, "onFailed");
   });
 
   test("a Job removed while it waits to retry is stopped and not retried", async (t) => {
