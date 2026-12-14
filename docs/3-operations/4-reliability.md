@@ -9,13 +9,13 @@ the failure modes they handle.
 
 The app runs these recovery loops:
 
-| Watchdog                     | Scope                                                                                                                    | Restart condition                                                                                                                                       | Notes                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                             |
-| ---------------------------- | ------------------------------------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Health poll / input recovery | SRS reachability, live pipeline inputs, desired running outputs                                                          | When SRS and the pipeline input become ready, outputs whose desired state is `running` are started or restarted with staggered timing                   | Computed once every 5s and shared by dashboard clients. Inputs become live from SRS publisher presence; ffprobe fills in media/track metadata and retries every `FFPROBE_FAILED_REFRESH_MS` until it succeeds, then stops for that publisher.                                                                                                                                                                                                                                                                                                                                                                                                                     |
-| Output progress watchdog     | Every running FFmpeg output process                                                                                      | After warmup, if the input is ready but FFmpeg `total_size` / `out_time_ms` stop advancing for the configured stall window                              | Protocol-agnostic backstop; covers SRT outputs and local RTMP relays                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                              |
-| Remote RTMP socket watchdog  | Running outputs with a remote RTMP/RTMPS destination                                                                     | After socket warmup and grace, if the destination socket is missing or remains in a closing state such as `CLOSE-WAIT`                                  | Uses one `ss -H -tanp` snapshot per watchdog interval; a local RTMP/RTMPS destination is ignored because local input/output sockets are ambiguous. A missing socket on an output that has written nothing yet is reported as "No input data" instead (see below)                                                                                                                                                                                                                                                                                                                                                                                                  |
-| Output memory watchdog       | Every running FFmpeg output process                                                                                      | After warmup, if process RSS crosses `memory_limit_mb` (or its per-encoding override)                                                                   | Reads `/proc/<pid>/status`; unconditional — a leaking process can still show advancing `total_size`/healthy sockets, so this doesn't wait on the other two. Once RSS crosses 70% of the limit the output surfaces a yellow "High memory usage" warning in the dashboard, before the watchdog actually restarts it at 100%. The limit is doubled for outputs on a 4K (≥3840px on either dimension) input — the 2x multiplier was checked against measured 4K baselines (RSS: copy with AAC audio 56 MB and 129 MB at start, `vertical_rotate` 472 MB, `720p` 608 MB, `1080p` 940 MB), so the doubled limits sit about 3x above copy and 1.9–2.1x above the encodes |
-| Shared encode reconciler     | One row per recipe (video encoding + single audio selection) that at least two outputs of a pipeline are configured with | Every second: creates missing rows, removes rows no output uses, starts a shared encode with its first running output, stops it 15 s after the last one | See [Shared encodes](#shared-encodes) below. Start is only requested on the stopped-to-running edge, so it never resets the output's retry back-off; a failing start is retried at most every 30 s                                                                                                                                                                                                                                                                                                                                                                                                                                                                |
+| Watchdog                     | Scope                                                                                                                                                     | Restart condition                                                                                                                     | Notes                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                             |
+| ---------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Health poll / input recovery | SRS reachability, live pipeline inputs, desired running outputs                                                                                           | When SRS and the pipeline input become ready, outputs whose desired state is `running` are started or restarted with staggered timing | Computed once every 5s and shared by dashboard clients. Inputs become live from SRS publisher presence; ffprobe fills in media/track metadata and retries every `FFPROBE_FAILED_REFRESH_MS` until it succeeds, then stops for that publisher.                                                                                                                                                                                                                                                                                                                                                                                                                     |
+| Output progress watchdog     | Every running FFmpeg output process                                                                                                                       | After warmup, if the input is ready but FFmpeg `total_size` / `out_time_ms` stop advancing for the configured stall window            | Protocol-agnostic backstop; covers SRT outputs and local RTMP relays                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                              |
+| Remote RTMP socket watchdog  | Running outputs with a remote RTMP/RTMPS destination                                                                                                      | After socket warmup and grace, if the destination socket is missing or remains in a closing state such as `CLOSE-WAIT`                | Uses one `ss -H -tanp` snapshot per watchdog interval; a local RTMP/RTMPS destination is ignored because local input/output sockets are ambiguous. A missing socket on an output that has written nothing yet is reported as "No input data" instead (see below)                                                                                                                                                                                                                                                                                                                                                                                                  |
+| Output memory watchdog       | Every running FFmpeg output process                                                                                                                       | After warmup, if process RSS crosses `memory_limit_mb` (or its per-encoding override)                                                 | Reads `/proc/<pid>/status`; unconditional — a leaking process can still show advancing `total_size`/healthy sockets, so this doesn't wait on the other two. Once RSS crosses 70% of the limit the output surfaces a yellow "High memory usage" warning in the dashboard, before the watchdog actually restarts it at 100%. The limit is doubled for outputs on a 4K (≥3840px on either dimension) input — the 2x multiplier was checked against measured 4K baselines (RSS: copy with AAC audio 56 MB and 129 MB at start, `vertical_rotate` 472 MB, `720p` 608 MB, `1080p` 940 MB), so the doubled limits sit about 3x above copy and 1.9–2.1x above the encodes |
+| Shared encode owner          | One encode per recipe (video encoding + single audio selection) that at least two outputs of a pipeline are configured with, while one of them is running | Every second (the Job runner's reconcile): starts a wanted encode, stops it 15 s after the last demand                                | See [Shared encodes](#shared-encodes) below. It is a Job like an output, so it has the same retry back-off and watchdogs; a failing start is retried at most every 30 s                                                                                                                                                                                                                                                                                                                                                                                                                                                                                           |
 
 All output watchdogs above use the same restart path: they write a detailed
 History entry, kill the stuck FFmpeg process, and let the normal retry loop start a
@@ -271,20 +271,22 @@ FFmpeg reads its probe data faster than realtime and it would read high on every
 ## Shared encodes
 
 Outputs on one pipeline that need the same encode share one FFmpeg, a _shared
-encode_ (see [Outputs](../2-usage/2-outputs.md#shared-encodes)). It is an ordinary
-output row, so it is supervised exactly like one: the same retry back-off
-(see [Retries](#watchdogs)), output progress, memory and socket
-watchdogs (with the memory limit of its video encoding), History and
-diagnostics. The outputs that read it are ordinary outputs that copy from it.
+encode_ (see [Outputs](../2-usage/2-outputs.md#shared-encodes)). It is a Job of the
+Job module like an output (`encode:<pipelineId>:<recipe>`), so it is supervised the
+same way: the same retry back-off (see [Retries](#watchdogs)), output progress,
+memory and socket watchdogs (with the memory limit of its video encoding), History
+and diagnostics. It has no database row: `src/services/renditions.ts` derives it
+from the saved outputs. The outputs that read it are ordinary outputs that copy
+from it, and their Job waits for the encode's Job to be ready.
 
-- **When an encode exists.** Only when at least two outputs of a pipeline are
-  configured with the same recipe (running or not). An output decides at start
-  whether it reads the encode and never switches while running, so configuration
-  changes settle the next time an output starts: a running output that was alone
-  keeps its own encode (the new encode starts at once and may run with no reader
+- **When an encode exists.** It is wanted while at least two outputs of a pipeline
+  are configured with the same recipe and one of them is running or starting, while
+  an output is still reading it, and for 15 s after the last of those. An output
+  decides at start whether it reads the encode and never switches while running, so
+  configuration changes settle the next time an output starts: a running output that
+  was alone keeps its own encode (the new encode starts and may run with no reader
   until the second output is started), and an encode that outputs are still reading
-  is kept when the count drops below two (diagnostics event
-  `rendition-removal-deferred`, once) and removed when they stop, so editing or
+  is kept when the count drops below two and stops when they stop, so editing or
   deleting one output never interrupts another. A lone output pulls the input
   directly and is not affected by anything below.
 - **Blast radius: one recipe on one pipeline.** A failing shared encode restarts the
@@ -301,7 +303,8 @@ diagnostics. The outputs that read it are ordinary outputs that copy from it.
   retry path and waits for the encode; each such output, running or already
   waiting, gets one History record "Shared encode … failed: …" with the exit
   status or the watchdog reason and the stderr tail, and no second crash record for
-  its own stop. The diagnostics event `rendition-dependents-restarted` lists them.
+  its own stop. The diagnostics event `rendition-dependents-restarted` (`encodeId`,
+  `outputIds`, `killedIds`, `reason`) lists them.
   A deliberate stop does not do this: an idle stop happens only when no reader is
   running, and a restart by the user restarts the readers on purpose (below).
 - **While the input is down** the encode and its outputs are left running, as for
@@ -318,28 +321,26 @@ diagnostics. The outputs that read it are ordinary outputs that copy from it.
 - **Idle stop with a 15 s grace.** The encode runs while at least one output that
   uses it is desired running and stops 15 s after the last one stops. The timer is
   in memory: after an app restart an encode with no running output stops 15 s later.
-- **Restart from the dashboard** (or `POST …/outputs/:outId/restart`) stops the
+- **Restart from the dashboard** (the Restart button of its row in the Overview's
+  Pipeline processes table, or `POST …/shared-encodes/:encodeKey/restart`) stops the
   outputs that read the encode first, then the encode, all recorded as deliberate
   stops ("Shared encode restarted by user" / "Restarted by user", not failures), and
-  starts them again in the same order. The same action refuses a second restart of
-  one output within 5 s.
-- **Observability.** Diagnostics events: `rendition-created`, `rendition-deleted`,
-  `rendition-idle-stop`, `rendition-removal-deferred`, `rendition-start-error`,
-  `rendition-reconcile-error`
-  (repeats throttled to one per 30 s per message) and
-  `rendition-dependents-restarted`. `ffmpeg-started`, `ffmpeg-exited` and
-  `ffmpeg-restart` carry `role` (`rendition` or `output`) and, for an output that
-  reads one, `renditionId`; the once-a-minute `health-snapshot` has `role`,
-  `renditionId` and `ready` per output. A process that transcodes audio (a shared
-  encode, or an output with a track selection) runs FFmpeg at `info` level instead
-  of `warning` and writes one `ffmpeg-input-info` event per start with the input
-  streams as FFmpeg read them (container, codec, sample rate, channel layout) and
-  its stream mapping, the pull URL masked. A wrong reading at start is otherwise
-  invisible, and it stays until the process restarts.
-- **Recovery after a restart.** The rows live in the database, so a shared encode and
-  its History survive an app restart for as long as two outputs use its recipe. An
-  encode left behind by a crashed app is killed at startup with the other orphaned
-  FFmpeg processes.
+  starts them again in the same order. The same action refuses a second restart
+  within 5 s. The encode's History is kept under its own Job id.
+- **Observability.** The Job module's events (`ffmpeg-started`, `ffmpeg-exited`,
+  `ffmpeg-restart`, ...) name the encode with `encodeId` and `encodeName`; an output
+  that reads one carries `renditionId`. `rendition-dependents-restarted` is the
+  shared-encode event. The once-a-minute `health-snapshot` has a `sharedEncodes` map
+  per pipeline (status, `wanted`, `ready`, `readers`, the process figures). A process
+  that transcodes audio (a shared encode, or an output with a track selection) runs
+  FFmpeg at `info` level instead of `warning` and writes one `ffmpeg-input-info`
+  event per start with the input streams as FFmpeg read them (container, codec,
+  sample rate, channel layout) and its stream mapping, the pull URL masked. A wrong
+  reading at start is otherwise invisible, and it stays until the process restarts.
+- **Recovery after a restart.** Nothing about the encode is stored except its
+  History: after an app restart the first reconcile starts it again as soon as an
+  output that wants it is running. An encode left behind by a crashed app is killed
+  at startup with the other orphaned FFmpeg processes.
 
 ## Input timestamp fault detection
 

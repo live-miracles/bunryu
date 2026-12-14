@@ -16,23 +16,24 @@ only: correct an entry when a change makes it stale, and add one only for a new 
   the History writes. `outputSockets.ts` parses `ss` for destination socket health.
 - `src/services/outputs.ts` - the outputs owner of the Job module and the output service facade:
   declares one Job per output row from `desired_state` (spec: URL and encodings; label: name),
-  plans its FFmpeg command and source (input or shared encode), shared-encode readiness,
-  dependents' restart on a rendition failure, `restart()` and `retire()` (stop for good before
+  plans its FFmpeg command and source (input, or the shared encode's Job), `restart()` and `retire()` (stop for good before
   a row is deleted), a manual Start's History.
-- `src/services/outputDesiredState.ts` - the one place a person, the destination policy or the
-  shared-encode reconciler changes what an output should be doing: `wantRunning` (desired-running,
+- `src/services/outputDesiredState.ts` - the one place a person or the
+  destination policy changes what an output should be doing: `wantRunning` (desired-running,
   then start, back to desired-stopped if the start throws) and `wantStopped` (desired-stopped, then
   stop). `retire()` is the third, for an output about to be deleted. It also has the one "in use"
   rule (`isOutputInUse`, `pipelineBusyReason`) behind every route that refuses a change while an
   output, shared encodes included, is wanted running or its process has not finished; the
   dashboard's buttons read the same rule (`outputInUse` in `public/ts/core/pipeline.ts`).
-- `src/services/renditions.ts` - the shared-encode reconciler (1 s tick): creates
-  and removes the rendition output rows, starts them with their first running
-  output and idle-stops them after 15 s. `src/utils/renditions.ts` has the recipe
-  rules (`encodeRecipe`, and `sharedRecipe`, which also needs two outputs with the
-  recipe), naming and URL recognition, and `splitOutputs`, which sets a pipeline's rows into
-  operator outputs and shared encodes; the dashboard twins are in
-  `public/ts/core/renditions.ts`.
+- `src/services/renditions.ts` - the shared-encode owner of the Job module (the pattern a
+  derived owner follows): no rows; it declares `encode:<pipelineId>:<recipe key>` Jobs from the
+  saved outputs (two or more with a recipe and one wanted running, or still read, or within
+  the 15 s idle grace), restarts the readers when an encode fails (`failDependents`), and
+  restarts one for the operator. `src/utils/renditions.ts` has the recipe rules
+  (`encodeRecipe`, and `sharedRecipe`, which also needs two outputs with the recipe), naming
+  and the encode id (`sharedEncodeId`, `parseSharedEncodeId`); `src/utils/jobId.ts` the Job id
+  formats; `src/utils/lastError.ts` the last-error text of a Job's History. The dashboard twins
+  are in `public/ts/core/renditions.ts`.
 - `src/services/switcher.ts` - the Switcher: one supervised copy FFmpeg per pipeline with
   backup on, republishing the on-air input (`main_<key>` or `back_<key>`) onto the plain key.
   `createSwitcher` takes `spawn` and the clock as parameters; it owns the switch (stop, wait for
@@ -203,9 +204,12 @@ only: correct an entry when a change makes it stale, and add one only for a new 
   Switcher card, and `features/editor.ts` makes the switch, Restart and History calls. The
   server's per-input data is `pipelines[id].inputs` (`services/health.ts`, `backupInputHealth`)
   and `verdicts.backupInputs`; `utils/pipelineHealth.ts` has `switchHint`.
-  `core/pipeline.ts` splits shared-encode rows out of `PipelineView.outs` into
-  `renditions` and decides which pipeline alerts belong to the input (`INPUT_ALERT_CODES`);
-  `features/shared-encodes.ts` renders the Shared encodes card.
+  `core/pipeline.ts` builds a pipeline's `renditions` (its shared encodes, from
+  `health.pipelines[id].sharedEncodes`) and decides which pipeline alerts belong to the input (`INPUT_ALERT_CODES`);
+  `features/shared-encodes.ts` renders the Shared encodes card. The Overview's Pipeline processes
+  table is `ProcessRow` in `core/overview-model.ts` (an output row shape plus `kind` and `label`;
+  a new kind of process adds its rows there and its buttons use `data-process-action`) and
+  `render.ts`.
   `core/pipeline-sections.ts` is the sidebar's order (groups by position, pipelines in the dragged order,
   the ungrouped last), which the sidebar and the pipeline dropdowns (an output's destination pipeline, the
   Logs events filter) all take from `pipelineSections`.

@@ -44,7 +44,7 @@ intro = {
     'SRT relay alerts': 'Per-interval alerts computed every 5 s from the relay’s counters. Each has a severity (warning, or error for heavy drops, loss or a bitrate collapse), stays for 30 s after it was last raised, and raises the relay’s Input half (Forward to SRS for the forwarding alert) to that severity, so it colours the dots and counts in Issues. See change N3.',
     'Output status': 'One row per output in Overview → Outputs, one dot per output on the Status page.',
     'Output warnings': 'An output that is running but reports a warning. Only one warning is shown at a time, in this order of importance: destination socket, memory, timestamp/decode, falling behind.',
-    'Shared encodes': 'Outputs of one pipeline that need the same encode share one FFmpeg encode. Overview → Shared encodes table.',
+    'Shared encodes': 'Outputs of one pipeline that need the same encode share one FFmpeg encode. Overview → Pipeline processes table.',
     'Status page': 'The Status view: a card per pipeline with a dot per output, the Rejected publishers card, and the Recent problems list.',
     'Pipeline list (sidebar)': 'The two-half dot next to each pipeline in the sidebar.',
     'Backup input': 'A pipeline with backup on: the Main and Backup tabs, the Switcher card, the On backup badge and the advice lines. The tab views are on the pipeline page; the badge and From column are on the Overview and Status pages. Every state here is a fixture the proxy builds from the real health rules.',
@@ -53,7 +53,7 @@ intro = {
 captions = {
     'banner': 'Banner at the top of the page', 'topbar': 'Top bar',
     'ov-inputs': 'Overview → Inputs table', 'ov-outputs': 'Overview → Outputs table',
-    'ov-relay': 'Overview → SRT Relay table', 'ov-shared': 'Overview → Shared encodes table',
+    'ov-relay': 'Overview → SRT Relay table', 'ov-shared': 'Overview → Pipeline processes table',
     'status-card': 'Status page → pipeline card', 'status-top': 'Status page → top',
     'backup-panel': 'Pipeline page → header, Main/Backup tabs and Switcher card',
     'sidebar-dot': 'Pipeline list → hover on the dot', 'pipeline-input': 'Pipeline page → the input', 'relay-card': 'Pipeline page → SRT Relay card (its problems are listed in it)', 'card-hint': 'Pipeline page → hover on the ⓘ next to the problem (the hint)', 'out-card': 'Pipeline page → output card',

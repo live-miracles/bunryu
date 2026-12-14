@@ -516,8 +516,8 @@ FFmpeg.
 ### Outputs with the same encode share one FFmpeg (shared encodes)
 
 **Decision:** outputs on the same pipeline that need the same encode, meaning the
-same video preset and the same single audio track, share one upstream FFmpeg, the
-_rendition_ (the dashboard calls it a "shared encode"). It encodes once and
+same video preset and the same single audio track, share one upstream FFmpeg, a
+_shared encode_ (called a rendition in some code and event fields). It encodes once and
 publishes into SRS as an internal RTMP stream on loopback
 (`rtmp://127.0.0.1:<port>/internal/r<pipelineId>_<video>_a<audio>`); the sharing
 outputs pull that stream in copy mode.
@@ -534,14 +534,17 @@ outputs pull that stream in copy mode.
 
 **How it's built:**
 
-- **A rendition is an output row** of the same pipeline, recognised by its URL
-  (`rtmp://127.0.0.1:<port>/internal/r<id>_<video>_a<audio>`). It reuses the output
-  service's supervision, watchdogs, retry back-off, History, stats and
-  health unchanged. A reconciler (one tick per second) creates, removes, starts and
-  idle-stops the rows.
-- **No schema change and no config option,** so the production database is not
-  wiped. A hidden pipeline or a new table would have needed new supervision,
-  health and history paths for the same behaviour.
+- **A shared encode is a derived Job, not a row** (changed with the Job module, see
+  [ADR 0010](../adr/0010-one-job-module-runs-every-long-running-ffmpeg.md)). It was first a
+  hidden output row recognised by its URL, created and removed by a reconciler, which reused the
+  output supervision without a schema change. That cost a URL pattern and a split of every
+  list into operator outputs and encodes, and left rows in the database that had to match the
+  configuration. Now `src/services/renditions.ts` declares an `encode:<pipelineId>:<recipe>`
+  Job from the saved outputs on each reconcile tick (one per second) and the Job module
+  supervises it like an output: the same watchdogs, retry back-off, History (under the
+  encode's Job id) and stats. The schema lost its encode rows and was bumped (version 9), so
+  a deploy wipes the database. An encode starts at the next tick after its first output
+  wants it, not synchronously.
 - **Which outputs share:** not plain copy, not multi-track (`0,1`, since RTMP/FLV
   carries one audio track). And only when
   at least two outputs of the pipeline are configured with the same recipe (desired
@@ -550,7 +553,7 @@ outputs pull that stream in copy mode.
   paid an extra process (about 28 MB, 0.4% CPU), about 5 s of extra start-up (0.02 s
   direct, measured), an extra SRS hop, and the input-outage restart cycle (see
   Known issues) for nothing. The rule is evaluated when an output starts and by the
-  reconciler; a running output never switches mid-run, so a changed configuration
+  owner's reconcile; a running output never switches mid-run, so a changed configuration
   settles the next time an output starts. Two consequences are accepted because
   outputs are normally all configured before an event: adding a second output while
   the first runs direct starts the shared encode at once (two encodes, and an idle
@@ -558,10 +561,10 @@ outputs pull that stream in copy mode.
   place while any output still reads it, so a live output is never interrupted by an
   edit to another.
 - **The internal app is reserved:** users cannot create, edit, start, stop or
-  delete renditions or point an output at the app; SRS's publish hook accepts it
-  only over RTMP from loopback for a running rendition row.
+  delete shared encodes or point an output at the app; SRS's publish hook accepts it
+  only over RTMP from loopback for a running shared encode.
 - **Readiness is local** (process running and data written), not the 5 s health
-  poll. When a rendition exits on its own its readers are restarted and wait for it;
+  poll. When a shared encode exits on its own its readers are restarted and wait for it;
   each gets a History record naming the cause. After 15 s with no running
   reader it stops, so a quick stop/start does not restart the shared encode.
 
@@ -586,11 +589,10 @@ cycle (SRS drops the idle internal publish; see
 
 **Tradeoffs:**
 
-- A failed rendition affects every output that shares it. The blast radius is one
+- A failed shared encode affects every output that shares it. The blast radius is one
   recipe on one pipeline.
 - Starting a shared output takes a few seconds longer (the encode must be writing
   first).
-- Output ids have gaps, since a rendition takes a number in the pipeline's sequence.
 
 **Not done:** sharing across pipelines; shared multi-track encodes (they would need
 an SRT/MPEG-TS internal stream); GOP or bitrate tuning (a rendition uses the same
@@ -1568,7 +1570,7 @@ verdict.
 ### The dashboard keeps its own copy of the shared-encode recipe rule
 
 **Decision (October 2026):** `public/ts/core/renditions.ts` stays a hand-kept twin of
-`encodeRecipe` and `RENDITION_URL_RE` in `src/utils/renditions.ts`. `test/renditions.test.ts`
+`encodeRecipe` in `src/utils/renditions.ts`. `test/renditions.test.ts`
 runs both over every video and audio combination and fails if they disagree.
 
 **Why:** the twin is about 25 lines. Removing it means either publishing each output's
