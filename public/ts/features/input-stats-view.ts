@@ -23,6 +23,9 @@ type InputStatsOptions = {
   // A probe was asked for and its result has not landed yet: the button is disabled
   // and spins, so the click is seen and a second one cannot land.
   reprobing?: boolean;
+  // Leaves out the probe button: the server probes again only a pipeline's own stream, not the
+  // main or backup input of a pipeline with backup on.
+  noReprobe?: boolean;
 };
 
 function formatMediaProbeStatus(input: InputHealth): string | null {
@@ -36,13 +39,18 @@ function formatMediaProbeStatus(input: InputHealth): string | null {
 }
 
 // Asks the server for a fresh ffprobe of the connected input; render.ts handles the click.
-function reprobeButton(reprobing: boolean | undefined): string {
+function reprobeButton(
+  reprobing: boolean | undefined,
+  canReprobe: boolean,
+): string {
+  if (!canReprobe) return "";
   const label = reprobing ? "Probing the input…" : "Probe the input again";
   return `<button class="btn btn-xs btn-square btn-ghost shrink-0" data-action="reprobe"${reprobing ? " disabled" : ""} title="${label}" aria-label="${label}">${reprobing ? '<span class="loading loading-xs"></span>' : ICON_RESTART}</button>`;
 }
 
 function renderMediaProbeNotice(
   input: PipelineView["input"],
+  canReprobe: boolean,
   reprobing?: boolean,
 ): string {
   // Shown only while the input is not good yet, so the verdict's first issue is why.
@@ -59,7 +67,7 @@ function renderMediaProbeNotice(
   const since = issue?.sinceMs
     ? ` <span class="text-muted" title="${formatLocalDateTime(issue.sinceMs)}">since ${formatAgo(issue.sinceMs, healthNowMs())}</span>`
     : "";
-  return `<div class="mt-2 flex items-start justify-between gap-2"><p class="text-xs ${toneClass}">${escapeHtml(message)}${since}${probeStatus ? ` <span class="text-muted">${escapeHtml(probeStatus)}</span>` : ""}</p>${reprobeButton(reprobing)}</div>`;
+  return `<div class="mt-2 flex items-start justify-between gap-2"><p class="text-xs ${toneClass}">${escapeHtml(message)}${since}${probeStatus ? ` <span class="text-muted">${escapeHtml(probeStatus)}</span>` : ""}</p>${reprobeButton(reprobing, canReprobe)}</div>`;
 }
 
 function renderDirectSrtNotice(relayPort: number | undefined): string {
@@ -79,7 +87,7 @@ export function renderInputStats(
   // SRT inputs never populate that fallback (srt_to_rtmp is off), which is
   // why this only ever masked errors on RTMP-sourced pipelines.
   if (input.mediaError || input.mediaOk === null) {
-    return renderMediaProbeNotice(input, options.reprobing);
+    return renderMediaProbeNotice(input, !options.noReprobe, options.reprobing);
   }
 
   const v = videoSpec(input.video);
@@ -96,7 +104,7 @@ export function renderInputStats(
   const probed = input.mediaCheckedAt
     ? `<span class="text-muted shrink-0" title="When ffprobe last read the input: ${formatLocalTime(input.mediaCheckedAt)}">probed ${formatAgo(input.mediaCheckedAt, healthNowMs())}</span>`
     : "";
-  const probedWithButton = `<span class="flex shrink-0 items-center gap-1">${probed}${reprobeButton(options.reprobing)}</span>`;
+  const probedWithButton = `<span class="flex shrink-0 items-center gap-1">${probed}${reprobeButton(options.reprobing, !options.noReprobe)}</span>`;
   const keyframes = input.keyframes;
   const keyframesTooLong = (input.alerts ?? []).some(
     (a) => a.code === "input-keyframe-interval",
@@ -122,7 +130,7 @@ export function renderInputStats(
             ${keyframes ? row("Keyframes", `<span class="${keyframesTooLong ? "text-warning" : ""}" title="Measured over ${keyframes.windowSec} s of video about a minute after the publisher connected. Platforms need a keyframe at least every 4 s; 2 s is recommended.">${escapeHtml(keyframeSpec(keyframes))}</span>`) : ""}
         </div>
         ${issuesHtml}
-        ${v ? "" : renderMediaProbeNotice(input)}
+        ${v ? "" : renderMediaProbeNotice(input, !options.noReprobe)}
         ${options.directSrt ? renderDirectSrtNotice(options.relayPort) : ""}
     `;
 }

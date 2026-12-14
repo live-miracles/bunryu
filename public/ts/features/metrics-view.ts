@@ -1,8 +1,9 @@
 import { hostAlertSeverity } from "../core/host-alerts.ts";
 import { state } from "../core/state.ts";
 import { formatBitrate, formatBytes, setInnerText } from "../core/utils.ts";
-import type { HostAlert, PipelineView } from "../types.ts";
+import type { HostAlert, PipelineInput, PipelineView } from "../types.ts";
 import {
+  getPreviewInput,
   getPreviewPipelineId,
   isPreviewStarting,
   populatePreviewTrackSelect,
@@ -63,20 +64,28 @@ export function renderMetrics(deps: MetricsViewDeps): void {
   setInnerText("v-disk", disk ? formatBytes(disk.totalBytes) : "—");
 }
 
-export function renderPreview(pipeline: PipelineView): void {
+// `input`: the input of a backup pipeline the open tab shows, null for the pipeline's own
+// stream. A preview of the other input is stopped when the tab changes.
+export function renderPreview(
+  pipeline: PipelineView,
+  input: PipelineInput | null,
+): void {
   const section = document.getElementById("preview-section");
   if (!section) return;
 
+  const running = getPreviewPipelineId() === pipeline.id;
   if (!pipeline.input.connected) {
     section.classList.add("hidden");
-    if (getPreviewPipelineId() === pipeline.id) stopCurrentPreview();
+    if (running) stopCurrentPreview();
     return;
   }
 
   section.classList.remove("hidden");
 
   const activePid = getPreviewPipelineId();
-  if (activePid && activePid !== pipeline.id) stopCurrentPreview();
+  if (activePid && (activePid !== pipeline.id || getPreviewInput() !== input)) {
+    stopCurrentPreview();
+  }
 
   populatePreviewTrackSelect(pipeline);
   if (!isPreviewStarting())

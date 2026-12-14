@@ -106,6 +106,13 @@ function inputTooltipHtml(c: StatusCard): string {
   if (c.forwardIssues.length > 0) {
     html += `<div class="mt-1">${tooltipHtml(`Relay to SRS: ${word(c.forwardStatus)}`, c.forwardIssues)}</div>`;
   }
+  if (c.notices.length > 0) {
+    const lines = c.notices.map((message) => ({
+      severity: "warning" as const,
+      message,
+    }));
+    html += `<div class="mt-1">${tooltipHtml("Advice", lines)}</div>`;
+  }
   return html;
 }
 
@@ -165,6 +172,9 @@ function cardHtml(c: StatusCard): string {
   const typeBadge = c.type
     ? `<span class="badge badge-xs badge-outline shrink-0">${escapeHtml(c.type)}</span>`
     : "";
+  const backupBadge = c.onBackup
+    ? '<span class="badge badge-xs badge-warning shrink-0" title="The outputs are fed by the Backup input">On backup</span>'
+    : "";
   const body = inline
     ? `<span class="ml-auto flex shrink-0 flex-wrap items-center gap-1.5">${encodeGroup}${dots || '<span class="text-muted text-xs">no outputs</span>'}</span>`
     : "";
@@ -172,7 +182,7 @@ function cardHtml(c: StatusCard): string {
         <span class="flex flex-wrap items-center gap-x-2 gap-y-1">
             ${dotHtml(c.inputStatus, inputTooltipHtml(c), "h-3.5 w-3.5")}
             <span class="min-w-0 truncate font-semibold">${escapeHtml(c.name)}</span>
-            ${summary}${inline ? typeBadge : ""}${body}
+            ${backupBadge}${summary}${inline ? typeBadge : ""}${body}
         </span>
         ${inline ? "" : `<span class="mt-1.5 flex flex-wrap items-center gap-1.5">${encodeGroup}${dots}</span>`}
     </a>`;

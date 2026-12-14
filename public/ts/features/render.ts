@@ -4,6 +4,7 @@ import {
   updatePipeline,
   updatePipelineGroups,
 } from "../core/api.ts";
+import { inputTabView, isOnBackup, shownInput } from "../core/backup-input.ts";
 import { audioSpecLines, videoSpec } from "../core/media-spec.ts";
 import {
   duplicateDestinations,
@@ -88,6 +89,7 @@ import type {
   PipelineView,
   SrtBondingLeg,
 } from "../types.ts";
+import { renderBackupHeader, renderSwitcherCard } from "./backup-tabs.ts";
 import {
   CHART_SCROLL_STEP_MS,
   CHART_WINDOW_MS,
@@ -389,7 +391,15 @@ function renderPipelineList(): void {
     const statusTooltip = renderStatusTooltip(
       {
         label: "Input",
-        issues: problems.input.issues,
+        // The server's advice on the pipeline (a switch to make, a mismatch) is listed here
+        // too: it is no status, only a line.
+        issues: [
+          ...problems.input.issues,
+          ...problems.notices.map((message) => ({
+            severity: "warning" as const,
+            message,
+          })),
+        ],
         active: p.input.connected,
         ok: "Input is live.",
         off: "No input.",
@@ -441,6 +451,7 @@ function renderPipelineList(): void {
                 <span class="truncate min-w-0">${name}</span>
                 ${uptimeSpan}
                 ${inputTypeBadge}
+                ${isOnBackup(p) ? '<span class="badge badge-sm badge-warning shrink-0" title="The outputs are fed by the Backup input">On backup</span>' : ""}
                 ${tools}
             </div>
         </li>`;
@@ -806,8 +817,8 @@ function renderOverview(): void {
   // ── Inputs ────────────────────────────────────────────
   const inputRows = tableRows(
     model.inputs,
-    7,
-    ({ pipeline: p, status: st, affectedOutputs: affected }) => {
+    8,
+    ({ pipeline: p, status: st, affectedOutputs: affected, from, notices }) => {
       const inp = p.input;
       const isWarn = st === "warn" || affected > 0;
       const isError = st === "error";
@@ -821,9 +832,10 @@ function renderOverview(): void {
       const audioTracks = inp.audioTracks.length > 0 ? inp.audioTracks : null;
       const spec = streamSpec(inp.video, audioTracks, inp.audio);
       return `<tr class="hover" ${statusBg(isError, isWarn)}>
-                <td class="overview-name-col font-semibold cursor-pointer hover:underline js-select-pipeline" data-id="${p.id}">${escapeHtml(p.name)}</td>
+                <td class="overview-name-col font-semibold cursor-pointer hover:underline js-select-pipeline" data-id="${p.id}">${escapeHtml(p.name)}${isOnBackup(p) ? ' <span class="badge badge-xs badge-warning align-middle">On backup</span>' : ""}</td>
+                <td class="text-xs">${from ? escapeHtml(from) : '<span class="text-muted">—</span>'}</td>
                 <td>${overviewStatusBadge(st)}</td>
-                <td>${renderOverviewIssues(affected > 0 ? [{ severity: "warning", message: `No publisher is connected; ${affected} output${affected === 1 ? "" : "s"} affected.` }] : inp.verdict.issues)}</td>
+                <td>${renderOverviewIssues(affected > 0 ? [{ severity: "warning", message: `No publisher is connected; ${affected} output${affected === 1 ? "" : "s"} affected.` }] : inp.verdict.issues, notices)}</td>
                 <td class="tabular-nums text-xs">${inp.connected ? formatUptime(inp.uptimeMs) : "—"}</td>
                 <td class="tabular-nums text-xs">${inp.connected ? formatBitrate(displayInputBitrateKbps(inp)) : "—"}</td>
                 <td>${typeBadge(protocolLabel)}</td>
@@ -1064,7 +1076,7 @@ function renderOverview(): void {
         </div>
         <div class="overflow-x-auto mb-6">
             <table class="table table-sm">
-                ${thead(["Pipeline", "Status", "Issues", "Uptime", "Bitrate", "Type", "Stream Specification"])}
+                ${thead(["Pipeline", '<span title="The input of a pipeline with backup on that feeds its outputs">From</span>', "Status", "Issues", "Uptime", "Bitrate", "Type", "Stream Specification"])}
                 <tbody>${inputRows}</tbody>
             </table>
         </div>
@@ -1306,6 +1318,20 @@ function renderPipelineInfo(selectedId: string | null): void {
   outsCol?.classList.remove("hidden");
 
   setInnerText("pipe-name", pipeline.name);
+  // With backup on the cards below are those of the open tab's input; the header, the Switcher
+  // and the shared encodes stay the pipeline's.
+  const shown = shownInput(pipeline, state.inputTabs.get(pipeline.id));
+  const tabView = inputTabView(pipeline, shown);
+  renderBackupHeader(pipeline, shown, {
+    selectTab: (id, input) => {
+      state.inputTabs.set(id, input);
+      renderPipelines();
+    },
+    switchTo: (id, to) => {
+      void import("./editor.ts").then((ed) => ed.switchToInput(id, to));
+    },
+  });
+  renderSwitcherCard(pipeline);
   const readersBadge = document.getElementById("pipe-readers-badge");
   if (readersBadge) {
     readersBadge.textContent = `${pipeline.input.readers} reader${pipeline.input.readers === 1 ? "" : "s"}`;
@@ -1313,14 +1339,16 @@ function renderPipelineInfo(selectedId: string | null): void {
   }
   const statsContainer = document.getElementById("input-stats-container");
   const statsEl = document.getElementById("input-stats");
-  const inputHtml = renderInputStats(pipeline.input, {
-    sourceIp: relaySourceIp(pipeline),
-    directSrt: pipeline.input.isSrt && !pipeline.srtBonding.acceptedBySrs,
+  const inputHtml = renderInputStats(tabView.input, {
+    sourceIp: relaySourceIp(tabView),
+    directSrt: tabView.input.isSrt && !tabView.srtBonding.acceptedBySrs,
     relayPort: state.health.srtRelay?.port,
     reprobing: isReprobing(pipeline),
+    // The probe button asks for a new probe of the pipeline's own stream.
+    noReprobe: pipeline.backup,
   });
   if (statsContainer)
-    statsContainer.classList.toggle("hidden", !pipeline.input.connected);
+    statsContainer.classList.toggle("hidden", !tabView.input.connected);
   if (statsEl) {
     statsEl.innerHTML = inputHtml;
     statsEl.onclick = (e) => {
@@ -1340,14 +1368,14 @@ function renderPipelineInfo(selectedId: string | null): void {
   const bondingHistoryBtn = document.getElementById(
     "srt-bonding-history-btn",
   ) as HTMLButtonElement | null;
-  const bondingInputActive = pipeline.srtBonding.inputActive;
-  const bondingOutputConnected = pipeline.srtBonding.outputConnected;
+  const bondingInputActive = tabView.srtBonding.inputActive;
+  const bondingOutputConnected = tabView.srtBonding.outputConnected;
   const hasActiveBondingConnection =
     bondingInputActive || bondingOutputConnected;
   const relayProcessRunning = state.health.srtRelay?.status === "running";
   const bondingHost = state.config.publicHost || "localhost";
   const bondingPortValue = state.health.srtRelay?.port ?? 10081;
-  const bondingStreamId = srtPublishStreamId(pipeline.streamKey);
+  const bondingStreamId = srtPublishStreamId(tabView.streamKey);
   const relayUrlTail =
     `&streamid=${bondingStreamId}` +
     (state.config.srtPassphrase
@@ -1364,7 +1392,7 @@ function renderPipelineInfo(selectedId: string | null): void {
         ed.showSrtBondingDetails(pipeline.id),
       );
   }
-  renderPublishCard(pipeline, {
+  renderPublishCard(tabView, {
     passphrase: state.config.srtPassphrase || "",
     relayPort: bondingPortValue,
     relayUrl: relayUrlBase + relayUrlTail,
@@ -1374,7 +1402,7 @@ function renderPipelineInfo(selectedId: string | null): void {
   bondingCard?.classList.toggle("hidden", !bondingInputActive);
   bondingCard?.classList.remove("text-muted");
   if (bondingDot) {
-    const indicator = getBondingIndicator(pipeline, relayProcessRunning);
+    const indicator = getBondingIndicator(tabView, relayProcessRunning);
     bondingDot.style.backgroundImage = splitDotGradient(
       indicator.leftColor,
       indicator.rightColor,
@@ -1387,25 +1415,25 @@ function renderPipelineInfo(selectedId: string | null): void {
   }
   if (bondingStats) {
     bondingStats.innerHTML = renderBondingStats(
-      pipeline.srtBonding,
+      tabView.srtBonding,
       relayProcessRunning,
     );
   }
   if (bondingLegs) {
-    setHtmlKeepScroll(bondingLegs, renderBondedLegs(pipeline.srtBonding.input));
+    setHtmlKeepScroll(bondingLegs, renderBondedLegs(tabView.srtBonding.input));
   }
   if (bondingErrWrap && bondingErr && bondingErrTs) {
-    const currentError = hasCurrentRelayError(pipeline.srtBonding);
+    const currentError = hasCurrentRelayError(tabView.srtBonding);
     bondingErrWrap.classList.toggle("hidden", !currentError);
-    const errorAt = pipeline.srtBonding.lastErrorAt;
+    const errorAt = tabView.srtBonding.lastErrorAt;
     bondingErrTs.textContent = errorAt ? formatAgo(errorAt, healthNowMs()) : "";
     bondingErrTs.title = errorAt ? formatLocalDateTime(errorAt) : "";
-    bondingErr.textContent = lastErrorLine(pipeline.srtBonding);
+    bondingErr.textContent = lastErrorLine(tabView.srtBonding);
     // Always there once the relay has recorded an error; red only while it is unresolved.
     if (bondingHistoryBtn) {
       bondingHistoryBtn.classList.toggle(
         "hidden",
-        !pipeline.srtBonding.lastError,
+        !tabView.srtBonding.lastError,
       );
       bondingHistoryBtn.classList.toggle("text-error", currentError);
       bondingHistoryBtn.onclick = () => {
@@ -1420,7 +1448,7 @@ function renderPipelineInfo(selectedId: string | null): void {
     ed.refreshSrtBondingDetailsModal(pipeline.id),
   );
 
-  renderPreview(pipeline);
+  renderPreview(tabView, pipeline.backup ? shown : null);
   renderOutputsList(pipeline);
 }
 
@@ -1438,6 +1466,9 @@ const publishModeLive = new Map<string, PublishMode | null>();
 let publishCopyValues: string[] = [];
 let publishCardWired = false;
 let publishCardPipelineId: string | null = null;
+// The name the card shows (the pipeline's stream key, or its `_main` / `_backup` name), which
+// keys its mode choice and revealed rows: each tab of a backup pipeline has its own.
+let publishCardName: string | null = null;
 // Secret rows revealed with the eye button, until the time given.
 const PUBLISH_REVEAL_MS = 15_000;
 const publishRevealUntil = new Map<string, number>();
@@ -1452,12 +1483,13 @@ function renderPublishCard(
   },
 ): PublishMode {
   publishCardPipelineId = pipeline.id;
+  publishCardName = pipeline.streamKey;
   const live = livePublishMode(pipeline);
   const dotMode = liveDotMode(pipeline);
-  if (live && live !== publishModeLive.get(pipeline.id))
-    publishModeChoice.set(pipeline.id, live);
-  publishModeLive.set(pipeline.id, live);
-  const mode = publishModeChoice.get(pipeline.id) ?? "rtmp";
+  if (live && live !== publishModeLive.get(pipeline.streamKey))
+    publishModeChoice.set(pipeline.streamKey, live);
+  publishModeLive.set(pipeline.streamKey, live);
+  const mode = publishModeChoice.get(pipeline.streamKey) ?? "rtmp";
 
   const modesEl = document.getElementById("publish-modes");
   const rowsEl = document.getElementById("publish-rows");
@@ -1466,11 +1498,8 @@ function renderPublishCard(
     publishCardWired = true;
     modesEl.addEventListener("click", (e) => {
       const btn = (e.target as HTMLElement).closest<HTMLElement>("[data-mode]");
-      if (!btn || !publishCardPipelineId) return;
-      publishModeChoice.set(
-        publishCardPipelineId,
-        btn.dataset.mode as PublishMode,
-      );
+      if (!btn || !publishCardPipelineId || !publishCardName) return;
+      publishModeChoice.set(publishCardName, btn.dataset.mode as PublishMode);
       renderPipelineInfo(publishCardPipelineId);
     });
     rowsEl.addEventListener("click", (e) => {
@@ -1478,7 +1507,7 @@ function renderPublishCard(
         "[data-reveal]",
       );
       if (eye && publishCardPipelineId) {
-        const rowKey = `${publishCardPipelineId}:${eye.dataset.reveal}`;
+        const rowKey = `${publishCardName}:${eye.dataset.reveal}`;
         const open = (publishRevealUntil.get(rowKey) ?? 0) > Date.now();
         if (open) publishRevealUntil.delete(rowKey);
         else {
@@ -1520,7 +1549,7 @@ function renderPublishCard(
     rowsEl,
     rows
       .map((r, i) => {
-        const rowKey = `${pipeline.id}:${mode}:${r.label}`;
+        const rowKey = `${pipeline.streamKey}:${mode}:${r.label}`;
         const revealed =
           r.secret && (publishRevealUntil.get(rowKey) ?? 0) > Date.now();
         const text = revealed ? r.value : r.shown;

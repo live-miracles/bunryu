@@ -2,6 +2,7 @@ import type {
   ConfigData,
   HealthData,
   MetricSample,
+  PipelineInput,
   PipelineView,
   RejectedPublish,
   SystemMetrics,
@@ -35,6 +36,11 @@ export interface AppState {
   // only (localStorage, see saveCollapsedGroups) — intentionally not stored
   // server-side, so it doesn't sync across viewers.
   collapsedGroupIds: Set<number>;
+  // The Main or Backup tab each pipeline with backup on has open, by pipeline id; one not here
+  // shows the on-air input (shownInput in core/backup-input.ts). Per-browser, reset on reload.
+  inputTabs: Map<string, PipelineInput>;
+  // Pipelines whose switch this page asked for and has no answer to yet.
+  switching: Set<string>;
 }
 
 const COLLAPSED_GROUPS_KEY = "bunryu.collapsedGroups";
@@ -78,6 +84,8 @@ export const state: AppState = {
   outputsListSearch: "",
   outputsListFilter: "all",
   collapsedGroupIds: loadCollapsedGroups(),
+  inputTabs: new Map(),
+  switching: new Set(),
 };
 
 // "Now" on the server's clock: the health snapshot's own generatedAt rather than

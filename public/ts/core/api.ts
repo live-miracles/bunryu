@@ -354,10 +354,15 @@ export const getOutputErrorHistory = (pipelineId: string, outId: string) =>
     `/api/pipelines/${pipelineId}/outputs/${outId}/errors`,
   );
 
-export const startPreview = (pipelineId: string, audioTrackCount?: number) =>
+// `input`: the input of a pipeline with backup on to show; null for the pipeline's own stream.
+export const startPreview = (
+  pipelineId: string,
+  audioTrackCount: number,
+  input: PipelineInput | null,
+) =>
   apiRequest<{ hlsUrl: string }>(`/api/pipelines/${pipelineId}/preview/start`, {
     method: "POST",
-    body: { audioTrackCount: audioTrackCount ?? 1 },
+    body: { audioTrackCount, ...(input ? { input } : {}) },
     silent: true,
   });
 

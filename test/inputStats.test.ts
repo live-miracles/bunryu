@@ -170,6 +170,15 @@ describe("renderInputStats", () => {
     assert.match(html, /title="When ffprobe last read the input: \d/);
   });
 
+  test("a tab of a backup pipeline has no probe button, whatever the input's state", () => {
+    for (const over of [{}, { mediaOk: null }]) {
+      assert.doesNotMatch(
+        renderInputStats(input(over), { noReprobe: true }),
+        /data-action="reprobe"/,
+      );
+    }
+  });
+
   test("the probe again button spins and is disabled while a probe is pending", () => {
     for (const over of [{}, { mediaOk: null }]) {
       const idle = renderInputStats(input(over), {});

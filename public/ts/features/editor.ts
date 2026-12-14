@@ -1,6 +1,10 @@
 import { ansiLineToHtml } from "../core/ansi.ts";
 import * as api from "../core/api.ts";
-import { backupFormState } from "../core/backup-input.ts";
+import {
+  backupFormState,
+  restartConfirmation,
+  switchConfirmation,
+} from "../core/backup-input.ts";
 import {
   detectServer,
   isDestinationUrl,
@@ -47,13 +51,15 @@ import type {
   AudioTrackInfo,
   BackupSettings,
   OutputView,
+  PipelineInput,
   PipelineView,
   ServerLogTail,
 } from "../types.ts";
+import { noteSwitcherRestart, switcherHistoryHtml } from "./backup-tabs.ts";
 import { refreshAfterMutation } from "./dashboard.ts";
 import { refreshKeyVaultStatus } from "./key-vault-status.ts";
 import { ICON_COPY } from "./output-badges.ts";
-import { renderSrtPassphraseReset } from "./render.ts";
+import { renderPipelines, renderSrtPassphraseReset } from "./render.ts";
 import { noteSharedEncodeRestart } from "./shared-encodes.ts";
 
 export { showSrtBondingDetails } from "./srt-bonding-details.ts";
@@ -1002,6 +1008,74 @@ export async function confirmRestartSharedEncode(
   noteSharedEncodeRestart(outId);
   const result = await api.restartOutput(pipelineId, outId);
   if (result) await refreshAfterMutation();
+}
+
+// "Switch to Main/Backup" on a tab: asks first, then puts the input on air. When the two
+// inputs differ the server wants the restart confirmed; that is asked once, here or after its
+// "needs-confirmation".
+export async function switchToInput(
+  pipelineId: string,
+  to: PipelineInput,
+): Promise<void> {
+  const pipeline = state.pipelines.find((p) => p.id === pipelineId);
+  if (!pipeline || state.switching.has(pipelineId)) return;
+  const first = switchConfirmation(pipeline, to);
+  if (!(await confirmDialog(first))) return;
+  state.switching.add(pipelineId);
+  renderPipelines();
+  try {
+    // The first dialog already said the outputs restart: no second question.
+    let answer = await api.switchInput(pipelineId, to, first.danger);
+    if (answer === "needs-confirmation") {
+      answer = (await confirmDialog(restartConfirmation(pipeline, to)))
+        ? await api.switchInput(pipelineId, to, true)
+        : "refused";
+    }
+  } finally {
+    state.switching.delete(pipelineId);
+    await refreshAfterMutation();
+  }
+}
+
+export async function confirmRestartSwitcher(
+  pipelineId: string,
+): Promise<void> {
+  const pipeline = state.pipelines.find((p) => p.id === pipelineId);
+  if (!pipeline) return;
+  const confirmed = await confirmDialog({
+    title: "Restart the Switcher?",
+    message:
+      "No output restarts and they stay connected; viewers see a short freeze while the Switcher comes back.",
+    confirmLabel: "Restart",
+  });
+  if (!confirmed) return;
+  noteSwitcherRestart(pipelineId);
+  if (await api.restartSwitcher(pipelineId)) await refreshAfterMutation();
+}
+
+// The Switcher's last events (switches, restarts, failures), oldest first like the other
+// histories, in the shared modal.
+export async function showSwitcherHistory(pipelineId: string): Promise<void> {
+  const modal = document.getElementById(
+    "logs-modal",
+  ) as HTMLDialogElement | null;
+  const titleEl = document.getElementById("logs-modal-title");
+  const contentEl = document.getElementById("logs-modal-content");
+  if (!modal || !contentEl) return;
+  resetLogsModalLayout(modal);
+  const pipeline = state.pipelines.find((p) => p.id === pipelineId);
+  if (titleEl)
+    titleEl.textContent = `History — ${pipeline?.name ?? pipelineId} Switcher`;
+  contentEl.textContent = "Loading…";
+  modal.showModal();
+
+  const result = await api.getSwitcherHistory(pipelineId);
+  if (!result) {
+    contentEl.innerHTML =
+      '<p class="text-muted text-sm">Could not load the history.</p>';
+    return;
+  }
+  contentEl.innerHTML = switcherHistoryHtml(result.history);
 }
 
 export async function startOutput(

@@ -8,7 +8,7 @@ import {
   releaseLevel,
 } from "../core/audio-meter.ts";
 import { escapeHtml } from "../core/utils.ts";
-import type { PipelineView } from "../types.ts";
+import type { PipelineInput, PipelineView } from "../types.ts";
 
 // oxlint-disable-next-line typescript/no-explicit-any
 declare const Hls: any;
@@ -24,6 +24,8 @@ interface HlsLike {
 }
 
 let previewPipelineId: string | null = null;
+// The input of a backup pipeline the preview shows; null for the pipeline's own stream.
+let previewInput: PipelineInput | null = null;
 // The server is starting a preview: the button stays on "Starting…" through polls and a
 // second click does nothing until it answers.
 let previewStarting = false;
@@ -426,15 +428,21 @@ export function stopCurrentPreview(): void {
   const pid = previewPipelineId;
   if (!pid) return;
   previewPipelineId = null;
+  previewInput = null;
   teardownHls();
   void import("../core/api.ts").then(({ stopPreview }) => stopPreview(pid));
 }
 
-export function attachHls(pipelineId: string, hlsUrl: string): void {
+export function attachHls(
+  pipelineId: string,
+  hlsUrl: string,
+  input: PipelineInput | null,
+): void {
   // Never leave an earlier player polling the same video.
   hlsInstance?.destroy();
   hlsInstance = null;
   previewPipelineId = pipelineId;
+  previewInput = input;
   previewHlsUrl = hlsUrl;
   startKeepalive(pipelineId);
 
@@ -655,6 +663,10 @@ document.addEventListener("keydown", (e) => {
 
 export function getPreviewPipelineId(): string | null {
   return previewPipelineId;
+}
+
+export function getPreviewInput(): PipelineInput | null {
+  return previewInput;
 }
 
 export function populatePreviewTrackSelect(pipeline: PipelineView): void {
