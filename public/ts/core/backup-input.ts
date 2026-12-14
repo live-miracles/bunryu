@@ -2,7 +2,7 @@ import type { PipelineInput, PipelineView, StatusVerdict } from "../types.ts";
 import type { InputStatus } from "./status.ts";
 
 // What the dashboard draws for a pipeline with a backup input (see GLOSSARY.md): the Main and
-// Backup tabs, the badge, the "From" column. The server decides every status and sentence
+// Backup tabs, the badge, the Input column. The server decides every status and sentence
 // (ADR 0006); these rules only choose which of its answers a view shows. Pure, no DOM.
 
 const LABELS: Record<PipelineInput, string> = {
@@ -82,11 +82,42 @@ export const isOnBackup = (
   pipeline: Pick<PipelineView, "backup" | "onAir">,
 ): boolean => pipeline.backup && pipeline.onAir === "backup";
 
-// The "From" column: which input the pipeline's feed comes from; null without backup.
-export function fromLabel(
-  pipeline: Pick<PipelineView, "backup" | "onAir">,
-): string | null {
-  return pipeline.backup ? LABELS[pipeline.onAir] : null;
+export interface InputLine {
+  // The pipeline as this line's input shows it (inputTabView): that input's own media, relay
+  // block and verdict. The pipeline itself without backup.
+  view: PipelineView;
+  // "Main" or "Backup" for a pipeline with backup on; null without.
+  label: string | null;
+  // The line the pipeline's own advice and outputs belong to: the on-air input, or the only
+  // input.
+  onAir: boolean;
+  status: InputStatus;
+  // The pipeline-level advice (pipelineNotices), on the on-air line only.
+  notices: string[];
+}
+
+// The lines of the Overview's inputs table for a pipeline: one without backup, Main and Backup
+// with it. The pipeline's name cell spans them.
+export function inputLines(pipeline: PipelineView): InputLine[] {
+  const tabs = inputTabModels(pipeline);
+  if (tabs.length === 0) {
+    return [
+      {
+        view: pipeline,
+        label: null,
+        onAir: true,
+        status: pipeline.input.verdict.status,
+        notices: [],
+      },
+    ];
+  }
+  return tabs.map((tab) => ({
+    view: inputTabView(pipeline, tab.input),
+    label: tab.label,
+    onAir: tab.onAir,
+    status: tab.status,
+    notices: tab.onAir ? pipelineNotices(pipeline) : [],
+  }));
 }
 
 export interface SwitchControl {

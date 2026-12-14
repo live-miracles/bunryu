@@ -5,7 +5,7 @@ import type {
   SrtBondingLeg,
   SystemMetrics,
 } from "../types.ts";
-import { fromLabel, pipelineNotices } from "./backup-input.ts";
+import { type InputLine, inputLines, pipelineNotices } from "./backup-input.ts";
 import { adviceByOutput } from "./output-advice.ts";
 import { matchesName } from "./overview-filter.ts";
 import {
@@ -50,10 +50,10 @@ export interface InputRow {
   status: InputStatus;
   // Outputs in trouble because this input is offline; the input is then an issue itself.
   affectedOutputs: number;
-  // "Main" or "Backup": the input the pipeline's feed comes from; null without backup.
-  from: string | null;
-  // The pipeline's own advice (core/backup-input.ts pipelineNotices), also an issue.
-  notices: string[];
+  // One table row each: the pipeline's input, or Main and Backup with backup on. The
+  // pipeline's own advice (core/backup-input.ts pipelineNotices, also an issue) is on the
+  // on-air line.
+  lines: InputLine[];
 }
 
 export interface OutputRow {
@@ -251,8 +251,7 @@ export function buildOverviewModel(input: OverviewModelInput): OverviewModel {
           pipeline,
           status,
           affectedOutputs,
-          from: fromLabel(pipeline),
-          notices: pipelineNotices(pipeline),
+          lines: inputLines(pipeline),
         },
         issue:
           isProblem(status) ||

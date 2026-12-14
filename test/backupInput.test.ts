@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { describe, test } from "node:test";
 import {
   backupFormState,
-  fromLabel,
+  inputLines,
   inputTabModels,
   inputTabView,
   isOnBackup,
@@ -68,7 +68,7 @@ const plainPipeline = () =>
   asPipeline({
     backup: false,
     onAir: "main",
-    input: { connected: true },
+    input: { connected: true, verdict: verdict("good") },
     inputTabs: null,
   });
 
@@ -155,10 +155,25 @@ describe("what the views say about backup", () => {
     assert.equal(isOnBackup(plainPipeline()), false);
   });
 
-  test("the From column names the on-air input, and is empty without backup", () => {
-    assert.equal(fromLabel(backupPipeline("main")), "Main");
-    assert.equal(fromLabel(backupPipeline("backup")), "Backup");
-    assert.equal(fromLabel(plainPipeline()), null);
+  test("the inputs table has a line for Main and Backup with backup on, the on-air one carrying the advice, and one line without", () => {
+    const p = backupPipeline("backup", tab(true, "good"), tab(false, "off"));
+    p.switchHint = "Main is live";
+    p.inputMismatch = null;
+    const lines = inputLines(p);
+    assert.deepEqual(
+      lines.map((l) => [l.label, l.onAir, l.status, l.notices]),
+      [
+        ["Main", false, "good", []],
+        ["Backup", true, "off", ["Main is live"]],
+      ],
+    );
+    assert.equal(lines[0].view.input, p.inputTabs?.main.input);
+    const [plain] = inputLines(plainPipeline());
+    assert.equal(plainPipeline().backup, false);
+    assert.deepEqual(
+      [plain.label, plain.onAir, plain.notices],
+      [null, true, []],
+    );
   });
 });
 

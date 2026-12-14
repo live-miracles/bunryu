@@ -21,6 +21,7 @@ import type {
   PipelineView,
   SrtBondingStatus,
 } from "../public/ts/types.ts";
+import { noInputUrls } from "./helpers/inputUrls.ts";
 import { withVerdict, withVerdicts } from "./helpers/verdicts.ts";
 
 type Status = OutStatus | InputStatus;
@@ -468,6 +469,15 @@ describe("a pipeline with a backup input", () => {
       onAir: "main",
       switchHint: null,
       inputMismatch: null,
+      inputs: noInputUrls,
+      inputTabs: {
+        main: {
+          input: { ...offInput(), verdict: { status: "off", issues: [] } },
+        },
+        backup: {
+          input: { ...offInput(), verdict: { status: "off", issues: [] } },
+        },
+      },
       ...extra,
     });
 
@@ -488,7 +498,7 @@ describe("a pipeline with a backup input", () => {
     assert.equal(rolled.hasIssue, false);
   });
 
-  test("the Status card and the Overview carry the notices and the From column", () => {
+  test("the Status card and the Overview carry the notices and the input lines", () => {
     const p = backupPipeline({ switchHint: hint, onAir: "backup" });
     const [card] = buildStatusCards([p], RELAY_UP);
     assert.deepEqual(card.notices, [hint]);
@@ -504,7 +514,13 @@ describe("a pipeline with a backup input", () => {
       nowMs: NOW,
     });
     assert.equal(model.inputs.rows.length, 1, "the Issues view lists the hint");
-    assert.equal(model.inputs.rows[0].from, "Backup");
-    assert.deepEqual(model.inputs.rows[0].notices, [hint]);
+    const lines = model.inputs.rows[0].lines;
+    assert.deepEqual(
+      lines.map((l) => [l.label, l.onAir, l.notices]),
+      [
+        ["Main", false, []],
+        ["Backup", true, [hint]],
+      ],
+    );
   });
 });

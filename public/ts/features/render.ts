@@ -819,29 +819,45 @@ function renderOverview(): void {
   const inputRows = tableRows(
     model.inputs,
     8,
-    ({ pipeline: p, status: st, affectedOutputs: affected, from, notices }) => {
-      const inp = p.input;
-      const isWarn = st === "warn" || affected > 0;
-      const isError = st === "error";
-      const protocolLabel = inp.connected
-        ? p.srtBonding.acceptedBySrs
-          ? relayTypeLabel(p)
-          : inp.isSrt
-            ? "SRT"
-            : "RTMP"
-        : null;
-      const audioTracks = inp.audioTracks.length > 0 ? inp.audioTracks : null;
-      const spec = streamSpec(inp.video, audioTracks, inp.audio);
-      return `<tr class="hover" ${statusBg(isError, isWarn)}>
-                <td class="overview-name-col font-semibold cursor-pointer hover:underline js-select-pipeline" data-id="${p.id}">${escapeHtml(p.name)}${isOnBackup(p) ? ' <span class="badge badge-xs badge-warning align-middle">On backup</span>' : ""}</td>
-                <td class="text-xs">${from ? escapeHtml(from) : '<span class="text-muted">—</span>'}</td>
-                <td>${overviewStatusBadge(st)}</td>
-                <td>${renderOverviewIssues(affected > 0 ? [{ severity: "warning", message: `No publisher is connected; ${affected} output${affected === 1 ? "" : "s"} affected.` }] : inp.verdict.issues, notices)}</td>
+    ({ pipeline: p, affectedOutputs: affected, lines }) => {
+      // One row per input; the name cell spans them. Each row shows its own input's data, and
+      // the outputs' trouble and the pipeline's advice belong to the on-air row.
+      const rowspan = lines.length > 1 ? ` rowspan="${lines.length}"` : "";
+      return lines
+        .map((line, i) => {
+          const inp = line.view.input;
+          const affectedHere = line.onAir ? affected : 0;
+          const isWarn = line.status === "warn" || affectedHere > 0;
+          const isError = line.status === "error";
+          const protocolLabel = inp.connected
+            ? line.view.srtBonding.acceptedBySrs
+              ? relayTypeLabel(line.view)
+              : inp.isSrt
+                ? "SRT"
+                : "RTMP"
+            : null;
+          const audioTracks =
+            inp.audioTracks.length > 0 ? inp.audioTracks : null;
+          const spec = streamSpec(inp.video, audioTracks, inp.audio);
+          const label = line.label
+            ? `${escapeHtml(line.label)}${line.onAir ? ' <span class="badge badge-xs badge-success align-middle">On air</span>' : ""}`
+            : '<span class="text-muted">—</span>';
+          const nameCell =
+            i === 0
+              ? `<td class="overview-name-col font-semibold cursor-pointer hover:underline js-select-pipeline" data-id="${p.id}"${rowspan}>${escapeHtml(p.name)}${isOnBackup(p) ? ' <span class="badge badge-xs badge-warning align-middle">On backup</span>' : ""}</td>`
+              : "";
+          return `<tr class="hover" ${statusBg(isError, isWarn)}>
+                ${nameCell}
+                <td class="text-xs">${label}</td>
+                <td>${overviewStatusBadge(line.status)}</td>
+                <td>${renderOverviewIssues(affectedHere > 0 ? [{ severity: "warning", message: `No publisher is connected; ${affectedHere} output${affectedHere === 1 ? "" : "s"} affected.` }] : inp.verdict.issues, line.notices)}</td>
                 <td class="tabular-nums text-xs">${inp.connected ? formatUptime(inp.uptimeMs) : "—"}</td>
                 <td class="tabular-nums text-xs">${inp.connected ? formatBitrate(displayInputBitrateKbps(inp)) : "—"}</td>
                 <td>${typeBadge(protocolLabel)}</td>
                 <td class="font-mono text-xs">${spec}</td>
             </tr>`;
+        })
+        .join("");
     },
   );
 
@@ -1077,7 +1093,7 @@ function renderOverview(): void {
         </div>
         <div class="overflow-x-auto mb-6">
             <table class="table table-sm">
-                ${thead(["Pipeline", '<span title="The input of a pipeline with backup on that feeds its outputs">From</span>', "Status", "Issues", "Uptime", "Bitrate", "Type", "Stream Specification"])}
+                ${thead(["Pipeline", '<span title="Main and Backup of a pipeline with backup on; the on-air one feeds its outputs">Input</span>', "Status", "Issues", "Uptime", "Bitrate", "Type", "Stream Specification"])}
                 <tbody>${inputRows}</tbody>
             </table>
         </div>

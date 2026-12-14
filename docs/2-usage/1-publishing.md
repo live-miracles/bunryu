@@ -54,7 +54,11 @@ input it copies), **Restart**, the input it reads, its uptime, the number of rea
 key, a count of consecutive failures when there are any, and **History**. Restart asks first; it
 restarts no output, and viewers see a short freeze. A pipeline that is on its backup input shows
 an **On backup** badge in its header, in the sidebar, in the Status view and in the Overview's
-Inputs table, whose **From** column also names the input on air. Only the on-air input counts
+Inputs table. There a pipeline with backup on takes two rows, **Main** and **Backup**, under
+one name; the **Input** column marks the one that is **On air** (and says "—" for a pipeline
+without backup), and Status, Issues, Uptime, Bitrate, Type and Stream Specification are each
+input's own. An input's own issues are on its row; the advice about the pipeline (below) is on
+the on-air row. Only the on-air input counts
 toward the pipeline's status: a standby input that is down or weak is shown on its tab and never
 makes the pipeline a Problem. The "switch in the Backup tab" line and the format difference are
 advice, listed in the hover text and the Overview's Issues column but not counted as problems.
