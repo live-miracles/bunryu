@@ -7,6 +7,7 @@ import {
 import { inputTabView, isOnBackup, shownInput } from "../core/backup-input.ts";
 import { audioSpecLines, videoSpec } from "../core/media-spec.ts";
 import {
+  backupKeyAdvice,
   duplicateDestinations,
   outputAdvice,
   restreamLoops,
@@ -1632,6 +1633,7 @@ function renderOutputsList(pipeline: PipelineView): void {
   // Destination URL → the outputs that use it, across all pipelines, to flag duplicates.
   const dupUrls = duplicateDestinations(state.pipelines);
   const loops = restreamLoops(state.pipelines);
+  const backupKeys = backupKeyAdvice(state.pipelines);
 
   const ctx = {
     relayProcessRunning: state.health.srtRelay?.status === "running",
@@ -1640,7 +1642,7 @@ function renderOutputsList(pipeline: PipelineView): void {
   const advice = new Map(
     pipeline.outs.map((o) => [
       o.id,
-      outputAdvice(o, pipeline.input, dupUrls, loops),
+      outputAdvice(o, pipeline.input, dupUrls, loops, backupKeys),
     ]),
   );
   const rows = pipelineProblems(pipeline, { ...ctx, advice }).outputs.map(
@@ -1671,6 +1673,7 @@ function renderOutputsList(pipeline: PipelineView): void {
             renderOutputCard(output, pipeline.input, dupUrls, {
               pendingOutputs,
               loops,
+              backupKeys,
             }),
           )
           .join("");

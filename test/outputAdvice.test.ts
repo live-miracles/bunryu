@@ -4,6 +4,8 @@
 import assert from "node:assert/strict";
 import { describe, test } from "node:test";
 import {
+  adviceByOutput,
+  backupKeyAdvice,
   duplicateDestinations,
   outputAdvice,
   refLabel,
@@ -386,5 +388,64 @@ describe("restreamLoops", () => {
       loops.get("1-1"),
     ]);
     assert.deepEqual(outputAdvice(o, rtmpInput, new Map()), []);
+  });
+});
+
+describe("backupKeyAdvice", () => {
+  const withKey = (
+    id: number,
+    name: string,
+    key: string,
+    backup: boolean,
+    outs: OutputView[],
+  ): PipelineView =>
+    ({
+      ...pipeline(id, name, outs),
+      streamKey: key,
+      input: rtmpInput,
+      backup,
+      rtmpPublishUrl: `rtmp://live.example.com/live/${key}`,
+      srtPublishUrl: `srt://live.example.com:10080?streamid=#!::r=live/${key},m=publish`,
+      rtmpPublishUrlLocal: `rtmp://127.0.0.1:1935/live/${key}`,
+      srtPublishUrlLocal: `srt://127.0.0.1:10080?streamid=#!::r=live/${key},m=publish`,
+    }) as PipelineView;
+  const at = (key: string) => `rtmp://127.0.0.1:1935/live/${key}`;
+
+  test("an output on the plain key of a backup pipeline gets advice, over RTMP and SRT", () => {
+    const show = withKey(2, "Show", "kB", true, []);
+    const feed = withKey(1, "Feed", "kA", false, [
+      out("1-1", "Plain", at("kB")),
+      out(
+        "1-2",
+        "Srt",
+        "srt://127.0.0.1:10080?streamid=#!::r=live/kB,m=publish",
+      ),
+    ]);
+    const advice = backupKeyAdvice([feed, show]);
+    assert.deepEqual([...advice.keys()], ["1-1", "1-2"]);
+    assert.match(
+      advice.get("1-1") ?? "",
+      /"Show".*backup input.*Switcher.*probably a mistake/,
+    );
+    assert.ok(adviceByOutput([feed, show]).get("1-1")?.length);
+  });
+
+  test("an input, a pipeline without backup and another server get none", () => {
+    const show = withKey(2, "Show", "kB", true, []);
+    const plain = withKey(3, "Plain", "kC", false, []);
+    const feed = withKey(1, "Feed", "kA", false, [
+      out("1-1", "Main", at("kB_main")),
+      out("1-2", "Backup", at("kB_backup")),
+      out("1-3", "Plain", at("kC")),
+      out("1-4", "Elsewhere", "rtmp://other.example.net/live/kB"),
+    ]);
+    assert.equal(backupKeyAdvice([feed, show, plain]).size, 0);
+  });
+
+  test("an output into a backup pipeline's own input counts for a loop", () => {
+    const a = withKey(1, "A", "kA", true, [
+      out("1-1", "Loop", at("kA_backup")),
+    ]);
+    assert.match(restreamLoops([a]).get("1-1") ?? "", /^Loops back/);
   });
 });

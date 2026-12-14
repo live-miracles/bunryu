@@ -170,6 +170,11 @@ describe("Config API integration", () => {
         ),
       );
       assert.match(urls.srtPublishUrl, /srs-secret-pass/);
+      assert.equal(
+        urls.rtmpPublishUrlLocal,
+        `rtmp://localhost:${new URL(urls.rtmpPublishUrl).port}/live/${p.streamKey}_${input}`,
+      );
+      assert.match(urls.srtPublishUrlLocal, /^srt:\/\/localhost:/);
     }
     assert.ok(
       pipeline.rtmpPublishUrl.endsWith(`/live/${p.streamKey}`),

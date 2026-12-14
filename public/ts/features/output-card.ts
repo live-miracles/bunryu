@@ -1,3 +1,4 @@
+import { restreamLabel } from "../core/destination.ts";
 import { errorHint } from "../core/hints.ts";
 import {
   type DupRef,
@@ -35,6 +36,8 @@ type OutputCardDeps = {
   pendingOutputs: PendingOutputs;
   // The outputs that loop back into their own pipeline (restreamLoops).
   loops?: ReadonlyMap<string, string>;
+  // The outputs that publish onto a backup pipeline's own key (backupKeyAdvice).
+  backupKeys?: ReadonlyMap<string, string>;
 };
 
 const ICON_WARN = `<svg xmlns="http://www.w3.org/2000/svg" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3Z"/><path d="M12 9v4"/><path d="M12 17h.01"/></svg>`;
@@ -51,11 +54,7 @@ export function formatOutputName(name: string): string {
 }
 
 function restreamSinkLabel(url: string): string | null {
-  for (const pipeline of state.config.pipelines ?? []) {
-    if (url === pipeline.rtmpPublishUrlLocal) return `rtmp:// ${pipeline.name}`;
-    if (url === pipeline.srtPublishUrlLocal) return `srt:// ${pipeline.name}`;
-  }
-  return null;
+  return restreamLabel(url, state.config.pipelines ?? []);
 }
 
 // "since 3 min ago" after a warning that is still going on.
@@ -173,7 +172,13 @@ export function renderOutputCard(
   const historyBtn = output.hasErrorHistory
     ? `<button class="btn btn-xs btn-square btn-ghost ${output.lastError !== null ? `text-${tone}` : ""}" data-action="error-info" data-out-id="${output.id}" title="Error history">${ICON_HISTORY}</button>`
     : "";
-  const advice = outputAdvice(output, input, dupUrls, deps.loops);
+  const advice = outputAdvice(
+    output,
+    input,
+    dupUrls,
+    deps.loops,
+    deps.backupKeys,
+  );
   const warnings = outputWarnings(output);
   // The dot's hover text: the same problems as the lines below, so it never shows
   // a colour without the reason. A healthy output has nothing to say.

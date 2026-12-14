@@ -1,3 +1,4 @@
+import type { InputPublishUrls, PipelineInput } from "../types.ts";
 import { stripSrtStreamId } from "./srt.ts";
 
 // An output's destination as the edit form shows it: a server preset and the one
@@ -69,11 +70,18 @@ export function serverById(id: ServerId): (typeof SERVERS)[number] {
   return SERVERS.find((s) => s.id === id)!;
 }
 
-// The pipelines a Restream destination can point at (their local publish URLs).
+// The pipelines a Restream destination can point at (their local publish URLs). With backup
+// on, the plain key belongs to the Switcher, so the inputs are the targets instead.
 export interface RestreamTarget {
   id: string | number;
+  name: string;
+  backup: boolean;
   rtmpPublishUrlLocal: string;
   srtPublishUrlLocal: string;
+  inputs: Record<
+    PipelineInput,
+    Pick<InputPublishUrls, "rtmpPublishUrlLocal" | "srtPublishUrlLocal">
+  >;
 }
 
 export interface DestinationChoice {
@@ -89,6 +97,91 @@ export function restreamChoices<T extends { id: string | number }>(
   ownPipelineId: string,
 ): T[] {
   return pipelines.filter((p) => String(p.id) !== ownPipelineId);
+}
+
+export interface RestreamOption {
+  // The Pipeline field's value: the pipeline id, or `<id>:main` / `<id>:backup`.
+  value: string;
+  label: string;
+}
+
+const INPUT_LABELS: Record<PipelineInput, string> = {
+  main: "Main",
+  backup: "Backup",
+};
+
+// What the Pipeline dropdown offers for one pipeline: itself, or with backup on its Main and
+// Backup inputs (the plain key is the Switcher's). A destination saved on the plain key of a
+// backup pipeline (before backup was turned on, or pasted) is shown as it is while it is
+// selected, so the form still reads it back; the output's advice says it is probably a mistake.
+export function restreamOptions(
+  pipeline: Pick<RestreamTarget, "id" | "name" | "backup">,
+  selected: string,
+): RestreamOption[] {
+  const id = String(pipeline.id);
+  if (!pipeline.backup) return [{ value: id, label: pipeline.name }];
+  const options: RestreamOption[] = (["main", "backup"] as const).map(
+    (input) => ({
+      value: `${id}:${input}`,
+      label: `${pipeline.name} · ${INPUT_LABELS[input]}`,
+    }),
+  );
+  if (selected === id)
+    options.push({ value: id, label: `${pipeline.name} · plain key` });
+  return options;
+}
+
+// A Pipeline field value: the pipeline and the input it names (null: the plain key).
+function parseRestreamKey(
+  key: string,
+  pipelines: readonly RestreamTarget[],
+): { pipeline: RestreamTarget; input: PipelineInput | null } | null {
+  const m = /^(.*):(main|backup)$/.exec(key);
+  const input = m ? (m[2] as PipelineInput) : null;
+  const id = m ? m[1] : key;
+  const pipeline = pipelines.find((p) => String(p.id) === id);
+  if (!pipeline || (input && !pipeline.backup)) return null;
+  return { pipeline, input };
+}
+
+// The Pipeline field's value and protocol a stored URL is a restream destination for, or null.
+export function detectRestream(
+  url: string,
+  pipelines: readonly RestreamTarget[],
+): { server: "restream-rtmp" | "restream-srt"; key: string } | null {
+  for (const p of pipelines) {
+    const id = String(p.id);
+    const targets: [string | null, string, string, string][] = [
+      [null, id, p.rtmpPublishUrlLocal, p.srtPublishUrlLocal],
+      ...(["main", "backup"] as const).map(
+        (input): [string, string, string, string] => [
+          input,
+          `${id}:${input}`,
+          p.inputs[input].rtmpPublishUrlLocal,
+          p.inputs[input].srtPublishUrlLocal,
+        ],
+      ),
+    ];
+    for (const [, key, rtmp, srt] of targets) {
+      if (url === rtmp) return { server: "restream-rtmp", key };
+      if (url === srt) return { server: "restream-srt", key };
+    }
+  }
+  return null;
+}
+
+// What an output card calls a restream destination: "Pipeline" or "Pipeline · Main".
+export function restreamLabel(
+  url: string,
+  pipelines: readonly RestreamTarget[],
+): string | null {
+  const found = detectRestream(url, pipelines);
+  if (!found) return null;
+  const parsed = parseRestreamKey(found.key, pipelines);
+  if (!parsed) return null;
+  const scheme = found.server === "restream-rtmp" ? "rtmp" : "srt";
+  const { pipeline, input } = parsed;
+  return `${scheme}:// ${pipeline.name}${input ? ` · ${INPUT_LABELS[input]}` : ""}`;
 }
 
 export function isRestreamServer(server: ServerId): boolean {
@@ -113,12 +206,8 @@ export function detectServer(
   url: string,
   pipelines: RestreamTarget[],
 ): DestinationChoice {
-  for (const p of pipelines) {
-    if (url === p.rtmpPublishUrlLocal)
-      return { server: "restream-rtmp", key: String(p.id) };
-    if (url === p.srtPublishUrlLocal)
-      return { server: "restream-srt", key: String(p.id) };
-  }
+  const restream = detectRestream(url, pipelines);
+  if (restream) return restream;
   const instagramKey = detectInstagramKey(url);
   if (instagramKey !== null) return { server: "instagram", key: instagramKey };
   for (const { id, prefix } of SERVERS) {
@@ -140,13 +229,16 @@ export function buildDestinationUrl(
   pipelines: RestreamTarget[],
 ): { url: string } | { error: true } {
   if (isRestreamServer(server)) {
-    const pipeline = pipelines.find((p) => String(p.id) === key);
-    if (!pipeline) return { error: true };
+    const parsed = parseRestreamKey(key, pipelines);
+    if (!parsed) return { error: true };
+    const urls = parsed.input
+      ? parsed.pipeline.inputs[parsed.input]
+      : parsed.pipeline;
     return {
       url:
         server === "restream-rtmp"
-          ? pipeline.rtmpPublishUrlLocal
-          : pipeline.srtPublishUrlLocal,
+          ? urls.rtmpPublishUrlLocal
+          : urls.srtPublishUrlLocal,
     };
   }
   if (!key) return { error: true };

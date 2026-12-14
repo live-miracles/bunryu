@@ -14,6 +14,9 @@ export interface BackupSettings {
 export interface InputPublishUrls {
   rtmpPublishUrl: string;
   srtPublishUrl: string;
+  // The same over localhost, for an output that restreams into the input.
+  rtmpPublishUrlLocal: string;
+  srtPublishUrlLocal: string;
 }
 
 export interface Pipeline {

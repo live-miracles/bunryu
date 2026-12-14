@@ -10,6 +10,7 @@ import {
   isDestinationUrl,
   isRestreamServer,
   restreamChoices,
+  restreamOptions,
   SERVERS,
   type ServerId,
   serverById,
@@ -547,14 +548,19 @@ function restreamPipelineOpts(selectedId: string): string {
     return '<option value="" disabled>No other pipelines</option>';
   // The placeholder stays selected when the saved destination is a pipeline that is not
   // offered (a loop saved earlier), so the form does not show another pipeline instead.
-  const known = pipelines.some((p) => String(p.id) === selectedId);
+  const known = pipelines.some((p) =>
+    restreamOptions(p, selectedId).some((o) => o.value === selectedId),
+  );
   const header = `<option value="" disabled${known ? "" : " selected"}>Pipeline</option>`;
   return (
     header +
-    pipelineOptionsHtml(
-      pipelines,
-      (p) =>
-        `<option value="${escapeHtml(String(p.id))}"${String(p.id) === selectedId ? " selected" : ""}>${escapeHtml(p.name)}</option>`,
+    pipelineOptionsHtml(pipelines, (p) =>
+      restreamOptions(p, selectedId)
+        .map(
+          (o) =>
+            `<option value="${escapeHtml(o.value)}"${o.value === selectedId ? " selected" : ""}>${escapeHtml(o.label)}</option>`,
+        )
+        .join(""),
     )
   );
 }

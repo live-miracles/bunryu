@@ -230,7 +230,7 @@ only: correct an entry when a change makes it stale, and add one only for a new 
   `core/audio-meter.ts` has the preview meter's level maths (peak dBFS, release
   fall-off), ported from live-gallery.
   `core/output-advice.ts` is the advice about how an output or pipeline is configured (a
-  destination another output uses, audio settings that do not suit the input): pure, dashboard-only, never part of a status or of the Key Vault report.
+  destination another output uses, a destination on a backup pipeline's own key, audio settings that do not suit the input): pure, dashboard-only, never part of a status or of the Key Vault report.
   Every line is one yellow line on the output card, and a "notice" elsewhere (`adviceByOutput`: a
   yellow outline round the output's dot on the Status view and the Overview, the lines in its
   tooltip and Issues cell): it tints neither the card nor a dot's colour and reaches no pipeline

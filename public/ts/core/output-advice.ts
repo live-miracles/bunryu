@@ -1,4 +1,9 @@
-import type { InputHealth, OutputView, PipelineView } from "../types.ts";
+import type {
+  InputHealth,
+  OutputView,
+  PipelineInput,
+  PipelineView,
+} from "../types.ts";
 import { lastErrorLine } from "./status.ts";
 
 // Advice about how an output or pipeline is configured, as opposed to what is happening to
@@ -131,20 +136,30 @@ function ingestParts(
   return null;
 }
 
-// Output id → the advice line for each output that publishes into this server's own
-// ingest and so back into its own pipeline's input, directly or through other pipelines'
-// outputs. The server refuses nothing here and is the one that resolves any spelling of the
-// address (a decimal IP, a name of this machine); this reads the destination as the form and
-// a copied output write it: this server's RTMP or SRT host and port as the pipelines' publish
-// URLs show them (the public host or the loopback one, `localhost` and `127.0.0.1` alike) and
-// a pipeline's stream key, which names the one pipeline it feeds.
-export function restreamLoops(
+// Where a destination publishes on this server: the pipeline whose key it names and, for
+// a backup pipeline's input name, which input (null for the plain key). The server refuses
+// nothing here and is the one that resolves any spelling of the address (a decimal IP, a name
+// of this machine); this reads the destination as the form and a copied output write it:
+// this server's RTMP or SRT host and port as the pipelines' publish URLs show them (the public
+// host or the loopback one, `localhost` and `127.0.0.1` alike) and a stream key.
+function ingestResolver(
   pipelines: readonly PipelineView[],
-): Map<string, string> {
+): (
+  url: string,
+) => { pipeline: PipelineView; input: PipelineInput | null } | undefined {
   const loopback = new Set(["localhost", "127.0.0.1"]);
   const endpoints = new Set<string>();
-  const pipelineByKey = new Map(pipelines.map((p) => [p.streamKey, p]));
+  const byKey = new Map<
+    string,
+    { pipeline: PipelineView; input: PipelineInput | null }
+  >();
   for (const p of pipelines) {
+    byKey.set(p.streamKey, { pipeline: p, input: null });
+    if (p.backup) {
+      for (const input of ["main", "backup"] as const) {
+        byKey.set(`${p.streamKey}_${input}`, { pipeline: p, input });
+      }
+    }
     for (const url of [
       p.rtmpPublishUrl,
       p.srtPublishUrl,
@@ -158,14 +173,47 @@ export function restreamLoops(
       }
     }
   }
-  // The pipeline a destination publishes into, or undefined.
-  const targetPipeline = (url: string): PipelineView | undefined => {
+  return (url) => {
     const parts = ingestParts(url);
-    const target = parts ? pipelineByKey.get(parts.key) : undefined;
     return parts && endpoints.has(`${parts.proto}:${parts.host}:${parts.port}`)
-      ? target
+      ? byKey.get(parts.key)
       : undefined;
   };
+}
+
+// Output id → the advice line for each output that publishes onto the plain key of a pipeline
+// with backup on. That key is the Switcher's: SRS refuses the second publisher, so the output
+// fails and its bounded retries run out. It is not refused when saved, because a destination
+// may predate the backup input or be pasted.
+export function backupKeyAdvice(
+  pipelines: readonly PipelineView[],
+): Map<string, string> {
+  const resolve = ingestResolver(pipelines);
+  const advice = new Map<string, string>();
+  for (const p of pipelines) {
+    for (const o of p.outs) {
+      const target = resolve(o.url);
+      if (target?.pipeline.backup && target.input === null) {
+        advice.set(
+          o.id,
+          `Publishes directly onto the own key of "${target.pipeline.name}", which has a backup input; it will clash with the Switcher, so this is probably a mistake. Use its Main or Backup input instead.`,
+        );
+      }
+    }
+  }
+  return advice;
+}
+
+// Output id → the advice line for each output that publishes into this server's own
+// ingest and so back into its own pipeline's input, directly or through other pipelines'
+// outputs.
+export function restreamLoops(
+  pipelines: readonly PipelineView[],
+): Map<string, string> {
+  const resolve = ingestResolver(pipelines);
+  // The pipeline a destination publishes into, or undefined.
+  const targetPipeline = (url: string): PipelineView | undefined =>
+    resolve(url)?.pipeline;
 
   const loops = new Map<string, string>();
   for (const p of pipelines) {
@@ -206,7 +254,8 @@ export function restreamLoops(
 }
 
 // The advice for one output, one line each: a loop back into its own pipeline (`loops` is
-// restreamLoops), the other outputs with the same destination (`dupUrls` is
+// restreamLoops), a destination on a backup pipeline's own key (`backupKeys` is
+// backupKeyAdvice), the other outputs with the same destination (`dupUrls` is
 // duplicateDestinations), what to do about a stop after repeated failures, then the audio
 // settings.
 export function outputAdvice(
@@ -214,13 +263,16 @@ export function outputAdvice(
   input: InputHealth,
   dupUrls: Map<string, DupRef[]>,
   loops: ReadonlyMap<string, string> = new Map(),
+  backupKeys: ReadonlyMap<string, string> = new Map(),
 ): string[] {
   const others = (output.url ? (dupUrls.get(output.url) ?? []) : []).filter(
     (ref) => ref.outputId !== output.id,
   );
   const loop = loops.get(output.id);
+  const backupKey = backupKeys.get(output.id);
   return [
     ...(loop ? [loop] : []),
+    ...(backupKey ? [backupKey] : []),
     ...(others.length > 0
       ? [`Same destination as ${others.map(refLabel).join(", ")}`]
       : []),
@@ -236,10 +288,11 @@ export function adviceByOutput(
 ): Map<string, string[]> {
   const dupUrls = duplicateDestinations(pipelines);
   const loops = restreamLoops(pipelines);
+  const backupKeys = backupKeyAdvice(pipelines);
   const byOutput = new Map<string, string[]>();
   for (const p of pipelines) {
     for (const o of p.outs) {
-      const lines = outputAdvice(o, p.input, dupUrls, loops);
+      const lines = outputAdvice(o, p.input, dupUrls, loops, backupKeys);
       if (lines.length > 0) byOutput.set(o.id, lines);
     }
   }

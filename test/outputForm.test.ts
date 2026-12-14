@@ -12,13 +12,17 @@ import {
   submitOutputForm,
 } from "../public/ts/core/output-form.ts";
 import type { SrtFormValues } from "../public/ts/core/srt.ts";
+import { noInputUrls } from "./helpers/inputUrls.ts";
 
 const targets: RestreamTarget[] = [
   {
     id: 7,
+    name: "Plain",
+    backup: false,
     rtmpPublishUrlLocal: "rtmp://127.0.0.1/live/key07",
     srtPublishUrlLocal:
       "srt://127.0.0.1:10080?streamid=#!::r=live/key07,m=publish",
+    inputs: noInputUrls,
   },
 ];
 

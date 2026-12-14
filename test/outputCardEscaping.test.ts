@@ -3,6 +3,7 @@ import { describe, test } from "node:test";
 import { state } from "../public/ts/core/state.ts";
 import { renderOutputCard } from "../public/ts/features/output-card.ts";
 import type { InputHealth, OutputView, Pipeline } from "../public/ts/types.ts";
+import { noInputUrls } from "./helpers/inputUrls.ts";
 import { withInputVerdict, withVerdict } from "./helpers/verdicts.ts";
 
 type OutputFixture = Partial<OutputView> & { url: string };
@@ -59,6 +60,8 @@ describe("output card escaping", () => {
           name: "<img src=x onerror=alert(1)>",
           rtmpPublishUrlLocal: "rtmp://localhost:21935/live/key01_x",
           srtPublishUrlLocal: "srt://localhost:10080?x",
+          backup: false,
+          inputs: noInputUrls,
         } as Pipeline,
       ],
     };

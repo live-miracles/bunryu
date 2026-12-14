@@ -65,6 +65,8 @@ export function registerConfigApi(app: Express, db: Db): void {
       return {
         rtmpPublishUrl: rtmpPublishUrl(name, host),
         srtPublishUrl: srtPublishUrl(name, host, srsSrtPassphrase),
+        rtmpPublishUrlLocal: rtmpPublishUrl(name, "localhost"),
+        srtPublishUrlLocal: srtPublishUrl(name, "localhost", srsSrtPassphrase),
       };
     };
     const pipelines = db.listPipelines().map((p) => ({
