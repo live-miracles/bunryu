@@ -85,6 +85,7 @@ function createHarness() {
     db,
     fakeInputState(liveInputs),
     fakeOutputService(outputStatus),
+    { inUse: () => false },
     diagnostics,
     keyVault,
   );

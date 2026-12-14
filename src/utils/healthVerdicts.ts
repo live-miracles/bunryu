@@ -9,10 +9,10 @@ import {
 import {
   buildOutputViews,
   type OutputHealthEntry,
-  type SharedEncodeHealthEntry,
   type OutStatus,
   outputHealth,
   outputsByPipeline,
+  type SharedEncodeHealthEntry,
 } from "./outputStatus.ts";
 import type { PipelineAlert } from "./srtLinkAlerts.ts";
 

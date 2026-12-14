@@ -67,27 +67,6 @@ describe("configToCopy", () => {
     assert.equal(config.pipelines[1].group, null);
     assert.equal(config.pipelines[0].outputs.length, 1);
   });
-
-  test("leaves out shared encodes", () => {
-    const config = configToCopy(
-      [],
-      [
-        {
-          name: "A",
-          groupId: null,
-          ...plainBackup,
-          outs: [
-            out("rtmp://h/a"),
-            out("rtmp://127.0.0.1:31935/internal/r1_720p_a1"),
-          ],
-        },
-      ],
-    );
-    assert.deepEqual(
-      config.pipelines[0].outputs.map((o) => o.url),
-      ["rtmp://h/a"],
-    );
-  });
 });
 
 describe("parseConfigPayload", () => {

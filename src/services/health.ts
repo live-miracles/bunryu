@@ -1,6 +1,6 @@
 import path from "node:path";
 import type { Express } from "express";
-import type { Db, Output, Pipeline, PipelineInput } from "../types.ts";
+import type { Db, Pipeline, PipelineInput } from "../types.ts";
 import { createAlertEpisodes } from "../utils/alertEpisodes.ts";
 import { type AlertHold, createAlertHold } from "../utils/alertHold.ts";
 import { readAppConfig } from "../utils/appConfig.ts";
@@ -81,9 +81,9 @@ import type { InputState } from "./inputState.ts";
 import { createLegTracker } from "./legTracker.ts";
 import { isProbeUsable, type KeyframeStats } from "./mediaProbe.ts";
 import type { OutputService } from "./outputs.ts";
-import type { SharedEncodes } from "./renditions.ts";
 import { createPipelineInputs } from "./pipelineInputs.ts";
 import { createProbeScheduler } from "./probeScheduler.ts";
+import type { SharedEncodes } from "./renditions.ts";
 import type { ProcessUsages } from "./resourceUsage.ts";
 import type {
   SrtRelayService,

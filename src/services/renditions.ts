@@ -1,6 +1,6 @@
 import type { Db, Output } from "../types.ts";
-import { buildFfmpegArgs, logsInputInfo } from "../utils/ffmpeg.ts";
 import type { DiagnosticsLogger } from "../utils/diagnostics.ts";
+import { buildFfmpegArgs, logsInputInfo } from "../utils/ffmpeg.ts";
 import { encodeIdOf, encodeJobId, outputJobId } from "../utils/jobId.ts";
 import { currentCrashRecord, toLastErrorString } from "../utils/lastError.ts";
 import {

@@ -51,7 +51,6 @@ import {
   relayHealth,
   relayIssueList,
 } from "../core/relay-status.ts";
-import { sharedEncodeLabel } from "../core/renditions.ts";
 import { healthNowMs, saveCollapsedGroups, state } from "../core/state.ts";
 import {
   displayInputBitrateKbps,
