@@ -108,9 +108,10 @@ async function setup(t: TestContext) {
   const flags = { inputReady: true, direct: false };
   // Jobs that read another Job (a shared output reading its encode): id -> upstream id.
   const upstreams = new Map<string, string>();
-  const hooks: { onFailed: ((id: string, reason: string) => void) | null } = {
-    onFailed: null,
-  };
+  const hooks: {
+    onFailed: ((id: string, reason: string) => void) | null;
+    planError: string | null;
+  } = { onFailed: null, planError: null };
   const history: Array<{ id: string; kind: string; message: string }> = [];
   const events: Array<{ event: string } & Record<string, unknown>> = [];
   const owner: JobOwner = {
@@ -124,15 +125,18 @@ async function setup(t: TestContext) {
       if (jobId !== undefined) return { kind: "job", jobId };
       return { kind: flags.direct ? "direct" : "input" };
     },
-    plan: (d) => ({
-      args: ["-i", "rtmp://127.0.0.1/live/in", String(d.spec.url)],
-      inputUrl: "rtmp://127.0.0.1/live/in",
-      destination: String(d.spec.url),
-      upstream: upstreams.get(d.id) ?? null,
-      stream: null,
-      memoryEncoding: "copy",
-      logInputInfo: false,
-    }),
+    plan: (d) => {
+      if (hooks.planError) throw new Error(hooks.planError);
+      return {
+        args: ["-i", "rtmp://127.0.0.1/live/in", String(d.spec.url)],
+        inputUrl: "rtmp://127.0.0.1/live/in",
+        destination: String(d.spec.url),
+        upstream: upstreams.get(d.id) ?? null,
+        stream: null,
+        memoryEncoding: "copy",
+        logInputInfo: false,
+      };
+    },
     eventFields: () => ({}),
     onFailed: (id, reason) => hooks.onFailed?.(id, reason),
   };
@@ -407,5 +411,42 @@ describe("a Job that reads another Job", () => {
       "the reader starts once the new one is ready",
     );
     assert.equal(procs[3].args.at(-1), "rtmp://dest.example/live/r");
+  });
+});
+
+describe("reconcile", () => {
+  test("a Job wanted since the first pass but idle is started by the next pass", async (t) => {
+    const { runner, decls, procs, flags } = await setup(t);
+    flags.direct = true;
+    decls.set("test:a", decl("test:a", "rtmp://dest.example/live/one"));
+    runner.reconcile();
+    await sleep(20);
+    assert.equal(
+      procs.length,
+      0,
+      "the first pass only learns the declarations",
+    );
+
+    runner.reconcile();
+    await sleep(20);
+    assert.equal(procs.length, 1);
+    runner.reconcile();
+    await sleep(20);
+    assert.equal(procs.length, 1, "never a second process");
+  });
+
+  test("a Job whose start failed is left to the backstop, not retried on every pass", async (t) => {
+    const { runner, decls, events, hooks } = await setup(t);
+    hooks.planError = "bad destination";
+    decls.set("test:a", decl("test:a", "rtmp://dest.example/live/one"));
+    runner.reconcile();
+    runner.reconcile();
+    await sleep(20);
+    runner.reconcile();
+    await sleep(20);
+    runner.reconcile();
+    await sleep(20);
+    const failed = events.filter((e) => e.event === "output-start-failed");
+    assert.equal(failed.length, 1);
   });
 });

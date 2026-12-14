@@ -66,12 +66,12 @@ event is retried after about a second. Each wait is shortened by up to a quarter
 at random, so outputs that fail together (a platform ingest blip) do not respawn
 in lockstep.
 
-Every 30 s a backstop also looks for outputs that should be running on a live
-input but have no process, no pending retry and no start in progress, and starts
-them (staggered, with an `output-restarted-by-backstop` diagnostics event). An
-output has to look that way on two checks in a row, so it does not race the
-normal staggered start when an input comes online. Normally nothing matches; it
-exists for unexpected errors, such as a start that threw. Such a start leaves
+Every second the Job runner's reconcile pass starts (staggered) any output that
+should be running but has no process, no pending retry and no start in progress,
+except one whose start threw. Every 30 s a backstop also looks for outputs in
+that state on a live input and starts them (with an
+`output-restarted-by-backstop` diagnostics event); an output has to look that
+way on two checks in a row. It is what retries a start that threw. Such a start leaves
 "Start failed: <error>" in the output's History (shown in red), and a backstop
 start leaves "Watchdog: nothing was starting this output; starting it", each once
 until the output spawns again, so a start that keeps failing does not fill the

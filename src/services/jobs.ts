@@ -2168,11 +2168,14 @@ export function createJobRunner(deps: {
   // Brings what runs in line with what the owners declare. A Job running or
   // retrying that is no longer wanted is stopped (a deliberate stop); a running
   // Job whose spec changed is restarted (its new process starts after the old
-  // one has exited); a label change only renames it; a Job newly declared and
-  // idle is started. The first pass only learns the declarations, so a boot does
-  // not spawn everything at once (the health poll's staggered start does that).
-  // A Job declared before that is idle is left to the backstop's two-pass rule.
-  let declared: Set<string> | null = null;
+  // one has exited); a label change only renames it; a wanted Job that is idle
+  // (no process, no pending retry or re-check, no start in progress) is started,
+  // staggered, through tryStart and startJob's single-process guard. The first
+  // pass only learns the declarations, so a boot does not spawn everything at
+  // once (the health poll's staggered start does that). A Job whose start failed
+  // before spawning is left to the backstop, so a start that keeps failing is
+  // tried every 30-60 s, not on every pass.
+  let firstPassDone = false;
   function reconcile(): void {
     if (shuttingDown) return;
     const wanted = new Map<string, JobDecl>();
@@ -2210,10 +2213,14 @@ export function createJobRunner(deps: {
         }
         continue;
       }
-      if (declared && !declared.has(id) && !isActive(id))
+      if (
+        firstPassDone &&
+        !isActive(id) &&
+        !retryState.get(id)?.startFailureNoted
+      )
         scheduleTryStart(id, kicked++ * RESTART_STAGGER_MS);
     }
-    declared = new Set(wanted.keys());
+    firstPassDone = true;
   }
 
   const runner: JobRunner = {
