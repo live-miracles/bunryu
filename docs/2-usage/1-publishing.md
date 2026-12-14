@@ -1,7 +1,7 @@
 # Publishing to a pipeline
 
 A **pipeline** is one live input. The **+** at the top of the sidebar opens a form for its
-name and group, and saving it creates the pipeline with a stream key of its own.
+name, group and [backup input](#backup-input), and saving it creates the pipeline with a stream key of its own.
 The pipeline panel's **Publish to this input** card shows one input mode at a
 time (**RTMP** or **SRT**), chosen with the buttons at its top. It
 follows the encoder: when a publisher connects the card switches to the mode it is
@@ -32,15 +32,32 @@ disconnects its publisher the same way.
 
 ## Backup input
 
-A pipeline can have a **main input** and a **backup input**, chosen by its `backup` setting
-(`POST /api/pipelines/:id`; the dashboard has no control for it yet). Its `autoSwitch` setting,
-off by default and only for a pipeline with backup on, switches by itself when the on-air input
-is down: see [Automatic switch](#automatic-switch). It changes only while no
-output of the pipeline is in use, as for a key, and turning it off puts the main input on air.
+A pipeline can have a **main input** and a **backup input**. Tick **Backup input** in the
+pipeline's **Add** or **Edit** dialog (the API's `backup` setting, `POST /api/pipelines/:id`).
+Below it, **Switch automatically when the on-air input is down** is the `autoSwitch` setting,
+off by default and only for a pipeline with backup on: see [Automatic switch](#automatic-switch).
+Both change only while no output of the pipeline is in use, as for a key, and the dialog
+disables them with that reason while one is; turning backup off puts the main input on air.
 The **Switcher** (one copy FFmpeg per pipeline with backup on) reads the on-air input and
 republishes it onto the pipeline's plain key, so outputs, previews and probes see one stream
-whichever input feeds it. The dashboard has no switch control yet: use the API under
-[Switching](#switching-inputs).
+whichever input feeds it.
+
+In the dashboard a pipeline with backup on has a **Main** and a **Backup** tab above its input
+panel, each with a dot for that input (green live, yellow warning, red error, grey not publishing) and an **On air** mark on the one
+feeding the outputs. A tab shows that input's own probe, bitrate and publish URLs; the Publish card names `<key>_main` or `<key>_backup`.
+The **Switch to Main** / **Switch to Backup** button sits beside the tabs, on the tab that is
+not on air; it is disabled, and the panel says "Backup is not publishing" (or Main), while that input is not publishing.
+While the on-air input is not publishing and the other one is, the panel says "Backup is live:
+switch in the Backup tab" (or Main). The **Preview** button shows the input of the tab you are on.
+The **Switcher** card has a status dot (left half the Switcher's FFmpeg, right half the on-air
+input it copies), **Restart**, the input it reads, its uptime, the number of readers on the plain
+key, a count of consecutive failures when there are any, and **History**. Restart asks first; it
+restarts no output, and viewers see a short freeze. A pipeline that is on its backup input shows
+an **On backup** badge in its header, in the sidebar, in the Status view and in the Overview's
+Inputs table, whose **From** column also names the input on air. Only the on-air input counts
+toward the pipeline's status: a standby input that is down or weak is shown on its tab and never
+makes the pipeline a Problem. The "switch in the Backup tab" line and the format difference are
+advice, listed in the hover text and the Overview's Issues column but not counted as problems.
 
 With backup on, encoders publish to `<stream-key>_main` and `<stream-key>_backup` (the URLs in
 the table below with that name in place of the key), over RTMP or SRT, with the same secret as the
@@ -53,6 +70,12 @@ with its reason, "backup is off for this pipeline" or "backup is on: publish to 
 stops taking, and regenerating the key or deleting the pipeline disconnects all three names.
 
 ### Switching inputs
+
+In the dashboard, **Switch to Backup** (or **Main**) asks first: "Outputs stay connected; viewers
+see a short freeze." When Main and Backup differ in format and an output is wanted running, the dialog says
+"Switching restarts N outputs." instead, and the confirmed switch restarts them once (see
+`inputMismatch` below). The input panel shows the difference below the tabs while it exists. An automatic switch shows as a warning on the pipeline (see
+[Automatic switch](#automatic-switch)). The rest of this section is the API behind the button.
 
 `POST /api/pipelines/:id/switch` with `{ "to": "main" | "backup" }` puts that input on air (`onAir`
 in `GET /api/config`). The Switcher stops its FFmpeg, waits for it to exit (SRS takes one
@@ -195,7 +218,7 @@ next line, and every change is in the diagnostics.
 ## Pipeline buttons
 
 Hover a pipeline in the sidebar to show its **Log** (clock icon: input online and offline,
-probe results, legs joining or leaving), **Edit** (name, group, Regenerate key)
+probe results, legs joining or leaving), **Edit** (name, group, Regenerate key, [backup input](#backup-input))
 and **Delete** buttons. Delete is greyed out while any of its outputs is running. A touch
 screen does not show them.
 
@@ -346,6 +369,8 @@ copied unchanged, and only the audio is re-encoded to AAC.
 - **Bandwidth:** each viewer receives the input's full bitrate, for example about
   6 Mbps for a typical 1080p input, through the dashboard (and the Cloudflare
   Tunnel, if used).
+- **Backup input:** with backup on, **Preview** plays the input of the tab you are on. A
+  pipeline has one preview, so starting it on the other tab replaces it.
 - **Audio tracks:** an input with several audio tracks gets a track selector; the
   switch happens in the browser, without restarting the preview.
 - **Delay:** segments start on the input's keyframes, so an encoder with a long

@@ -189,6 +189,13 @@ only: correct an entry when a change makes it stale, and add one only for a new 
   and `features/srt-bonding-details.ts` only draws);
   `core/events.ts` is the Events table's display rules (first line of a long message, order,
   filter).
+  `core/backup-input.ts` is the pure rules of a pipeline with backup on (the Main and Backup tabs and
+  their dots, `inputTabView`, which turns a tab into the view of that input, the Switch button and
+  its confirmations, the advice lines `pipelineNotices`, the Switcher card's row and the settings
+  checkboxes' state); `features/backup-tabs.ts` draws the header badge, tabs, Switch button and
+  Switcher card, and `features/editor.ts` makes the switch, Restart and History calls. The
+  server's per-input data is `pipelines[id].inputs` (`services/health.ts`, `backupInputHealth`)
+  and `verdicts.backupInputs`; `utils/pipelineHealth.ts` has `switchHint`.
   `core/pipeline.ts` splits shared-encode rows out of `PipelineView.outs` into
   `renditions` and decides which pipeline alerts belong to the input (`INPUT_ALERT_CODES`);
   `features/shared-encodes.ts` renders the Shared encodes card.

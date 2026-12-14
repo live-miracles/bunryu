@@ -57,6 +57,15 @@ that are switched. Not measured: a switch between SRT inputs with several audio 
 Switcher probes SRT for 1 s and 500 kB, so a track that starts late can be missed), and whether every
 RTMP/SRT reader type survives the swap, which was verified with the outputs' own FFmpeg only.
 
+## A standby input of a pipeline with backup on is checked less than the on-air one
+
+The Main and Backup tabs show each input's own probe, bitrate and health verdict, but the SRT
+relay's per-link health, relay link alerts and leg history are kept per pipeline, not per input:
+they follow the plain key, so they describe the on-air input only, and the SRT details modal
+shows the on-air one. A standby input has no keyframe check and no re-probe button, and a
+standby input that stops or weakens is shown on its tab only, never as a pipeline alert.
+Workaround: switch to the input to see its relay links, or watch its tab's dot.
+
 ## A stream can be accepted by SRS and still deliver nothing to readers
 
 SRS can list a stream as publishing at its normal rate while sending **no media to
