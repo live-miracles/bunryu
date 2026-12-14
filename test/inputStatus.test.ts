@@ -278,6 +278,7 @@ describe("reportedInputState: the status Key Vault gets", () => {
 describe("INPUT_ALERT_CODES", () => {
   test("is the alerts about the input itself", () => {
     assert.deepEqual([...INPUT_ALERT_CODES].sort(), [
+      "input-auto-switched",
       "input-flapping",
       "input-high-framerate",
       "input-interlaced",

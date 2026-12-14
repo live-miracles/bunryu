@@ -28,7 +28,7 @@ import type {
   SrtRelayStreamStatus,
 } from "../src/services/srtRelay.ts";
 import type { SwitcherStatus } from "../src/services/switcher.ts";
-import type { Db, Output, Pipeline } from "../src/types.ts";
+import type { Db, Output, Pipeline, PipelineInput } from "../src/types.ts";
 import type { DiagnosticsLogger } from "../src/utils/diagnostics.ts";
 import type { HealthVerdicts } from "../src/utils/healthVerdicts.ts";
 import type { SrsApi } from "../src/utils/srs.ts";
@@ -4262,6 +4262,7 @@ describe("pipelines with a backup input: the Switcher feeds the plain key", () =
 
   function fakeSwitcher() {
     const restarts: Array<{ id: number; why: string }> = [];
+    const autoSwitches: Array<{ id: number; to: string; reason: string }> = [];
     const report: SwitcherStatus = {
       state: "running",
       onAir: "main",
@@ -4275,7 +4276,18 @@ describe("pipelines with a backup input: the Switcher feeds the plain key", () =
     };
     return {
       restarts,
+      autoSwitches,
       report,
+      requestAutoSwitch(id: number, to: PipelineInput, reason: string) {
+        autoSwitches.push({ id, to, reason });
+        return {
+          ok: true as const,
+          switched: true,
+          from: "main" as const,
+          to,
+          outputsRestart: false,
+        };
+      },
       switchStartedAt: () => null,
       publishProtocol: () => null,
       status: () => report,
@@ -4363,6 +4375,104 @@ describe("pipelines with a backup input: the Switcher feeds the plain key", () =
       db.logs.find((l) => l.event === "publisher")?.message,
       "Publisher: Switcher on the main input (srt)",
     );
+    service.shutdown();
+  });
+
+  test("with auto-switch on, a main input that stays down is switched from to a backup with a passing probe, and the snapshot warns", async (t) => {
+    t.mock.method(console, "warn", () => {});
+    t.mock.method(console, "log", () => {});
+    const createHealthService = await loadHealthService(t);
+    mockExecFile((_cmd, _args, _opts, cb) => {
+      queueMicrotask(() =>
+        cb(
+          null,
+          JSON.stringify({
+            streams: [
+              {
+                codec_type: "video",
+                codec_name: "h264",
+                width: 1920,
+                height: 1080,
+                r_frame_rate: "50/1",
+              },
+              {
+                codec_type: "audio",
+                codec_name: "aac",
+                sample_rate: "48000",
+                channels: 2,
+              },
+            ],
+          }),
+          "",
+        ),
+      );
+    });
+    const db = makeFakeDb([{ ...pipeline, autoSwitch: true }]);
+    const switcher = fakeSwitcher();
+    const srs = fakeSrs({
+      streams: [plainStream({ name: "key11_backup" })],
+      clients: [],
+    });
+    const service = createHealthService(
+      db,
+      makeFakeOutputService(),
+      makeFakeSrtRelay(),
+      makeFakeInputState(),
+      undefined,
+      undefined,
+      srs,
+      switcher,
+    );
+    const app = express();
+    service.registerRoutes(app);
+    t.mock.timers.enable({ apis: ["setInterval", "Date"], now: 1_000_000 });
+    service.start();
+    await sleep(20);
+    assert.deepEqual(switcher.autoSwitches, [], "the first poll only sees it");
+    await tickPoll(t);
+    assert.deepEqual(switcher.autoSwitches, [
+      { id: 1, to: "backup", reason: "Main stopped publishing" },
+    ]);
+    // The fake Switcher leaves the pipeline on Main; only the warning is under test.
+    const snap = await getSnapshot(app);
+    assert.deepEqual(
+      snap.pipelines["1"].alerts.map((a) => [a.code, a.severity, a.message]),
+      [
+        [
+          "input-auto-switched",
+          "warning",
+          "Switched to Backup automatically: Main stopped publishing",
+        ],
+      ],
+    );
+    service.shutdown();
+  });
+
+  test("with auto-switch off, the same state switches nothing", async (t) => {
+    t.mock.method(console, "warn", () => {});
+    t.mock.method(console, "log", () => {});
+    const createHealthService = await loadHealthService(t);
+    const db = makeFakeDb([pipeline]);
+    const switcher = fakeSwitcher();
+    const service = createHealthService(
+      db,
+      makeFakeOutputService(),
+      makeFakeSrtRelay(),
+      makeFakeInputState(),
+      undefined,
+      undefined,
+      fakeSrs({
+        streams: [plainStream({ name: "key11_backup" })],
+        clients: [],
+      }),
+      switcher,
+    );
+    t.mock.timers.enable({ apis: ["setInterval", "Date"], now: 1_000_000 });
+    service.start();
+    await sleep(20);
+    await tickPoll(t);
+    await tickPoll(t);
+    assert.deepEqual(switcher.autoSwitches, []);
     service.shutdown();
   });
 

@@ -23,6 +23,8 @@ export const INPUT_ALERT_CODES: ReadonlySet<string> = new Set([
   "input-keyframe-interval",
   // SRS receives the input but serves its readers nothing (utils/streamServing.ts).
   "stream-not-served",
+  // A pipeline with backup on was switched to its other input automatically.
+  "input-auto-switched",
 ]);
 
 export type InputStatus = "good" | "warn" | "error" | "off";

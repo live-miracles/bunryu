@@ -90,6 +90,7 @@ describe("input-level alerts", () => {
 
   test("the code list names exactly the input alerts", () => {
     assert.deepEqual([...INPUT_ALERT_CODES].sort(), [
+      "input-auto-switched",
       "input-flapping",
       "input-high-framerate",
       "input-interlaced",
