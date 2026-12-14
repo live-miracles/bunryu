@@ -457,3 +457,54 @@ describe("one answer for every view", () => {
     assert.equal(model.relay.rows[0].relay.output, "error");
   });
 });
+
+describe("a pipeline with a backup input", () => {
+  const hint = "Backup is live: switch in the Backup tab";
+  const mismatch =
+    "Main and Backup differ in protocol (rtmp vs srt): switching between them restarts the outputs";
+  const backupPipeline = (extra: Record<string, unknown>) =>
+    pipeline(1, offInput(), [], {
+      backup: true,
+      onAir: "main",
+      switchHint: null,
+      inputMismatch: null,
+      ...extra,
+    });
+
+  test("the server's hint and mismatch advice are notices: an Issue, never a Problem", () => {
+    const rolled = problemsOf(
+      backupPipeline({ switchHint: hint, inputMismatch: mismatch }),
+    );
+    assert.deepEqual(rolled.notices, [hint, mismatch]);
+    assert.equal(rolled.hasIssue, true);
+    assert.equal(rolled.hasProblem, false);
+    assert.equal(rolled.severity, "none");
+    assert.equal(rolled.input.status, "off");
+  });
+
+  test("without either there is no notice and no issue", () => {
+    const rolled = problemsOf(backupPipeline({}));
+    assert.deepEqual(rolled.notices, []);
+    assert.equal(rolled.hasIssue, false);
+  });
+
+  test("the Status card and the Overview carry the notices and the From column", () => {
+    const p = backupPipeline({ switchHint: hint, onAir: "backup" });
+    const [card] = buildStatusCards([p], RELAY_UP);
+    assert.deepEqual(card.notices, [hint]);
+    assert.equal(card.onBackup, true);
+    assert.equal(card.hasIssue, true);
+    const model = buildOverviewModel({
+      pipelines: [p],
+      metrics: {},
+      filter: "issues",
+      inputSearch: "",
+      outputSearch: "",
+      relayProcessRunning: true,
+      nowMs: NOW,
+    });
+    assert.equal(model.inputs.rows.length, 1, "the Issues view lists the hint");
+    assert.equal(model.inputs.rows[0].from, "Backup");
+    assert.deepEqual(model.inputs.rows[0].notices, [hint]);
+  });
+});

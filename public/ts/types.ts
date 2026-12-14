@@ -324,11 +324,46 @@ export interface InputHealth {
   alerts?: PipelineAlert[];
 }
 
+// The Switcher of a pipeline with backup on (src/services/switcher.ts SwitcherStatus).
+export interface SwitcherStatus {
+  // running: a process on the on-air input. switching: a swap is under way. retrying:
+  // failed, waiting out the back-off. idle: the on-air input is not publishing.
+  state: "running" | "switching" | "retrying" | "idle";
+  onAir: PipelineInput;
+  // The input the process reads; null while there is none.
+  input: PipelineInput | null;
+  pid: number | null;
+  startedAtMs: number | null;
+  // Processes started since the server did.
+  starts: number;
+  // Failures in a row.
+  failures: number;
+  nextRetryAtMs: number | null;
+  lastError: string | null;
+}
+
+// One input of a pipeline with backup on, as its tab shows it: the same blocks as the
+// pipeline's own `input` and `srtBonding`, for that input's own stream.
+export interface PipelineInputHealth {
+  input: InputHealth;
+  srtBonding: SrtBondingStatus;
+}
+
 export interface PipelineHealth {
   input: InputHealth;
   outputs: Record<string, OutputStatus>;
   alerts: PipelineAlert[];
   srtBonding: SrtBondingStatus;
+  // The pipeline's Switcher; null with backup off.
+  switcher: SwitcherStatus | null;
+  // Advice from the server: Main and Backup both publish and differ, so switching restarts
+  // the outputs. Never a Problem.
+  inputMismatch: string | null;
+  // Per input, for the Main and Backup tabs; null with backup off.
+  inputs: Record<PipelineInput, PipelineInputHealth> | null;
+  // "Backup is live: switch in the Backup tab" while the on-air input is down and the
+  // other one publishes; else null.
+  switchHint: string | null;
 }
 
 export interface PipelineAlert {
@@ -524,10 +559,21 @@ export interface PipelineView {
   inputs: Record<PipelineInput, InputPublishUrls>;
   input: InputHealth & { verdict: StatusVerdict };
   alerts: PipelineAlert[];
+  // With backup on: each input as its tab shows it, with the server's verdict on it. null
+  // otherwise (and before the first poll that sees the pipeline).
+  inputTabs: Record<PipelineInput, InputTab> | null;
+  switcher: SwitcherStatus | null;
+  inputMismatch: string | null;
+  switchHint: string | null;
   // Your outputs. Shared-encode rows are kept apart in `renditions` so every
   // count, status and list built from `outs` ignores them.
   outs: OutputView[];
   renditions: OutputView[];
+}
+
+export interface InputTab {
+  input: InputHealth & { verdict: StatusVerdict };
+  srtBonding: SrtBondingStatus;
 }
 
 export interface OutputView extends Output {

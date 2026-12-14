@@ -1,0 +1,365 @@
+import assert from "node:assert/strict";
+import { describe, test } from "node:test";
+import {
+  fromLabel,
+  inputTabModels,
+  inputTabView,
+  isOnBackup,
+  restartConfirmation,
+  shownInput,
+  switchConfirmation,
+  switchControl,
+  switcherRow,
+} from "../public/ts/core/backup-input.ts";
+import { parsePipelines } from "../public/ts/core/pipeline.ts";
+import type {
+  InputTab,
+  PipelineInput,
+  PipelineInputHealth,
+  PipelineView,
+  SrtBondingStatus,
+  StatusVerdict,
+  SwitcherStatus,
+} from "../public/ts/types.ts";
+
+// The rules read only a few fields of a pipeline; a fixture sets those and meets the real
+// view type at this one cast.
+const asPipeline = (fields: object) => fields as unknown as PipelineView;
+const verdict = (status: StatusVerdict["status"]): StatusVerdict => ({
+  status,
+  issues: [],
+});
+const tab = (
+  connected: boolean,
+  status: StatusVerdict["status"],
+): InputTab => ({
+  input: {
+    connected,
+    verdict: verdict(status),
+  } as unknown as InputTab["input"],
+  srtBonding: { inputActive: connected } as unknown as SrtBondingStatus,
+});
+const backupPipeline = (
+  onAir: PipelineInput,
+  main = tab(true, "good"),
+  backup = tab(true, "good"),
+) =>
+  asPipeline({
+    backup: true,
+    onAir,
+    input: { connected: true, verdict: verdict("good") },
+    srtBonding: { inputActive: false },
+    alerts: [{ code: "srt-packet-loss" }],
+    inputTabs: { main, backup },
+  });
+const plainPipeline = () =>
+  asPipeline({
+    backup: false,
+    onAir: "main",
+    input: { connected: true },
+    inputTabs: null,
+  });
+
+describe("the Main and Backup tabs", () => {
+  test("a pipeline without backup has no tabs, and always shows its own input", () => {
+    assert.deepEqual(inputTabModels(plainPipeline()), []);
+    assert.equal(shownInput(plainPipeline(), "backup"), "main");
+  });
+
+  test("there are two tabs in order, the on-air one marked, each with its input's own status", () => {
+    const tabs = inputTabModels(
+      backupPipeline("backup", tab(false, "off"), tab(true, "warn")),
+    );
+    assert.deepEqual(tabs, [
+      {
+        input: "main",
+        label: "Main",
+        onAir: false,
+        live: false,
+        status: "off",
+      },
+      {
+        input: "backup",
+        label: "Backup",
+        onAir: true,
+        live: true,
+        status: "warn",
+      },
+    ]);
+  });
+
+  test("the tab shown is the one chosen, else the on-air one", () => {
+    const p = backupPipeline("backup");
+    assert.equal(shownInput(p, undefined), "backup");
+    assert.equal(shownInput(p, "main"), "main");
+  });
+
+  test("the pipeline as a tab shows it has that input's own blocks and none of the pipeline's relay alerts", () => {
+    const p = backupPipeline("main", tab(true, "good"), tab(false, "off"));
+    const view = inputTabView(p, "backup");
+    assert.equal(view.input.connected, false);
+    assert.equal(view.input.verdict.status, "off");
+    assert.equal(view.srtBonding.inputActive, false);
+    assert.deepEqual(view.alerts, []);
+    assert.equal(view.backup, true);
+    // The pipeline itself is untouched.
+    assert.equal(p.input.connected, true);
+  });
+
+  test("a pipeline without backup is its own view", () => {
+    const p = plainPipeline();
+    assert.equal(inputTabView(p, "main"), p);
+  });
+});
+
+describe("what the views say about backup", () => {
+  test("a pipeline is on backup while backup is on and the Backup input is on air", () => {
+    assert.equal(isOnBackup(backupPipeline("backup")), true);
+    assert.equal(isOnBackup(backupPipeline("main")), false);
+    assert.equal(isOnBackup(plainPipeline()), false);
+  });
+
+  test("the From column names the on-air input, and is empty without backup", () => {
+    assert.equal(fromLabel(backupPipeline("main")), "Main");
+    assert.equal(fromLabel(backupPipeline("backup")), "Backup");
+    assert.equal(fromLabel(plainPipeline()), null);
+  });
+});
+
+describe("the Switch button", () => {
+  test("the tab that is on air has none, and neither does a pipeline without backup", () => {
+    assert.equal(switchControl(backupPipeline("main"), "main", false), null);
+    assert.equal(switchControl(plainPipeline(), "backup", false), null);
+  });
+
+  test("the other tab offers the switch while its input publishes", () => {
+    assert.deepEqual(switchControl(backupPipeline("main"), "backup", false), {
+      label: "Switch to Backup",
+      disabledReason: null,
+    });
+    assert.equal(
+      switchControl(backupPipeline("backup"), "main", false)?.label,
+      "Switch to Main",
+    );
+  });
+
+  test("it is disabled, with the reason, while that input is not publishing", () => {
+    const p = backupPipeline("main", tab(true, "good"), tab(false, "off"));
+    assert.deepEqual(switchControl(p, "backup", false), {
+      label: "Switch to Backup",
+      disabledReason: "Backup is not publishing",
+    });
+  });
+
+  test("it says Switching… and is disabled while a switch runs, here or as the server reports it", () => {
+    const p = backupPipeline("main");
+    assert.deepEqual(switchControl(p, "backup", true), {
+      label: "Switching…",
+      disabledReason: "A switch is under way",
+    });
+    p.switcher = { state: "switching" } as PipelineView["switcher"];
+    assert.equal(switchControl(p, "backup", false)?.label, "Switching…");
+  });
+});
+
+describe("what the switch asks before it goes ahead", () => {
+  const withOutputs = (mismatch: string | null, desired: string[]) => {
+    const p = backupPipeline("main");
+    p.inputMismatch = mismatch;
+    p.outs = desired.map((desiredState) => ({
+      desiredState,
+    })) as PipelineView["outs"];
+    return p;
+  };
+
+  test("matching inputs: the outputs stay connected, viewers see a short freeze", () => {
+    const c = switchConfirmation(withOutputs(null, ["running"]), "backup");
+    assert.equal(c.title, "Switch to Backup?");
+    assert.equal(
+      c.message,
+      "Outputs stay connected; viewers see a short freeze.",
+    );
+    assert.equal(c.confirmLabel, "Switch");
+  });
+
+  test("differing inputs: it says how many running outputs restart", () => {
+    const one = switchConfirmation(
+      withOutputs("Main and Backup differ in protocol", ["running", "stopped"]),
+      "backup",
+    );
+    assert.equal(one.message, "Switching restarts 1 output.");
+    const two = switchConfirmation(
+      withOutputs("Main and Backup differ in protocol", ["running", "running"]),
+      "backup",
+    );
+    assert.equal(two.message, "Switching restarts 2 outputs.");
+  });
+
+  test("differing inputs but nothing running: nothing restarts", () => {
+    const c = switchConfirmation(withOutputs("differ", ["stopped"]), "backup");
+    assert.equal(
+      c.message,
+      "Outputs stay connected; viewers see a short freeze.",
+    );
+  });
+
+  test("the server's needs-confirmation answer is asked again with the count", () => {
+    const p = withOutputs(null, ["running", "running", "running"]);
+    const c = restartConfirmation(p, "main");
+    assert.equal(c.title, "Switch to Main?");
+    assert.equal(c.message, "Switching restarts 3 outputs.");
+    assert.equal(c.danger, true);
+  });
+});
+
+describe("the pipeline view of a backup pipeline", () => {
+  const config = {
+    pipelines: [
+      { id: "1", name: "A", streamKey: "key01_x", backup: true, onAir: "main" },
+      {
+        id: "2",
+        name: "B",
+        streamKey: "key02_x",
+        backup: false,
+        onAir: "main",
+      },
+    ],
+    outputs: [],
+  } as unknown as Parameters<typeof parsePipelines>[0];
+  const block = (connected: boolean) =>
+    ({
+      input: { connected },
+      srtBonding: { inputActive: connected },
+    }) as unknown as PipelineInputHealth;
+  const health = {
+    pipelines: {
+      "1": {
+        input: { connected: true },
+        outputs: {},
+        alerts: [],
+        switcher: { state: "running" },
+        inputMismatch: "differ",
+        switchHint: null,
+        inputs: { main: block(true), backup: block(false) },
+      },
+    },
+    verdicts: {
+      inputs: {},
+      outputs: {},
+      backupInputs: {
+        "1": {
+          main: { status: "good", issues: [] },
+          backup: { status: "off", issues: [] },
+        },
+      },
+    },
+  } as unknown as Parameters<typeof parsePipelines>[1];
+
+  test("each input has its health and the server's verdict on it", () => {
+    const [a, b] = parsePipelines(config, health);
+    assert.equal(a.inputTabs?.main.input.connected, true);
+    assert.equal(a.inputTabs?.main.input.verdict.status, "good");
+    assert.equal(a.inputTabs?.backup.input.connected, false);
+    assert.equal(a.inputTabs?.backup.input.verdict.status, "off");
+    assert.equal(a.switcher?.state, "running");
+    assert.equal(a.inputMismatch, "differ");
+    assert.equal(b.inputTabs, null);
+    assert.equal(b.switcher, null);
+  });
+
+  test("the pipeline's own relay block is the on-air input's, since the Switcher feeds the plain key", () => {
+    const [a, b] = parsePipelines(config, health);
+    assert.equal(a.srtBonding.inputActive, true);
+    assert.equal(b.srtBonding.inputActive, false);
+    const [onBackup] = parsePipelines(
+      {
+        ...config,
+        pipelines: [{ ...config.pipelines![0], onAir: "backup" }],
+      },
+      health,
+    );
+    assert.equal(onBackup.srtBonding.inputActive, false);
+  });
+
+  test("before the first poll that sees it, both inputs are off and the verdict is unknown", () => {
+    const [a] = parsePipelines(config, {});
+    assert.equal(a.inputTabs?.main.input.connected, false);
+    assert.equal(a.inputTabs?.backup.input.verdict.status, "warn");
+    assert.equal(a.switchHint, null);
+  });
+});
+
+describe("the Switcher card's row", () => {
+  const switcher = (over: Partial<SwitcherStatus>): SwitcherStatus => ({
+    state: "running",
+    onAir: "main",
+    input: "main",
+    pid: 7,
+    startedAtMs: 1000,
+    starts: 1,
+    failures: 0,
+    nextRetryAtMs: null,
+    lastError: null,
+    ...over,
+  });
+  const withSwitcher = (
+    s: SwitcherStatus | null,
+    onAir: PipelineInput = "main",
+  ) => {
+    const p = backupPipeline(onAir);
+    p.switcher = s;
+    return p;
+  };
+
+  test("there is none without backup", () => {
+    assert.equal(switcherRow(plainPipeline()), null);
+    assert.equal(switcherRow(withSwitcher(null)), null);
+  });
+
+  test("a running Switcher is green on the left and takes the on-air input's status on the right", () => {
+    const row = switcherRow(withSwitcher(switcher({})));
+    assert.equal(row?.switcher.status, "good");
+    assert.equal(row?.input.status, "good");
+    assert.equal(row?.from, "Main");
+    assert.equal(row?.idle, false);
+    assert.equal(row?.canRestart, true);
+  });
+
+  test("while switching it is a warning and cannot be restarted", () => {
+    const row = switcherRow(
+      withSwitcher(switcher({ state: "switching", input: null })),
+    );
+    assert.equal(row?.switcher.status, "warn");
+    assert.equal(row?.canRestart, false);
+    assert.equal(row?.from, null);
+  });
+
+  test("a failed Switcher waiting to retry is an error with the last error", () => {
+    const row = switcherRow(
+      withSwitcher(
+        switcher({
+          state: "retrying",
+          input: null,
+          pid: null,
+          failures: 2,
+          lastError: "exit 1",
+        }),
+      ),
+    );
+    assert.equal(row?.switcher.status, "error");
+    assert.deepEqual(row?.switcher.issues, [
+      { severity: "error", message: "Failed: exit 1" },
+    ]);
+    assert.equal(row?.failures, 2);
+    assert.equal(row?.canRestart, true);
+  });
+
+  test("idle, because the on-air input is not publishing, greys both halves", () => {
+    const p = withSwitcher(switcher({ state: "idle", input: null, pid: null }));
+    const row = switcherRow(p);
+    assert.equal(row?.idle, true);
+    assert.equal(row?.switcher.status, "off");
+    assert.equal(row?.input.status, "off");
+    assert.equal(row?.canRestart, false);
+  });
+});

@@ -2,7 +2,10 @@ import type {
   ConfigData,
   HealthData,
   InputHealth,
+  InputTab,
   OutputView,
+  PipelineHealth,
+  PipelineInput,
   PipelineView,
   SrtBondingStatus,
   StatusVerdict,
@@ -79,6 +82,25 @@ const EMPTY_BONDING: SrtBondingStatus = {
   lastErrorAt: null,
   lastError: null,
 };
+
+// Each input of a pipeline with backup on as its tab shows it, with the server's verdict on
+// it. The server's `inputs` block is missing before the first poll that sees the pipeline:
+// the input is then off, and its verdict unknown.
+function parseInputTabs(
+  pipelineId: string,
+  inputs: PipelineHealth["inputs"] | undefined,
+  verdicts: HealthData["verdicts"] | undefined,
+): Record<PipelineInput, InputTab> {
+  const tab = (which: PipelineInput): InputTab => ({
+    input: {
+      ...(inputs?.[which].input ?? EMPTY_INPUT),
+      alerts: [],
+      verdict: toStatusVerdict(verdicts?.backupInputs?.[pipelineId]?.[which]),
+    },
+    srtBonding: inputs?.[which].srtBonding ?? EMPTY_BONDING,
+  });
+  return { main: tab("main"), backup: tab("backup") };
+}
 
 // last_error is stored as "<ts_ms>\n<message>". Parse both parts.
 function parseLastError(
@@ -209,14 +231,25 @@ export function parsePipelines(
       rendition.dependents.push({ id: o.id, name: o.name });
     }
 
+    // With backup on the relay (when an input arrives through it) sits behind the on-air input's
+    // own stream, not the plain key the Switcher feeds, so that is the relay the views show.
+    const inputTabs = p.backup
+      ? parseInputTabs(String(p.id), ph?.inputs, health.verdicts)
+      : null;
     return {
       ...p,
       id: String(p.id),
       input,
       alerts: ph?.alerts ?? [],
+      inputTabs,
+      switcher: ph?.switcher ?? null,
+      inputMismatch: ph?.inputMismatch ?? null,
+      switchHint: ph?.switchHint ?? null,
       outs,
       renditions,
-      srtBonding: ph?.srtBonding ?? EMPTY_BONDING,
+      srtBonding: inputTabs
+        ? inputTabs[p.onAir].srtBonding
+        : (ph?.srtBonding ?? EMPTY_BONDING),
     };
   });
 }

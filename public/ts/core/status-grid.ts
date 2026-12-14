@@ -4,6 +4,7 @@ import type {
   PipelineView,
   RejectedPublish,
 } from "../types.ts";
+import { isOnBackup } from "./backup-input.ts";
 import { adviceByOutput } from "./output-advice.ts";
 import { isProblem, pipelineProblems, type StatusTally } from "./problems.ts";
 import { sharedEncodeLabel } from "./renditions.ts";
@@ -43,6 +44,10 @@ export interface StatusCard {
   // the totals, and not a Problem of their own (the outputs reading one show its failure).
   encodes: StatusDot[];
   tally: StatusTally;
+  // The pipeline's own advice, listed in the input dot's tooltip (not a Problem).
+  notices: string[];
+  // Backup is on and the Backup input is on air: the card says so.
+  onBackup: boolean;
   // The card belongs in the Issues tab: a Problem or advice (PipelineProblems.hasIssue in
   // core/problems.ts).
   hasIssue: boolean;
@@ -102,6 +107,8 @@ export function buildStatusCards(
         }),
       ),
       tally: rolled.tally,
+      notices: rolled.notices,
+      onBackup: isOnBackup(p),
       hasIssue: rolled.hasIssue,
       severity: rolled.severity,
       active: rolled.active,

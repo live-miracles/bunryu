@@ -1,4 +1,5 @@
 import type { OutputView, PipelineView } from "../types.ts";
+import { pipelineNotices } from "./backup-input.ts";
 import {
   type RelayHealth,
   relayHealth,
@@ -163,12 +164,15 @@ export interface PipelineProblems {
   renditions: OutputProblem[];
   // The outputs' statuses.
   tally: StatusTally;
+  // The pipeline's own advice (see pipelineNotices in core/backup-input.ts): no status, count
+  // or Problem, but an Issue.
+  notices: string[];
   // The Status view's card colour.
   severity: "error" | "warn" | "none";
   // Its input is a warning or an error, or an output is a Problem. An offline input counts
   // through its outputs.
   hasProblem: boolean;
-  // The pipeline belongs in an Issues filter: it has a Problem, or an output has advice.
+  // The pipeline belongs in an Issues filter: it has a Problem, or it or an output has advice.
   hasIssue: boolean;
   // The pipeline belongs in an Active filter (see Active in GLOSSARY.md): its input is
   // connected, an output is active (outputIsActive), or something is wrong with it (a
@@ -212,6 +216,7 @@ export function pipelineProblems(
       : status === "warn" || outputs.some((o) => o.severity === "warning")
         ? "warn"
         : "none";
+  const notices = pipelineNotices(pipeline);
   const hasProblem =
     isProblem(status) || outputs.some((o) => o.severity !== null);
   const active =
@@ -227,9 +232,13 @@ export function pipelineProblems(
     outputs,
     renditions,
     tally: tallyStatuses(outputs.map((o) => o.status)),
+    notices,
     severity,
     hasProblem,
-    hasIssue: hasProblem || outputs.some((o) => o.notices.length > 0),
+    hasIssue:
+      hasProblem ||
+      notices.length > 0 ||
+      outputs.some((o) => o.notices.length > 0),
     active,
   };
 }
