@@ -205,7 +205,8 @@ export function createOutputService(
     },
     plan,
     eventFields(decl: JobDecl, upstream: string | null) {
-      return upstream ? { renditionId: encodeIdOf(upstream) } : {};
+      // `upstream` is the encode Job's subject, which is the encode id.
+      return upstream ? { renditionId: upstream } : {};
     },
   };
   jobs.register(owner);

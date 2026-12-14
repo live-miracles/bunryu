@@ -17,14 +17,17 @@ import type { InputStatusEntry } from "../../src/utils/inputStatus.ts";
 import { inputHealth } from "../../src/utils/inputStatus.ts";
 import type { OutputStatusView } from "../../src/utils/outputStatus.ts";
 import { outputHealth } from "../../src/utils/outputStatus.ts";
-import { isRenditionUrl } from "../../src/utils/renditions.ts";
 
 // The fixtures are partial on purpose (a test sets only what it checks), so the
 // parameters take any object whose fields the rules read, with the right types.
 type InputFixture = Partial<InputStatusEntry> & {
   alerts?: readonly PipelineAlert[];
 };
-type OutputFixture = Partial<OutputStatusView>;
+// `sharedEncode` is the dashboard's view of the encode (an OutputView), which the rules
+// only test for being there.
+type OutputFixture = Partial<Omit<OutputStatusView, "sharedEncode">> & {
+  sharedEncode?: unknown;
+};
 
 // An input (the dashboard's InputHealth, alerts already the input's own) with its verdict.
 export function withInputVerdict<T extends InputFixture>(
@@ -39,15 +42,16 @@ export function withInputVerdict<T extends InputFixture>(
 }
 
 // An output view with its verdict, for the input it is shown with. A shared encode's row
-// also gets the verdict without the input, as the server sends it.
+// (`isSharedEncode`) also gets the verdict without the input, as the server sends it.
 export function withVerdict<T extends OutputFixture>(
   view: T,
   input: { connected?: boolean },
+  sharedEncode = view.isSharedEncode === true,
 ): T & { verdict: OutputStatusVerdict } {
   const rulesView = view as OutputStatusView;
   const rulesInput = input as { connected: boolean };
   const verdict: OutputVerdict = outputHealth(rulesView, rulesInput);
-  if (view.url && isRenditionUrl(view.url)) {
+  if (sharedEncode) {
     verdict.withoutInput = outputHealth(rulesView, rulesInput, false);
   }
   return { ...view, verdict: toOutputStatusVerdict(verdict) };
@@ -74,6 +78,8 @@ export function withVerdicts<
     ...pipeline,
     input: withInputVerdict(input),
     outs: pipeline.outs.map((o) => withVerdict(o, input)),
-    renditions: (pipeline.renditions ?? []).map((r) => withVerdict(r, input)),
+    renditions: (pipeline.renditions ?? []).map((r) =>
+      withVerdict(r, input, true),
+    ),
   } as ReturnType<typeof withVerdicts<T>>;
 }

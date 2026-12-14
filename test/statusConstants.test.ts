@@ -71,6 +71,7 @@ function runningOutput(bitrateKbps: number): OutputStatusView {
     bitrateKbps,
     renditionId: null,
     ready: null,
+    isSharedEncode: false,
     sharedEncode: null,
   };
 }

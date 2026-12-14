@@ -14,8 +14,10 @@ import {
   test,
 } from "node:test";
 import type { InputState } from "../src/services/inputState.ts";
+import type { JobRunner } from "../src/services/jobs.ts";
+import type { SharedEncodes } from "../src/services/renditions.ts";
 import type { OutputService } from "../src/services/outputs.ts";
-import type { Db, Output } from "../src/types.ts";
+import type { Db, Output, OutputErrorKind } from "../src/types.ts";
 import type { DiagnosticsLogger } from "../src/utils/diagnostics.ts";
 import type { SrsClient, SrsStream } from "../src/utils/srs.ts";
 import { freshImport } from "./helpers/freshImport.ts";
@@ -255,28 +257,38 @@ async function loadOutputService(
   const { createJobRunner } = await freshImport<
     typeof import("../src/services/jobs.ts")
   >("../src/services/jobs.ts", import.meta.url);
+  const { createSharedEncodes } = await freshImport<
+    typeof import("../src/services/renditions.ts")
+  >("../src/services/renditions.ts", import.meta.url);
   // The watchdog describes the input's SRS stream before it restarts an output;
   // a test supplies the streams, or SRS is unreachable.
   const unreachable = () => Promise.reject(new Error("SRS API unreachable"));
+  // The service plus what the shared-encode tests also drive: the Job runner it
+  // shares with the shared-encode owner, and that owner.
   return (
     db: Db,
     inputState: InputState,
     diagnostics?: DiagnosticsLogger,
     fetchStreams?: () => Promise<SrsStream[]>,
     fetchClients?: () => Promise<SrsClient[]>,
-  ): OutputService =>
-    createOutputService(
+  ): OutputService & { jobs: JobRunner; encodes: SharedEncodes } => {
+    const jobs = createJobRunner({
       db,
       inputState,
-      createJobRunner({
-        db,
-        inputState,
-        diagnostics,
-        fetchStreams: fetchStreams ?? options.fetchStreams ?? unreachable,
-        fetchClients: fetchClients ?? options.fetchClients ?? unreachable,
-      }),
+      diagnostics,
+      fetchStreams: fetchStreams ?? options.fetchStreams ?? unreachable,
+      fetchClients: fetchClients ?? options.fetchClients ?? unreachable,
+    });
+    const encodes = createSharedEncodes(db, inputState, jobs, diagnostics);
+    const service = createOutputService(
+      db,
+      inputState,
+      jobs,
+      encodes,
       diagnostics,
     );
+    return Object.assign(service, { jobs, encodes });
+  };
 }
 
 function makeReadyInputState(
@@ -2388,9 +2400,7 @@ describe("output service control surface", () => {
       lastTotalSizeBytes: null,
       progressAgeMs: null,
       outputProgressAgeMs: null,
-      role: "output",
       renditionId: null,
-      ready: null,
     });
 
     service.shutdown();
@@ -2544,6 +2554,9 @@ describe("restartPipelineOutputs", () => {
       },
       listOutputsForPipeline(pipelineId: number) {
         return outputs.filter((o) => o.pipelineId === pipelineId);
+      },
+      listOutputs() {
+        return outputs;
       },
       addJobHistory(_jobId: string, message: string, kind?: string | null) {
         db.lastError = `${Date.now()}\n${message}`;
@@ -3252,6 +3265,10 @@ describe("shared renditions", async () => {
     typeof import("../src/utils/ffmpeg.ts")
   >("../src/utils/ffmpeg.ts", import.meta.url);
   const RENDITION_URL = "rtmp://127.0.0.1:1935/internal/r1_720p_a1";
+  // The encode's id and Job id (its Job is started through the service's runner).
+  const ENCODE = "1:720p_a1";
+  const ENCODE_JOB = `encode:${ENCODE}`;
+  const OTHER_ENCODE_JOB = "encode:1:copy_a0";
   const YOUTUBE = "rtmp://youtube.example/live/key";
   const TWITCH = "rtmp://twitch.example/live/key";
 
@@ -3275,8 +3292,8 @@ describe("shared renditions", async () => {
     dest: string;
   }
 
-  // A pipeline with a 720p/track-1 rendition (1-1) and two outputs sharing it
-  // (1-2, 1-3). Rows can be replaced to build other shapes.
+  // A pipeline with two outputs sharing the 720p/track-1 encode (1-2, 1-3); the
+  // encode itself is no row. Rows can be replaced to build other shapes.
   function makeFleetDb(rows?: Array<Partial<Output> & { id: string }>) {
     const outputs = new Map<string, Output>();
     const add = (o: Partial<Output> & { id: string }) =>
@@ -3290,13 +3307,6 @@ describe("shared renditions", async () => {
         ...o,
       } as Output);
     for (const row of rows ?? [
-      {
-        id: "1-1",
-        name: "Shared encode 720p · track 1",
-        url: RENDITION_URL,
-        videoEncoding: "720p",
-        audioEncoding: "1",
-      },
       {
         id: "1-2",
         name: "YouTube",
@@ -3324,6 +3334,15 @@ describe("shared renditions", async () => {
         id === 1 ? { id: 1, name: "Live", streamKey: "stream-key" } : null,
       getOutput: (id: string) => outputs.get(id) ?? null,
       listOutputsForPipeline: () => [...outputs.values()],
+      listOutputs: () => [...outputs.values()],
+      getJobHistory: (jobId: string) =>
+        db.errorRecords
+          .filter((r) => r.id === jobId)
+          .map((r) => ({
+            ts: Date.now(),
+            message: r.message,
+            kind: (r.kind ?? "crash") as OutputErrorKind,
+          })),
       addJobHistory(jobId: string, message: string, kind?: string | null) {
         db.errorRecords.push({
           id: jobId.replace(/^output:/, ""),
@@ -3473,7 +3492,7 @@ describe("shared renditions", async () => {
       const fleet = await makeFleet(t);
       const db = makeFleetDb();
       const service = fleet.createOutputService(db, makeReadyInputState());
-      await service.start("1-1");
+      await service.jobs.start(ENCODE_JOB);
       markReady(fleet.procFor(RENDITION_URL));
       await flush();
 
@@ -3497,13 +3516,6 @@ describe("shared renditions", async () => {
       const srtDest = "srt://dest.example:9000?mode=caller";
       const db = makeFleetDb([
         {
-          id: "1-1",
-          name: "r",
-          url: RENDITION_URL,
-          videoEncoding: "720p",
-          audioEncoding: "1",
-        },
-        {
           id: "1-2",
           name: "srt",
           url: srtDest,
@@ -3519,7 +3531,7 @@ describe("shared renditions", async () => {
         },
       ]);
       const service = fleet.createOutputService(db, makeReadyInputState());
-      await service.start("1-1");
+      await service.jobs.start(ENCODE_JOB);
       markReady(fleet.procFor(RENDITION_URL));
       await flush();
 
@@ -3540,7 +3552,7 @@ describe("shared renditions", async () => {
         makeReadyInputState({ srt: true }),
       );
 
-      await service.start("1-1");
+      await service.jobs.start(ENCODE_JOB);
 
       const args = fleet.spawnsTo(RENDITION_URL)[0].args;
       assert.deepEqual(
@@ -3576,16 +3588,16 @@ describe("shared renditions", async () => {
       assert.equal(fleet.spawned.length, 0);
 
       // Rendition process is up but has not written anything: still not ready.
-      await service.start("1-1");
+      await service.jobs.start(ENCODE_JOB);
       assert.equal(fleet.spawned.length, 1);
       t.mock.timers.tick(1000);
       await flush();
       assert.equal(fleet.spawnsTo(YOUTUBE).length, 0);
-      assert.equal(service.getStats("1-1").ready, false);
+      assert.equal(service.encodes.getStats(ENCODE).ready, false);
 
       markReady(fleet.procFor(RENDITION_URL));
       await flush();
-      assert.equal(service.getStats("1-1").ready, true);
+      assert.equal(service.encodes.getStats(ENCODE).ready, true);
       t.mock.timers.tick(999);
       await flush();
       assert.equal(
@@ -3605,12 +3617,12 @@ describe("shared renditions", async () => {
         makeFleetDb(),
         makeReadyInputState(),
       );
-      await service.start("1-1");
+      await service.jobs.start(ENCODE_JOB);
 
       fleet.procFor(RENDITION_URL).stdout.write("total_size=0\n");
       await flush();
 
-      assert.equal(service.getStats("1-1").ready, false);
+      assert.equal(service.encodes.getStats(ENCODE).ready, false);
       service.shutdown();
     });
 
@@ -3619,7 +3631,7 @@ describe("shared renditions", async () => {
       let ready = true;
       const inputState = { ...makeReadyInputState(), isReady: () => ready };
       const service = fleet.createOutputService(makeFleetDb(), inputState);
-      await service.start("1-1");
+      await service.jobs.start(ENCODE_JOB);
       markReady(fleet.procFor(RENDITION_URL));
       await flush();
       ready = false;
@@ -3657,13 +3669,6 @@ describe("shared renditions", async () => {
       const fleet = await makeFleet(t, options);
       const db = makeFleetDb([
         {
-          id: "1-1",
-          name: "Shared encode 720p · track 1",
-          url: RENDITION_URL,
-          videoEncoding: "720p",
-          audioEncoding: "1",
-        },
-        {
           id: "1-2",
           name: "YouTube",
           url: YOUTUBE,
@@ -3692,13 +3697,6 @@ describe("shared renditions", async () => {
           videoEncoding: "copy",
           audioEncoding: "0",
         },
-        {
-          id: "1-6",
-          name: "Other rendition",
-          url: "rtmp://127.0.0.1:1935/internal/r1_copy_a0",
-          videoEncoding: "copy",
-          audioEncoding: "0",
-        },
       ]);
       const diagnostics = makeDiagnosticsSpy();
       const service = fleet.createOutputService(
@@ -3706,8 +3704,8 @@ describe("shared renditions", async () => {
         makeReadyInputState(),
         diagnostics,
       );
-      await service.start("1-1");
-      await service.start("1-6");
+      await service.jobs.start(ENCODE_JOB);
+      await service.jobs.start(OTHER_ENCODE_JOB);
       markReady(fleet.procFor(RENDITION_URL));
       markReady(fleet.procFor("rtmp://127.0.0.1:1935/internal/r1_copy_a0"));
       await flush();
@@ -3739,14 +3737,14 @@ describe("shared renditions", async () => {
         );
         assert.match(
           records[0].message,
-          /^Shared encode 720p · track 1 failed: exit=1\nConnection reset by peer/,
+          /^Shared encode 720p · T2 failed: exit=1\nConnection reset by peer/,
         );
         assert.equal(service.getStats(id).status, "failed");
         assert.equal(service.getStats(id).failures, 1);
       }
       // The rendition's own record is the usual one; unrelated outputs are untouched.
-      assert.equal(crashRecords(db, "1-1").length, 1);
-      assert.match(crashRecords(db, "1-1")[0].message, /^exit=1/);
+      assert.equal(crashRecords(db, ENCODE_JOB).length, 1);
+      assert.match(crashRecords(db, ENCODE_JOB)[0].message, /^exit=1/);
       for (const [id, dest] of [
         ["1-4", "rtmp://direct.example/live/k"],
         ["1-5", "rtmp://other.example/live/k"],
@@ -3764,7 +3762,7 @@ describe("shared renditions", async () => {
       );
       assert.ok(event);
       assert.deepEqual(event.outputIds.sort(), ["1-2", "1-3"]);
-      assert.equal(event.renditionId, "1-1");
+      assert.equal(event.encodeId, ENCODE);
       assert.match(event.reason, /exit=1/);
       service.shutdown();
     });
@@ -3822,7 +3820,7 @@ describe("shared renditions", async () => {
       const fleet = await makeFleet(t, { progressStallMs: 20 });
       const db = makeFleetDb();
       const service = fleet.createOutputService(db, makeReadyInputState());
-      await service.start("1-1");
+      await service.jobs.start(ENCODE_JOB);
       markReady(fleet.procFor(RENDITION_URL));
       await flush();
       await service.start("1-2");
@@ -3842,7 +3840,7 @@ describe("shared renditions", async () => {
       assert.equal(records.length, 1);
       assert.match(
         records[0].message,
-        /^Shared encode 720p · track 1 failed: watchdog: output progress stalled/,
+        /^Shared encode 720p · T2 failed: watchdog: output progress stalled/,
       );
       service.shutdown();
     });
@@ -3853,24 +3851,29 @@ describe("shared renditions", async () => {
       const fleet = await makeFleet(t, { progressStallMs: 20 });
       const db = makeFleetDb();
       const service = fleet.createOutputService(db, makeReadyInputState());
-      await service.start("1-1");
+      await service.jobs.start(ENCODE_JOB);
       markReady(fleet.procFor(RENDITION_URL));
       await flush();
       await service.start("1-2");
       fleet.procFor(YOUTUBE).stdout.write("total_size=10\n");
       // Rendition goes away deliberately: not ready from now on.
-      await service.stopAndWait("1-1");
-      rowOf(db, "1-1").desiredState = "stopped";
+      await service.jobs.stopAndWait(ENCODE_JOB);
 
       await sleep(120);
 
-      assert.equal(service.getStats("1-1").ready, false);
+      assert.equal(service.encodes.getStats(ENCODE).ready, false);
+      // The reader stays wanted, so the encode is started again and (with this
+      // 20 ms stall limit) stalls itself; the reader is then restarted for the
+      // encode's failure, never for a stall of its own.
       assert.deepEqual(
-        fleet.procFor(YOUTUBE).killSignals,
+        db
+          .recordsFor("1-2", "crash")
+          .filter((r: { message: string }) =>
+            /no ffmpeg output progress/.test(r.message),
+          ),
         [],
         "not killed for stalling",
       );
-      assert.equal(service.getStats("1-2").status, "running");
       service.shutdown();
     });
 
@@ -3878,7 +3881,7 @@ describe("shared renditions", async () => {
       const fleet = await makeFleet(t, { progressStallMs: 20 });
       const db = makeFleetDb();
       const service = fleet.createOutputService(db, makeReadyInputState());
-      await service.start("1-1");
+      await service.jobs.start(ENCODE_JOB);
       markReady(fleet.procFor(RENDITION_URL));
       const keepAlive = setInterval(
         () =>
@@ -3905,7 +3908,7 @@ describe("shared renditions", async () => {
         ...makeReadyInputState(),
         isReady: () => ready,
       });
-      await service.start("1-1");
+      await service.jobs.start(ENCODE_JOB);
       markReady(fleet.procFor(RENDITION_URL));
       const keepAlive = setInterval(
         () =>
@@ -3940,7 +3943,7 @@ describe("shared renditions", async () => {
         },
       );
       const service = fleet.createOutputService(db, makeReadyInputState());
-      await service.start("1-1");
+      await service.jobs.start(ENCODE_JOB);
       markReady(fleet.procFor(RENDITION_URL));
       await flush();
       await service.start("1-2");
@@ -3949,7 +3952,8 @@ describe("shared renditions", async () => {
 
       assert.equal(service.getStats("1-2").memoryLimitBytes, 200 * 1024 * 1024);
       assert.ok(
-        (service.getStats("1-1").memoryLimitBytes ?? 0) > 200 * 1024 * 1024,
+        (service.encodes.getStats(ENCODE).memoryLimitBytes ?? 0) >
+          200 * 1024 * 1024,
         "the 720p preset limit applies to the encode",
       );
       service.shutdown();
@@ -3999,7 +4003,7 @@ describe("shared renditions", async () => {
       const fleet = await makeFleet(t);
       const db = makeFleetDb();
       const service = fleet.createOutputService(db, makeReadyInputState());
-      await service.start("1-1");
+      await service.jobs.start(ENCODE_JOB);
       markReady(fleet.procFor(RENDITION_URL));
       await flush();
       await service.start("1-2");
@@ -4019,7 +4023,7 @@ describe("shared renditions", async () => {
       }
       t.mock.timers.enable({ apis: ["setTimeout"] });
 
-      assert.equal(service.restart("1-1"), true);
+      assert.equal(service.encodes.restart(ENCODE), true);
       await flush();
       await flush();
 
@@ -4036,10 +4040,10 @@ describe("shared renditions", async () => {
         assert.match(stopped[0].message, /^Shared encode restarted by user/);
         assert.equal(service.getStats(id).failures, 0, id);
       }
-      const own = db.recordsFor("1-1", "stopped");
+      const own = db.recordsFor(ENCODE_JOB, "stopped");
       assert.equal(own.length, 1);
       assert.match(own[0].message, /^Restarted by user/);
-      assert.equal(service.getStats("1-1").failures, 0);
+      assert.equal(service.encodes.getStats(ENCODE).failures, 0);
 
       // The rendition comes back first; dependents wait for it to be ready.
       t.mock.timers.tick(0);
@@ -4123,7 +4127,7 @@ describe("shared renditions", async () => {
       const fleet = await makeFleet(t);
       const db = makeFleetDb();
       const service = fleet.createOutputService(db, makeReadyInputState());
-      await service.start("1-1");
+      await service.jobs.start(ENCODE_JOB);
       markReady(fleet.procFor(RENDITION_URL));
       await flush();
       await service.start("1-2");
@@ -4137,12 +4141,12 @@ describe("shared renditions", async () => {
       t.mock.timers.tick(0);
       await flush();
       await flush();
-      for (const id of ["1-1", "1-2", "1-3"]) {
+      for (const id of [ENCODE_JOB, "1-2", "1-3"]) {
         assert.equal(db.recordsFor(id, "stopped").length, 1, id);
         assert.equal(db.recordsFor(id, "crash").length, 0, id);
       }
       assert.match(
-        db.recordsFor("1-1", "stopped")[0].message,
+        db.recordsFor(ENCODE_JOB, "stopped")[0].message,
         /^Restarted: input format/,
       );
       assert.match(
@@ -4154,23 +4158,20 @@ describe("shared renditions", async () => {
   });
 
   describe("stats and diagnostics", () => {
-    test("getStats tells renditions from outputs and links shared outputs to their rendition", async (t) => {
+    test("getStats links shared outputs to their shared encode", async (t) => {
       const fleet = await makeFleet(t);
       const db = makeFleetDb();
       const service = fleet.createOutputService(db, makeReadyInputState());
 
-      assert.equal(service.getStats("1-1").role, "rendition");
-      assert.equal(service.getStats("1-2").role, "output");
       assert.equal(service.getStats("1-2").renditionId, null);
-      assert.equal(service.getStats("1-2").ready, null);
 
-      await service.start("1-1");
+      await service.jobs.start(ENCODE_JOB);
       markReady(fleet.procFor(RENDITION_URL));
       await flush();
       await service.start("1-2");
 
-      assert.equal(service.getStats("1-1").ready, true);
-      assert.equal(service.getStats("1-2").renditionId, "1-1");
+      assert.equal(service.encodes.getStats(ENCODE).ready, true);
+      assert.equal(service.getStats("1-2").renditionId, ENCODE);
       await service.stopAndWait("1-2");
       assert.equal(
         service.getStats("1-2").renditionId,
@@ -4180,7 +4181,7 @@ describe("shared renditions", async () => {
       service.shutdown();
     });
 
-    test("started, exited and restart events carry role and renditionId", async (t) => {
+    test("an output reading a shared encode names it in its events; the encode has its own key", async (t) => {
       const fleet = await makeFleet(t, { progressStallMs: 20 });
       const db = makeFleetDb();
       const diagnostics = makeDiagnosticsSpy();
@@ -4189,7 +4190,7 @@ describe("shared renditions", async () => {
         makeReadyInputState(),
         diagnostics,
       );
-      await service.start("1-1");
+      await service.jobs.start(ENCODE_JOB);
       markReady(fleet.procFor(RENDITION_URL));
       await flush();
       await service.start("1-2");
@@ -4209,10 +4210,12 @@ describe("shared renditions", async () => {
         (e) => e.event === "ffmpeg-started",
       );
       assert.deepEqual(
-        started.map((e) => [e.outputId, e.role, e.renditionId]),
+        started
+          .map((e) => [e.encodeId ?? e.outputId, e.renditionId])
+          .filter(([id]) => id !== "1-3"),
         [
-          ["1-1", "rendition", undefined],
-          ["1-2", "output", "1-1"],
+          [ENCODE, undefined],
+          ["1-2", ENCODE],
         ],
       );
       const restart = diagnostics.events.find(
@@ -4220,14 +4223,12 @@ describe("shared renditions", async () => {
       );
       assert.ok(restart);
       assert.equal(restart.outputId, "1-2");
-      assert.equal(restart.role, "output");
-      assert.equal(restart.renditionId, "1-1");
+      assert.equal(restart.renditionId, ENCODE);
       const exited = diagnostics.events.find(
         (e) => e.event === "ffmpeg-exited" && e.outputId === "1-2",
       );
       assert.ok(exited);
-      assert.equal(exited.role, "output");
-      assert.equal(exited.renditionId, "1-1");
+      assert.equal(exited.renditionId, ENCODE);
       service.shutdown();
     });
   });
@@ -4299,13 +4300,7 @@ describe("shared renditions", async () => {
         url: TWITCH,
         desiredState: "stopped",
       });
-      db.outputs.set("1-4", {
-        ...rowOf(db, "1-2"),
-        id: "1-4",
-        name: "Shared encode 720p · track 1",
-        url: RENDITION_URL,
-      });
-      await service.start("1-4");
+      await service.jobs.start(ENCODE_JOB);
       markReady(fleet.procFor(RENDITION_URL));
       await flush();
       rowOf(db, "1-3").desiredState = "running";
@@ -4318,13 +4313,13 @@ describe("shared renditions", async () => {
       );
       assert.equal(service.getStats("1-2").status, "running");
       assert.equal(service.getStats("1-2").renditionId, null);
-      assert.equal(service.getStats("1-3").renditionId, "1-4");
+      assert.equal(service.getStats("1-3").renditionId, ENCODE);
       assert.deepEqual(
         fleet.spawnsTo(TWITCH)[0].args,
         buildFfmpegArgs(RENDITION_URL, TWITCH, "copy", "copy"),
       );
       assert.equal(
-        service.readersOf("1-4"),
+        service.encodes.readersOf(ENCODE),
         1,
         "only the output that reads it counts",
       );
@@ -4360,19 +4355,19 @@ describe("shared renditions", async () => {
       const fleet = await makeFleet(t);
       const db = makeFleetDb();
       const service = fleet.createOutputService(db, makeReadyInputState());
-      assert.equal(service.readersOf("1-1"), 0);
-      await service.start("1-1");
+      assert.equal(service.encodes.readersOf(ENCODE), 0);
+      await service.jobs.start(ENCODE_JOB);
       markReady(fleet.procFor(RENDITION_URL));
       await flush();
       await service.start("1-2");
       await service.start("1-3");
-      assert.equal(service.readersOf("1-1"), 2);
+      assert.equal(service.encodes.readersOf(ENCODE), 2);
 
       await service.stopAndWait("1-2");
-      assert.equal(service.readersOf("1-1"), 1);
+      assert.equal(service.encodes.readersOf(ENCODE), 1);
       await service.stopAndWait("1-3");
-      assert.equal(service.readersOf("1-1"), 0);
-      assert.equal(service.readersOf("nope"), 0);
+      assert.equal(service.encodes.readersOf(ENCODE), 0);
+      assert.equal(service.encodes.readersOf("nope"), 0);
       service.shutdown();
     });
 
@@ -4385,12 +4380,12 @@ describe("shared renditions", async () => {
       db.outputs.delete("1-3");
       await service.start("1-2");
       db.outputs.set("1-3", twitch);
-      await service.start("1-1");
+      await service.jobs.start(ENCODE_JOB);
       markReady(fleet.procFor(RENDITION_URL));
       await flush();
       await service.start("1-3"); // now shared: reads the encode
       assert.equal(service.getStats("1-2").renditionId, null);
-      assert.equal(service.getStats("1-3").renditionId, "1-1");
+      assert.equal(service.getStats("1-3").renditionId, ENCODE);
 
       const rendition = fleet.procFor(RENDITION_URL);
       rendition.emit("exit", 1, null);
@@ -4419,13 +4414,13 @@ describe("shared renditions", async () => {
       const db = makeFleetDb();
       const service = fleet.createOutputService(db, makeReadyInputState());
       t.mock.timers.enable({ apis: ["setTimeout"] });
-      await service.start("1-1");
+      await service.jobs.start(ENCODE_JOB);
       markReady(fleet.procFor(RENDITION_URL));
       await flush();
       await service.start("1-2"); // reads the encode
       db.outputs.delete("1-3"); // now alone: no longer "shared" by the rule
 
-      assert.equal(service.restart("1-1"), true);
+      assert.equal(service.encodes.restart(ENCODE), true);
       await flush();
       await flush();
 
@@ -4471,10 +4466,9 @@ describe("manual start", () => {
     assert.deepEqual(
       {
         outputId: event.outputId,
-        role: event.role,
         sourceReady: event.sourceReady,
       },
-      { outputId: "out1", role: "output", sourceReady: true },
+      { outputId: "out1", sourceReady: true },
     );
 
     service.shutdown();

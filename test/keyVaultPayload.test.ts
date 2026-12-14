@@ -14,7 +14,10 @@ import {
   payloadSignature,
   redactMessage,
 } from "../src/utils/keyVaultPayload.ts";
-import type { OutputHealthEntry } from "../src/utils/outputStatus.ts";
+import type {
+  OutputHealthEntry,
+  SharedEncodeHealthEntry,
+} from "../src/utils/outputStatus.ts";
 
 const require = createRequire(import.meta.url);
 
@@ -213,9 +216,22 @@ describe("buildPayload", () => {
     warningSinceMs: null,
     lastError: null,
     renditionId: null,
-    ready: null,
     ...over,
   });
+  const encodeEntry = (
+    over: Partial<SharedEncodeHealthEntry> = {},
+  ): SharedEncodeHealthEntry => {
+    const { renditionId: _, ...entry } = healthEntry();
+    return {
+      ...entry,
+      name: "Shared encode 720p",
+      videoEncoding: "720p",
+      audioEncoding: "copy",
+      wanted: true,
+      ready: true,
+      ...over,
+    };
+  };
   const source = (over: Partial<PayloadSource> = {}): PayloadSource => ({
     instance: "prod",
     hashSecret: SECRET,
@@ -341,26 +357,21 @@ describe("buildPayload", () => {
     assert.equal(payload.outputs[0].stoppedAfterFailures, false);
   });
 
-  test("leaves out the shared-encode rows", () => {
+  test("leaves out the shared encodes", () => {
     const payload = buildPayload(
       source({
         outputs: [
           out("1-1", 1, { videoEncoding: "720p" }),
           out("1-2", 1, { videoEncoding: "720p" }),
-          out("1-9", 1, {
-            videoEncoding: "720p",
-            url: "rtmp://127.0.0.1:21935/internal/r1_720p_acopy",
-            name: "Shared encode 720p",
-          }),
         ],
         health: {
           1: {
             input: { connected: true },
             outputs: {
-              "1-1": healthEntry({ renditionId: "1-9" }),
-              "1-2": healthEntry({ renditionId: "1-9" }),
-              "1-9": healthEntry({ ready: true }),
+              "1-1": healthEntry({ renditionId: "1:720p_acopy" }),
+              "1-2": healthEntry({ renditionId: "1:720p_acopy" }),
             },
+            sharedEncodes: { "1:720p_acopy": encodeEntry() },
           },
         },
       }),
@@ -378,20 +389,15 @@ describe("buildPayload", () => {
         outputs: [
           out("1-1", 1, { videoEncoding: "720p" }),
           out("1-2", 1, { videoEncoding: "720p" }),
-          out("1-9", 1, {
-            videoEncoding: "720p",
-            url: "rtmp://127.0.0.1:21935/internal/r1_720p_acopy",
-            name: "Shared encode 720p",
-          }),
         ],
         health: {
           1: {
             input: { connected: true },
             outputs: {
               "1-1": healthEntry({ status: "stopped", startedAtMs: null }),
-              "1-2": healthEntry({ renditionId: "1-9" }),
-              "1-9": healthEntry({ ready: false }),
+              "1-2": healthEntry({ renditionId: "1:720p_acopy" }),
             },
+            sharedEncodes: { "1:720p_acopy": encodeEntry({ ready: false }) },
           },
         },
       }),

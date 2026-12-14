@@ -131,7 +131,7 @@ export interface OutputStatus {
 
 // A shared encode of a pipeline (health.pipelines[id].sharedEncodes): the output fields
 // plus what the encode is, whether it is writing data and how many clients read it.
-export interface SharedEncodeStatus extends OutputStatus {
+export interface SharedEncodeHealth extends OutputStatus {
   name: string;
   videoEncoding: string;
   audioEncoding: string;
@@ -383,7 +383,7 @@ export interface PipelineInputHealth {
 export interface PipelineHealth {
   input: InputHealth;
   outputs: Record<string, OutputStatus>;
-  sharedEncodes: Record<string, SharedEncodeStatus>;
+  sharedEncodes: Record<string, SharedEncodeHealth>;
   alerts: PipelineAlert[];
   srtBonding: SrtBondingStatus;
   // The pipeline's Switcher; null with backup off.
@@ -632,6 +632,8 @@ export interface OutputView extends Output {
   // Shared encodes: whether the encode is writing data, and the outputs reading it.
   ready: boolean | null;
   readers: number | null;
+  // true for a shared encode (a process of the pipeline), false for an output.
+  isSharedEncode: boolean;
   dependents: { id: string; name: string }[];
   // Your outputs: the shared encode this one pulls, if any.
   sharedEncode: OutputView | null;

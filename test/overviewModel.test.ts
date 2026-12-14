@@ -287,9 +287,9 @@ describe("the sentence an empty table shows", () => {
     const none = build([]);
     assert.equal(none.inputs.empty, "No pipelines yet.");
     assert.equal(none.outputs.empty, "No outputs yet.");
-    // The relay and shared-encode tables are left out instead.
+    // The relay and process tables are left out instead.
     assert.equal(none.relay.empty, null);
-    assert.equal(none.sharedEncodes.empty, null);
+    assert.equal(none.processes.empty, null);
     // A filter does not change that.
     assert.equal(
       build([], { filter: "issues" }).inputs.empty,
@@ -490,24 +490,24 @@ describe("the Shared encodes table", () => {
     const m = build(withEncodes());
     assert.deepEqual(outputNames(m.outputs), ["Out a"]);
     assert.equal(m.outputs.total, 1);
-    assert.equal(m.sharedEncodes.total, 2);
+    assert.equal(m.processes.total, 2);
   });
 
   test("are judged like outputs", () => {
     const m = build(withEncodes(), { filter: "issues" });
-    assert.deepEqual(outputNames(m.sharedEncodes), ["Out r2"]);
-    assert.equal(m.sharedEncodes.issues, 1);
+    assert.deepEqual(outputNames(m.processes), ["Out r2"]);
+    assert.equal(m.processes.issues, 1);
   });
 
   test("the Outputs search matches the pipeline or the encode label", () => {
     const names = (outputSearch: string) =>
-      outputNames(build(withEncodes(), { outputSearch }).sharedEncodes);
+      outputNames(build(withEncodes(), { outputSearch }).processes);
     assert.deepEqual(names("720p"), ["Out r1"]);
     assert.deepEqual(names("t1"), ["Out r2"]);
     assert.deepEqual(names("pipeline 1"), ["Out r1", "Out r2"]);
     assert.equal(
-      build(withEncodes(), { outputSearch: "zzz" }).sharedEncodes.empty,
-      "No shared encodes match “zzz”.",
+      build(withEncodes(), { outputSearch: "zzz" }).processes.empty,
+      "No processes match “zzz”.",
     );
   });
 
@@ -518,15 +518,15 @@ describe("the Shared encodes table", () => {
       }),
     ];
     assert.equal(
-      build(healthy, { filter: "issues" }).sharedEncodes.empty,
-      "No shared encode issues.",
+      build(healthy, { filter: "issues" }).processes.empty,
+      "No process issues.",
     );
     const stoppedEncode = [
       pipeline(1, liveInput(), [output("a")], { renditions: [stopped("r1")] }),
     ];
     assert.equal(
-      build(stoppedEncode, { filter: "active" }).sharedEncodes.empty,
-      "No active shared encodes.",
+      build(stoppedEncode, { filter: "active" }).processes.empty,
+      "No active processes.",
     );
   });
 });
@@ -540,26 +540,20 @@ describe("the All / Active / Issues chip totals", () => {
       }),
     ];
     const m = build(pipelines);
-    // relay 1 + inputs 2 + outputs 2 + shared encodes 1
+    // relay 1 + inputs 2 + outputs 2 + processes 1
     assert.equal(m.totals.all, 6);
     assert.equal(
       m.totals.active,
-      m.relay.active +
-        m.inputs.active +
-        m.outputs.active +
-        m.sharedEncodes.active,
+      m.relay.active + m.inputs.active + m.outputs.active + m.processes.active,
     );
     assert.equal(
       m.totals.issues,
-      m.relay.issues +
-        m.inputs.issues +
-        m.outputs.issues +
-        m.sharedEncodes.issues,
+      m.relay.issues + m.inputs.issues + m.outputs.issues + m.processes.issues,
     );
     // Input 2 is offline with a running output: an issue, and that output warns.
     assert.equal(m.inputs.issues, 1);
     assert.equal(m.outputs.issues, 1);
-    assert.equal(m.sharedEncodes.issues, 1);
+    assert.equal(m.processes.issues, 1);
     assert.equal(m.totals.issues, 3);
   });
 
