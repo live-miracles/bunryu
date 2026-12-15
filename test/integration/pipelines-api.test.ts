@@ -22,16 +22,16 @@ function makeFakePreviewService() {
 }
 
 function makeFakeOutputService() {
-  const retired: string[] = [];
+  const retired: number[] = [];
   // Outputs whose FFmpeg has not exited yet, though the operator stopped them.
-  const stillRunning = new Set<string>();
+  const stillRunning = new Set<number>();
   return {
     retired,
     stillRunning,
-    getStats: (outputId: string) => ({
+    getStats: (outputId: number) => ({
       status: stillRunning.has(outputId) ? "running" : "stopped",
     }),
-    async retire(outputId: string) {
+    async retire(outputId: number) {
       retired.push(outputId);
     },
   };

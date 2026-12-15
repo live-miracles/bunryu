@@ -47,7 +47,6 @@ const output = (id: string, overrides: Partial<OutputView> = {}): OutputView =>
   ({
     id,
     pipelineId: "1",
-    seq: 1,
     name: `Out ${id}`,
     desiredState: "running",
     status: "running",

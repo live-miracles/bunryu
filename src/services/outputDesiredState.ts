@@ -17,7 +17,7 @@ import type { SharedEncodes } from "./renditions.ts";
 export async function wantRunning(
   db: Pick<Db, "setOutputDesiredState">,
   outputService: Pick<OutputService, "start">,
-  outputId: string,
+  outputId: number,
   options?: { byUser?: boolean },
 ): Promise<void> {
   db.setOutputDesiredState(outputId, "running");
@@ -38,7 +38,7 @@ export async function wantRunning(
 export function wantStopped(
   db: Pick<Db, "setOutputDesiredState">,
   outputService: Pick<OutputService, "stop">,
-  outputId: string,
+  outputId: number,
 ): void {
   db.setOutputDesiredState(outputId, "stopped");
   outputService.stop(outputId);

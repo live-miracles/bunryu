@@ -95,7 +95,7 @@ describe("localSrtTargets and hasLocalSrtConflict", () => {
     "id" | "pipelineId" | "desiredState" | "url"
   >;
   const out = (
-    id: string,
+    id: number,
     pipelineId: number,
     key: string,
     over: Partial<TargetOutput> = {},
@@ -113,21 +113,21 @@ describe("localSrtTargets and hasLocalSrtConflict", () => {
   ) => localSrtTargets(outputs, isRunning, srtPort);
 
   test("another pipeline's running output into this key is a conflict", () => {
-    const index = build([out("2-1", 2, "key01")]);
+    const index = build([out(3, 2, "key01")]);
     assert.equal(hasLocalSrtConflict(index, 1, "key01"), true);
   });
 
   test("a pipeline's own output, another key or no outputs are not", () => {
-    const index = build([out("1-1", 1, "key01"), out("2-1", 2, "key02")]);
+    const index = build([out(1, 1, "key01"), out(3, 2, "key02")]);
     assert.equal(hasLocalSrtConflict(index, 1, "key01"), false);
     assert.equal(hasLocalSrtConflict(index, 3, "key03"), false);
     assert.equal(hasLocalSrtConflict(build([]), 1, "key01"), false);
   });
 
   test("only an output that is desired running and running counts", () => {
-    const stopped = out("2-1", 2, "key01", { desiredState: "stopped" });
+    const stopped = out(3, 2, "key01", { desiredState: "stopped" });
     assert.equal(hasLocalSrtConflict(build([stopped]), 1, "key01"), false);
-    const crashed = out("2-2", 2, "key01");
+    const crashed = out(4, 2, "key01");
     assert.equal(
       hasLocalSrtConflict(
         build([crashed], () => false),
@@ -140,9 +140,9 @@ describe("localSrtTargets and hasLocalSrtConflict", () => {
 
   test("two outputs of one pipeline conflict with another one once", () => {
     const index = build([
-      out("2-1", 2, "key01"),
-      out("2-2", 2, "key01"),
-      out("1-1", 1, "key01"),
+      out(3, 2, "key01"),
+      out(4, 2, "key01"),
+      out(1, 1, "key01"),
     ]);
     assert.deepEqual([...(index.get("live/key01") ?? [])].sort(), [1, 2]);
     assert.equal(hasLocalSrtConflict(index, 1, "key01"), true);
@@ -156,14 +156,14 @@ describe("localSrtTargets and hasLocalSrtConflict", () => {
       return SRT_PORT;
     };
     build(
-      [out("1-1", 1, "k", { url: "rtmp://a.example/live/k" })],
+      [out(1, 1, "k", { url: "rtmp://a.example/live/k" })],
       () => true,
       port,
     );
-    build([out("1-1", 1, "k", { desiredState: "stopped" })], () => true, port);
-    build([out("1-1", 1, "k")], () => false, port);
+    build([out(1, 1, "k", { desiredState: "stopped" })], () => true, port);
+    build([out(1, 1, "k")], () => false, port);
     assert.equal(reads, 0);
-    build([out("1-1", 1, "k"), out("1-2", 1, "k")], () => true, port);
+    build([out(1, 1, "k"), out(2, 1, "k")], () => true, port);
     assert.equal(reads, 1, "once for the whole poll");
   });
 
@@ -171,7 +171,7 @@ describe("localSrtTargets and hasLocalSrtConflict", () => {
     assert.throws(
       () =>
         build(
-          [out("1-1", 1, "k")],
+          [out(1, 1, "k")],
           () => true,
           () => {
             throw new Error("Failed to read SRS config");

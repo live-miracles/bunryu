@@ -44,7 +44,6 @@ const output = (id: string, overrides: Partial<OutputView> = {}): OutputView =>
   ({
     id,
     pipelineId: "1",
-    seq: 1,
     name: `Out ${id}`,
     url: `rtmp://live.example/app/${id}`,
     desiredState: "running",

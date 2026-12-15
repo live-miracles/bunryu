@@ -238,8 +238,8 @@ export function createSharedEncodes(
     if (!parsed) return;
     const name = renditionName(parsed.recipe);
     const message = `${name} failed: ${reason}`;
-    const affected: string[] = [];
-    const killed: string[] = [];
+    const affected: number[] = [];
+    const killed: number[] = [];
     for (const dep of dependentsOf(id)) {
       affected.push(dep.id);
       try {
@@ -248,7 +248,7 @@ export function createSharedEncodes(
         // The restart below still happens; only this record is lost.
         const error = err instanceof Error ? err.message : String(err);
         console.warn(
-          `[shared-encodes] ${dep.id} could not record "${message}": ${error}`,
+          `[shared-encodes] ${dep.pipelineId}-${dep.id} could not record "${message}": ${error}`,
         );
         diagnostics?.event("job-history-write-failed", {
           outputId: dep.id,

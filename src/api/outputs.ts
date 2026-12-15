@@ -6,7 +6,7 @@ import {
 } from "../services/outputDesiredState.ts";
 import type { OutputService } from "../services/outputs.ts";
 import type { SharedEncodes } from "../services/renditions.ts";
-import type { Db } from "../types.ts";
+import type { Db, Output } from "../types.ts";
 import { cyan } from "../utils/ansiColor.ts";
 import {
   checkOutputDestination,
@@ -96,6 +96,13 @@ async function parseOutputConfig(body: unknown): Promise<ParsedOutputConfig> {
   return { config: { name, videoEncoding, ...destination, ...watch } };
 }
 
+// The output a route names, only when it exists and belongs to the pipeline in the URL.
+function ownedOutput(db: Db, pipelineId: string, outId: string): Output | null {
+  const id = parseId(outId);
+  const output = id === null ? null : db.getOutput(id);
+  return output && output.pipelineId === parseId(pipelineId) ? output : null;
+}
+
 export function registerOutputApi(
   app: Express,
   db: Db,
@@ -123,7 +130,9 @@ export function registerOutputApi(
       });
     }
     console.log(
-      cyan(`[outputs] user add requested: ${output.id} (${output.name})`),
+      cyan(
+        `[outputs] user add requested: ${output.pipelineId}-${output.id} (${output.name})`,
+      ),
     );
     return res.status(201).json(output);
   });
@@ -208,8 +217,8 @@ export function registerOutputApi(
 
   app.post("/api/pipelines/:pipelineId/outputs/:outId", async (req, res) => {
     const { pipelineId, outId } = req.params;
-    const output = db.getOutput(outId);
-    if (!output || output.pipelineId !== parseId(pipelineId)) {
+    const output = ownedOutput(db, pipelineId, outId);
+    if (!output) {
       return res.status(404).json({ error: "Output not found" });
     }
 
@@ -235,14 +244,14 @@ export function registerOutputApi(
     // restarted. A new name or watch link never restarts.
     const restarted =
       output.desiredState === "running" &&
-      outputService.state(outId) === "running" &&
+      outputService.state(output.id) === "running" &&
       (parsed.config.url !== output.url ||
         parsed.config.videoEncoding !== output.videoEncoding ||
         parsed.config.audioEncoding !== output.audioEncoding);
 
     let updated: ReturnType<Db["updateOutput"]>;
     try {
-      updated = db.updateOutput(outId, parsed.config);
+      updated = db.updateOutput(output.id, parsed.config);
     } catch (error) {
       console.error("[outputs] failed to update output:", error);
       return res.status(500).json({
@@ -252,7 +261,7 @@ export function registerOutputApi(
     }
     console.log(
       cyan(
-        `[outputs] user update requested: ${outId} (${name})${restarted ? " restarting" : ""}`,
+        `[outputs] user update requested: ${output.pipelineId}-${output.id} (${name})${restarted ? " restarting" : ""}`,
       ),
     );
     outputService.reconcile();
@@ -283,44 +292,48 @@ export function registerOutputApi(
 
   app.delete("/api/pipelines/:pipelineId/outputs/:outId", async (req, res) => {
     const { pipelineId, outId } = req.params;
-    const output = db.getOutput(outId);
-    if (!output || output.pipelineId !== parseId(pipelineId)) {
+    const output = ownedOutput(db, pipelineId, outId);
+    if (!output) {
       return res.status(404).json({ error: "Output not found" });
     }
 
     console.log(
-      cyan(`[outputs] user delete requested: ${outId} (${output.name})`),
+      cyan(
+        `[outputs] user delete requested: ${output.pipelineId}-${output.id} (${output.name})`,
+      ),
     );
-    await outputService.retire(outId);
-    db.deleteOutput(outId);
+    await outputService.retire(output.id);
+    db.deleteOutput(output.id);
     return res.json({ ok: true });
   });
 
   app.get("/api/pipelines/:pipelineId/outputs/:outId/errors", (req, res) => {
     const { pipelineId, outId } = req.params;
-    const output = db.getOutput(outId);
-    if (!output || output.pipelineId !== parseId(pipelineId)) {
+    const output = ownedOutput(db, pipelineId, outId);
+    if (!output) {
       return res.status(404).json({ error: "Output not found" });
     }
 
-    return res.json(db.getJobHistory(outputJobId(outId)));
+    return res.json(db.getJobHistory(outputJobId(output.id)));
   });
 
   app.post(
     "/api/pipelines/:pipelineId/outputs/:outId/start",
     async (req, res) => {
       const { pipelineId, outId } = req.params;
-      const output = db.getOutput(outId);
-      if (!output || output.pipelineId !== parseId(pipelineId)) {
+      const output = ownedOutput(db, pipelineId, outId);
+      if (!output) {
         return res.status(404).json({ error: "Output not found" });
       }
 
       console.log(
-        cyan(`[outputs] user start requested: ${outId} (${output.name})`),
+        cyan(
+          `[outputs] user start requested: ${output.pipelineId}-${output.id} (${output.name})`,
+        ),
       );
       try {
-        await wantRunning(db, outputService, outId, { byUser: true });
-        const stats = outputService.getStats(outId);
+        await wantRunning(db, outputService, output.id, { byUser: true });
+        const stats = outputService.getStats(output.id);
         return res.json({ ok: true, status: stats });
       } catch (err) {
         return res.status(400).json({ error: (err as Error).message });
@@ -331,32 +344,34 @@ export function registerOutputApi(
   // A double click (or two operators) must not restart the same output twice in a
   // row: every restart interrupts the destination. In-memory is enough, the
   // lockout is five seconds.
-  const lastRestartAt = new Map<string, number>();
+  const lastRestartAt = new Map<number | string, number>();
   app.post("/api/pipelines/:pipelineId/outputs/:outId/restart", (req, res) => {
     const { pipelineId, outId } = req.params;
-    const output = db.getOutput(outId);
-    if (!output || output.pipelineId !== parseId(pipelineId)) {
+    const output = ownedOutput(db, pipelineId, outId);
+    if (!output) {
       return res.status(404).json({ error: "Output not found" });
     }
-    if (outputService.getStats(outId).status !== "running") {
+    if (outputService.getStats(output.id).status !== "running") {
       return res.status(409).json({ error: "Output is not running" });
     }
     const now = Date.now();
     for (const [id, at] of lastRestartAt) {
       if (now - at >= RESTART_LOCKOUT_MS) lastRestartAt.delete(id);
     }
-    if (lastRestartAt.has(outId)) {
+    if (lastRestartAt.has(output.id)) {
       return res.status(409).json({
         error:
           "Restarted moments ago; wait a few seconds before restarting again",
       });
     }
-    if (!outputService.restart(outId)) {
+    if (!outputService.restart(output.id)) {
       return res.status(409).json({ error: "Output is not running" });
     }
-    lastRestartAt.set(outId, now);
+    lastRestartAt.set(output.id, now);
     console.log(
-      cyan(`[outputs] user restart requested: ${outId} (${output.name})`),
+      cyan(
+        `[outputs] user restart requested: ${output.pipelineId}-${output.id} (${output.name})`,
+      ),
     );
     return res.json({ ok: true });
   });
@@ -419,15 +434,17 @@ export function registerOutputApi(
     "/api/pipelines/:pipelineId/outputs/:outId/stop",
     async (req, res) => {
       const { pipelineId, outId } = req.params;
-      const output = db.getOutput(outId);
-      if (!output || output.pipelineId !== parseId(pipelineId)) {
+      const output = ownedOutput(db, pipelineId, outId);
+      if (!output) {
         return res.status(404).json({ error: "Output not found" });
       }
 
       console.log(
-        cyan(`[outputs] user stop requested: ${outId} (${output.name})`),
+        cyan(
+          `[outputs] user stop requested: ${output.pipelineId}-${output.id} (${output.name})`,
+        ),
       );
-      wantStopped(db, outputService, outId);
+      wantStopped(db, outputService, output.id);
       return res.json({ ok: true });
     },
   );

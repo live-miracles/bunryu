@@ -16,7 +16,6 @@ import { readAppConfig } from "../utils/appConfig.ts";
 import {
   outputJobId,
   pipelineEncodeJobIdPrefix,
-  pipelineOutputJobIdPrefix,
   switcherJobId,
 } from "../utils/jobId.ts";
 import { currentCrashRecord, toLastErrorString } from "../utils/lastError.ts";
@@ -147,12 +146,12 @@ export function createDb(dbPath?: string): Db {
   // are cheaper and simpler than maintaining targeted per-entity queries.
   const stmtLoadPipelines = sqlite.prepare(`${PIPELINE_SELECT} ORDER BY id`);
   const stmtLoadOutputs = sqlite.prepare(
-    "SELECT * FROM outputs ORDER BY pipeline_id, seq",
+    "SELECT * FROM outputs ORDER BY pipeline_id, id",
   );
   // Lightweight id/pipeline map for the 5s health poll — avoids loading every
   // output row just to group output ids by pipeline.
   const stmtLoadOutputIds = sqlite.prepare(
-    "SELECT id, pipeline_id, desired_state FROM outputs ORDER BY pipeline_id, seq",
+    "SELECT id, pipeline_id, desired_state FROM outputs ORDER BY pipeline_id, id",
   );
   // Targeted single-row lookups for the hot retry / process-exit paths.
   const stmtGetPipeline = sqlite.prepare(`${PIPELINE_SELECT} WHERE id = ?`);
@@ -160,7 +159,7 @@ export function createDb(dbPath?: string): Db {
   // Targeted per-pipeline lookups — avoids full-table scans in the hot restart
   // path where restartPipelineOutputs is called once per reconnecting pipeline.
   const stmtGetOutputsByPipeline = sqlite.prepare(
-    "SELECT * FROM outputs WHERE pipeline_id = ? ORDER BY seq",
+    "SELECT * FROM outputs WHERE pipeline_id = ? ORDER BY id",
   );
   const stmtListPipelineGroups = sqlite.prepare(
     "SELECT id, name, position FROM pipeline_groups ORDER BY position",
@@ -199,13 +198,18 @@ export function createDb(dbPath?: string): Db {
   const stmtDeleteJobHistory = sqlite.prepare(
     "DELETE FROM job_history WHERE job_id = ?",
   );
-  // substr, not LIKE: an output id may hold no wildcard today, but a prefix match
-  // must not depend on that.
+  // substr, not LIKE, so a prefix match does not depend on wildcard characters.
   const stmtDeleteJobHistoryPrefix = sqlite.prepare(
     "DELETE FROM job_history WHERE substr(job_id, 1, length(@prefix)) = @prefix",
   );
   const stmtInsertJobHistory = sqlite.prepare(
     `INSERT INTO job_history (${HISTORY_COLUMNS}) VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+  );
+  const stmtInsertOutput = sqlite.prepare(
+    "INSERT INTO outputs (pipeline_id, name, desired_state, encoding, url, audio_encoding, watch_url) VALUES (?, ?, ?, ?, ?, ?, ?)",
+  );
+  const stmtListOutputIdsOfPipeline = sqlite.prepare(
+    "SELECT id FROM outputs WHERE pipeline_id = ?",
   );
   const stmtInsertPipelineLog = sqlite.prepare(
     "INSERT INTO pipeline_logs (pipeline_id, ts, event, message) VALUES (?, ?, ?, ?)",
@@ -309,14 +313,13 @@ export function createDb(dbPath?: string): Db {
     row: Record<string, unknown>,
     histories?: Map<string, OutputErrorRecord[]>,
   ): Output {
-    const jobId = outputJobId(row.id as string);
+    const jobId = outputJobId(row.id as number);
     const errorHistory = histories
       ? (histories.get(jobId) ?? [])
       : loadJobHistory(jobId);
     return {
-      id: row.id as string,
+      id: row.id as number,
       pipelineId: row.pipeline_id as number,
-      seq: row.seq as number,
       name: row.name as string,
       desiredState: row.desired_state as "running" | "stopped",
       videoEncoding: (row.encoding as string) || "copy",
@@ -327,7 +330,7 @@ export function createDb(dbPath?: string): Db {
     };
   }
 
-  function getOutputById(id: string): Output | null {
+  function getOutputById(id: number): Output | null {
     const row = stmtGetOutput.get(id) as Record<string, unknown> | undefined;
     return row ? rowToOutput(row) : null;
   }
@@ -352,16 +355,6 @@ export function createDb(dbPath?: string): Db {
     configRev = Math.max(configRev + 1, Date.now());
   };
 
-  function nextPipelineId(): number {
-    // Deliberately fills gaps: if existing IDs are [1, 2, 4, 5] the next
-    // pipeline gets id=3, not 6. Pipelines are deleted and recreated often
-    // enough that leaving permanent holes would leave ids (and key prefixes) ever higher.
-    const existing = loadAllPipelines();
-    let id = 1;
-    while (existing.some((p) => p.id === id)) id++;
-    return id;
-  }
-
   // Pipeline names are unique, compared without regard to case and surrounding space, so a
   // pasted configuration can match its pipelines by name. `exceptId` is the pipeline being
   // renamed, which may keep its own name.
@@ -380,6 +373,15 @@ export function createDb(dbPath?: string): Db {
     return name;
   }
 
+  // Call inside the transaction that deletes the outputs: reads their ids first.
+  function deleteOutputHistoriesOfPipeline(pipelineId: number): void {
+    for (const row of stmtListOutputIdsOfPipeline.all(pipelineId) as {
+      id: number;
+    }[]) {
+      stmtDeleteJobHistory.run(outputJobId(row.id));
+    }
+  }
+
   // Insert one output row without bumping the config revision — callers bump
   // once per logical write (single create or a whole bulk batch).
   function insertOutput({
@@ -396,30 +398,17 @@ export function createDb(dbPath?: string): Db {
     url: string;
     audioEncoding?: string;
     watchUrl?: string;
-  }): string {
-    const seqRow = sqlite
-      .prepare(
-        "SELECT COALESCE(MAX(seq), 0) + 1 AS next_seq FROM outputs WHERE pipeline_id = ?",
-      )
-      .get(pipelineId) as { next_seq: number };
-    const seq = seqRow.next_seq;
-    const id = `${pipelineId}-${seq}`;
-    sqlite
-      .prepare(
-        "INSERT INTO outputs (id, pipeline_id, seq, name, desired_state, encoding, url, audio_encoding, watch_url) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
-      )
-      .run(
-        id,
-        pipelineId,
-        seq,
-        name,
-        "stopped",
-        videoEncoding,
-        url,
-        audioEncoding,
-        watchUrl,
-      );
-    return id;
+  }): number {
+    const result = stmtInsertOutput.run(
+      pipelineId,
+      name,
+      "stopped",
+      videoEncoding,
+      url,
+      audioEncoding,
+      watchUrl,
+    );
+    return Number(result.lastInsertRowid);
   }
 
   return {
@@ -473,23 +462,31 @@ export function createDb(dbPath?: string): Db {
     },
 
     createPipeline(opts: CreatePipelineOptions = {}): Pipeline {
-      const id = nextPipelineId();
-      const name = opts.name ?? defaultPipelineName(id);
-      if (opts.name !== undefined && pipelineNameTaken(name)) {
-        throw new Error(`A pipeline named "${name}" already exists`);
+      if (opts.name !== undefined && pipelineNameTaken(opts.name)) {
+        throw new Error(`A pipeline named "${opts.name}" already exists`);
       }
-      sqlite
-        .prepare(
-          "INSERT INTO pipelines (id, name, stream_key, group_id, backup, auto_switch) VALUES (?, ?, ?, ?, ?, ?)",
-        )
-        .run(
-          id,
-          name,
-          newStreamKey(),
-          opts.groupId ?? null,
-          opts.backup ? 1 : 0,
-          opts.autoSwitch ? 1 : 0,
-        );
+      // The default name holds the id SQLite assigns, so the row is inserted with a
+      // placeholder name and renamed in the same transaction: no reader sees it.
+      const id = sqlite.transaction(() => {
+        const result = sqlite
+          .prepare(
+            "INSERT INTO pipelines (name, stream_key, group_id, backup, auto_switch) VALUES (?, ?, ?, ?, ?)",
+          )
+          .run(
+            opts.name ?? "",
+            newStreamKey(),
+            opts.groupId ?? null,
+            opts.backup ? 1 : 0,
+            opts.autoSwitch ? 1 : 0,
+          );
+        const newId = Number(result.lastInsertRowid);
+        if (opts.name === undefined) {
+          sqlite
+            .prepare("UPDATE pipelines SET name = ? WHERE id = ?")
+            .run(defaultPipelineName(newId), newId);
+        }
+        return newId;
+      })();
       bumpConfigRev();
       return rowToPipeline(stmtGetPipeline.get(id) as Record<string, unknown>);
     },
@@ -574,12 +571,10 @@ export function createDb(dbPath?: string): Db {
     },
 
     deletePipeline(id: number): boolean {
-      // Its outputs go by ON DELETE CASCADE, their History here: the pipeline's id,
-      // and so its outputs' ids, are given to the next new pipeline.
+      // Its outputs go by ON DELETE CASCADE, their History here (ids are never
+      // reused, so this is about size, not correctness).
       const result = sqlite.transaction(() => {
-        stmtDeleteJobHistoryPrefix.run({
-          prefix: pipelineOutputJobIdPrefix(id),
-        });
+        deleteOutputHistoriesOfPipeline(id);
         stmtDeleteJobHistoryPrefix.run({
           prefix: pipelineEncodeJobIdPrefix(id),
         });
@@ -600,7 +595,7 @@ export function createDb(dbPath?: string): Db {
     // error) must not leave a half-created batch behind, and the config
     // revision bumps once for the whole batch instead of once per row.
     createOutputs(paramsList): Output[] {
-      const ids: string[] = [];
+      const ids: number[] = [];
       sqlite.transaction(() => {
         for (const params of paramsList) {
           ids.push(insertOutput(params));
@@ -610,7 +605,7 @@ export function createDb(dbPath?: string): Db {
       return ids.map((id) => getOutputById(id)!);
     },
 
-    getOutput(id: string): Output | null {
+    getOutput(id: number): Output | null {
       return getOutputById(id);
     },
 
@@ -619,16 +614,16 @@ export function createDb(dbPath?: string): Db {
     },
 
     listOutputIds(): {
-      id: string;
+      id: number;
       pipelineId: number;
       lastError: string | null;
       hasErrorHistory: boolean;
     }[] {
       const histories = loadOutputHistories();
       return (stmtLoadOutputIds.all() as Record<string, unknown>[]).map((r) => {
-        const errorHistory = histories.get(outputJobId(r.id as string)) ?? [];
+        const errorHistory = histories.get(outputJobId(r.id as number)) ?? [];
         return {
-          id: r.id as string,
+          id: r.id as number,
           pipelineId: r.pipeline_id as number,
           ...deriveOutputErrorFields(errorHistory, r.desired_state as string),
         };
@@ -640,7 +635,7 @@ export function createDb(dbPath?: string): Db {
     },
 
     updateOutput(
-      id: string,
+      id: number,
       { name, videoEncoding, url, audioEncoding, watchUrl },
     ): Output | null {
       if (!getOutputById(id)) return null;
@@ -654,7 +649,7 @@ export function createDb(dbPath?: string): Db {
     },
 
     setOutputDesiredState(
-      id: string,
+      id: number,
       desiredState: "running" | "stopped",
     ): Output | null {
       sqlite
@@ -664,7 +659,7 @@ export function createDb(dbPath?: string): Db {
       return getOutputById(id);
     },
 
-    deleteOutput(id: string): boolean {
+    deleteOutput(id: number): boolean {
       const output = getOutputById(id);
       if (!output) return false;
       const result = sqlite.transaction(() => {
@@ -677,9 +672,7 @@ export function createDb(dbPath?: string): Db {
 
     deleteOutputsForPipeline(pipelineId: number): void {
       const result = sqlite.transaction(() => {
-        stmtDeleteJobHistoryPrefix.run({
-          prefix: pipelineOutputJobIdPrefix(pipelineId),
-        });
+        deleteOutputHistoriesOfPipeline(pipelineId);
         stmtDeleteJobHistoryPrefix.run({
           prefix: pipelineEncodeJobIdPrefix(pipelineId),
         });
@@ -793,11 +786,11 @@ export function createDb(dbPath?: string): Db {
       const histories = loadOutputHistories();
       return (stmtLoadOutputs.all() as Record<string, unknown>[]).flatMap(
         (r) => {
-          const history = histories.get(outputJobId(r.id as string));
+          const history = histories.get(outputJobId(r.id as number));
           return history
             ? [
                 {
-                  id: r.id as string,
+                  id: r.id as number,
                   pipelineId: r.pipeline_id as number,
                   name: r.name as string,
                   history,

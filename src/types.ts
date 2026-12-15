@@ -95,9 +95,8 @@ export interface OutputErrorRecord {
 }
 
 export interface Output {
-  id: string;
+  id: number;
   pipelineId: number;
-  seq: number;
   name: string;
   desiredState: "running" | "stopped";
   videoEncoding: string;
@@ -173,17 +172,17 @@ export interface Db {
       watchUrl?: string;
     }[],
   ): Output[];
-  getOutput(id: string): Output | null;
+  getOutput(id: number): Output | null;
   listOutputs(): Output[];
   listOutputIds(): {
-    id: string;
+    id: number;
     pipelineId: number;
     lastError: string | null;
     hasErrorHistory: boolean;
   }[];
   listOutputsForPipeline(pipelineId: number): Output[];
   updateOutput(
-    id: string,
+    id: number,
     params: {
       name: string;
       videoEncoding: string;
@@ -193,10 +192,10 @@ export interface Db {
     },
   ): Output | null;
   setOutputDesiredState(
-    id: string,
+    id: number,
     desiredState: "running" | "stopped",
   ): Output | null;
-  deleteOutput(id: string): boolean;
+  deleteOutput(id: number): boolean;
   deleteOutputsForPipeline(pipelineId: number): void;
   setDesiredStateForPipeline(
     pipelineId: number,
@@ -229,7 +228,7 @@ export interface Db {
   listRecentPipelineLogs(limit: number): PipelineLog[];
   // The History of every output that has one.
   listOutputHistories(): {
-    id: string;
+    id: number;
     pipelineId: number;
     name: string;
     history: OutputErrorRecord[];

@@ -5,18 +5,12 @@ export const OUTPUT_JOB_PREFIX = "output:";
 export const ENCODE_JOB_PREFIX = "encode:";
 export const SWITCHER_JOB_PREFIX = "switcher:";
 
-export function outputJobId(outputId: string): string {
+export function outputJobId(outputId: number): string {
   return `${OUTPUT_JOB_PREFIX}${outputId}`;
 }
 
-export function outputIdOf(jobId: string): string {
-  return jobId.slice(OUTPUT_JOB_PREFIX.length);
-}
-
-// The History rows of every output of one pipeline start with this; output ids are
-// `<pipelineId>-<seq>`, so pipeline 1 does not match pipeline 12.
-export function pipelineOutputJobIdPrefix(pipelineId: number): string {
-  return `output:${pipelineId}-`;
+export function outputIdOf(jobId: string): number {
+  return Number(jobId.slice(OUTPUT_JOB_PREFIX.length));
 }
 
 // A shared encode's Job: `encode:<pipelineId>:<recipe key>`, the key being

@@ -30,20 +30,17 @@ const MAX_PIPELINE_GROUPS = 50;
 // are harmless and self-heal on the next read.
 function normalizeLayoutOrder(
   value: unknown,
-): { id: number; outs: string[] }[] | null {
+): { id: number; outs: number[] }[] | null {
   if (!Array.isArray(value)) return null;
 
-  const order: { id: number; outs: string[] }[] = [];
+  const order: { id: number; outs: number[] }[] = [];
   for (const item of value) {
     if (!item || typeof item !== "object") return null;
     const row = item as Record<string, unknown>;
     if (!Number.isInteger(row.id)) return null;
-    if (
-      !Array.isArray(row.outs) ||
-      !row.outs.every((o) => typeof o === "string")
-    )
+    if (!Array.isArray(row.outs) || !row.outs.every((o) => Number.isInteger(o)))
       return null;
-    order.push({ id: row.id as number, outs: row.outs as string[] });
+    order.push({ id: row.id as number, outs: row.outs as number[] });
   }
   return order;
 }

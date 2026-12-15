@@ -21,7 +21,7 @@ export interface ActivityEvent {
 }
 
 export interface OutputHistory {
-  id: string;
+  id: number;
   pipelineId: number;
   name: string;
   history: OutputErrorRecord[];

@@ -577,9 +577,9 @@ export function createHealthService(
       if (list) list.push(e);
       else encodesByPipeline.set(e.pipelineId, [e]);
     }
-    const outputsByPipeline = new Map<number, string[]>();
-    const lastErrorById = new Map<string, string | null>();
-    const hasErrorHistoryById = new Map<string, boolean>();
+    const outputsByPipeline = new Map<number, number[]>();
+    const lastErrorById = new Map<number, string | null>();
+    const hasErrorHistoryById = new Map<number, boolean>();
     for (const o of outputRows) {
       const ids = outputsByPipeline.get(o.pipelineId);
       if (ids) ids.push(o.id);

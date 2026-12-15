@@ -47,9 +47,9 @@ after(() => fs.rmSync(confDir, { recursive: true, force: true }));
 // the fakes carry only those; these factories hold the cast to the real interfaces.
 const fakeInputState = (liveInputs: Set<number>) =>
   ({ isLive: (id: number) => liveInputs.has(id) }) as unknown as InputState;
-const fakeOutputService = (outputStatus: Map<string, string>) =>
+const fakeOutputService = (outputStatus: Map<number, string>) =>
   ({
-    getStats: (id: string) => ({ status: outputStatus.get(id) ?? "stopped" }),
+    getStats: (id: number) => ({ status: outputStatus.get(id) ?? "stopped" }),
   }) as unknown as OutputService;
 
 // A stored JSON setting, which the tests that read one have just saved.
@@ -61,7 +61,7 @@ function createHarness() {
 
   const db = createDb(":memory:");
   const liveInputs = new Set<number>();
-  const outputStatus = new Map<string, string>();
+  const outputStatus = new Map<number, string>();
   const events: Record<string, unknown>[] = [];
   const keyVault = {
     reconfigured: 0,
@@ -385,8 +385,8 @@ describe("Settings API integration", () => {
     test("saves custom pipeline and output order", async () => {
       const harness = createHarness();
       const order = [
-        { id: 2, outs: ["2-2", "2-1"] },
-        { id: 1, outs: ["1-1"] },
+        { id: 2, outs: [4, 3] },
+        { id: 1, outs: [1] },
       ];
 
       const res = await harness.request("POST", "/api/settings/layout-order", {
@@ -402,16 +402,16 @@ describe("Settings API integration", () => {
       const harness = createHarness();
       harness.db.setSetting(
         "layoutOrder",
-        JSON.stringify([{ id: 1, outs: ["1-1"] }]),
+        JSON.stringify([{ id: 1, outs: [1] }]),
       );
 
       const res = await harness.request("POST", "/api/settings/layout-order", {
-        order: [{ id: "1", outs: ["1-1"] }],
+        order: [{ id: "1", outs: [1] }],
       });
 
       assert.equal(res.status, 400);
       assert.deepEqual(storedJson(harness.db, "layoutOrder"), [
-        { id: 1, outs: ["1-1"] },
+        { id: 1, outs: [1] },
       ]);
     });
 
@@ -434,10 +434,10 @@ describe("Settings API integration", () => {
       assert.equal(res.status, 400);
     });
 
-    test("rejects an entry whose outs array contains a non-string", async () => {
+    test("rejects an entry whose outs array contains a non-integer", async () => {
       const harness = createHarness();
       const res = await harness.request("POST", "/api/settings/layout-order", {
-        order: [{ id: 1, outs: ["1-1", 42] }],
+        order: [{ id: 1, outs: [1, "1-2"] }],
       });
       assert.equal(res.status, 400);
     });

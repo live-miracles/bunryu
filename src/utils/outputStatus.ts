@@ -37,6 +37,7 @@ export interface SharedEncodeHealthEntry
 
 // One output as the dashboard's OutputView sees it (core/pipeline.ts parsePipelines).
 export interface OutputStatusView {
+  // An output's id as the string the dashboard and verdict keys use, or a shared encode's id.
   id: string;
   name: string;
   url: string;
@@ -130,7 +131,9 @@ export function buildOutputViews(
       sharedEncode: null,
     };
   };
-  const views = outputs.map((o) => viewOf(o, health?.[o.id], o.lastError));
+  const views = outputs.map((o) =>
+    viewOf({ ...o, id: String(o.id) }, health?.[o.id], o.lastError),
+  );
   const encodeViews = Object.entries(sharedEncodes ?? {}).map(([id, e]) => ({
     ...viewOf(
       {

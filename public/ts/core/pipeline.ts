@@ -157,7 +157,7 @@ export function parsePipelines(
 ): PipelineView[] {
   const layoutOrder = config.layoutOrder ?? [];
   const outsOrderByPipeline = new Map(
-    layoutOrder.map((e) => [String(e.id), e.outs]),
+    layoutOrder.map((e) => [String(e.id), e.outs.map(String)]),
   );
   const pipelines = reconcileOrder(
     config.pipelines ?? [],
@@ -176,7 +176,9 @@ export function parsePipelines(
     };
 
     const pipelineOutputs = reconcileOrder(
-      outputs.filter((o) => String(o.pipelineId) === String(p.id)),
+      outputs
+        .filter((o) => String(o.pipelineId) === String(p.id))
+        .map((o) => ({ ...o, id: String(o.id) })),
       outsOrderByPipeline.get(String(p.id)),
       (o) => o.id,
     );
@@ -227,7 +229,6 @@ export function parsePipelines(
         return {
           id,
           pipelineId: String(p.id),
-          seq: 0,
           name: e.name,
           desiredState: e.wanted ? "running" : "stopped",
           videoEncoding: e.videoEncoding,

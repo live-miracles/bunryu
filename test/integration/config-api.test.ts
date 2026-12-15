@@ -242,7 +242,7 @@ describe("Config API integration", () => {
 
   test("valid layoutOrder JSON round-trips through the config response", async () => {
     const { db, get } = await loadHarness();
-    const order = [{ id: 1, outs: ["1-1", "1-2"] }];
+    const order = [{ id: 1, outs: [1, 2] }];
     db.setSetting("layoutOrder", JSON.stringify(order));
 
     const res = await get();
@@ -271,7 +271,7 @@ describe("Config API integration", () => {
     for (const bad of [
       [{ id: "1", outs: [] }], // id not an integer
       [{ id: 1, outs: "nope" }], // outs not an array
-      [{ id: 1, outs: [42] }], // outs entries not strings
+      [{ id: 1, outs: ["1-1"] }], // outs entries not integers
       [{ id: 1 }], // missing outs
       ["not-an-object"],
     ]) {

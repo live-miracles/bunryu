@@ -38,7 +38,6 @@ const ENC = "1:720p_a1";
 const outputRow = (id: string, overrides: Partial<Output> = {}): Output => ({
   id,
   pipelineId: "1",
-  seq: Number(id.split("-")[1]),
   name: `out ${id}`,
   desiredState: "running",
   videoEncoding: "copy",
@@ -164,7 +163,11 @@ function parse({
       // What the server sends: its verdicts on the same outputs and health.
       verdicts: buildHealthVerdicts({
         pipelines: serverPipelines,
-        outputs: outputs.map((o) => ({ ...o, pipelineId: 1 })),
+        outputs: outputs.map((o) => ({
+          ...o,
+          id: Number(o.id),
+          pipelineId: 1,
+        })),
         health: { 1: pipelineHealth },
       }),
     },
@@ -186,23 +189,23 @@ function firstMatch(html: string, re: RegExp): RegExpMatchArray {
 }
 
 const FLEET = () => [
-  outputRow("1-1", { name: "Plain", url: "rtmp://plain.example/live/k" }),
-  outputRow("1-3", {
+  outputRow("1", { name: "Plain", url: "rtmp://plain.example/live/k" }),
+  outputRow("3", {
     name: "YouTube",
     videoEncoding: "720p",
     audioEncoding: "1",
   }),
-  outputRow("1-4", {
+  outputRow("4", {
     name: "Twitch",
     videoEncoding: "720p",
     audioEncoding: "1",
   }),
-  outputRow("1-5", {
+  outputRow("5", {
     name: "Multi",
     audioEncoding: "0,1",
     url: "srt://dest.example:9000?mode=caller",
   }),
-  outputRow("1-7", {
+  outputRow("7", {
     name: "No encode yet",
     videoEncoding: "1080p",
     audioEncoding: "copy",
@@ -215,7 +218,7 @@ describe("parsePipelines: shared encodes", () => {
 
     assert.deepEqual(
       p.outs.map((o) => o.id),
-      ["1-1", "1-3", "1-4", "1-5", "1-7"],
+      ["1", "3", "4", "5", "7"],
     );
     assert.deepEqual(
       p.renditions.map((o) => o.id),
@@ -226,7 +229,7 @@ describe("parsePipelines: shared encodes", () => {
   test("a shared encode wanted running keeps delete and key change disabled after the outputs stop", () => {
     const stop = "Stop all outputs before deleting";
     const user = (desiredState: "running" | "stopped") =>
-      outputRow("1-1", { desiredState });
+      outputRow("1", { desiredState });
     const hint = (
       desiredState: "running" | "stopped",
       encodes: Record<string, SharedEncodeHealth>,
@@ -248,7 +251,7 @@ describe("parsePipelines: shared encodes", () => {
   });
 
   test("a pipeline with no shared encodes has an empty renditions list", () => {
-    const p = parse({ outputs: [outputRow("1-1")], encodes: {} });
+    const p = parse({ outputs: [outputRow("1")], encodes: {} });
     assert.deepEqual(p.renditions, []);
     assert.equal(p.outs.length, 1);
   });
@@ -257,11 +260,11 @@ describe("parsePipelines: shared encodes", () => {
     const p = parse({ outputs: FLEET() });
     const byId = Object.fromEntries(p.outs.map((o) => [o.id, o]));
 
-    assert.equal(byId["1-3"].sharedEncode?.id, ENC);
-    assert.equal(byId["1-4"].sharedEncode?.id, ENC);
-    assert.equal(byId["1-1"].sharedEncode, null, "plain copy");
-    assert.equal(byId["1-5"].sharedEncode, null, "multi-track");
-    assert.equal(byId["1-7"].sharedEncode, null, "encode not created yet");
+    assert.equal(byId["3"].sharedEncode?.id, ENC);
+    assert.equal(byId["4"].sharedEncode?.id, ENC);
+    assert.equal(byId["1"].sharedEncode, null, "plain copy");
+    assert.equal(byId["5"].sharedEncode, null, "multi-track");
+    assert.equal(byId["7"].sharedEncode, null, "encode not created yet");
   });
 
   test("a rendition lists its dependents", () => {
@@ -286,12 +289,12 @@ describe("parsePipelines: shared encodes", () => {
   test("a stale layout order that mentions a rendition id changes nothing for outs", () => {
     const p = parse({
       outputs: FLEET(),
-      layoutOrder: [{ id: 1, outs: ["1-4", "1-2", "1-3"] }],
+      layoutOrder: [{ id: 1, outs: [4, 2, 3] }],
     });
 
     assert.deepEqual(
       p.outs.map((o) => o.id),
-      ["1-4", "1-3", "1-1", "1-5", "1-7"],
+      ["4", "3", "1", "5", "7"],
     );
     assert.deepEqual(
       p.renditions.map((o) => o.id),
@@ -307,30 +310,30 @@ describe("parsePipelines: outputs that started direct", () => {
       encodes: ENCODES({ ready: true, readers: 1 }),
       health: {
         // started while it was alone with its recipe: running, reading the input
-        "1-3": outputHealth({ renditionId: null }),
+        "3": outputHealth({ renditionId: null }),
         // started later: reads the encode
-        "1-4": outputHealth({ renditionId: ENC }),
+        "4": outputHealth({ renditionId: ENC }),
       },
     });
     const byId = Object.fromEntries(p.outs.map((o) => [o.id, o]));
 
-    assert.equal(byId["1-3"].sharedEncode, null);
-    assert.equal(byId["1-4"].sharedEncode?.id, ENC);
+    assert.equal(byId["3"].sharedEncode, null);
+    assert.equal(byId["4"].sharedEncode?.id, ENC);
     assert.deepEqual(
       p.renditions[0].dependents.map((d) => d.id),
-      ["1-4"],
+      ["4"],
     );
   });
 
   test("outputs that are not running yet are linked: they will read the encode when they start", () => {
     const p = parse({
       outputs: FLEET(),
-      health: { "1-3": outputHealth({ status: "stopped", startedAtMs: null }) },
+      health: { "3": outputHealth({ status: "stopped", startedAtMs: null }) },
     });
-    assert.equal(outOf(p, "1-3").sharedEncode?.id, ENC);
+    assert.equal(outOf(p, "3").sharedEncode?.id, ENC);
     assert.deepEqual(
       p.renditions[0].dependents.map((d) => d.id),
-      ["1-3", "1-4"],
+      ["3", "4"],
     );
   });
 
@@ -338,9 +341,9 @@ describe("parsePipelines: outputs that started direct", () => {
     const p = parse({
       outputs: FLEET(),
       encodes: ENCODES({ ready: false, status: "failed" }),
-      health: { "1-3": outputHealth({ renditionId: null }) },
+      health: { "3": outputHealth({ renditionId: null }) },
     });
-    assert.equal(sharedEncodeIssue(outOf(p, "1-3")), null);
+    assert.equal(sharedEncodeIssue(outOf(p, "3")), null);
   });
 });
 
@@ -353,14 +356,14 @@ describe("sharedEncodeIssue", () => {
       outputs: FLEET(),
       encodes: ENCODES(rendition),
       health: {
-        "1-3": outputHealth({
+        "3": outputHealth({
           status: "stopped",
           startedAtMs: null,
           ...output,
         }),
       },
     });
-    return outOf(p, "1-3");
+    return outOf(p, "3");
   };
 
   test("waiting for a rendition that is not ready yet", () => {
@@ -419,25 +422,25 @@ describe("sharedEncodeIssue", () => {
     );
     const p = parse({
       outputs: FLEET().map((o) =>
-        o.id === "1-3" ? { ...o, desiredState: "stopped" as const } : o,
+        o.id === "3" ? { ...o, desiredState: "stopped" as const } : o,
       ),
     });
-    assert.equal(sharedEncodeIssue(outOf(p, "1-3")), null);
+    assert.equal(sharedEncodeIssue(outOf(p, "3")), null);
   });
 
   test("an output without a shared encode has no issue", () => {
     const p = parse({ outputs: FLEET() });
-    assert.equal(sharedEncodeIssue(outOf(p, "1-1")), null);
-    assert.equal(sharedEncodeIssue(outOf(p, "1-7")), null);
+    assert.equal(sharedEncodeIssue(outOf(p, "1")), null);
+    assert.equal(sharedEncodeIssue(outOf(p, "7")), null);
   });
 
   test("a rendition whose desired state is stopped is idle, not an error", () => {
     const p = parse({
       outputs: FLEET(),
       encodes: ENCODES({ wanted: false, status: "stopped", ready: false }),
-      health: { "1-3": outputHealth({ status: "stopped", startedAtMs: null }) },
+      health: { "3": outputHealth({ status: "stopped", startedAtMs: null }) },
     });
-    const issue = sharedEncodeIssue(outOf(p, "1-3"));
+    const issue = sharedEncodeIssue(outOf(p, "3"));
     assert.ok(issue);
     assert.match(issue.message, /^Waiting for Shared encode /);
   });
@@ -702,7 +705,7 @@ describe("Shared encodes card", () => {
   test("uses singular forms and zero readers", () => {
     const p = pipelineWith(
       { readers: 0 },
-      FLEET().filter((o) => o.id !== "1-4"),
+      FLEET().filter((o) => o.id !== "4"),
     );
     assert.match(renderSharedEncodeRows(p, deps()), /1 out · 0 reads/);
     const p1 = pipelineWith({ readers: 1 });
@@ -712,7 +715,7 @@ describe("Shared encodes card", () => {
   test("renders nothing for a pipeline without renditions", () => {
     assert.equal(
       renderSharedEncodeRows(
-        parse({ outputs: [outputRow("1-1")], encodes: {} }),
+        parse({ outputs: [outputRow("1")], encodes: {} }),
         deps(),
       ),
       "",
@@ -872,9 +875,7 @@ describe("Shared encodes card", () => {
 
   test("every string from names and errors is escaped", () => {
     const evil = "<img src=x onerror=alert(1)>";
-    const rows = FLEET().map((o) =>
-      o.id === "1-3" ? { ...o, name: evil } : o,
-    );
+    const rows = FLEET().map((o) => (o.id === "3" ? { ...o, name: evil } : o));
     const html = renderSharedEncodeRows(
       parse({
         outputs: rows,

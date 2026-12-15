@@ -42,13 +42,14 @@ describe("Stream keys", () => {
     assert.equal(keys.size, 101);
   });
 
-  test("a deleted pipeline's id is reused with a different key, so the old key stays invalid", () => {
+  test("a deleted pipeline's id is never given to a new pipeline, and its key stays invalid", () => {
     const db = makeDb();
     const old = db.createPipeline();
     db.createPipeline();
     assert.ok(db.deletePipeline(old.id));
     const reused = db.createPipeline();
-    assert.equal(reused.id, old.id);
+    assert.notEqual(reused.id, old.id);
+    assert.ok(reused.id > old.id);
     assert.notEqual(reused.streamKey, old.streamKey);
     assert.equal(
       db.listPipelines().some((p) => p.streamKey === old.streamKey),
@@ -275,14 +276,14 @@ describe("Pipeline CRUD", () => {
     assert.equal(db.updatePipeline(9999, "X"), null);
   });
 
-  test("createPipeline fills the gap left by a deleted middle id", () => {
+  test("createPipeline never fills the gap left by a deleted middle id", () => {
     const db = makeDb();
     const p1 = db.createPipeline();
     const p2 = db.createPipeline();
     const p3 = db.createPipeline();
     db.deletePipeline(p2.id);
     const p4 = db.createPipeline();
-    assert.equal(p4.id, p2.id);
+    assert.ok(p4.id > p3.id);
     assert.deepEqual(
       db
         .listPipelines()
@@ -378,11 +379,10 @@ describe("Output CRUD", () => {
       name: "B",
       url: "rtmp://b",
     });
-    assert.equal(o1.seq, 1);
-    assert.equal(o2.seq, 2);
+    assert.ok(o2.id > o1.id);
   });
 
-  test("createOutputs creates a batch with sequential seq numbers", () => {
+  test("createOutputs creates a batch with ascending ids", () => {
     const db = makeDb();
     const p = db.createPipeline();
     const revBefore = db.getConfigRev();
@@ -392,13 +392,10 @@ describe("Output CRUD", () => {
       { pipelineId: p.id, name: "C", url: "srt://c" },
     ]);
     assert.deepEqual(
-      created.map((o) => [o.name, o.seq]),
-      [
-        ["A", 1],
-        ["B", 2],
-        ["C", 3],
-      ],
+      created.map((o) => o.name),
+      ["A", "B", "C"],
     );
+    assert.ok(created[0].id < created[1].id && created[1].id < created[2].id);
     assert.equal(created[1].videoEncoding, "720p");
     assert.equal(db.listOutputsForPipeline(p.id).length, 3);
     assert.ok(db.getConfigRev() > revBefore);
@@ -803,20 +800,20 @@ describe("Output CRUD", () => {
   });
 
   test("getOutput returns null for an unknown id", () => {
-    assert.equal(makeDb().getOutput("nope-1"), null);
+    assert.equal(makeDb().getOutput(9999), null);
   });
 
   test("deleteOutput returns false for an unknown id (no rev bump)", () => {
     const db = makeDb();
     const rev = db.getConfigRev();
-    assert.equal(db.deleteOutput("nope-1"), false);
+    assert.equal(db.deleteOutput(9999), false);
     assert.equal(db.getConfigRev(), rev);
   });
 
   test("updateOutput returns null for an unknown id", () => {
     const db = makeDb();
     assert.equal(
-      db.updateOutput("nope-1", {
+      db.updateOutput(9999, {
         name: "X",
         videoEncoding: "copy",
         url: "rtmp://x",
@@ -828,7 +825,7 @@ describe("Output CRUD", () => {
   });
 
   test("setOutputDesiredState returns null for an unknown id", () => {
-    assert.equal(makeDb().setOutputDesiredState("nope-1", "running"), null);
+    assert.equal(makeDb().setOutputDesiredState(9999, "running"), null);
   });
 
   test("deleteOutputsForPipeline removes every output for that pipeline only", () => {
@@ -876,7 +873,7 @@ describe("Output CRUD", () => {
     assert.equal(must(db.getOutput(c.id)).desiredState, "stopped");
   });
 
-  test("recreating an output after deleting the last one reuses its seq, not a running counter", () => {
+  test("a deleted output's id is never given to a new output", () => {
     const db = makeDb();
     const p = db.createPipeline();
     const o1 = db.createOutput({
@@ -890,8 +887,66 @@ describe("Output CRUD", () => {
       name: "B",
       url: "rtmp://b",
     });
-    assert.equal(o2.seq, 1);
-    assert.equal(o2.id, o1.id);
+    assert.notEqual(o2.id, o1.id);
+    assert.ok(o2.id > o1.id);
+  });
+
+  test("outputs of different pipelines have distinct ids", () => {
+    const db = makeDb();
+    const p1 = db.createPipeline();
+    const p2 = db.createPipeline();
+    const a = db.createOutput({
+      pipelineId: p1.id,
+      name: "A",
+      url: "rtmp://a",
+    });
+    const b = db.createOutput({
+      pipelineId: p2.id,
+      name: "B",
+      url: "rtmp://b",
+    });
+    assert.notEqual(a.id, b.id);
+    assert.equal(typeof a.id, "number");
+  });
+
+  test("deleting a pipeline deletes its outputs' History and leaves other pipelines'", () => {
+    const db = makeDb();
+    const p = db.createPipeline();
+    const other = db.createPipeline();
+    const o = db.createOutput({ pipelineId: p.id, name: "A", url: "rtmp://a" });
+    const oo = db.createOutput({
+      pipelineId: other.id,
+      name: "B",
+      url: "rtmp://b",
+    });
+    db.addJobHistory(outputJobId(o.id), "Started", "started");
+    db.addJobHistory(outputJobId(oo.id), "Started", "started");
+    db.deletePipeline(p.id);
+    assert.deepEqual(db.getJobHistory(outputJobId(o.id)), []);
+    assert.equal(db.getJobHistory(outputJobId(oo.id)).length, 1);
+  });
+
+  test("clearing a pipeline's outputs deletes their History only", () => {
+    const db = makeDb();
+    const p = db.createPipeline();
+    const other = db.createPipeline();
+    const o = db.createOutput({ pipelineId: p.id, name: "A", url: "rtmp://a" });
+    const oo = db.createOutput({
+      pipelineId: other.id,
+      name: "B",
+      url: "rtmp://b",
+    });
+    db.addJobHistory(outputJobId(o.id), "Started", "started");
+    db.addJobHistory(outputJobId(oo.id), "Started", "started");
+    db.deleteOutputsForPipeline(p.id);
+    assert.deepEqual(db.getJobHistory(outputJobId(o.id)), []);
+    assert.equal(db.getJobHistory(outputJobId(oo.id)).length, 1);
+  });
+
+  test("the default pipeline name is Pipeline <id>", () => {
+    const db = makeDb();
+    const p = db.createPipeline();
+    assert.equal(p.name, `Pipeline ${p.id}`);
   });
 });
 
@@ -1301,26 +1356,26 @@ describe("History storage", () => {
         /Connection refused/,
       );
 
-      // The next output of the pipeline is given the deleted one's id: it starts clean.
+      // A new output never gets the deleted one's id, so it starts clean.
       reopened.deleteOutput(deleted.id);
       const again = reopened.createOutput({
         pipelineId: p1.id,
         name: "New",
         url: "rtmp://c",
       });
-      assert.equal(again.id, deleted.id);
+      assert.ok(again.id > deleted.id);
       assert.equal(again.hasErrorHistory, false);
 
-      // So is the next pipeline's, and with it its outputs' ids.
+      // Neither does a new pipeline or its outputs.
       reopened.deletePipeline(p1.id);
       const p2 = reopened.createPipeline();
-      assert.equal(p2.id, p1.id);
+      assert.ok(p2.id > p1.id);
       const reused = reopened.createOutput({
         pipelineId: p2.id,
         name: "Reused",
         url: "rtmp://d",
       });
-      assert.equal(reused.id, kept.id);
+      assert.ok(reused.id > again.id);
       assert.deepEqual(reopened.getJobHistory(outputJobId(reused.id)), []);
     } finally {
       fs.rmSync(dir, { recursive: true, force: true });
