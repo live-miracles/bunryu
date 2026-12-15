@@ -77,7 +77,7 @@ export function renderBackupHeader(
       // A standby input that is down is grey, not a warning: it is not a Problem.
       const dot = `<span class="status shrink-0" style="background-color: ${statusColor(tab.status)}" aria-hidden="true"></span>`;
       const onAir = tab.onAir
-        ? ' <span class="badge badge-xs badge-success">On air</span>'
+        ? ' <span class="badge badge-xs badge-info" title="The pipeline\'s outputs read this input, whether or not it is publishing">On air</span>'
         : "";
       return `<button type="button" role="tab" aria-selected="${active}" data-input-tab="${tab.input}" class="tab gap-1.5 ${active ? "tab-active" : ""}">${dot}${tab.label}${onAir}</button>`;
     })

@@ -840,7 +840,7 @@ function renderOverview(): void {
             inp.audioTracks.length > 0 ? inp.audioTracks : null;
           const spec = streamSpec(inp.video, audioTracks, inp.audio);
           const label = line.label
-            ? `${escapeHtml(line.label)}${line.onAir ? ' <span class="badge badge-xs badge-success align-middle">On air</span>' : ""}`
+            ? `${escapeHtml(line.label)}${line.onAir ? ' <span class="badge badge-xs badge-info align-middle" title="The pipeline\'s outputs read this input, whether or not it is publishing">On air</span>' : ""}`
             : '<span class="text-muted">—</span>';
           const nameCell =
             i === 0

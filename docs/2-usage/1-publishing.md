@@ -42,8 +42,8 @@ republishes it onto the pipeline's plain key, so outputs, previews and probes se
 whichever input feeds it.
 
 In the dashboard a pipeline with backup on has a **Main** and a **Backup** tab above its input
-panel, each with a dot for that input (green live, yellow warning, red error, grey not publishing) and an **On air** mark on the one
-feeding the outputs. A tab shows that input's own probe, bitrate and publish URLs; the Publish card names `main_<key>` or `back_<key>`.
+panel, each with a dot for that input (green live, yellow warning, red error, grey not publishing) and a blue **On air** mark on the one
+feeding the outputs (shown whether or not that input is publishing). A tab shows that input's own probe, bitrate and publish URLs; the Publish card names `main_<key>` or `back_<key>`.
 The **Switch to Main** / **Switch to Backup** button sits beside the tabs, on the tab that is
 not on air, next to an **Auto-switch** or **Manual switch** badge that says whether the pipeline switches by itself; it is disabled, and the panel says "Backup is not publishing" (or Main), while that input is not publishing.
 While the on-air input is not publishing and the other one is, the panel says "Backup is live:
