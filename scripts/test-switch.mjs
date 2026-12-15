@@ -24,7 +24,7 @@
 //         node scripts/test-switch.mjs [switch|mismatch|srt|srtswap|both|drop|all] [--switches N]
 //         scripts/test-stack.sh stop
 //
-// The stack's own pipeline 1 is left alone; this creates its own. Exits 1 if a check fails.
+// The stack's own pipeline 1 is left alone; this creates its own. Exits 1 if a check fails, 2 if the setup never comes up.
 
 import { spawn } from "node:child_process";
 import fs from "node:fs";
@@ -225,6 +225,22 @@ async function settled(to) {
   );
 }
 
+// Every output running. After a restart that rebuilds a shared encode its readers wait for it
+// (status "stopped", state "waiting") and start again a few seconds later, so a check that wants
+// them running waits for that instead of sampling once.
+async function allRunning(timeoutMs = 40_000) {
+  return waitFor(
+    async () => {
+      const h = await pipelineHealth();
+      return Object.values(h.outputs).every((o) => o.status === "running")
+        ? h
+        : null;
+    },
+    timeoutMs,
+    500,
+  );
+}
+
 function diagnosticsEvents(event, sinceMs) {
   const dir = path.join(WORK, "diagnostics");
   if (!fs.existsSync(dir)) return [];
@@ -330,6 +346,16 @@ async function setUp({ srt = false } = {}) {
       ? `${Object.keys(running.outputs).length} FFmpegs`
       : "outputs did not all start",
   );
+  if (!live || !running) {
+    // Every later check would fail for this reason alone, so say so and stop. An RTMP input that
+    // SRS accepts but serves no media for is a known SRS fault (fail-reports/2026-11-30-srs-...):
+    // run it again.
+    console.log(
+      "SETUP FAILED: the pipeline never went live with its outputs running (ffprobe timeouts in the " +
+        "diagnostics mean SRS served no media for an input, a known fault); run it again",
+    );
+    process.exit(2);
+  }
   await sleep(10_000);
   return { main, backup };
 }
@@ -478,6 +504,7 @@ async function mismatchSwitch(label, advicePattern) {
     !!settledHealth,
   );
   await sleep(POLL_WAIT_MS * 2);
+  await allRunning();
   const after = outputSnapshot(await pipelineHealth());
   const ids = Object.keys(before);
   const restarted = ids.filter((id) => after[id]?.pid !== before[id].pid);
@@ -536,7 +563,7 @@ async function scenarioSrt(backup) {
   // And back to the RTMP main input: the protocol changes the other way.
   const since = Date.now();
   await returnToMain();
-  const health = await pipelineHealth();
+  const health = (await allRunning()) ?? (await pipelineHealth());
   const starts = diagnosticsEvents("ffmpeg-started", since).length;
   check(
     "protocol mismatch: switching back to RTMP leaves every output running",
