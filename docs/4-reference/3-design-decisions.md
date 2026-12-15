@@ -2478,8 +2478,15 @@ switches both ways, every one of the 6 FFmpegs kept its pid and start time, plai
 from SRS for 750 to 1170 ms (one 1870 ms), 0 offline events, 0 output exits, 0 Switcher
 failures. A switch to an input of another resolution, and one to an SRT input beside an RTMP
 main (and back), restarted the 6 FFmpegs once each, after the `needs-confirmation` refusal.
+Two SRT inputs (`scripts/test-switch.mjs srtswap`, the same pipeline shape with SRT readers): 20 and
+then 40 switches both ways, every one of the 6 FFmpegs kept its pid and start time in both runs,
+plain key absent from SRS for 1440 to 1680 ms, 0 offline events, 0 exits, 0 Switcher failures, and
+the hold rule carried the poll through the gap on 5 of 20 and 12 of 40 switches (so it is exercised
+on the stack for SRT, where the gap is longer). That is 60 of 60 swaps with the readers kept; the
+spike's one loss (22 switches, cause not found) did not recur.
 
-**Known limits:** an SRT cut is mid-GOP and SRT survival of readers is not certain (above);
+**Known limits:** an SRT cut is mid-GOP and SRT survival of readers is not certain (above; the 60 swaps of
+the later runs kept them, the spike lost them once);
 a multi-audio-track SRT input with the short probe was not measured; real third-party
 destinations were not tried; a Switcher stopped by SIGKILL mid-publish with a half-open
 socket keeps the key busy in SRS until its publish timeout.

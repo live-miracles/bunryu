@@ -12,11 +12,16 @@
 //   srt       a backup input over SRT while main is RTMP: the same, for a protocol mismatch
 //   drop      the on-air encoder stops and starts again: the Switcher idles (no failure, no hold
 //             of the dropped input) and runs again when the input publishes
+//   srtswap   both inputs over SRT, so a switch is a swap inside one protocol and restarts nothing:
+//             the same checks as `switch` with SRT readers (the plain key is absent for about
+//             2 s, the cut is mid-GOP), and the first switch after which an output lost its
+//             FFmpeg is named (the spike lost every SRT reader once in 56 switches); run it
+//             with --switches 20 or more
 //   both      a backup input that differs in protocol and in resolution at once: the same, and
 //             each running output restarts once, not once for each rule
 //
 // Usage:  scripts/test-stack.sh start
-//         node scripts/test-switch.mjs [switch|mismatch|srt|both|drop|all] [--switches N]
+//         node scripts/test-switch.mjs [switch|mismatch|srt|srtswap|both|drop|all] [--switches N]
 //         scripts/test-stack.sh stop
 //
 // The stack's own pipeline 1 is left alone; this creates its own. Exits 1 if a check fails.
@@ -277,10 +282,10 @@ function watchPlainKey() {
 
 // ── set up ──────────────────────────────────────────────────────────────────
 
-async function setUp() {
+async function setUp({ srt = false } = {}) {
   await login();
   const created = await api("POST", "/api/pipelines", {
-    name: `Switch_Test_${Date.now() % 100000}`,
+    name: `Switch_Test${srt ? "_SRT" : ""}_${Date.now() % 100000}`,
     backup: true,
   });
   pipelineId = created.body.id;
@@ -300,8 +305,8 @@ async function setUp() {
       videoEncoding,
     });
   }
-  const main = encoder(`main_${streamKey}`, { pattern: "testsrc" });
-  const backup = encoder(`back_${streamKey}`, { pattern: "testsrc2" });
+  const main = encoder(`main_${streamKey}`, { pattern: "testsrc", srt });
+  const backup = encoder(`back_${streamKey}`, { pattern: "testsrc2", srt });
   const live = await waitFor(async () => {
     const h = await pipelineHealth();
     return h?.switcher?.state === "running" && h.input.connected ? h : null;
@@ -331,13 +336,20 @@ async function setUp() {
 
 // ── scenarios ───────────────────────────────────────────────────────────────
 
-async function scenarioSwitch() {
-  console.log(`\n== ${switches} switches between inputs of one format ==`);
+// N switches both ways between two inputs of one protocol and format. `maxGapMs` is what the plain
+// key may be absent from SRS at a switch (SRT: about 2 s, with no GOP cache).
+async function scenarioSwitch({
+  label = "one format",
+  maxGapMs = 3000,
+  srt = false,
+} = {}) {
+  console.log(`\n== ${switches} switches between inputs of ${label} ==`);
   const since = Date.now();
   const before = outputSnapshot(await pipelineHealth());
   const watcher = watchPlainKey();
   let to = "backup";
   let failedSwitches = 0;
+  let firstLost = 0;
   for (let i = 1; i <= switches; i++) {
     const res = await api(
       "POST",
@@ -348,6 +360,11 @@ async function scenarioSwitch() {
     if (res.status !== 200 || res.body.outputsRestart) failedSwitches++;
     if (!(await settled(to))) failedSwitches++;
     await sleep(POLL_WAIT_MS);
+    if (
+      !firstLost &&
+      !sameFfmpegs(before, outputSnapshot(await pipelineHealth()))
+    )
+      firstLost = i;
     to = to === "backup" ? "main" : "backup";
   }
   await watcher.stop();
@@ -359,17 +376,24 @@ async function scenarioSwitch() {
     `${failedSwitches} failed`,
   );
   check(
+    `the on-air input is ${srt ? "SRT" : "RTMP"}`,
+    health.input.isSrt === srt,
+    `isSrt ${health.input.isSrt}`,
+  );
+  check(
     "every output and the shared encode kept the same FFmpeg",
     sameFfmpegs(before, after),
-    `${Object.keys(before).length} FFmpegs`,
+    firstLost
+      ? `an output lost its FFmpeg at switch ${firstLost}`
+      : `${Object.keys(before).length} FFmpegs`,
   );
   const gaps = watcher.gaps;
   console.log(
     `     plain key absent from SRS per switch (ms): ${gaps.join(", ")}`,
   );
   check(
-    "the plain key was absent only briefly at each switch (max under 3 s)",
-    gaps.length > 0 && Math.max(...gaps) < 3000,
+    `the plain key was absent only briefly at each switch (max under ${maxGapMs / 1000} s)`,
+    gaps.length > 0 && Math.max(...gaps) < maxGapMs,
     gaps.length ? `max ${Math.max(...gaps)} ms` : "no gap seen",
   );
   const logs = (await api("GET", `/api/pipelines/${pipelineId}/logs`)).body;
@@ -575,7 +599,34 @@ async function scenarioDrop(main) {
 
 // ── main ────────────────────────────────────────────────────────────────────
 
-let { main, backup } = await setUp();
+// Both inputs over SRT is a pipeline of its own: the pipeline of the other scenarios has an RTMP
+// main, and a pipeline's outputs keep one protocol.
+async function scenarioSrtSwap() {
+  await login();
+  await api("POST", `/api/pipelines/${pipelineId}/outputs/stop-all`);
+  for (const proc of encoders) proc.kill("SIGKILL");
+  await waitFor(async () => {
+    const h = await pipelineHealth();
+    return Object.values(h.outputs).every((o) => o.status === "stopped")
+      ? h
+      : null;
+  }, 30_000);
+  // A shared encode stops 15 s after its last output, and a pipeline with one still stopping is
+  // not deleted yet (409).
+  const deleted = await waitFor(
+    async () =>
+      (await api("DELETE", `/api/pipelines/${pipelineId}`, undefined, [409]))
+        .status === 200,
+    60_000,
+    2000,
+  );
+  check("the RTMP pipeline is deleted before the SRT one starts", !!deleted);
+  await setUp({ srt: true });
+  await scenarioSwitch({ label: "SRT", maxGapMs: 5000, srt: true });
+}
+
+let { main, backup } = scenario === "srtswap" ? {} : await setUp();
+if (scenario === "srtswap") await setUp({ srt: true });
 if (scenario === "switch" || scenario === "all") await scenarioSwitch();
 if (scenario === "mismatch" || scenario === "all")
   backup = await scenarioMismatch(backup);
@@ -584,6 +635,9 @@ if (scenario === "srt" || scenario === "all")
 if (scenario === "both" || scenario === "all")
   backup = await scenarioBoth(backup);
 if (scenario === "drop" || scenario === "all") main = await scenarioDrop(main);
+if (scenario === "srtswap")
+  await scenarioSwitch({ label: "SRT", maxGapMs: 5000, srt: true });
+if (scenario === "all") await scenarioSrtSwap();
 console.log(
   `\n${results.filter(Boolean).length} of ${results.length} checks passed`,
 );
