@@ -42,6 +42,7 @@ Short records of decisions that are hard to reverse and surprising without conte
 - [0008 Each pipeline owns its stream key; there is no key pool](adr/0008-each-pipeline-owns-its-stream-key.md)
 - [0009 Switch inputs by republishing onto the pipeline's own stream key; hold the input through the swap](adr/0009-switch-inputs-by-republishing-onto-the-pipelines-own-key.md)
 - [0010 One Job module runs every long-running FFmpeg; owners declare what they want](adr/0010-one-job-module-runs-every-long-running-ffmpeg.md)
+- [0011 Pipeline and output ids are never reused](adr/0011-pipeline-and-output-ids-are-never-reused.md)
 
 ## For coding agents
 

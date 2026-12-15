@@ -168,8 +168,6 @@ no Restart button on an output, only Start and Stop.
 - The encode is a single point of failure for its outputs: when it restarts, all
   of them reconnect at once.
 - Sharing is per pipeline, never across pipelines.
-- Output ids have gaps, because the encode takes a number in the pipeline's
-  sequence.
 
 ## Running outputs
 

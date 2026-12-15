@@ -6,7 +6,7 @@ only: correct an entry when a change makes it stale, and add one only for a new 
 - `src/index.ts` - app bootstrap: middleware, auth gate, route registration,
   service wiring, graceful shutdown.
 - `src/services/jobs.ts` - the Job module ([ADR 0010](../adr/0010-one-job-module-runs-every-long-running-ffmpeg.md)):
-  one FFmpeg process per Job (id `output:<outputId>`), the whole lifecycle. A 1 s
+  one FFmpeg process per Job (id `output:<outputId>`, a number never reused), the whole lifecycle. A 1 s
   `reconcile()` compares what each owner declares with what runs (by id and spec value; a
   label change never restarts), start/stop/retry with one back-off policy, the same-destination
   wait (a start waits while another Job's exiting process still publishes there),
