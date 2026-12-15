@@ -15,6 +15,10 @@
 #
 # Optional:
 #   REPO_URL=https://github.com/your-fork/bunryu sudo bash scripts/server-install.sh
+#
+# Install the version checked out in /opt/bunryu instead of pulling the latest code:
+#   sudo git -C /opt/bunryu checkout <tag or commit>
+#   sudo SKIP_PULL=y bash /opt/bunryu/scripts/server-install.sh
 set -euo pipefail
 
 if [[ $# -ne 0 ]]; then
@@ -37,6 +41,22 @@ APP_DIR=/opt/bunryu
 DATA_DIR=/var/lib/bunryu
 CONF_DIR=/etc/bunryu
 SERVICE_USER=bunryu
+
+# Checked before anything is changed: a mistyped value must not pull the latest code.
+case "${SKIP_PULL:-n}" in
+  y | Y)
+    if [[ ! -d "$APP_DIR/.git" ]]; then
+      echo "ERROR: SKIP_PULL=y installs the version checked out in $APP_DIR, but there is no repository there. Clone it first." >&2
+      exit 1
+    fi
+    ;;
+  n | N) ;;
+  *)
+    echo "ERROR: SKIP_PULL must be y or n (got '$SKIP_PULL')." >&2
+    exit 2
+    ;;
+esac
+
 # SRS and Goryu parse traffic from the internet before any key is checked, so they run as
 # their own user: a flaw in either then reaches neither the database nor the dashboard's
 # processes. The group is the service user's, for reading their two config files.
@@ -116,12 +136,21 @@ SELF_SUM="$(sha256sum "$(readlink -f "$0")" 2> /dev/null | awk '{print $1}' || t
   if [[ ! -d "$APP_DIR/.git" ]]; then
     git clone "$REPO_URL" "$APP_DIR"
   else
-    echo "Repository already present at $APP_DIR, pulling latest code."
     # Root owns the tree (the service user must not), which git requires of
     # the user running it; older installs may still have another owner.
     chown -R root:root "$APP_DIR"
-    git -C "$APP_DIR" fetch origin
-    git -C "$APP_DIR" reset --hard '@{u}'
+    if [[ "${SKIP_PULL:-n}" == [yY] ]]; then
+      echo "SKIP_PULL=y: installing the checked-out version, $(git -C "$APP_DIR" describe --tags --always --dirty)."
+    elif ! git -C "$APP_DIR" symbolic-ref -q HEAD > /dev/null; then
+      echo "ERROR: $APP_DIR is on a fixed version ($(git -C "$APP_DIR" describe --tags --always)), not on a branch that can be updated." >&2
+      echo "  To install that version, re-run with SKIP_PULL=y." >&2
+      echo "  To update to the latest one, first run: sudo git -C $APP_DIR checkout master" >&2
+      exit 1
+    else
+      echo "Repository already present at $APP_DIR, pulling latest code."
+      git -C "$APP_DIR" fetch origin
+      git -C "$APP_DIR" reset --hard '@{u}'
+    fi
   fi
   NEW_SELF="$APP_DIR/scripts/server-install.sh"
   if [[ -z "${BUNRYU_INSTALL_REEXEC:-}" && "$(sha256sum "$NEW_SELF" | awk '{print $1}')" != "$SELF_SUM" ]]; then

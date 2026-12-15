@@ -252,7 +252,8 @@ dashboard shows the three services' logs.
 ### The installer runs as root and trusts what it fetches
 
 The installer is run by an administrator. It installs Node.js from the NodeSource
-repository, updates the application from the repository's default branch and installs the
+repository, updates the application from the repository's default branch (unless run with
+`SKIP_PULL=y`, which installs the checked-out version) and installs the
 npm dependencies. In the configuration and data directories, which the service user owns,
 root only creates the two directories; every file inside is read, written and given its mode
 as the service user. A link that user plants there therefore reaches nothing it could not
