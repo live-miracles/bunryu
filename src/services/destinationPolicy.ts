@@ -40,7 +40,7 @@ export async function enforceDestinationPolicy(
             "crash",
           );
           console.warn(
-            `[outputs] ${output.id} (${output.name}) stopped by destination policy: ${reason}`,
+            `[outputs] ${output.pipelineId}-${output.id} (${output.name}) stopped by destination policy: ${reason}`,
           );
           diagnostics?.event("output-destination-blocked", {
             outputId: output.id,
@@ -49,7 +49,7 @@ export async function enforceDestinationPolicy(
           });
         } catch (error) {
           console.warn(
-            `[outputs] ${output.id} destination policy check failed:`,
+            `[outputs] ${output.pipelineId}-${output.id} destination policy check failed:`,
             error,
           );
         }

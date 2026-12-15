@@ -498,9 +498,8 @@ describe("createHealthService poll orchestration", () => {
     const createHealthService = await loadHealthService(t);
     const outputs: Array<Partial<Output>> = [
       {
-        id: "1-1",
+        id: 1,
         pipelineId: 1,
-        seq: 1,
         name: "YouTube",
         desiredState: "stopped",
         videoEncoding: "copy",
@@ -539,13 +538,13 @@ describe("createHealthService poll orchestration", () => {
 
     let { verdicts } = await getSnapshot(app);
     assert.deepEqual(verdicts.inputs[1], { status: "off", issues: [] });
-    assert.deepEqual(verdicts.outputs["1-1"], { status: "off", issues: [] });
+    assert.deepEqual(verdicts.outputs["1"], { status: "off", issues: [] });
 
     // The operator starts the output: its verdict follows at once, not at the next poll.
     outputs[0].desiredState = "running";
     ({ verdicts } = await getSnapshot(app));
-    assert.equal(verdicts.outputs["1-1"].status, "warn");
-    assert.match(verdicts.outputs["1-1"].issues[0].message, /waiting to start/);
+    assert.equal(verdicts.outputs["1"].status, "warn");
+    assert.match(verdicts.outputs["1"].issues[0].message, /waiting to start/);
 
     // A database that cannot be read leaves the response without verdicts, not failed.
     db.listOutputs = () => {
@@ -2422,9 +2421,8 @@ describe("createHealthService diagnostics and bonded-leg alerts", () => {
         [{ id: 1, name: "P1", streamKey: "key01" }],
         [
           {
-            id: "1-1",
+            id: 1,
             pipelineId: 1,
-            seq: 1,
             name: "out",
             desiredState: "running",
             videoEncoding: "copy",
@@ -2438,7 +2436,7 @@ describe("createHealthService diagnostics and bonded-leg alerts", () => {
       {
         ...makeFakeOutputService(),
         getStats: () => ({
-          ...makeFakeOutputService().getStats(""),
+          ...makeFakeOutputService().getStats(0),
           status: "running",
           warningReason: "falling behind",
           warningSinceMs: 1234,
@@ -2457,7 +2455,7 @@ describe("createHealthService diagnostics and bonded-leg alerts", () => {
     service.start();
     await sleep(20);
 
-    const out = (await getSnapshot(app)).pipelines["1"].outputs["1-1"];
+    const out = (await getSnapshot(app)).pipelines["1"].outputs["1"];
     assert.equal(out.warningSinceMs, 1234);
     service.shutdown();
   });
@@ -2814,9 +2812,8 @@ describe("createHealthService diagnostics and bonded-leg alerts", () => {
       const outputService = makeFakeOutputService();
       const outputs: Array<Partial<Output>> = [
         {
-          id: "2-1",
+          id: 3,
           pipelineId: 2,
-          seq: 1,
           name: "Local SRT",
           desiredState: "running",
           videoEncoding: "copy",
@@ -4136,9 +4133,8 @@ describe("shared encodes in the health snapshot", () => {
     ...overrides,
   });
   const outputRow = (overrides: Partial<Output>): Partial<Output> => ({
-    id: "1-1",
+    id: 1,
     pipelineId: 1,
-    seq: 1,
     name: "out",
     desiredState: "running",
     videoEncoding: "copy",
@@ -4262,8 +4258,8 @@ describe("shared encodes in the health snapshot", () => {
   test("an encode with no live internal stream has 0 readers; an output names the encode it reads", async (t) => {
     const snapshot = await pollOnce(t, {
       streams: [stream()],
-      outputs: [outputRow({ id: "1-2" })],
-      outputStats: { "1-2": statsFor({ renditionId: ENCODE }) },
+      outputs: [outputRow({ id: 2 })],
+      outputStats: { "2": statsFor({ renditionId: ENCODE }) },
       encodes: [encodeInfo],
       encodeStats: { [ENCODE]: statsFor({ ready: false }) },
     });
@@ -4271,7 +4267,7 @@ describe("shared encodes in the health snapshot", () => {
     const { outputs, sharedEncodes } = snapshot.pipelines["1"];
     assert.equal(sharedEncodes[ENCODE].readers, 0);
     assert.equal(sharedEncodes[ENCODE].ready, false);
-    assert.equal(outputs["1-2"].renditionId, ENCODE);
+    assert.equal(outputs["2"].renditionId, ENCODE);
   });
 
   test("an internal stream that is not publishing does not count", async (t) => {
@@ -4341,10 +4337,10 @@ describe("shared encodes in the health snapshot", () => {
     const diagnostics = makeDiagnosticsSpy();
     await pollOnce(t, {
       streams: [stream()],
-      outputs: [outputRow({ id: "1-1" }), outputRow({ id: "1-2" })],
+      outputs: [outputRow({ id: 1 }), outputRow({ id: 2 })],
       outputStats: {
-        "1-1": statsFor({}),
-        "1-2": statsFor({ status: "stopped", pid: null }),
+        "1": statsFor({}),
+        "2": statsFor({ status: "stopped", pid: null }),
       },
       diagnostics,
     });
@@ -4353,15 +4349,15 @@ describe("shared encodes in the health snapshot", () => {
       (e) => e.event === "health-snapshot",
     );
     assert.ok(snapshot);
-    assert.deepEqual(Object.keys(snapshot.pipelines["1"].outputs), ["1-1"]);
+    assert.deepEqual(Object.keys(snapshot.pipelines["1"].outputs), ["1"]);
   });
 
   test("the diagnostics snapshot carries renditionId per output and the running shared encodes", async (t) => {
     const diagnostics = makeDiagnosticsSpy();
     await pollOnce(t, {
       streams: [stream(), internalStream()],
-      outputs: [outputRow({ id: "1-2" })],
-      outputStats: { "1-2": statsFor({ renditionId: ENCODE }) },
+      outputs: [outputRow({ id: 2 })],
+      outputStats: { "2": statsFor({ renditionId: ENCODE }) },
       encodes: [encodeInfo],
       diagnostics,
     });
@@ -4370,7 +4366,7 @@ describe("shared encodes in the health snapshot", () => {
       (e) => e.event === "health-snapshot",
     );
     assert.ok(snapshot);
-    assert.equal(snapshot.pipelines["1"].outputs["1-2"].renditionId, ENCODE);
+    assert.equal(snapshot.pipelines["1"].outputs["2"].renditionId, ENCODE);
     const encode = snapshot.pipelines["1"].sharedEncodes[ENCODE];
     assert.equal(encode.ready, true);
     assert.equal(encode.readers, 2);

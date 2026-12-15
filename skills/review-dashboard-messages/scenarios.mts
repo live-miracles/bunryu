@@ -203,7 +203,6 @@ const cloneOutputs = (c: Ctx, n: number): void => {
     c.config.outputs.push({
       ...base,
       id: `1-${i}`,
-      seq: i,
       name: `Extra_${i - 4}`,
       url: `rtmp://192.0.2.${10 + i}/live/test`,
     });

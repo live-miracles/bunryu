@@ -173,7 +173,7 @@ function parseProgressNumber(line: string, prefix: string): number | null {
 // the Job (after its process has exited), while `label` is masked from the
 // comparison and only renames it.
 export interface JobDecl {
-  // `<kind>:<subject>`, e.g. `output:1-2`. History is keyed by it.
+  // `<kind>:<subject>`, e.g. `output:213`. History is keyed by it.
   id: string;
   label: string;
   // The input whose readiness gates a start (and the watchdogs' fault checks).
@@ -216,6 +216,12 @@ export interface JobOwner {
   prefix: string;
   // Console prefix, e.g. "outputs".
   name: string;
+  // Console lines tag the Job `<pipelineId>-<subject>` instead of the bare subject, so a
+  // grep shows the pipeline of a subject whose id does not (an output's). Diagnostics
+  // events keep the bare subject and carry `pipelineId` as a field.
+  tagWithPipeline?: boolean;
+  // The subject is a number in diagnostics events (an output's id is, as in the API).
+  numericSubject?: boolean;
   // Diagnostics field names for the subject and the label, e.g. outputId/outputName.
   eventKeys: { subject: string; label: string };
   // Every Job the owner wants running now.
@@ -493,13 +499,27 @@ export function createJobRunner(deps: {
     );
   }
   function tag(id: string): string {
-    return `[${ownerOf(id).name}] ${subjectOf(id)}`;
+    const owner = ownerOf(id);
+    if (!owner.tagWithPipeline) return `[${owner.name}] ${subjectOf(id)}`;
+    // The run is kept after the process exits, so a line about a Job that is gone
+    // (retired, its row deleted) still names its pipeline.
+    const pipelineId =
+      spawned.get(id)?.decl.pipelineId ??
+      runs.get(id)?.pipelineId ??
+      owner.get(id)?.pipelineId;
+    return pipelineId === undefined
+      ? `[${owner.name}] ${subjectOf(id)}`
+      : `[${owner.name}] ${pipelineId}-${subjectOf(id)}`;
   }
   function keys(id: string, withLabel = false): Record<string, unknown> {
-    const k = ownerOf(id).eventKeys;
+    const owner = ownerOf(id);
+    const k = owner.eventKeys;
+    const subject = owner.numericSubject
+      ? Number(subjectOf(id))
+      : subjectOf(id);
     return withLabel
-      ? { [k.subject]: subjectOf(id), [k.label]: labelOf(id) }
-      : { [k.subject]: subjectOf(id) };
+      ? { [k.subject]: subject, [k.label]: labelOf(id) }
+      : { [k.subject]: subject };
   }
   function roleFields(id: string, decl?: JobDecl): Record<string, unknown> {
     const d = decl ?? spawned.get(id)?.decl ?? ownerOf(id).get(id);

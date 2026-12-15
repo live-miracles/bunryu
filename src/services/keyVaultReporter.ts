@@ -164,7 +164,7 @@ export function createKeyVaultReporter(deps: KeyVaultReporterDeps) {
     return hash;
   }
 
-  function failedAttemptsOf(outputId: string): number {
+  function failedAttemptsOf(outputId: number): number {
     const stop = db
       .getJobHistory(outputJobId(outputId))
       .filter((record) => record.kind === "stopped" && record.failedAttempts)

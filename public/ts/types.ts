@@ -46,10 +46,11 @@ export interface PipelineGroup {
   position: number;
 }
 
+// The server sends an output's id as a number; the dashboard keeps it as the string the
+// DOM and the URLs use, as it does a pipeline's (see parsePipelines).
 export interface Output {
   id: string;
   pipelineId: string;
-  seq: number;
   name: string;
   desiredState: "running" | "stopped";
   videoEncoding: string;
@@ -67,7 +68,7 @@ export interface Output {
 // this against the actual pipeline/output lists to produce display order.
 export interface LayoutOrderEntry {
   id: number;
-  outs: string[];
+  outs: number[];
 }
 
 export interface OutputPayload {

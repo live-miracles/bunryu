@@ -237,7 +237,7 @@ describe("shared encode owner", () => {
       const crashes = h.db
         .getJobHistory(`output:${o.id}`)
         .filter((r) => r.kind === "crash");
-      assert.equal(crashes.length, 1, o.id);
+      assert.equal(crashes.length, 1, String(o.id));
       assert.match(crashes[0].message, /^Shared encode 720p failed: /);
     }
     const restarted = h.events.filter(

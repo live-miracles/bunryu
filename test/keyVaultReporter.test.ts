@@ -130,7 +130,6 @@ function setup({
         {
           id: "1-1",
           pipelineId: 1,
-          seq: 1,
           name: "YouTube main",
           desiredState: "running",
           videoEncoding: "copy",

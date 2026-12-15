@@ -13,7 +13,7 @@ import { encodeJobId, outputJobId } from "../../src/utils/jobId.ts";
 import { dispatch } from "../helpers/http.ts";
 
 // An output the test expects to be stored; the assertion narrows getOutput's null.
-function storedOutput(db: Db, id: string): Output {
+function storedOutput(db: Db, id: number): Output {
   const output = db.getOutput(id);
   assert.ok(output, `output ${id} is not stored`);
   return output;
@@ -22,13 +22,13 @@ function storedOutput(db: Db, id: string): Output {
 // A fake process-management layer: fast, synchronous-ish, and lets tests
 // force start() to fail to exercise the API's rollback-to-stopped path.
 function makeFakeOutputService() {
-  const statuses = new Map<string, "running" | "stopped">();
+  const statuses = new Map<number, "running" | "stopped">();
   let failNextStart = false;
   return {
     failNextStart(value = true) {
       failNextStart = value;
     },
-    getStats(id: string) {
+    getStats(id: number) {
       return {
         status: statuses.get(id) ?? "stopped",
         pid: null,
@@ -41,26 +41,26 @@ function makeFakeOutputService() {
         cpuPercent: null,
       };
     },
-    async start(id: string) {
+    async start(id: number) {
       if (failNextStart) {
         failNextStart = false;
         throw new Error("boom: could not start");
       }
       statuses.set(id, "running");
     },
-    stop(id: string) {
+    stop(id: number) {
       statuses.set(id, "stopped");
     },
-    async stopAndWait(id: string) {
+    async stopAndWait(id: number) {
       statuses.set(id, "stopped");
     },
-    retired: [] as string[],
-    async retire(id: string) {
+    retired: [] as number[],
+    async retire(id: number) {
       this.retired.push(id);
       statuses.set(id, "stopped");
     },
-    restarted: [] as string[],
-    restart(id: string) {
+    restarted: [] as number[],
+    restart(id: number) {
       if ((statuses.get(id) ?? "stopped") !== "running") return false;
       this.restarted.push(id);
       return true;
@@ -69,7 +69,7 @@ function makeFakeOutputService() {
       return 0;
     },
     // A running fake output has a process that is not being stopped.
-    state(id: string) {
+    state(id: number) {
       return statuses.get(id) === "running" ? ("running" as const) : null;
     },
     reconciled: 0,
@@ -144,6 +144,80 @@ describe("Outputs API integration", () => {
       assert.equal(res.body.name, "YouTube");
       assert.equal(res.body.videoEncoding, "copy");
       assert.equal(harness.db.listOutputsForPipeline(p.id).length, 1);
+    });
+
+    test("output ids are JSON numbers, in the response and in the list", async () => {
+      const harness = createHarness();
+      const p = harness.db.createPipeline();
+      const created = await harness.request(
+        "POST",
+        `/api/pipelines/${p.id}/outputs`,
+        { name: "A", url: "rtmp://a.example/live/k" },
+      );
+      assert.equal(created.status, 201);
+      assert.equal(typeof created.body.id, "number");
+      const bulk = await harness.request(
+        "POST",
+        `/api/pipelines/${p.id}/outputs/bulk`,
+        { outputs: [{ name: "B", url: "rtmp://b.example/live/k" }] },
+      );
+      assert.equal(bulk.status, 201);
+      assert.ok(bulk.body.every((o: Output) => typeof o.id === "number"));
+    });
+
+    test("an output id of a deleted output or pipeline is 404 after new ones were created", async () => {
+      const harness = createHarness();
+      const p = harness.db.createPipeline();
+      const gone = harness.db.createOutput({
+        pipelineId: p.id,
+        name: "Gone",
+        url: "rtmp://a.example/live/k",
+      });
+      harness.db.deleteOutput(gone.id);
+      const fresh = harness.db.createOutput({
+        pipelineId: p.id,
+        name: "Fresh",
+        url: "rtmp://b.example/live/k",
+      });
+      assert.notEqual(fresh.id, gone.id);
+      const base = `/api/pipelines/${p.id}/outputs`;
+      assert.equal(
+        (await harness.request("DELETE", `${base}/${gone.id}`)).status,
+        404,
+      );
+      assert.equal(
+        (await harness.request("POST", `${base}/${gone.id}/restart`)).status,
+        404,
+      );
+      assert.equal(
+        (await harness.request("POST", `${base}/abc`, { name: "x" })).status,
+        404,
+      );
+
+      const goneOwner = harness.db.createPipeline();
+      harness.db.deletePipeline(goneOwner.id);
+      const newer = harness.db.createPipeline();
+      assert.notEqual(newer.id, goneOwner.id);
+      assert.equal(
+        (
+          await harness.request(
+            "POST",
+            `/api/pipelines/${goneOwner.id}/outputs`,
+            { name: "X", url: "rtmp://x.example/l/k" },
+          )
+        ).status,
+        404,
+      );
+      // An output of another pipeline is not reachable through this one.
+      assert.equal(
+        (
+          await harness.request(
+            "DELETE",
+            `/api/pipelines/${newer.id}/outputs/${fresh.id}`,
+          )
+        ).status,
+        404,
+      );
     });
 
     test("rejects an invalid audioEncoding, one at a time and in bulk", async () => {

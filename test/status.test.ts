@@ -122,7 +122,6 @@ describe("parsePipelines attaches the server verdicts", () => {
       {
         id: "1-1",
         pipelineId: "1",
-        seq: 1,
         name: "YouTube",
         desiredState: "running",
         videoEncoding: "copy",

@@ -162,7 +162,7 @@ export interface PayloadSource {
   // The health snapshot: per pipeline, whether its input is connected and each output's state.
   health: Record<string, PipelineStatusHealth | undefined>;
   // A stop after repeated failures: how many attempts failed, from the output's History.
-  failedAttemptsOf?: (outputId: string) => number;
+  failedAttemptsOf?: (outputId: number) => number;
   since: SinceTracker;
   nowMs: number;
   // Caches hashes of URLs already seen (the HMAC is cheap, but there can be 500 outputs).
@@ -211,7 +211,10 @@ export function buildPayload(source: PayloadSource): KeyVaultPayload {
         status: state.status,
         message: redactMessage(state.message),
         failures: state.stoppedAfterFailures
-          ? Math.max(view.failures, source.failedAttemptsOf?.(view.id) ?? 0)
+          ? Math.max(
+              view.failures,
+              source.failedAttemptsOf?.(Number(view.id)) ?? 0,
+            )
           : view.failures,
         stoppedAfterFailures: state.stoppedAfterFailures,
         sinceMs: source.since.of(
@@ -234,7 +237,8 @@ export function buildPayload(source: PayloadSource): KeyVaultPayload {
   };
 }
 
-// Output ids are `<pipeline id>-<n>`, so this cannot be one.
+// Output ids are plain numbers (and a shared encode's `<pipeline>:<recipe>`), so a key with
+// the `input:` prefix cannot be one.
 const inputKey = (pipeline: Pipeline): string => `input:${pipeline.id}`;
 
 // A pipeline's input as reported, or null for a name Key Vault would reject (blank),

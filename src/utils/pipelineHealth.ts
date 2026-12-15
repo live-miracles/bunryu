@@ -93,7 +93,7 @@ export function localSrtTargets(
     Output,
     "id" | "pipelineId" | "desiredState" | "url"
   >[],
-  isRunning: (outputId: string) => boolean,
+  isRunning: (outputId: number) => boolean,
   srtPort: () => number,
 ): Map<string, Set<number>> {
   const index = new Map<string, Set<number>>();

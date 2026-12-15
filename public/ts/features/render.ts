@@ -181,7 +181,7 @@ let currentDropGroupKey: string | null = null;
 function currentLayoutOrder(): LayoutOrderEntry[] {
   return state.pipelines.map((p) => ({
     id: Number(p.id),
-    outs: p.outs.map((o) => o.id),
+    outs: p.outs.map((o) => Number(o.id)),
   }));
 }
 
@@ -236,7 +236,9 @@ async function persistOutputOrder(
   newOutputOrder: string[],
 ): Promise<void> {
   const order = currentLayoutOrder().map((e) =>
-    String(e.id) === pipelineId ? { ...e, outs: newOutputOrder } : e,
+    String(e.id) === pipelineId
+      ? { ...e, outs: newOutputOrder.map(Number) }
+      : e,
   );
   await updateLayoutOrder(order);
   const { refreshAfterMutation } = await import("./dashboard.ts");

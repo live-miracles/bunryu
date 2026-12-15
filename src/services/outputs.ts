@@ -67,14 +67,14 @@ interface OutputStats {
 }
 
 export interface OutputService {
-  getStats(outputId: string): OutputStats;
+  getStats(outputId: number): OutputStats;
   // `byUser`: a person pressed Start; the History gets a 'started' record.
-  start(outputId: string, options?: { byUser?: boolean }): Promise<void>;
-  stop(outputId: string): void;
-  stopAndWait(outputId: string): Promise<void>;
+  start(outputId: number, options?: { byUser?: boolean }): Promise<void>;
+  stop(outputId: number): void;
+  stopAndWait(outputId: number): Promise<void>;
   // Stops a running output and starts it again, recording the restart in its
   // History as a deliberate stop (not a failure). False when it is not running.
-  restart(outputId: string, why?: string): boolean;
+  restart(outputId: number, why?: string): boolean;
   // The input's format changed under running outputs (an encoder reconnected with
   // other video or audio codec parameters, see inputFormatOf): restarts, one RESTART_STAGGER_MS
   // apart, the pipeline's outputs that were already running before `startedBeforeMs`
@@ -89,7 +89,7 @@ export interface OutputService {
   restartPipelineOutputs(pipelineId: number, staggerBase?: number): number;
   // What the output's Job is doing (see JobState); null when it has no process,
   // no start in progress and no retry pending.
-  state(outputId: string): JobState | null;
+  state(outputId: number): JobState | null;
   // Applies the owners' declarations now instead of at the runner's next tick (after
   // an edit). A failure is logged, never thrown: the tick applies it a second later.
   reconcile(): void;
@@ -102,10 +102,10 @@ export interface OutputService {
   // desired-stopped first (or its close handler respawns it), waits for the
   // process to exit, then drops any retry its exit left behind. Safe to call
   // on an output that is not running.
-  retire(outputId: string): Promise<void>;
+  retire(outputId: number): Promise<void>;
   // Kills every Job's ffmpeg without waiting (the runner is shared); returns the output
   // ids that were running.
-  shutdown(): string[];
+  shutdown(): number[];
 }
 
 // What the Job module compares: a different url or encoding restarts a running
@@ -195,6 +195,8 @@ export function createOutputService(
   const owner: JobOwner = {
     prefix: OUTPUT_JOB_PREFIX,
     name: "outputs",
+    tagWithPipeline: true,
+    numericSubject: true,
     eventKeys: { subject: "outputId", label: "outputName" },
     list: () =>
       db
@@ -214,13 +216,15 @@ export function createOutputService(
     plan,
     eventFields(decl: JobDecl, upstream: string | null) {
       // `upstream` is the encode Job's subject, which is the encode id.
-      return upstream ? { renditionId: upstream } : {};
+      return upstream
+        ? { pipelineId: decl.pipelineId, renditionId: upstream }
+        : { pipelineId: decl.pipelineId };
     },
   };
   jobs.register(owner);
 
   const service: OutputService = {
-    getStats(outputId: string): OutputStats {
+    getStats(outputId: number): OutputStats {
       const jobId = outputJobId(outputId);
       const { upstream, ...stats } = jobs.stats(jobId);
       return {
@@ -230,7 +234,7 @@ export function createOutputService(
     },
 
     async start(
-      outputId: string,
+      outputId: number,
       options?: { byUser?: boolean },
     ): Promise<void> {
       const jobId = outputJobId(outputId);
@@ -241,18 +245,18 @@ export function createOutputService(
       await jobs.start(jobId, options);
     },
 
-    stop(outputId: string): void {
+    stop(outputId: number): void {
       jobs.stop(outputJobId(outputId));
     },
 
-    restart(outputId: string, why?: string): boolean {
+    restart(outputId: number, why?: string): boolean {
       const jobId = outputJobId(outputId);
       if (!db.getOutput(outputId) || jobs.state(jobId) !== "running")
         return false;
       return jobs.restart(jobId, ...restartWording(why));
     },
 
-    stopAndWait(outputId: string): Promise<void> {
+    stopAndWait(outputId: number): Promise<void> {
       return jobs.stopAndWait(outputJobId(outputId));
     },
 
@@ -301,7 +305,7 @@ export function createOutputService(
       return jobs.takeInputFault(pipelineId);
     },
 
-    state: (outputId: string) => jobs.state(outputJobId(outputId)),
+    state: (outputId: number) => jobs.state(outputJobId(outputId)),
 
     reconcile(): void {
       runLogged("reconcile-after-edit", () => jobs.reconcile(), diagnostics);
@@ -321,14 +325,14 @@ export function createOutputService(
       return scheduled;
     },
 
-    async retire(outputId: string): Promise<void> {
+    async retire(outputId: number): Promise<void> {
       if (db.getOutput(outputId)?.desiredState === "running") {
         db.setOutputDesiredState(outputId, "stopped");
       }
       await jobs.retire(outputJobId(outputId));
     },
 
-    shutdown(): string[] {
+    shutdown(): number[] {
       return jobs
         .shutdown()
         .filter((id) => id.startsWith(OUTPUT_JOB_PREFIX))

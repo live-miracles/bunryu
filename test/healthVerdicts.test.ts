@@ -32,10 +32,9 @@ const pipelines: Pipeline[] = [
   },
 ];
 
-const row = (id: string, overrides: Partial<Output> = {}): Output => ({
+const row = (id: number, overrides: Partial<Output> = {}): Output => ({
   id,
   pipelineId: 1,
-  seq: Number(id.split("-")[1]),
   name: `out ${id}`,
   desiredState: "running",
   videoEncoding: "copy",
@@ -113,7 +112,7 @@ describe("health verdicts", () => {
   test("an output has the verdict of its state", () => {
     const health = (over: Partial<EntryFixture>, live = true) => ({
       input: inputEntry({ connected: live }),
-      outputs: { "1-1": entry(over) },
+      outputs: { "1": entry(over) },
       alerts: [],
     });
     const verdict = (
@@ -121,9 +120,7 @@ describe("health verdicts", () => {
       live?: boolean,
       desiredState: Output["desiredState"] = "running",
     ) =>
-      verdictsFor([row("1-1", { desiredState })], health(over, live)).outputs[
-        "1-1"
-      ];
+      verdictsFor([row(1, { desiredState })], health(over, live)).outputs["1"];
 
     assert.deepEqual(verdict({}), { status: "good", issues: [] });
     assert.deepEqual(verdict({ status: "failed" }, true, "stopped"), {
@@ -177,14 +174,14 @@ describe("health verdicts", () => {
 
   test("a shared encode also has its verdict without the input; its outputs wait for it", () => {
     const rows = () => [
-      row("1-1", { videoEncoding: "720p" }),
-      row("1-2", { videoEncoding: "720p" }),
+      row(1, { videoEncoding: "720p" }),
+      row(2, { videoEncoding: "720p" }),
     ];
     const health = (live: boolean, encode: Partial<EntryFixture>) => ({
       input: inputEntry({ connected: live }),
       outputs: {
-        "1-1": entry({ status: "stopped", startedAtMs: null }),
-        "1-2": entry({
+        "1": entry({ status: "stopped", startedAtMs: null }),
+        "2": entry({
           status: "running",
           startedAtMs: T,
           renditionId: "1:720p_acopy",
@@ -211,32 +208,32 @@ describe("health verdicts", () => {
       status: "good",
       issues: [],
     });
-    assert.equal(down["1-1"].withoutInput, undefined);
+    assert.equal(down["1"].withoutInput, undefined);
 
     // The encode is not ready yet: the output that will read it is waiting, not failed.
     const notReady = verdictsFor(
       rows(),
       health(true, { ready: false }),
     ).outputs;
-    assert.equal(notReady["1-1"].status, "warn");
+    assert.equal(notReady["1"].status, "warn");
     assert.equal(
-      notReady["1-1"].issues[0].message,
+      notReady["1"].issues[0].message,
       "Waiting for Shared encode 720p",
     );
     // The one already reading it is fine.
-    assert.equal(notReady["1-2"].status, "good");
+    assert.equal(notReady["2"].status, "good");
   });
 
   test("before a poll has seen the pipeline, or an output", () => {
-    const rows = [row("1-1"), row("1-2", { desiredState: "stopped" })];
+    const rows = [row(1), row(2, { desiredState: "stopped" })];
     const unseen = verdictsFor(rows, undefined);
     assert.deepEqual(unseen.inputs[1], { status: "off", issues: [] });
-    assert.equal(unseen.outputs["1-1"].status, "warn");
+    assert.equal(unseen.outputs["1"].status, "warn");
     assert.match(
-      unseen.outputs["1-1"].issues[0].message,
+      unseen.outputs["1"].issues[0].message,
       /waiting to start or retry/,
     );
-    assert.deepEqual(unseen.outputs["1-2"], { status: "off", issues: [] });
+    assert.deepEqual(unseen.outputs["2"], { status: "off", issues: [] });
 
     // The pipeline is known, one output is not: the same for that output.
     const half = verdictsFor(rows, {
@@ -245,7 +242,7 @@ describe("health verdicts", () => {
       alerts: [],
     });
     assert.equal(half.inputs[1].status, "good");
-    assert.equal(half.outputs["1-1"].status, "warn");
+    assert.equal(half.outputs["1"].status, "warn");
   });
 
   test("there is a verdict for every saved pipeline and output, and for nothing else", () => {
@@ -262,19 +259,15 @@ describe("health verdicts", () => {
           onAir: "main",
         },
       ],
-      outputs: [row("1-1"), row("1-2"), row("2-1", { pipelineId: 2 })],
+      outputs: [row(1), row(2), row(3, { pipelineId: 2 })],
       // A pipeline that was deleted still has an entry in the last poll.
       health: {
-        1: { input: inputEntry(), outputs: { "1-1": entry() }, alerts: [] },
+        1: { input: inputEntry(), outputs: { "1": entry() }, alerts: [] },
         9: undefined,
       },
     });
     assert.deepEqual(Object.keys(verdicts.inputs).sort(), ["1", "2"]);
-    assert.deepEqual(Object.keys(verdicts.outputs).sort(), [
-      "1-1",
-      "1-2",
-      "2-1",
-    ]);
+    assert.deepEqual(Object.keys(verdicts.outputs).sort(), ["1", "2", "3"]);
   });
 });
 
@@ -301,12 +294,12 @@ describe("health verdicts: one that cannot be worked out", () => {
             onAir: "main",
           },
         ],
-        outputs: [row("1-1"), row("1-2"), row("2-1", { pipelineId: 2 })],
+        outputs: [row(1), row(2), row(3, { pipelineId: 2 })],
         health: {
-          1: { input: inputEntry(), outputs: { "1-1": poisoned }, alerts: [] },
+          1: { input: inputEntry(), outputs: { "1": poisoned }, alerts: [] },
           2: {
             input: inputEntry(),
-            outputs: { "2-1": entry() },
+            outputs: { "3": entry() },
             alerts: [],
           },
         },
@@ -315,15 +308,15 @@ describe("health verdicts: one that cannot be worked out", () => {
     );
 
     // The pipeline's outputs cannot be read together, so each is unknown...
-    assert.deepEqual(verdicts.outputs["1-1"], UNKNOWN_VERDICT);
-    assert.deepEqual(verdicts.outputs["1-2"], UNKNOWN_VERDICT);
+    assert.deepEqual(verdicts.outputs["1"], UNKNOWN_VERDICT);
+    assert.deepEqual(verdicts.outputs["2"], UNKNOWN_VERDICT);
     assert.deepEqual(reported, [
-      ["output", "1-1", "bad data"],
-      ["output", "1-2", "bad data"],
+      ["output", "1", "bad data"],
+      ["output", "2", "bad data"],
     ]);
     // ...and that pipeline's input and the other pipeline are as usual.
     assert.equal(verdicts.inputs[1].status, "good");
-    assert.equal(verdicts.outputs["2-1"].status, "good");
+    assert.equal(verdicts.outputs["3"].status, "good");
     assert.equal(verdicts.inputs[2].status, "good");
   });
 
@@ -332,11 +325,11 @@ describe("health verdicts: one that cannot be worked out", () => {
     const verdicts = buildHealthVerdicts(
       {
         pipelines,
-        outputs: [row("1-1")],
+        outputs: [row(1)],
         health: {
           1: {
             input: inputEntry(),
-            outputs: { "1-1": entry() },
+            outputs: { "1": entry() },
             alerts: [null as unknown as PipelineAlert], // a malformed alert the rules cannot read
           },
         },
@@ -345,7 +338,7 @@ describe("health verdicts: one that cannot be worked out", () => {
     );
     assert.deepEqual(verdicts.inputs[1], UNKNOWN_VERDICT);
     assert.deepEqual(reported, [["input", "1"]]);
-    assert.equal(verdicts.outputs["1-1"].status, "good");
+    assert.equal(verdicts.outputs["1"].status, "good");
   });
 });
 

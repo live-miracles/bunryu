@@ -184,7 +184,7 @@ export function buildHealthVerdicts(
     } catch (err) {
       // The pipeline's outputs could not even be read: each is unknown.
       for (const output of outputs) {
-        onError("output", output.id, err);
+        onError("output", String(output.id), err);
         verdicts.outputs[output.id] = unknown();
       }
       continue;

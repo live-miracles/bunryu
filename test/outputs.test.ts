@@ -88,7 +88,7 @@ class ManualExitFfmpeg extends EventEmitter {
 const passthrough = (fn: unknown) => fn as (...args: unknown[]) => unknown;
 
 // A row or entry the test needs: a missing one fails here, with a message, not with a TypeError.
-function rowOf(db: Db, id: string): Output {
+function rowOf(db: Db, id: number): Output {
   const row = db.getOutput(id);
   assert.ok(row, `no output ${id}`);
   return row;
@@ -112,9 +112,8 @@ interface ErrorRecord {
 
 function makeDb() {
   const output: Partial<Output> = {
-    id: "out1",
+    id: 1,
     pipelineId: 1,
-    seq: 1,
     name: "YouTube",
     desiredState: "running",
     videoEncoding: "copy",
@@ -132,7 +131,7 @@ function makeDb() {
     getPipeline(id: number) {
       return id === 1 ? { id: 1, name: "Live", streamKey: "stream-key" } : null;
     },
-    getOutput(id: string) {
+    getOutput(id: number) {
       return id === output.id ? output : null;
     },
     listOutputsForPipeline() {
@@ -141,7 +140,7 @@ function makeDb() {
     listOutputs() {
       return [output];
     },
-    setOutputDesiredState(id: string, desiredState: Output["desiredState"]) {
+    setOutputDesiredState(id: number, desiredState: Output["desiredState"]) {
       if (id !== output.id) return null;
       output.desiredState = desiredState;
       return output;
@@ -328,12 +327,12 @@ describe("output watchdog", () => {
 
     service.shutdown();
     // A Start request or a health restart landing in the flush window.
-    await service.start("out1");
+    await service.start(1);
     service.restartPipelineOutputs(1, 0);
     await sleep(700);
 
     assert.equal(spawned, 0, "no ffmpeg may outlive the kill sweep");
-    assert.notEqual(service.getStats("out1").status, "running");
+    assert.notEqual(service.getStats(1).status, "running");
   });
 
   test("kills and retries a running output when ffmpeg output progress stalls", async (t) => {
@@ -342,7 +341,7 @@ describe("output watchdog", () => {
     const createOutputService = await loadOutputService(t, proc);
     const service = createOutputService(db, makeReadyInputState());
 
-    await service.start("out1");
+    await service.start(1);
     proc.stdout.write(
       "total_size=4096\nout_time_ms=1000000\nbitrate=3200.0kbits/s\n",
     );
@@ -351,8 +350,8 @@ describe("output watchdog", () => {
     await sleep(80);
 
     assert.deepEqual(proc.killSignals, ["SIGTERM"]);
-    assert.equal(service.getStats("out1").status, "failed");
-    assert.equal(service.getStats("out1").failures, 1);
+    assert.equal(service.getStats(1).status, "failed");
+    assert.equal(service.getStats(1).failures, 1);
     assert.match(
       String(db.lastError),
       /watchdog: ffmpeg output stalled; restarting process/,
@@ -375,7 +374,7 @@ describe("output watchdog", () => {
     const createOutputService = await loadOutputService(t, proc);
     const service = createOutputService(db, makeReadyInputState());
 
-    await service.start("out1");
+    await service.start(1);
     proc.stdout.write("total_size=4096\nout_time_ms=1000000\n");
     await sleep(15);
     proc.stdout.write("total_size=8192\nout_time_ms=2000000\n");
@@ -385,7 +384,7 @@ describe("output watchdog", () => {
     await sleep(15);
 
     assert.deepEqual(proc.killSignals, []);
-    assert.equal(service.getStats("out1").status, "running");
+    assert.equal(service.getStats(1).status, "running");
     assert.equal(db.lastError, null);
 
     service.shutdown();
@@ -400,14 +399,14 @@ describe("output watchdog", () => {
     const createOutputService = await loadOutputService(t, proc);
     const service = createOutputService(db, makeReadyInputState());
 
-    await service.start("out1");
+    await service.start(1);
     proc.stdout.write("total_size=4096\nout_time_ms=1000000\n");
 
     await sleep(80);
 
     assert.deepEqual(proc.killSignals, ["SIGTERM"]);
-    assert.equal(service.getStats("out1").status, "failed");
-    assert.equal(service.getStats("out1").failures, 1);
+    assert.equal(service.getStats(1).status, "failed");
+    assert.equal(service.getStats(1).failures, 1);
 
     service.shutdown();
   });
@@ -432,17 +431,14 @@ describe("output watchdog", () => {
     );
     const service = createOutputService(db, makeReadyInputState());
 
-    await service.start("out1");
+    await service.start(1);
     await sleep(60);
 
-    assert.equal(service.getStats("out1").status, "running");
+    assert.equal(service.getStats(1).status, "running");
     assert.deepEqual(proc.killSignals, []);
-    assert.match(
-      service.getStats("out1").warningReason || "",
-      /High memory usage/,
-    );
-    assert.equal(service.getStats("out1").memoryUsageBytes, 150000 * 1024);
-    assert.equal(service.getStats("out1").memoryLimitBytes, 200 * 1024 * 1024);
+    assert.match(service.getStats(1).warningReason || "", /High memory usage/);
+    assert.equal(service.getStats(1).memoryUsageBytes, 150000 * 1024);
+    assert.equal(service.getStats(1).memoryLimitBytes, 200 * 1024 * 1024);
 
     service.shutdown();
   });
@@ -468,17 +464,14 @@ describe("output watchdog", () => {
     );
     const service = createOutputService(db, makeReadyInputState());
 
-    await service.start("out1");
+    await service.start(1);
     await sleep(40);
-    assert.match(
-      service.getStats("out1").warningReason || "",
-      /High memory usage/,
-    );
+    assert.match(service.getStats(1).warningReason || "", /High memory usage/);
 
     rssKb = 50000; // ~24% of the limit
     await sleep(40);
-    assert.equal(service.getStats("out1").warningReason, null);
-    assert.equal(service.getStats("out1").memoryUsageBytes, 50000 * 1024);
+    assert.equal(service.getStats(1).warningReason, null);
+    assert.equal(service.getStats(1).memoryUsageBytes, 50000 * 1024);
     assert.deepEqual(proc.killSignals, []);
 
     service.shutdown();
@@ -507,19 +500,13 @@ describe("output watchdog", () => {
       makeReadyInputState({ highRes: true }),
     );
 
-    await service.start("out1");
+    await service.start(1);
     await sleep(60);
 
-    assert.equal(service.getStats("out1").status, "running");
+    assert.equal(service.getStats(1).status, "running");
     assert.deepEqual(proc.killSignals, []);
-    assert.equal(
-      service.getStats("out1").memoryLimitBytes,
-      200 * 1024 * 1024 * 2,
-    );
-    assert.match(
-      service.getStats("out1").warningReason || "",
-      /High memory usage/,
-    );
+    assert.equal(service.getStats(1).memoryLimitBytes, 200 * 1024 * 1024 * 2);
+    assert.match(service.getStats(1).warningReason || "", /High memory usage/);
 
     service.shutdown();
   });
@@ -537,14 +524,14 @@ describe("output watchdog", () => {
     });
     const service = createOutputService(db, makeReadyInputState());
 
-    await service.start("out1");
+    await service.start(1);
     proc.stdout.write(
       "total_size=4096\nout_time_ms=1000000\nbitrate=3200.0kbits/s\n",
     );
     await sleep(40);
 
-    assert.equal(service.getStats("out1").status, "running");
-    assert.match(service.getStats("out1").warningReason || "", /CLOSE-WAIT/);
+    assert.equal(service.getStats(1).status, "running");
+    assert.match(service.getStats(1).warningReason || "", /CLOSE-WAIT/);
     assert.deepEqual(proc.killSignals, []);
 
     service.shutdown();
@@ -561,13 +548,13 @@ describe("output watchdog", () => {
     });
     const service = createOutputService(db, makeReadyInputState());
 
-    await service.start("out1");
+    await service.start(1);
     proc.stdout.write(
       "total_size=4096\nout_time_ms=1000000\nbitrate=3200.0kbits/s\n",
     );
     await sleep(80);
 
-    assert.equal(service.getStats("out1").warningReason, null);
+    assert.equal(service.getStats(1).warningReason, null);
     assert.deepEqual(proc.killSignals, []);
     assert.equal(db.lastError, null);
 
@@ -587,7 +574,7 @@ describe("output watchdog", () => {
     });
     const service = createOutputService(db, makeReadyInputState());
 
-    await service.start("out1");
+    await service.start(1);
     proc.stdout.write(
       "total_size=4096\nout_time_ms=1000000\nbitrate=3200.0kbits/s\n",
     );
@@ -615,15 +602,15 @@ describe("output watchdog", () => {
     });
     const service = createOutputService(db, makeReadyInputState());
 
-    await service.start("out1");
+    await service.start(1);
     proc.stdout.write(
       "total_size=4096\nout_time_ms=1000000\nbitrate=3200.0kbits/s\n",
     );
     await sleep(80);
 
     assert.deepEqual(proc.killSignals, ["SIGTERM"]);
-    assert.equal(service.getStats("out1").status, "failed");
-    assert.equal(service.getStats("out1").failures, 1);
+    assert.equal(service.getStats(1).status, "failed");
+    assert.equal(service.getStats(1).failures, 1);
     assert.match(String(db.lastError), /destination socket unhealthy/);
     assert.match(String(db.lastError), /CLOSE-WAIT/);
     assert.match(
@@ -683,7 +670,7 @@ describe("output watchdog", () => {
     });
     const service = createOutputService(db, makeReadyInputState(), diagnostics);
 
-    await service.start("out1");
+    await service.start(1);
     await sleep(100);
 
     assert.deepEqual(proc.killSignals, ["SIGTERM"]);
@@ -759,7 +746,7 @@ describe("output watchdog", () => {
     });
     const service = createOutputService(db, makeReadyInputState(), diagnostics);
 
-    await service.start("out1");
+    await service.start(1);
     await sleep(100);
 
     assert.match(
@@ -806,7 +793,7 @@ describe("output watchdog", () => {
     });
     const service = createOutputService(db, makeReadyInputState());
 
-    await service.start("out1");
+    await service.start(1);
     await sleep(100);
 
     assert.match(String(db.lastError), /srs_readers: 13 playing/);
@@ -830,7 +817,7 @@ describe("output watchdog", () => {
     });
     const service = createOutputService(db, makeReadyInputState());
 
-    await service.start("out1");
+    await service.start(1);
     await sleep(100);
 
     assert.deepEqual(proc.killSignals, ["SIGTERM"]);
@@ -847,10 +834,10 @@ describe("output watchdog", () => {
     const procs = [new FakeFfmpeg(1234), new FakeFfmpeg(1235)];
     let spawned = 0;
     const db = makeDb();
-    const first = rowOf(db, "out1");
-    const second = { ...first, id: "out2", seq: 2, name: "Facebook" };
-    db.getOutput = (id: string) =>
-      id === "out1" ? first : id === "out2" ? second : null;
+    const first = rowOf(db, 1);
+    const second = { ...first, id: 2, seq: 2, name: "Facebook" };
+    db.getOutput = (id: number) =>
+      id === 1 ? first : id === 2 ? second : null;
     db.listOutputsForPipeline = () => [first, second];
     db.listOutputs = () => [first, second];
     let streamCalls = 0;
@@ -877,8 +864,8 @@ describe("output watchdog", () => {
     );
     const service = createOutputService(db, makeReadyInputState());
 
-    await service.start("out1");
-    await service.start("out2");
+    await service.start(1);
+    await service.start(2);
     await sleep(150);
 
     assert.deepEqual(procs[0].killSignals, ["SIGTERM"]);
@@ -899,7 +886,7 @@ describe("output watchdog", () => {
     });
     const service = createOutputService(db, makeReadyInputState());
 
-    await service.start("out1");
+    await service.start(1);
     proc.stdout.write(
       "total_size=4096\nout_time_ms=1000000\nbitrate=3200.0kbits/s\n",
     );
@@ -932,7 +919,7 @@ describe("output watchdog", () => {
     });
     const service = createOutputService(db, makeReadyInputState(), diagnostics);
 
-    await service.start("out1");
+    await service.start(1);
     await sleep(100);
     assert.deepEqual(proc.killSignals, [], "waits for SRS first");
 
@@ -963,10 +950,10 @@ describe("output watchdog", () => {
     });
     const service = createOutputService(db, makeReadyInputState());
 
-    await service.start("out1");
+    await service.start(1);
     await sleep(80);
-    rowOf(db, "out1").desiredState = "stopped";
-    await service.stopAndWait("out1");
+    rowOf(db, 1).desiredState = "stopped";
+    await service.stopAndWait(1);
     const signals = [...proc.killSignals];
     await sleep(250);
 
@@ -984,7 +971,7 @@ describe("output watchdog", () => {
     });
     const service = createOutputService(db, makeReadyInputState());
 
-    await service.start("out1");
+    await service.start(1);
     proc.stdout.write(
       "total_size=4096\nout_time_ms=1000000\nbitrate=3200.0kbits/s\n",
     );
@@ -1019,7 +1006,7 @@ describe("output watchdog", () => {
       false,
       "nothing before a watchdog fires",
     );
-    await service.start("out1");
+    await service.start(1);
     await sleep(100);
 
     assert.deepEqual(proc.killSignals, ["SIGTERM"]);
@@ -1035,7 +1022,7 @@ describe("output watchdog", () => {
     const createOutputService = await loadOutputService(t, proc);
     const service = createOutputService(makeDb(), makeReadyInputState());
 
-    await service.start("out1");
+    await service.start(1);
     proc.stdout.write(
       "total_size=4096\nout_time_ms=1000000\nbitrate=3200.0kbits/s\n",
     );
@@ -1058,7 +1045,7 @@ describe("output watchdog", () => {
     });
     const service = createOutputService(makeDb(), makeReadyInputState());
 
-    await service.start("out1");
+    await service.start(1);
     proc.stdout.write(
       "total_size=4096\nout_time_ms=1000000\nbitrate=3200.0kbits/s\n",
     );
@@ -1075,7 +1062,7 @@ describe("output watchdog", () => {
     const createOutputService = await loadOutputService(t, proc);
     const service = createOutputService(makeDb(), makeReadyInputState());
 
-    await service.start("out1");
+    await service.start(1);
     proc.stdout.write(
       "total_size=4096\nout_time_ms=1000000\nbitrate=3200.0kbits/s\n",
     );
@@ -1090,7 +1077,7 @@ describe("output watchdog", () => {
   test("ignores local RTMP outputs in socket watchdog", async (t) => {
     const proc = new FakeFfmpeg();
     const db = makeDb();
-    rowOf(db, "out1").url = "rtmp://localhost/live/downstream";
+    rowOf(db, 1).url = "rtmp://localhost/live/downstream";
     const ssOutput =
       'CLOSE-WAIT 0 0 127.0.0.1:50100 127.0.0.1:1935 users:(("ffmpeg",pid=1234,fd=5))\n';
     const createOutputService = await loadOutputService(t, proc, {
@@ -1101,13 +1088,13 @@ describe("output watchdog", () => {
     });
     const service = createOutputService(db, makeReadyInputState());
 
-    await service.start("out1");
+    await service.start(1);
     proc.stdout.write(
       "total_size=4096\nout_time_ms=1000000\nbitrate=3200.0kbits/s\n",
     );
     await sleep(80);
 
-    assert.equal(service.getStats("out1").warningReason, null);
+    assert.equal(service.getStats(1).warningReason, null);
     assert.deepEqual(proc.killSignals, []);
     assert.equal(db.lastError, null);
 
@@ -1117,7 +1104,7 @@ describe("output watchdog", () => {
   test("ignores IPv6 localhost RTMP outputs in socket watchdog", async (t) => {
     const proc = new FakeFfmpeg();
     const db = makeDb();
-    rowOf(db, "out1").url = "rtmp://[::1]:1935/live/downstream";
+    rowOf(db, 1).url = "rtmp://[::1]:1935/live/downstream";
     const ssOutput =
       'CLOSE-WAIT 0 0 [::1]:50100 [::1]:1935 users:(("ffmpeg",pid=1234,fd=5))\n';
     const createOutputService = await loadOutputService(t, proc, {
@@ -1128,13 +1115,13 @@ describe("output watchdog", () => {
     });
     const service = createOutputService(db, makeReadyInputState());
 
-    await service.start("out1");
+    await service.start(1);
     proc.stdout.write(
       "total_size=4096\nout_time_ms=1000000\nbitrate=3200.0kbits/s\n",
     );
     await sleep(80);
 
-    assert.equal(service.getStats("out1").warningReason, null);
+    assert.equal(service.getStats(1).warningReason, null);
     assert.deepEqual(proc.killSignals, []);
     assert.equal(db.lastError, null);
 
@@ -1154,13 +1141,13 @@ describe("output watchdog", () => {
     });
     const service = createOutputService(db, makeReadyInputState());
 
-    await service.start("out1");
+    await service.start(1);
     proc.stdout.write(
       "total_size=4096\nout_time_ms=1000000\nbitrate=3200.0kbits/s\n",
     );
     await sleep(40);
 
-    assert.equal(service.getStats("out1").warningReason, null);
+    assert.equal(service.getStats(1).warningReason, null);
     assert.deepEqual(proc.killSignals, []);
 
     service.shutdown();
@@ -1189,7 +1176,7 @@ describe("output ffmpeg environment", () => {
     });
     const service = createOutputService(makeDb(), makeReadyInputState());
 
-    await service.start("out1");
+    await service.start(1);
 
     const env = lastSpawnOptions?.env;
     assert.ok(env, "ffmpeg must be spawned with an explicit environment");
@@ -1217,28 +1204,28 @@ describe("output stop/start race", () => {
       return proc;
     };
     const db = makeDb();
-    const output = db.getOutput("out1");
+    const output = db.getOutput(1);
     assert.ok(output);
     const createOutputService = await loadOutputService(t, spawnNext, {
       progressStallMs: 60_000,
     });
     const service = createOutputService(db, makeReadyInputState());
 
-    await service.start("out1");
+    await service.start(1);
     assert.equal(procs.length, 1);
-    assert.equal(service.getStats("out1").status, "running");
+    assert.equal(service.getStats(1).status, "running");
 
     // Operator clicks Stop: desiredState flips first (API order), then the
     // kill is issued. The process has not exited yet.
     output.desiredState = "stopped";
-    service.stop("out1");
+    service.stop(1);
     assert.deepEqual(procs[0].killSignals, ["SIGTERM"]);
-    assert.equal(service.getStats("out1").status, "running");
+    assert.equal(service.getStats(1).status, "running");
 
     // Operator clicks Start again before ffmpeg finishes dying. start()
     // still sees status 'running' and returns without spawning.
     output.desiredState = "running";
-    await service.start("out1");
+    await service.start(1);
     assert.equal(procs.length, 1);
 
     // The old process now exits from the SIGTERM. The requested-stop exit
@@ -1251,8 +1238,8 @@ describe("output stop/start race", () => {
       2,
       "a replacement ffmpeg should have been spawned",
     );
-    assert.equal(service.getStats("out1").status, "running");
-    assert.equal(service.getStats("out1").failures, 0);
+    assert.equal(service.getStats(1).status, "running");
+    assert.equal(service.getStats(1).failures, 0);
 
     service.shutdown();
   });
@@ -1265,21 +1252,21 @@ describe("output stop/start race", () => {
       return proc;
     };
     const db = makeDb();
-    const output = db.getOutput("out1");
+    const output = db.getOutput(1);
     assert.ok(output);
     const createOutputService = await loadOutputService(t, spawnNext, {
       progressStallMs: 60_000,
     });
     const service = createOutputService(db, makeReadyInputState());
 
-    await service.start("out1");
+    await service.start(1);
     output.desiredState = "stopped";
-    service.stop("out1");
+    service.stop(1);
     procs[0].exit();
     await sleep(30);
 
     assert.equal(procs.length, 1);
-    assert.equal(service.getStats("out1").status, "stopped");
+    assert.equal(service.getStats(1).status, "stopped");
 
     service.shutdown();
   });
@@ -1287,14 +1274,14 @@ describe("output stop/start race", () => {
   test("stopping during a retry backoff (no live process) still records a stopped marker", async (t) => {
     const proc = new FakeFfmpeg();
     const db = makeDb();
-    const output = db.getOutput("out1");
+    const output = db.getOutput(1);
     assert.ok(output);
     const createOutputService = await loadOutputService(t, proc, {
       progressStallMs: 60_000,
     });
     const service = createOutputService(db, makeReadyInputState());
 
-    await service.start("out1");
+    await service.start(1);
     // Simulate ffmpeg crashing on its own (not via kill()) — the close
     // handler records a 'crash' entry, clears `processes`, and schedules
     // a retry a second or two out. No SIGTERM was sent, so this differs
@@ -1302,7 +1289,7 @@ describe("output stop/start race", () => {
     proc.emit("close", 1, null);
 
     assert.equal(db.lastErrorKind, "crash");
-    assert.equal(service.getStats("out1").status, "failed");
+    assert.equal(service.getStats(1).status, "failed");
 
     // Operator clicks Stop while the output sits in that retry-backoff
     // gap — there's no live process for service.stop() to kill, so the
@@ -1310,9 +1297,9 @@ describe("output stop/start race", () => {
     // runs. stop() must record it directly, or the crash above stays
     // the newest history entry forever and keeps showing as current.
     output.desiredState = "stopped";
-    service.stop("out1");
+    service.stop(1);
 
-    assert.equal(service.getStats("out1").status, "stopped");
+    assert.equal(service.getStats(1).status, "stopped");
     assert.equal(db.lastErrorKind, "stopped");
     assert.match(String(db.lastError), /\n$/);
 
@@ -1330,7 +1317,7 @@ describe("output stop/start race", () => {
     const infoLines = async (audioEncoding: string) => {
       const proc = new FakeFfmpeg();
       const db = makeDb();
-      const output = db.getOutput("out1");
+      const output = db.getOutput(1);
       assert.ok(output);
       output.audioEncoding = audioEncoding;
       const diagnostics = makeDiagnosticsSpy();
@@ -1342,7 +1329,7 @@ describe("output stop/start race", () => {
         makeReadyInputState(),
         diagnostics,
       );
-      await service.start("out1");
+      await service.start(1);
       proc.stderr.write(block.join(""));
       await sleep(10);
       service.shutdown();
@@ -1351,7 +1338,7 @@ describe("output stop/start race", () => {
 
     const transcode = await infoLines("0");
     assert.equal(transcode.length, 1);
-    assert.equal(transcode[0].outputId, "out1");
+    assert.equal(transcode[0].outputId, 1);
     assert.deepEqual(transcode[0].lines, [
       "Input #0, mpegts, from '<input>':",
       "  Stream #0:1[0x101]: Audio: aac (LC), 48000 Hz, stereo, fltp, 130 kb/s",
@@ -1363,14 +1350,14 @@ describe("output stop/start race", () => {
   test("stopping after repeated failed attempts records the count and the last failure", async (t) => {
     const proc = new FakeFfmpeg();
     const db = makeDb();
-    const output = db.getOutput("out1");
+    const output = db.getOutput(1);
     assert.ok(output);
     const createOutputService = await loadOutputService(t, proc, {
       progressStallMs: 60_000,
     });
     const service = createOutputService(db, makeReadyInputState());
 
-    await service.start("out1");
+    await service.start(1);
     for (let i = 0; i < 5; i++) {
       proc.stderr.write(
         "Connection to tcp://youtube.example:1935 failed: Connection refused\n",
@@ -1378,10 +1365,10 @@ describe("output stop/start race", () => {
       await sleep(5);
       proc.emit("close", 1, null);
     }
-    assert.equal(service.getStats("out1").failures, 5);
+    assert.equal(service.getStats(1).failures, 5);
 
     output.desiredState = "stopped";
-    service.stop("out1");
+    service.stop(1);
 
     const stop = lastOf(db.errorRecords);
     assert.ok(stop);
@@ -1398,20 +1385,20 @@ describe("output stop/start race", () => {
   test("stopping after fewer failed attempts is a plain stop", async (t) => {
     const proc = new FakeFfmpeg();
     const db = makeDb();
-    const output = db.getOutput("out1");
+    const output = db.getOutput(1);
     assert.ok(output);
     const createOutputService = await loadOutputService(t, proc, {
       progressStallMs: 60_000,
     });
     const service = createOutputService(db, makeReadyInputState());
 
-    await service.start("out1");
+    await service.start(1);
     for (let i = 0; i < 4; i++) {
       proc.emit("close", 1, null);
     }
 
     output.desiredState = "stopped";
-    service.stop("out1");
+    service.stop(1);
 
     const stop = lastOf(db.errorRecords);
     assert.ok(stop);
@@ -1425,7 +1412,7 @@ describe("output stop/start race", () => {
   test("a run that stays up for a minute breaks the streak of failed attempts", async (t) => {
     const procs: FakeFfmpeg[] = [];
     const db = makeDb();
-    const output = db.getOutput("out1");
+    const output = db.getOutput(1);
     assert.ok(output);
     const createOutputService = await loadOutputService(
       t,
@@ -1440,7 +1427,7 @@ describe("output stop/start race", () => {
     const settle = () => new Promise((resolve) => setImmediate(resolve));
     const service = createOutputService(db, makeReadyInputState());
 
-    await service.start("out1");
+    await service.start(1);
     for (const delayMs of [1000, 2000, 4000, 8000]) {
       lastOf(procs).emit("close", 1, null);
       t.mock.timers.tick(delayMs);
@@ -1456,7 +1443,7 @@ describe("output stop/start race", () => {
     lastOf(procs).emit("close", 1, null);
 
     output.desiredState = "stopped";
-    service.stop("out1");
+    service.stop(1);
     await settle();
 
     assert.equal(lastOf(db.errorRecords).kind, "stopped");
@@ -1481,22 +1468,22 @@ describe("output stop/start race", () => {
     const db = makeDb();
     const service = createOutputService(db, makeReadyInputState());
 
-    await service.start("out1");
-    assert.equal(service.getStats("out1").nextRetryAtMs, null);
+    await service.start(1);
+    assert.equal(service.getStats(1).nextRetryAtMs, null);
 
     lastOf(procs).emit("close", 1, null);
-    assert.equal(service.getStats("out1").nextRetryAtMs, 1_000_000 + 1000);
+    assert.equal(service.getStats(1).nextRetryAtMs, 1_000_000 + 1000);
 
     t.mock.timers.tick(1000);
     await settle();
     assert.equal(procs.length, 2, "the retry spawned");
-    assert.equal(service.getStats("out1").nextRetryAtMs, null);
+    assert.equal(service.getStats(1).nextRetryAtMs, null);
 
     lastOf(procs).emit("close", 1, null);
-    assert.equal(service.getStats("out1").nextRetryAtMs, 1_001_000 + 2000);
-    rowOf(db, "out1").desiredState = "stopped";
-    service.stop("out1");
-    assert.equal(service.getStats("out1").nextRetryAtMs, null);
+    assert.equal(service.getStats(1).nextRetryAtMs, 1_001_000 + 2000);
+    rowOf(db, 1).desiredState = "stopped";
+    service.stop(1);
+    assert.equal(service.getStats(1).nextRetryAtMs, null);
 
     service.shutdown();
   });
@@ -1521,7 +1508,7 @@ describe("output stop/start race", () => {
       diagnostics,
     );
 
-    await service.start("out1");
+    await service.start(1);
     // Five quick failures walk the back-off up to its 16 s cap...
     for (const delayMs of [1000, 2000, 4000, 8000, 16000]) {
       lastOf(procs).emit("close", 1, null);
@@ -1546,7 +1533,7 @@ describe("output stop/start race", () => {
       `a drop after a stable run must retry fast, got ${retries[5].delayMs} ms`,
     );
     assert.equal(
-      service.getStats("out1").failures,
+      service.getStats(1).failures,
       6,
       "failures still counts every exit",
     );
@@ -1567,7 +1554,7 @@ describe("output stop/start race", () => {
       diagnostics,
     );
 
-    await service.start("out1");
+    await service.start(1);
     proc.emit("close", 1, null);
 
     const retry = diagnostics.events.find(
@@ -1594,7 +1581,7 @@ describe("output stop/start race", () => {
     );
     const service = createOutputService(db, makeReadyInputState(), diagnostics);
 
-    await service.start("out1");
+    await service.start(1);
     // The retry's start throws (a transient DB error), which leaves the
     // output desired-running with no process and no timer.
     const getPipeline = db.getPipeline;
@@ -1636,7 +1623,7 @@ describe("output stop/start race", () => {
     const watchdog = () =>
       db.errorRecords.filter((r) => /^Watchdog: /.test(r.message));
 
-    await service.start("out1");
+    await service.start(1);
     const getPipeline = db.getPipeline;
     db.getPipeline = () => {
       throw new Error("database is locked");
@@ -1678,7 +1665,7 @@ describe("output stop/start race", () => {
   test("stopping a live attempt after repeated failed attempts records the count and the last failure", async (t) => {
     const procs: FakeFfmpeg[] = [];
     const db = makeDb();
-    const output = db.getOutput("out1");
+    const output = db.getOutput(1);
     assert.ok(output);
     const createOutputService = await loadOutputService(
       t,
@@ -1695,7 +1682,7 @@ describe("output stop/start race", () => {
     const settle = () => new Promise((resolve) => setImmediate(resolve));
     const service = createOutputService(db, makeReadyInputState());
 
-    await service.start("out1");
+    await service.start(1);
     for (const delayMs of [1000, 2000, 4000, 8000]) {
       lastOf(procs).stderr.write("Connection refused\n");
       await settle();
@@ -1710,11 +1697,11 @@ describe("output stop/start race", () => {
     t.mock.timers.tick(16_000);
     await settle();
     assert.equal(procs.length, 6);
-    assert.equal(service.getStats("out1").status, "running");
-    assert.equal(service.getStats("out1").failures, 5);
+    assert.equal(service.getStats(1).status, "running");
+    assert.equal(service.getStats(1).failures, 5);
 
     output.desiredState = "stopped";
-    service.stop("out1");
+    service.stop(1);
     await settle();
 
     assert.deepEqual(lastOf(procs).killSignals, ["SIGTERM"]);
@@ -1726,7 +1713,7 @@ describe("output stop/start race", () => {
       stop.message,
       "Stopped after 5 failed attempts. Last error: Connection refused",
     );
-    assert.equal(service.getStats("out1").status, "stopped");
+    assert.equal(service.getStats(1).status, "stopped");
 
     service.shutdown();
   });
@@ -1734,7 +1721,7 @@ describe("output stop/start race", () => {
   test("stopping an output that recovered and has stayed up for a minute is a plain stop", async (t) => {
     const procs: FakeFfmpeg[] = [];
     const db = makeDb();
-    const output = db.getOutput("out1");
+    const output = db.getOutput(1);
     assert.ok(output);
     const createOutputService = await loadOutputService(
       t,
@@ -1749,7 +1736,7 @@ describe("output stop/start race", () => {
     const settle = () => new Promise((resolve) => setImmediate(resolve));
     const service = createOutputService(db, makeReadyInputState());
 
-    await service.start("out1");
+    await service.start(1);
     for (const delayMs of [1000, 2000, 4000, 8000, 16_000]) {
       lastOf(procs).emit("close", 1, null);
       t.mock.timers.tick(delayMs);
@@ -1762,7 +1749,7 @@ describe("output stop/start race", () => {
     t.mock.timers.tick(61_000);
 
     output.desiredState = "stopped";
-    service.stop("out1");
+    service.stop(1);
     await settle();
 
     assert.equal(lastOf(db.errorRecords).kind, "stopped");
@@ -1774,22 +1761,22 @@ describe("output stop/start race", () => {
   test("stopping an output with pending stderr records it as a stopped-kind diagnostic entry", async (t) => {
     const proc = new FakeFfmpeg();
     const db = makeDb();
-    const output = db.getOutput("out1");
+    const output = db.getOutput(1);
     assert.ok(output);
     const createOutputService = await loadOutputService(t, proc, {
       progressStallMs: 60_000,
     });
     const service = createOutputService(db, makeReadyInputState());
 
-    await service.start("out1");
+    await service.start(1);
     proc.stderr.write("Connection stuck, retrying handshake...\n");
     await sleep(15);
 
     output.desiredState = "stopped";
-    service.stop("out1");
+    service.stop(1);
     await sleep(15);
 
-    assert.equal(service.getStats("out1").status, "stopped");
+    assert.equal(service.getStats(1).status, "stopped");
     assert.equal(db.lastErrorKind, "stopped");
     assert.match(String(db.lastError), /Connection stuck, retrying handshake/);
 
@@ -1799,24 +1786,24 @@ describe("output stop/start race", () => {
   test("stopping a clean output still records an empty stopped-kind marker", async (t) => {
     const proc = new FakeFfmpeg();
     const db = makeDb();
-    const output = db.getOutput("out1");
+    const output = db.getOutput(1);
     assert.ok(output);
     const createOutputService = await loadOutputService(t, proc, {
       progressStallMs: 60_000,
     });
     const service = createOutputService(db, makeReadyInputState());
 
-    await service.start("out1");
+    await service.start(1);
     await sleep(15);
 
     output.desiredState = "stopped";
-    service.stop("out1");
+    service.stop(1);
     await sleep(15);
 
     // Written unconditionally (even with no stderr) so it becomes the
     // newest history entry and immediately supersedes any earlier crash,
     // instead of leaving a stale crash as the "current" error.
-    assert.equal(service.getStats("out1").status, "stopped");
+    assert.equal(service.getStats(1).status, "stopped");
     assert.equal(db.lastErrorKind, "stopped");
     assert.match(String(db.lastError), /\n$/);
 
@@ -1831,7 +1818,7 @@ describe("output stop/start race", () => {
     });
     const service = createOutputService(db, makeReadyInputState());
 
-    await service.start("out1");
+    await service.start(1);
     proc.stderr.write("some routine warning\n");
     await sleep(15);
 
@@ -1854,7 +1841,7 @@ describe("output service control surface", () => {
   test("a high-memory episode is recorded once, in the output History, when it clears", async (t) => {
     const proc = new FakeFfmpeg();
     const db = makeDb();
-    const output = db.getOutput("out1");
+    const output = db.getOutput(1);
     assert.ok(output);
     const diagnostics = makeDiagnosticsSpy();
     const createOutputService = await loadOutputService(t, proc, {
@@ -1875,12 +1862,9 @@ describe("output service control surface", () => {
     );
     const service = createOutputService(db, makeReadyInputState(), diagnostics);
 
-    await service.start("out1");
+    await service.start(1);
     await sleep(40);
-    assert.match(
-      service.getStats("out1").warningReason || "",
-      /High memory usage/,
-    );
+    assert.match(service.getStats(1).warningReason || "", /High memory usage/);
     assert.equal(
       db.errorRecords.length,
       0,
@@ -1912,7 +1896,7 @@ describe("output service control surface", () => {
     rssKb = 150000;
     await sleep(40);
     output.desiredState = "stopped";
-    service.stop("out1");
+    service.stop(1);
     await sleep(15);
     assert.equal(db.errorRecords.filter((r) => r.kind === "warning").length, 1);
     const ended = diagnostics.events.filter(
@@ -1936,12 +1920,12 @@ describe("output service control surface", () => {
     });
     const service = createOutputService(db, makeReadyInputState(), diagnostics);
 
-    await service.start("out1");
+    await service.start(1);
     await sleep(80);
-    assert.match(String(service.getStats("out1").warningReason), /CLOSE-WAIT/);
+    assert.match(String(service.getStats(1).warningReason), /CLOSE-WAIT/);
     assert.equal(db.errorRecords.length, 0);
 
-    await service.stopAndWait("out1");
+    await service.stopAndWait(1);
     const warning = db.errorRecords.find((r) => r.kind === "warning");
     assert.ok(warning);
     assert.match(
@@ -1973,7 +1957,7 @@ describe("output service control surface", () => {
       diagnostics,
     );
 
-    await service.start("out1");
+    await service.start(1);
     let outTimeUs = 1_000_000;
     const progress = async (wallMs: number, mediaUs: number) => {
       clock.now += wallMs;
@@ -1983,14 +1967,11 @@ describe("output service control surface", () => {
     };
     await progress(0, 0);
     for (let i = 0; i < 12; i++) await progress(1000, 2_000_000);
-    assert.match(
-      String(service.getStats("out1").warningReason),
-      /running fast/,
-    );
+    assert.match(String(service.getStats(1).warningReason), /running fast/);
     assert.equal(db.errorRecords.length, 0);
 
     await progress(1000, 1_000_000);
-    assert.equal(service.getStats("out1").warningReason, null);
+    assert.equal(service.getStats(1).warningReason, null);
     assert.deepEqual(
       db.errorRecords.map((r) => r.kind),
       ["warning"],
@@ -2013,11 +1994,11 @@ describe("output service control surface", () => {
       makeReadyInputState({ srt: true }),
     );
 
-    await service.start("out1");
+    await service.start(1);
     const bitrate = async (value: number | string) => {
       proc.stdout.write(`bitrate=${value}\n`);
       await sleep(10);
-      return service.getStats("out1").bitrateKbps;
+      return service.getStats(1).bitrateKbps;
     };
     assert.equal(await bitrate("3200.5kbits/s"), 3200.5);
     assert.equal(await bitrate("N/A"), null);
@@ -2034,7 +2015,7 @@ describe("output service control surface", () => {
     const createOutputService = await loadOutputService(t, proc);
     const service = createOutputService(db, makeReadyInputState());
 
-    await service.start("out1");
+    await service.start(1);
     proc.stdout.write("total_size=8192\nout_time_ms=1000000\n");
     proc.stdout.write("total_size=4096\ntotal_size=N/A\nout_time_ms=500000\n");
 
@@ -2065,19 +2046,19 @@ describe("output service control surface", () => {
       makeReadyInputState({ srt: true }),
     );
 
-    await service.start("out1");
+    await service.start(1);
     proc.stdout.write("out_time_ms=1000000\n");
     await sleep(10);
     clock.now += 14_000;
-    assert.equal(service.getStats("out1").warningReason, null);
+    assert.equal(service.getStats(1).warningReason, null);
     clock.now += 2_000;
     assert.match(
-      String(service.getStats("out1").warningReason),
+      String(service.getStats(1).warningReason),
       /FFmpeg media progress has stalled for 16s\./,
     );
     proc.stdout.write("out_time_ms=2000000\n");
     await sleep(10);
-    assert.equal(service.getStats("out1").warningReason, null);
+    assert.equal(service.getStats(1).warningReason, null);
 
     service.shutdown();
   });
@@ -2111,9 +2092,9 @@ describe("output service control surface", () => {
       makeDb(),
       makeReadyInputState({ srt: true }),
     );
-    const reason = () => service.getStats("out1").warningReason;
+    const reason = () => service.getStats(1).warningReason;
 
-    await service.start("out1");
+    await service.start(1);
     proc.stdout.write("total_size=4096\n");
     let outTimeUs = 1_000_000;
     const progress = async (wallMs: number, mediaUs: number) => {
@@ -2172,7 +2153,7 @@ describe("output service control surface", () => {
         makeReadyInputState(),
         diagnostics,
       );
-      await service.start("out1");
+      await service.start(1);
       let outTimeUs = 1_000_000;
       const progress = async (wallMs: number, mediaUs: number) => {
         clock.now += wallMs;
@@ -2189,7 +2170,7 @@ describe("output service control surface", () => {
 
       for (let i = 0; i < 70; i++) await progress(1000, 500_000);
       assert.match(
-        String(service.getStats("out1").warningReason),
+        String(service.getStats(1).warningReason),
         /0\.50x realtime.*falling behind/,
       );
       assert.ok(
@@ -2205,7 +2186,7 @@ describe("output service control surface", () => {
       );
 
       for (let i = 0; i < 65; i++) await progress(1000, 1_000_000);
-      assert.equal(service.getStats("out1").warningReason, null);
+      assert.equal(service.getStats(1).warningReason, null);
       assert.deepEqual(
         db.errorRecords.map((r) => r.kind),
         ["warning"],
@@ -2218,47 +2199,43 @@ describe("output service control surface", () => {
     test("reports when the warning started, and nothing once it clears", async (t) => {
       const { service, progress, clock } = await setup(t);
       const startedAt = clock.now;
-      assert.equal(service.getStats("out1").warningSinceMs, null);
+      assert.equal(service.getStats(1).warningSinceMs, null);
 
       for (let i = 0; i < 70; i++) await progress(1000, 500_000);
       // The second slow window closed 60 s after the first sample.
-      assert.equal(service.getStats("out1").warningSinceMs, startedAt + 60_000);
+      assert.equal(service.getStats(1).warningSinceMs, startedAt + 60_000);
 
       for (let i = 0; i < 65; i++) await progress(1000, 1_000_000);
-      assert.equal(service.getStats("out1").warningSinceMs, null);
+      assert.equal(service.getStats(1).warningSinceMs, null);
       service.shutdown();
     });
 
     test("reports the speed of each finished window, skipping the first after a start", async (t) => {
       const { service, progress } = await setup(t);
-      assert.equal(service.getStats("out1").speed, null);
+      assert.equal(service.getStats(1).speed, null);
 
       // First 30 s window (probe data reads fast after a start): not reported.
       for (let i = 0; i < 30; i++) await progress(1000, 2_000_000);
-      assert.equal(service.getStats("out1").speed, null);
+      assert.equal(service.getStats(1).speed, null);
 
       for (let i = 0; i < 30; i++) await progress(1000, 500_000);
-      assert.equal(service.getStats("out1").speed, 0.5);
+      assert.equal(service.getStats(1).speed, 0.5);
 
       // Above realtime (a backlog draining) is reported as well.
       for (let i = 0; i < 30; i++) await progress(1000, 1_200_000);
-      assert.equal(service.getStats("out1").speed, 1.2);
+      assert.equal(service.getStats(1).speed, 1.2);
       service.shutdown();
     });
 
     test("the speed is dropped once progress pauses", async (t) => {
       const { service, progress, clock } = await setup(t);
       for (let i = 0; i < 61; i++) await progress(1000, 1_000_000);
-      assert.equal(service.getStats("out1").speed, 1);
+      assert.equal(service.getStats(1).speed, 1);
 
       clock.now += 11_000;
-      assert.equal(service.getStats("out1").speed, null);
+      assert.equal(service.getStats(1).speed, null);
       await progress(0, 1_000_000);
-      assert.equal(
-        service.getStats("out1").speed,
-        null,
-        "the window restarted",
-      );
+      assert.equal(service.getStats(1).speed, null, "the window restarted");
       service.shutdown();
     });
 
@@ -2268,7 +2245,7 @@ describe("output service control surface", () => {
       for (let i = 0; i < 30; i++) await progress(1000, 500_000);
       for (let i = 0; i < 90; i++) await progress(1000, 1_000_000);
 
-      assert.equal(service.getStats("out1").warningReason, null);
+      assert.equal(service.getStats(1).warningReason, null);
       service.shutdown();
     });
 
@@ -2277,7 +2254,7 @@ describe("output service control surface", () => {
 
       for (let i = 0; i < 120; i++) await progress(1000, 1_000_000);
 
-      assert.equal(service.getStats("out1").warningReason, null);
+      assert.equal(service.getStats(1).warningReason, null);
       assert.ok(!diagnostics.events.some((e) => e.kind === "falling-behind"));
       service.shutdown();
     });
@@ -2286,15 +2263,12 @@ describe("output service control surface", () => {
       const { service, progress } = await setup(t);
 
       for (let i = 0; i < 70; i++) await progress(1000, 500_000);
-      assert.match(
-        String(service.getStats("out1").warningReason),
-        /falling behind/,
-      );
+      assert.match(String(service.getStats(1).warningReason), /falling behind/);
 
       // Nothing advances for a minute (input down, stall watchdog's case),
       // then media flows again: the old slow windows no longer apply.
       await progress(60_000, 1_000_000);
-      assert.equal(service.getStats("out1").warningReason, null);
+      assert.equal(service.getStats(1).warningReason, null);
       service.shutdown();
     });
   });
@@ -2307,11 +2281,8 @@ describe("output service control surface", () => {
     });
     const service = createOutputService(db, makeReadyInputState());
 
-    await assert.rejects(
-      () => service.start("does-not-exist"),
-      /Output not found/,
-    );
-    assert.equal(service.getStats("does-not-exist").status, "stopped");
+    await assert.rejects(() => service.start(99), /Output not found/);
+    assert.equal(service.getStats(99).status, "stopped");
 
     service.shutdown();
   });
@@ -2319,14 +2290,14 @@ describe("output service control surface", () => {
   test("start() throws for an invalid destination URL and never spawns", async (t) => {
     const proc = new FakeFfmpeg();
     const db = makeDb();
-    rowOf(db, "out1").url = "not-a-url";
+    rowOf(db, 1).url = "not-a-url";
     const createOutputService = await loadOutputService(t, proc, {
       progressStallMs: 60_000,
     });
     const service = createOutputService(db, makeReadyInputState());
 
-    await assert.rejects(() => service.start("out1"), /Invalid output URL/);
-    assert.equal(service.getStats("out1").status, "stopped");
+    await assert.rejects(() => service.start(1), /Invalid output URL/);
+    assert.equal(service.getStats(1).status, "stopped");
 
     service.shutdown();
   });
@@ -2344,10 +2315,10 @@ describe("output service control surface", () => {
     } as unknown as InputState;
     const service = createOutputService(db, notReady);
 
-    await service.start("out1");
+    await service.start(1);
 
-    assert.equal(service.getStats("out1").status, "stopped");
-    assert.equal(service.getStats("out1").pid, null);
+    assert.equal(service.getStats(1).status, "stopped");
+    assert.equal(service.getStats(1).pid, null);
 
     service.shutdown();
   });
@@ -2362,10 +2333,10 @@ describe("output service control surface", () => {
     });
     const service = createOutputService(db, makeReadyInputState());
 
-    await Promise.all([service.start("out1"), service.start("out1")]);
+    await Promise.all([service.start(1), service.start(1)]);
 
     assert.equal(spawnCount, 1);
-    assert.equal(service.getStats("out1").status, "running");
+    assert.equal(service.getStats(1).status, "running");
 
     service.shutdown();
   });
@@ -2378,7 +2349,7 @@ describe("output service control surface", () => {
     });
     const service = createOutputService(db, makeReadyInputState());
 
-    const stats = service.getStats("out1");
+    const stats = service.getStats(1);
     assert.deepEqual(stats, {
       status: "stopped",
       pid: null,
@@ -2410,9 +2381,9 @@ describe("output service control surface", () => {
     });
     const service = createOutputService(db, makeReadyInputState());
 
-    await service.start("out1");
+    await service.start(1);
     let resolved = false;
-    const p = service.stopAndWait("out1").then(() => {
+    const p = service.stopAndWait(1).then(() => {
       resolved = true;
     });
 
@@ -2423,7 +2394,7 @@ describe("output service control surface", () => {
     proc.exit();
     await p;
     assert.equal(resolved, true);
-    assert.equal(service.getStats("out1").status, "stopped");
+    assert.equal(service.getStats(1).status, "stopped");
 
     service.shutdown();
   });
@@ -2436,8 +2407,8 @@ describe("output service control surface", () => {
     });
     const service = createOutputService(db, makeReadyInputState());
 
-    await service.stopAndWait("out1");
-    assert.equal(service.getStats("out1").status, "stopped");
+    await service.stopAndWait(1);
+    assert.equal(service.getStats(1).status, "stopped");
 
     service.shutdown();
   });
@@ -2445,7 +2416,7 @@ describe("output service control surface", () => {
   test("retire marks the output desired-stopped before the kill and waits for the exit", async (t) => {
     const proc = new ManualExitFfmpeg();
     const db = makeDb();
-    const output = db.getOutput("out1");
+    const output = db.getOutput(1);
     assert.ok(output);
     let spawns = 0;
     const createOutputService = await loadOutputService(
@@ -2457,7 +2428,7 @@ describe("output service control surface", () => {
       { progressStallMs: 60_000 },
     );
     const service = createOutputService(db, makeReadyInputState());
-    await service.start("out1");
+    await service.start(1);
     const desiredAtKill: string[] = [];
     const realKill = proc.kill.bind(proc);
     proc.kill = (signal) => {
@@ -2466,7 +2437,7 @@ describe("output service control surface", () => {
     };
 
     let retired = false;
-    const p = service.retire("out1").then(() => {
+    const p = service.retire(1).then(() => {
       retired = true;
     });
     await sleep(15);
@@ -2480,7 +2451,7 @@ describe("output service control surface", () => {
     proc.exit();
     await p;
     await sleep(30);
-    assert.equal(service.getStats("out1").status, "stopped");
+    assert.equal(service.getStats(1).status, "stopped");
     assert.equal(spawns, 1, "not respawned after the kill");
 
     service.shutdown();
@@ -2494,17 +2465,17 @@ describe("output service control surface", () => {
     });
     const service = createOutputService(db, makeReadyInputState());
 
-    await service.start("out1");
+    await service.start(1);
     // Crash: schedules a retry ~1s out via RETRY_DELAYS_MS[0].
     proc.emit("close", 1, null);
-    assert.equal(service.getStats("out1").status, "failed");
-    assert.notEqual(service.getStats("out1").nextRetryAtMs, null);
+    assert.equal(service.getStats(1).status, "failed");
+    assert.notEqual(service.getStats(1).nextRetryAtMs, null);
 
-    await service.retire("out1");
+    await service.retire(1);
 
-    assert.equal(service.getStats("out1").nextRetryAtMs, null);
-    assert.equal(service.getStats("out1").status, "stopped");
-    assert.equal(rowOf(db, "out1").desiredState, "stopped");
+    assert.equal(service.getStats(1).nextRetryAtMs, null);
+    assert.equal(service.getStats(1).status, "stopped");
+    assert.equal(rowOf(db, 1).desiredState, "stopped");
 
     service.shutdown();
   });
@@ -2517,10 +2488,10 @@ describe("output service control surface", () => {
     });
     const service = createOutputService(db, makeReadyInputState());
 
-    await service.retire("out1");
+    await service.retire(1);
 
-    assert.equal(service.getStats("out1").status, "stopped");
-    assert.equal(rowOf(db, "out1").desiredState, "stopped");
+    assert.equal(service.getStats(1).status, "stopped");
+    assert.equal(rowOf(db, 1).desiredState, "stopped");
 
     service.shutdown();
   });
@@ -2545,7 +2516,7 @@ describe("restartPipelineOutputs", () => {
           ? { id: 1, name: "Live", streamKey: "stream-key" }
           : null;
       },
-      getOutput(id: string) {
+      getOutput(id: number) {
         return byId.get(id) ?? null;
       },
       listOutputsForPipeline(pipelineId: number) {
@@ -2562,12 +2533,11 @@ describe("restartPipelineOutputs", () => {
     return db as unknown as Db & Pick<typeof db, "lastError" | "lastErrorKind">;
   }
 
-  function makeOutput(id: string, overrides: Partial<Output> = {}): Output {
+  function makeOutput(id: number, overrides: Partial<Output> = {}): Output {
     return {
       id,
       pipelineId: 1,
-      seq: 1,
-      name: id,
+      name: String(id),
       desiredState: "running",
       videoEncoding: "copy",
       url: "rtmp://youtube.example/live/key",
@@ -2589,9 +2559,9 @@ describe("restartPipelineOutputs", () => {
       { progressStallMs: 60_000 },
     );
     const db = makeMultiDb([
-      makeOutput("a", { desiredState: "running" }),
-      makeOutput("b", { desiredState: "stopped" }),
-      makeOutput("c", { desiredState: "running" }),
+      makeOutput(1, { desiredState: "running" }),
+      makeOutput(2, { desiredState: "stopped" }),
+      makeOutput(3, { desiredState: "running" }),
     ]);
     const service = createOutputService(db, makeReadyInputState());
 
@@ -2599,9 +2569,9 @@ describe("restartPipelineOutputs", () => {
     assert.equal(scheduled, 2);
 
     await sleep(700);
-    assert.equal(service.getStats("a").status, "running");
-    assert.equal(service.getStats("b").status, "stopped");
-    assert.equal(service.getStats("c").status, "running");
+    assert.equal(service.getStats(1).status, "running");
+    assert.equal(service.getStats(2).status, "stopped");
+    assert.equal(service.getStats(3).status, "running");
 
     service.shutdown();
   });
@@ -2617,10 +2587,10 @@ describe("restartPipelineOutputs", () => {
       },
       { progressStallMs: 60_000 },
     );
-    const db = makeMultiDb([makeOutput("a", { desiredState: "running" })]);
+    const db = makeMultiDb([makeOutput(1, { desiredState: "running" })]);
     const service = createOutputService(db, makeReadyInputState());
 
-    await service.start("a");
+    await service.start(1);
     assert.equal(spawned.length, 1);
 
     const scheduled = service.restartPipelineOutputs(1, 0);
@@ -2648,17 +2618,17 @@ describe("restartPipelineOutputs", () => {
       { progressStallMs: 60_000 },
     );
     const db = makeMultiDb([
-      makeOutput("a", { desiredState: "running" }),
-      makeOutput("b", { desiredState: "running" }),
+      makeOutput(1, { desiredState: "running" }),
+      makeOutput(2, { desiredState: "running" }),
     ]);
     const service = createOutputService(db, makeReadyInputState());
 
     // Give 'a' a prior failure (simulating an earlier crash, not a
     // deliberate stop) so we can confirm the restart resets its counter.
-    await service.start("a");
+    await service.start(1);
     spawned[0].emit("close", 1, null);
-    assert.equal(service.getStats("a").status, "failed");
-    assert.equal(service.getStats("a").failures, 1);
+    assert.equal(service.getStats(1).status, "failed");
+    assert.equal(service.getStats(1).failures, 1);
 
     const scheduled = service.restartPipelineOutputs(1, 0);
     assert.equal(scheduled, 2);
@@ -2672,10 +2642,10 @@ describe("restartPipelineOutputs", () => {
     );
 
     await sleep(700);
-    assert.equal(service.getStats("a").status, "running");
-    assert.equal(service.getStats("a").failures, 0);
-    assert.equal(service.getStats("b").status, "running");
-    assert.equal(service.getStats("b").failures, 0);
+    assert.equal(service.getStats(1).status, "running");
+    assert.equal(service.getStats(1).failures, 0);
+    assert.equal(service.getStats(2).status, "running");
+    assert.equal(service.getStats(2).failures, 0);
 
     service.shutdown();
   });
@@ -2725,7 +2695,7 @@ describe("output diagnostics events", () => {
     const createOutputService = await loadOutputService(t, proc);
     const service = createOutputService(db, makeReadyInputState(), diagnostics);
 
-    await service.start("out1");
+    await service.start(1);
     proc.stdout.write(
       "total_size=4096\nout_time_ms=1000000\nbitrate=3200.0kbits/s\n",
     );
@@ -2747,32 +2717,60 @@ describe("output diagnostics events", () => {
     );
 
     const started = diagnostics.events[0];
-    assert.equal(started.outputId, "out1");
+    assert.equal(started.outputId, 1);
     assert.equal(started.outputName, "YouTube");
     assert.equal(started.pid, proc.pid);
     assert.equal(started.inputProtocol, "rtmp");
     assert.equal(started.outputProtocol, "rtmp");
 
     const warning = diagnostics.events[1];
-    assert.equal(warning.outputId, "out1");
+    assert.equal(warning.outputId, 1);
     assert.match(warning.line, /non-monotonous DTS/i);
 
     const restart = diagnostics.events[2];
-    assert.equal(restart.outputId, "out1");
+    assert.equal(restart.outputId, 1);
     assert.equal(restart.reason, "output progress stalled");
     assert.equal(restart.pid, proc.pid);
 
     const exited = diagnostics.events[3];
-    assert.equal(exited.outputId, "out1");
+    assert.equal(exited.outputId, 1);
     assert.equal(exited.signal, "SIGTERM");
     assert.equal(exited.status, "failed");
     assert.equal(exited.watchdog, true);
 
     const retry = diagnostics.events[4];
-    assert.equal(retry.outputId, "out1");
+    assert.equal(retry.outputId, 1);
     assert.equal(retry.attempt, 1);
     assert.equal(retry.delayMs, 1000);
 
+    service.shutdown();
+  });
+
+  test("the log tag reads <pipeline>-<output>; diagnostics carry the bare output id and the pipelineId", async (t) => {
+    const proc = new FakeFfmpeg();
+    const db = makeDb();
+    const output = db.getOutput(1);
+    assert.ok(output);
+    output.id = 7;
+    const diagnostics = makeDiagnosticsSpy();
+    const createOutputService = await loadOutputService(t, proc);
+    const warned: string[] = [];
+    t.mock.method(console, "warn", (...args: unknown[]) => {
+      warned.push(args.map(String).join(" "));
+    });
+    const service = createOutputService(db, makeReadyInputState(), diagnostics);
+
+    await service.start(7);
+    proc.emit("close", 1, null);
+    await sleep(30);
+
+    assert.ok(
+      warned.some((line) => line.includes("[outputs] 1-7")),
+      warned.join("\n"),
+    );
+    const events = diagnostics.events.filter((e) => e.outputId === 7);
+    assert.ok(events.length > 0);
+    assert.ok(events.every((e) => e.pipelineId === 1));
     service.shutdown();
   });
 
@@ -2786,7 +2784,7 @@ describe("output diagnostics events", () => {
       diagnostics,
     );
 
-    await service.start("out1");
+    await service.start(1);
     proc.stdout.write(
       "total_size=4096\nout_time_ms=1000000\nbitrate=3200.0kbits/s\n",
     );
@@ -2795,11 +2793,11 @@ describe("output diagnostics events", () => {
     );
     await sleep(80);
 
-    const runEvents = diagnostics.events.filter((e) => e.outputId === "out1");
+    const runEvents = diagnostics.events.filter((e) => e.outputId === 1);
     assert.ok(runEvents.length >= 5);
     for (const e of runEvents) {
       assert.equal(e.pipelineId, 1, `${e.event} lacks pipelineId`);
-      assert.equal(e.runId, "out1#1", `${e.event} lacks runId`);
+      assert.equal(e.runId, "1#1", `${e.event} lacks runId`);
       assert.equal(e.pid, proc.pid, `${e.event} lacks pid`);
     }
     const exited = runEvents.find((e) => e.event === "ffmpeg-exited");
@@ -2821,7 +2819,7 @@ describe("output diagnostics events", () => {
       diagnostics,
     );
 
-    await service.start("out1");
+    await service.start(1);
     proc.stderr.write("Application provided invalid, non monoton");
     await sleep(5);
     proc.stderr.write(
@@ -2861,7 +2859,7 @@ describe("output diagnostics events", () => {
       diagnostics,
     );
 
-    await service.start("out1");
+    await service.start(1);
     for (const [delayMs, line] of [
       [1000, "Connection refused"],
       [2000, "Connection refused"],
@@ -2882,7 +2880,7 @@ describe("output diagnostics events", () => {
     assert.equal(exits[2].stderrTail, "Broken pipe");
     assert.deepEqual(
       exits.map((e) => e.runId),
-      ["out1#1", "out1#2", "out1#3"],
+      ["1#1", "1#2", "1#3"],
     );
 
     service.shutdown();
@@ -2897,7 +2895,7 @@ describe("output diagnostics events", () => {
     });
     const service = createOutputService(db, makeReadyInputState(), diagnostics);
 
-    await service.start("out1");
+    await service.start(1);
     proc.stdout.write("total_size=4096\nout_time_ms=1000000\n");
     await sleep(15);
     proc.stdout.write("total_size=8192\nout_time_ms=2000000\n");
@@ -2920,7 +2918,7 @@ describe("output diagnostics events", () => {
     });
     const service = createOutputService(db, makeReadyInputState(), diagnostics);
 
-    await service.start("out1");
+    await service.start(1);
     proc.stderr.write("Connection reset by peer\n");
     await sleep(15);
 
@@ -2966,7 +2964,7 @@ describe("output diagnostics events", () => {
         diagnostics,
       );
 
-      await service.start("out1");
+      await service.start(1);
       proc.stderr.write(flood(200));
       await sleep(25);
 
@@ -3009,7 +3007,7 @@ describe("output diagnostics events", () => {
         );
       }
       assert.match(
-        String(service.getStats("out1").warningReason),
+        String(service.getStats(1).warningReason),
         /^FFmpeg reported: .*timestamp discontinuity/,
       );
 
@@ -3027,7 +3025,7 @@ describe("output diagnostics events", () => {
         500,
         "every suppressed line (502 total minus the 2 logged individually) is counted",
       );
-      const after = service.getStats("out1");
+      const after = service.getStats(1);
       assert.equal(after.warningReason, null);
 
       service.shutdown();
@@ -3048,7 +3046,7 @@ describe("output diagnostics events", () => {
         diagnostics,
       );
 
-      await service.start("out1");
+      await service.start(1);
       proc.stderr.write(
         "[h264 @ 0x580060534940] non-existing PPS 0 referenced\n[h264 @ 0x580060534940] decode_slice_header error\n",
       );
@@ -3059,7 +3057,7 @@ describe("output diagnostics events", () => {
         2,
       );
       // Brief join noise is not shown on the output card...
-      assert.equal(service.getStats("out1").warningReason, null);
+      assert.equal(service.getStats(1).warningReason, null);
       assert.equal(db.errorRecords.length, 0);
 
       // ...but a burst that persists past the grace period is.
@@ -3067,7 +3065,7 @@ describe("output diagnostics events", () => {
       proc.stderr.write("[h264 @ 0x580060534940] decode_slice_header error\n");
       await sleep(25);
       assert.match(
-        String(service.getStats("out1").warningReason),
+        String(service.getStats(1).warningReason),
         /decode_slice_header error/,
       );
 
@@ -3101,7 +3099,7 @@ describe("output diagnostics events", () => {
       );
       const noise = "[h264 @ 0x580060534940] non-existing PPS 0 referenced\n";
 
-      await service.start("out1");
+      await service.start(1);
       proc.stderr.write(noise);
       await sleep(25);
       clock.now += 31_000;
@@ -3114,7 +3112,7 @@ describe("output diagnostics events", () => {
       // Also when the burst is cut short by the output being stopped.
       proc.stderr.write(noise);
       await sleep(25);
-      await service.stopAndWait("out1");
+      await service.stopAndWait(1);
 
       assert.deepEqual(
         db.errorRecords.map((r) => r.kind),
@@ -3138,7 +3136,7 @@ describe("output diagnostics events", () => {
         makeDiagnosticsSpy(),
       );
 
-      await service.start("out1");
+      await service.start(1);
       proc.stderr.write(flood(50));
       await sleep(25);
       assert.equal(
@@ -3175,7 +3173,7 @@ describe("output diagnostics events", () => {
         makeDiagnosticsSpy(),
       );
 
-      await service.start("out1");
+      await service.start(1);
       proc.stderr.write(flood(5));
       await sleep(25);
       clock.now += 31_000;
@@ -3214,10 +3212,10 @@ describe("output diagnostics events", () => {
         makeDiagnosticsSpy(),
       );
 
-      await service.start("out1");
+      await service.start(1);
       proc.stderr.write(flood(5));
       await sleep(25);
-      await service.stopAndWait("out1");
+      await service.stopAndWait(1);
 
       assert.deepEqual(
         db.errorRecords.map((r) => r.kind),
@@ -3242,10 +3240,10 @@ describe("output diagnostics events", () => {
         diagnostics,
       );
 
-      await service.start("out1");
+      await service.start(1);
       proc.stderr.write(flood(1));
       await sleep(25);
-      await service.stopAndWait("out1");
+      await service.stopAndWait(1);
 
       const exited = eventsNamed(diagnostics, "ffmpeg-exited")[0];
       assert.deepEqual(exited.timestampBurst, { durationMs: 0, count: 2 });
@@ -3277,7 +3275,7 @@ describe("shared renditions", async () => {
   });
 
   interface FleetErrorRecord {
-    id: string;
+    id: number | string;
     message: string;
     kind?: string | null;
   }
@@ -3288,14 +3286,13 @@ describe("shared renditions", async () => {
     dest: string;
   }
 
-  // A pipeline with two outputs sharing the 720p/track-1 encode (1-2, 1-3); the
+  // A pipeline with two outputs sharing the 720p/track-1 encode (ids 2 and 3); the
   // encode itself is no row. Rows can be replaced to build other shapes.
-  function makeFleetDb(rows?: Array<Partial<Output> & { id: string }>) {
-    const outputs = new Map<string, Output>();
-    const add = (o: Partial<Output> & { id: string }) =>
+  function makeFleetDb(rows?: Array<Partial<Output> & { id: number }>) {
+    const outputs = new Map<number, Output>();
+    const add = (o: Partial<Output> & { id: number }) =>
       outputs.set(o.id, {
         pipelineId: 1,
-        seq: 1,
         desiredState: "running",
         videoEncoding: "copy",
         audioEncoding: "copy",
@@ -3304,14 +3301,14 @@ describe("shared renditions", async () => {
       } as Output);
     for (const row of rows ?? [
       {
-        id: "1-2",
+        id: 2,
         name: "YouTube",
         url: YOUTUBE,
         videoEncoding: "720p",
         audioEncoding: "1",
       },
       {
-        id: "1-3",
+        id: 3,
         name: "Twitch",
         url: TWITCH,
         videoEncoding: "720p",
@@ -3328,12 +3325,12 @@ describe("shared renditions", async () => {
       },
       getPipeline: (id: number) =>
         id === 1 ? { id: 1, name: "Live", streamKey: "stream-key" } : null,
-      getOutput: (id: string) => outputs.get(id) ?? null,
+      getOutput: (id: number) => outputs.get(id) ?? null,
       listOutputsForPipeline: () => [...outputs.values()],
       listOutputs: () => [...outputs.values()],
       getJobHistory: (jobId: string) =>
         db.errorRecords
-          .filter((r) => r.id === jobId)
+          .filter((r) => String(r.id) === jobId)
           .map((r) => ({
             ts: Date.now(),
             message: r.message,
@@ -3341,12 +3338,14 @@ describe("shared renditions", async () => {
           })),
       addJobHistory(jobId: string, message: string, kind?: string | null) {
         db.errorRecords.push({
-          id: jobId.replace(/^output:/, ""),
+          id: jobId.startsWith("output:")
+            ? Number(jobId.slice("output:".length))
+            : jobId,
           message,
           kind,
         });
       },
-      recordsFor(id: string, kind?: string) {
+      recordsFor(id: number | string, kind?: string) {
         return db.errorRecords.filter(
           (r) => r.id === id && (!kind || r.kind === kind),
         );
@@ -3385,16 +3384,18 @@ describe("shared renditions", async () => {
   const flush = () => new Promise<void>((resolve) => setImmediate(resolve));
   const markReady = (proc: FakeFfmpeg) =>
     proc.stdout.write("total_size=4096\nout_time_ms=1000000\n");
-  const crashRecords = (db: ReturnType<typeof makeFleetDb>, id: string) =>
-    db.recordsFor(id, "crash");
+  const crashRecords = (
+    db: ReturnType<typeof makeFleetDb>,
+    id: number | string,
+  ) => db.recordsFor(id, "crash");
 
   describe("arguments", () => {
     test("outputs that are not shared spawn with byte-identical arguments", async (t) => {
       const fleet = await makeFleet(t);
       const db = makeFleetDb([
-        { id: "1-1", name: "plain", url: YOUTUBE },
+        { id: 1, name: "plain", url: YOUTUBE },
         {
-          id: "1-2",
+          id: 2,
           name: "multi",
           url: "srt://dest.example:9000?mode=caller",
           audioEncoding: "0,1",
@@ -3406,8 +3407,8 @@ describe("shared renditions", async () => {
         makeReadyInputState({ srt: true }),
       );
 
-      await service.start("1-1");
-      await srtService.start("1-2");
+      await service.start(1);
+      await srtService.start(2);
 
       assert.deepEqual(fleet.spawned[0].args, [
         "-nostats",
@@ -3492,7 +3493,7 @@ describe("shared renditions", async () => {
       markReady(fleet.procFor(RENDITION_URL));
       await flush();
 
-      await service.start("1-2");
+      await service.start(2);
 
       assert.deepEqual(
         fleet.spawnsTo(YOUTUBE)[0].args,
@@ -3512,14 +3513,14 @@ describe("shared renditions", async () => {
       const srtDest = "srt://dest.example:9000?mode=caller";
       const db = makeFleetDb([
         {
-          id: "1-2",
+          id: 2,
           name: "srt",
           url: srtDest,
           videoEncoding: "720p",
           audioEncoding: "1",
         },
         {
-          id: "1-3",
+          id: 3,
           name: "other",
           url: YOUTUBE,
           videoEncoding: "720p",
@@ -3531,7 +3532,7 @@ describe("shared renditions", async () => {
       markReady(fleet.procFor(RENDITION_URL));
       await flush();
 
-      await service.start("1-2");
+      await service.start(2);
 
       assert.deepEqual(
         fleet.spawnsTo(srtDest)[0].args,
@@ -3573,7 +3574,7 @@ describe("shared renditions", async () => {
       const service = fleet.createOutputService(db, makeReadyInputState());
       t.mock.timers.enable({ apis: ["setTimeout"] });
 
-      await service.start("1-2");
+      await service.start(2);
       assert.equal(
         fleet.spawned.length,
         0,
@@ -3632,7 +3633,7 @@ describe("shared renditions", async () => {
       await flush();
       ready = false;
 
-      await service.start("1-2");
+      await service.start(2);
 
       assert.equal(fleet.spawnsTo(YOUTUBE).length, 0);
       service.shutdown();
@@ -3640,7 +3641,7 @@ describe("shared renditions", async () => {
 
     test("direct outputs still gate on the input, with the 5 s re-check", async (t) => {
       const fleet = await makeFleet(t);
-      const db = makeFleetDb([{ id: "1-1", name: "plain", url: YOUTUBE }]);
+      const db = makeFleetDb([{ id: 1, name: "plain", url: YOUTUBE }]);
       let ready = false;
       const service = fleet.createOutputService(db, {
         ...makeReadyInputState(),
@@ -3648,7 +3649,7 @@ describe("shared renditions", async () => {
       });
       t.mock.timers.enable({ apis: ["setTimeout"] });
 
-      await service.start("1-1");
+      await service.start(1);
       ready = true;
       t.mock.timers.tick(4999);
       await flush();
@@ -3665,29 +3666,29 @@ describe("shared renditions", async () => {
       const fleet = await makeFleet(t, options);
       const db = makeFleetDb([
         {
-          id: "1-2",
+          id: 2,
           name: "YouTube",
           url: YOUTUBE,
           videoEncoding: "720p",
           audioEncoding: "1",
         },
         {
-          id: "1-3",
+          id: 3,
           name: "Twitch",
           url: TWITCH,
           videoEncoding: "720p",
           audioEncoding: "1",
         },
-        { id: "1-4", name: "Direct", url: "rtmp://direct.example/live/k" },
+        { id: 4, name: "Direct", url: "rtmp://direct.example/live/k" },
         {
-          id: "1-5",
+          id: 5,
           name: "Other recipe",
           url: "rtmp://other.example/live/k",
           videoEncoding: "copy",
           audioEncoding: "0",
         },
         {
-          id: "1-7",
+          id: 7,
           name: "Other recipe too",
           url: "rtmp://other2.example/live/k",
           videoEncoding: "copy",
@@ -3705,10 +3706,9 @@ describe("shared renditions", async () => {
       markReady(fleet.procFor(RENDITION_URL));
       markReady(fleet.procFor("rtmp://127.0.0.1:1935/internal/r1_copy_a0"));
       await flush();
-      for (const id of ["1-2", "1-3", "1-4", "1-5", "1-7"])
-        await service.start(id);
-      assert.equal(service.getStats("1-2").status, "running");
-      assert.equal(service.getStats("1-5").status, "running");
+      for (const id of [2, 3, 4, 5, 7]) await service.start(id);
+      assert.equal(service.getStats(2).status, "running");
+      assert.equal(service.getStats(5).status, "running");
       return { fleet, db, diagnostics, service };
     }
 
@@ -3722,9 +3722,9 @@ describe("shared renditions", async () => {
       await flush();
       await flush();
 
-      for (const id of ["1-2", "1-3"]) {
-        const proc = fleet.procFor(id === "1-2" ? YOUTUBE : TWITCH);
-        assert.deepEqual(proc.killSignals, ["SIGTERM"], id);
+      for (const id of [2, 3]) {
+        const proc = fleet.procFor(id === 2 ? YOUTUBE : TWITCH);
+        assert.deepEqual(proc.killSignals, ["SIGTERM"], String(id));
         const records = crashRecords(db, id);
         assert.equal(
           records.length,
@@ -3742,11 +3742,11 @@ describe("shared renditions", async () => {
       assert.equal(crashRecords(db, ENCODE_JOB).length, 1);
       assert.match(crashRecords(db, ENCODE_JOB)[0].message, /^exit=1/);
       for (const [id, dest] of [
-        ["1-4", "rtmp://direct.example/live/k"],
-        ["1-5", "rtmp://other.example/live/k"],
-      ]) {
-        assert.deepEqual(fleet.procFor(dest).killSignals, [], id);
-        assert.equal(service.getStats(id).status, "running", id);
+        [4, "rtmp://direct.example/live/k"],
+        [5, "rtmp://other.example/live/k"],
+      ] as [number, string][]) {
+        assert.deepEqual(fleet.procFor(dest).killSignals, [], String(id));
+        assert.equal(service.getStats(id).status, "running", String(id));
       }
       assert.deepEqual(
         fleet.procFor("rtmp://127.0.0.1:1935/internal/r1_copy_a0").killSignals,
@@ -3757,7 +3757,7 @@ describe("shared renditions", async () => {
         (e) => e.event === "rendition-dependents-restarted",
       );
       assert.ok(event);
-      assert.deepEqual(event.outputIds.sort(), ["1-2", "1-3"]);
+      assert.deepEqual(event.outputIds.sort(), [2, 3]);
       assert.equal(event.encodeId, ENCODE);
       assert.match(event.reason, /exit=1/);
       service.shutdown();
@@ -3765,8 +3765,8 @@ describe("shared renditions", async () => {
 
     test("a dependent that was only waiting to start also gets the record", async (t) => {
       const { fleet, db, service } = await runningFleet(t);
-      await service.stopAndWait("1-3");
-      rowOf(db, "1-3").desiredState = "running"; // desired running, not running
+      await service.stopAndWait(3);
+      rowOf(db, 3).desiredState = "running"; // desired running, not running
       db.errorRecords.length = 0;
       const rendition = fleet.procFor(RENDITION_URL);
 
@@ -3774,7 +3774,7 @@ describe("shared renditions", async () => {
       rendition.emit("close", 1, null);
       await flush();
 
-      assert.equal(crashRecords(db, "1-3").length, 1);
+      assert.equal(crashRecords(db, 3).length, 1);
       assert.equal(
         fleet.procFor(TWITCH).killSignals.length,
         1,
@@ -3785,8 +3785,8 @@ describe("shared renditions", async () => {
 
     test("a dependent whose desired state is stopped gets nothing", async (t) => {
       const { fleet, db, service } = await runningFleet(t);
-      await service.stopAndWait("1-3");
-      rowOf(db, "1-3").desiredState = "stopped";
+      await service.stopAndWait(3);
+      rowOf(db, 3).desiredState = "stopped";
       db.errorRecords.length = 0;
 
       const rendition = fleet.procFor(RENDITION_URL);
@@ -3794,7 +3794,7 @@ describe("shared renditions", async () => {
       rendition.emit("close", 1, null);
       await flush();
 
-      assert.equal(db.recordsFor("1-3").length, 0);
+      assert.equal(db.recordsFor(3).length, 0);
       service.shutdown();
     });
 
@@ -3802,13 +3802,13 @@ describe("shared renditions", async () => {
       const { fleet, db, service } = await runningFleet(t);
       db.errorRecords.length = 0;
 
-      await service.stopAndWait("1-1");
+      await service.stopAndWait(1);
       await flush();
 
       assert.deepEqual(fleet.procFor(YOUTUBE).killSignals, []);
       assert.deepEqual(fleet.procFor(TWITCH).killSignals, []);
-      assert.equal(db.recordsFor("1-2").length, 0);
-      assert.equal(db.recordsFor("1-3").length, 0);
+      assert.equal(db.recordsFor(2).length, 0);
+      assert.equal(db.recordsFor(3).length, 0);
       service.shutdown();
     });
 
@@ -3819,7 +3819,7 @@ describe("shared renditions", async () => {
       await service.jobs.start(ENCODE_JOB);
       markReady(fleet.procFor(RENDITION_URL));
       await flush();
-      await service.start("1-2");
+      await service.start(2);
       fleet.procFor(YOUTUBE).stdout.write("total_size=10\n");
       // The rendition now stops making output progress; the dependent keeps going.
       const keepAlive = setInterval(
@@ -3832,7 +3832,7 @@ describe("shared renditions", async () => {
       await sleep(120);
 
       assert.deepEqual(fleet.procFor(RENDITION_URL).killSignals, ["SIGTERM"]);
-      const records = crashRecords(db, "1-2");
+      const records = crashRecords(db, 2);
       assert.equal(records.length, 1);
       assert.match(
         records[0].message,
@@ -3850,7 +3850,7 @@ describe("shared renditions", async () => {
       await service.jobs.start(ENCODE_JOB);
       markReady(fleet.procFor(RENDITION_URL));
       await flush();
-      await service.start("1-2");
+      await service.start(2);
       fleet.procFor(YOUTUBE).stdout.write("total_size=10\n");
       // Rendition goes away deliberately: not ready from now on.
       await service.jobs.stopAndWait(ENCODE_JOB);
@@ -3863,7 +3863,7 @@ describe("shared renditions", async () => {
       // encode's failure, never for a stall of its own.
       assert.deepEqual(
         db
-          .recordsFor("1-2", "crash")
+          .recordsFor(2, "crash")
           .filter((r: { message: string }) =>
             /no ffmpeg output progress/.test(r.message),
           ),
@@ -3888,7 +3888,7 @@ describe("shared renditions", async () => {
       );
       t.after(() => clearInterval(keepAlive));
       await flush();
-      await service.start("1-2");
+      await service.start(2);
       fleet.procFor(YOUTUBE).stdout.write("total_size=10\n");
 
       await sleep(120);
@@ -3915,7 +3915,7 @@ describe("shared renditions", async () => {
       );
       t.after(() => clearInterval(keepAlive));
       await flush();
-      await service.start("1-2");
+      await service.start(2);
       fleet.procFor(YOUTUBE).stdout.write("total_size=10\n");
       ready = false;
 
@@ -3942,11 +3942,11 @@ describe("shared renditions", async () => {
       await service.jobs.start(ENCODE_JOB);
       markReady(fleet.procFor(RENDITION_URL));
       await flush();
-      await service.start("1-2");
+      await service.start(2);
 
       await sleep(60);
 
-      assert.equal(service.getStats("1-2").memoryLimitBytes, 200 * 1024 * 1024);
+      assert.equal(service.getStats(2).memoryLimitBytes, 200 * 1024 * 1024);
       assert.ok(
         (service.encodes.getStats(ENCODE).memoryLimitBytes ?? 0) >
           200 * 1024 * 1024,
@@ -3964,34 +3964,34 @@ describe("shared renditions", async () => {
         makeReadyInputState(),
       );
 
-      assert.equal(service.restart("1-2"), false);
-      assert.equal(service.restart("nope"), false);
+      assert.equal(service.restart(2), false);
+      assert.equal(service.restart(99), false);
       service.shutdown();
     });
 
     test('restarting an ordinary output stops it with a "Restarted by user" record and starts it again', async (t) => {
       const fleet = await makeFleet(t);
-      const db = makeFleetDb([{ id: "1-1", name: "plain", url: YOUTUBE }]);
+      const db = makeFleetDb([{ id: 1, name: "plain", url: YOUTUBE }]);
       const service = fleet.createOutputService(db, makeReadyInputState());
-      await service.start("1-1");
+      await service.start(1);
       t.mock.timers.enable({ apis: ["setTimeout"] });
 
-      assert.equal(service.restart("1-1"), true);
+      assert.equal(service.restart(1), true);
       await flush();
 
       assert.deepEqual(fleet.spawnsTo(YOUTUBE)[0].proc.killSignals, [
         "SIGTERM",
       ]);
-      assert.equal(db.recordsFor("1-1", "crash").length, 0);
-      const stopped = db.recordsFor("1-1", "stopped");
+      assert.equal(db.recordsFor(1, "crash").length, 0);
+      const stopped = db.recordsFor(1, "stopped");
       assert.equal(stopped.length, 1);
       assert.match(stopped[0].message, /^Restarted by user/);
-      assert.equal(service.getStats("1-1").failures, 0);
+      assert.equal(service.getStats(1).failures, 0);
 
       t.mock.timers.tick(0);
       await flush();
       assert.equal(fleet.spawnsTo(YOUTUBE).length, 2, "respawned");
-      assert.equal(service.getStats("1-1").status, "running");
+      assert.equal(service.getStats(1).status, "running");
       service.shutdown();
     });
 
@@ -4002,14 +4002,14 @@ describe("shared renditions", async () => {
       await service.jobs.start(ENCODE_JOB);
       markReady(fleet.procFor(RENDITION_URL));
       await flush();
-      await service.start("1-2");
-      await service.start("1-3");
-      const order: string[] = [];
+      await service.start(2);
+      await service.start(3);
+      const order: number[] = [];
       for (const [id, dest] of [
-        ["1-1", RENDITION_URL],
-        ["1-2", YOUTUBE],
-        ["1-3", TWITCH],
-      ]) {
+        [1, RENDITION_URL],
+        [2, YOUTUBE],
+        [3, TWITCH],
+      ] as [number, string][]) {
         const proc = fleet.procFor(dest);
         const kill = proc.kill.bind(proc);
         proc.kill = (signal) => {
@@ -4023,18 +4023,18 @@ describe("shared renditions", async () => {
       await flush();
       await flush();
 
-      assert.deepEqual(order.slice(0, 2).sort(), ["1-2", "1-3"]);
+      assert.deepEqual(order.slice(0, 2).sort(), [2, 3]);
       assert.equal(
         order[2],
-        "1-1",
+        1,
         "the encode goes last so dependents see a stop, not EOF",
       );
-      for (const id of ["1-2", "1-3"]) {
-        assert.equal(db.recordsFor(id, "crash").length, 0, id);
+      for (const id of [2, 3]) {
+        assert.equal(db.recordsFor(id, "crash").length, 0, String(id));
         const stopped = db.recordsFor(id, "stopped");
-        assert.equal(stopped.length, 1, id);
+        assert.equal(stopped.length, 1, String(id));
         assert.match(stopped[0].message, /^Shared encode restarted by user/);
-        assert.equal(service.getStats(id).failures, 0, id);
+        assert.equal(service.getStats(id).failures, 0, String(id));
       }
       const own = db.recordsFor(ENCODE_JOB, "stopped");
       assert.equal(own.length, 1);
@@ -4070,13 +4070,13 @@ describe("shared renditions", async () => {
     test("restarts the running outputs one stagger apart, recorded as a deliberate stop with the reason", async (t) => {
       const fleet = await makeFleet(t);
       const db = makeFleetDb([
-        { id: "1-1", name: "a", url: YOUTUBE },
-        { id: "1-2", name: "b", url: TWITCH },
-        { id: "1-3", name: "c", url: OTHER, desiredState: "stopped" },
+        { id: 1, name: "a", url: YOUTUBE },
+        { id: 2, name: "b", url: TWITCH },
+        { id: 3, name: "c", url: OTHER, desiredState: "stopped" },
       ]);
       const service = fleet.createOutputService(db, makeReadyInputState());
-      await service.start("1-1");
-      await service.start("1-2");
+      await service.start(1);
+      await service.start(2);
       t.mock.timers.enable({ apis: ["setTimeout"] });
 
       assert.equal(
@@ -4095,21 +4095,21 @@ describe("shared renditions", async () => {
       await flush();
       assert.deepEqual(fleet.procFor(TWITCH).killSignals, ["SIGTERM"]);
 
-      for (const id of ["1-1", "1-2"]) {
-        assert.equal(db.recordsFor(id, "crash").length, 0, id);
+      for (const id of [1, 2]) {
+        assert.equal(db.recordsFor(id, "crash").length, 0, String(id));
         const stopped = db.recordsFor(id, "stopped");
-        assert.equal(stopped.length, 1, id);
+        assert.equal(stopped.length, 1, String(id));
         assert.equal(stopped[0].message.split("\n")[0], `Restarted: ${WHY}`);
       }
-      assert.equal(db.recordsFor("1-3", "stopped").length, 0);
+      assert.equal(db.recordsFor(3, "stopped").length, 0);
       service.shutdown();
     });
 
     test("leaves outputs that started after the new publisher connected", async (t) => {
       const fleet = await makeFleet(t);
-      const db = makeFleetDb([{ id: "1-1", name: "a", url: YOUTUBE }]);
+      const db = makeFleetDb([{ id: 1, name: "a", url: YOUTUBE }]);
       const service = fleet.createOutputService(db, makeReadyInputState());
-      await service.start("1-1");
+      await service.start(1);
       t.mock.timers.enable({ apis: ["setTimeout"] });
 
       assert.equal(service.restartRunningOutputs(1, WHY, 0), 0);
@@ -4126,8 +4126,8 @@ describe("shared renditions", async () => {
       await service.jobs.start(ENCODE_JOB);
       markReady(fleet.procFor(RENDITION_URL));
       await flush();
-      await service.start("1-2");
-      await service.start("1-3");
+      await service.start(2);
+      await service.start(3);
       t.mock.timers.enable({ apis: ["setTimeout"] });
 
       assert.equal(
@@ -4137,16 +4137,16 @@ describe("shared renditions", async () => {
       t.mock.timers.tick(0);
       await flush();
       await flush();
-      for (const id of [ENCODE_JOB, "1-2", "1-3"]) {
-        assert.equal(db.recordsFor(id, "stopped").length, 1, id);
-        assert.equal(db.recordsFor(id, "crash").length, 0, id);
+      for (const id of [ENCODE_JOB, 2, 3]) {
+        assert.equal(db.recordsFor(id, "stopped").length, 1, String(id));
+        assert.equal(db.recordsFor(id, "crash").length, 0, String(id));
       }
       assert.match(
         db.recordsFor(ENCODE_JOB, "stopped")[0].message,
         /^Restarted: input format/,
       );
       assert.match(
-        db.recordsFor("1-2", "stopped")[0].message,
+        db.recordsFor(2, "stopped")[0].message,
         /^Shared encode restarted: input format changed/,
       );
       service.shutdown();
@@ -4159,18 +4159,18 @@ describe("shared renditions", async () => {
       const db = makeFleetDb();
       const service = fleet.createOutputService(db, makeReadyInputState());
 
-      assert.equal(service.getStats("1-2").renditionId, null);
+      assert.equal(service.getStats(2).renditionId, null);
 
       await service.jobs.start(ENCODE_JOB);
       markReady(fleet.procFor(RENDITION_URL));
       await flush();
-      await service.start("1-2");
+      await service.start(2);
 
       assert.equal(service.encodes.getStats(ENCODE).ready, true);
-      assert.equal(service.getStats("1-2").renditionId, ENCODE);
-      await service.stopAndWait("1-2");
+      assert.equal(service.getStats(2).renditionId, ENCODE);
+      await service.stopAndWait(2);
       assert.equal(
-        service.getStats("1-2").renditionId,
+        service.getStats(2).renditionId,
         null,
         "only while it pulls one",
       );
@@ -4189,7 +4189,7 @@ describe("shared renditions", async () => {
       await service.jobs.start(ENCODE_JOB);
       markReady(fleet.procFor(RENDITION_URL));
       await flush();
-      await service.start("1-2");
+      await service.start(2);
       const keepAlive = setInterval(
         () =>
           fleet
@@ -4208,20 +4208,20 @@ describe("shared renditions", async () => {
       assert.deepEqual(
         started
           .map((e) => [e.encodeId ?? e.outputId, e.renditionId])
-          .filter(([id]) => id !== "1-3"),
+          .filter(([id]) => id !== 3),
         [
           [ENCODE, undefined],
-          ["1-2", ENCODE],
+          [2, ENCODE],
         ],
       );
       const restart = diagnostics.events.find(
         (e) => e.event === "ffmpeg-restart",
       );
       assert.ok(restart);
-      assert.equal(restart.outputId, "1-2");
+      assert.equal(restart.outputId, 2);
       assert.equal(restart.renditionId, ENCODE);
       const exited = diagnostics.events.find(
-        (e) => e.event === "ffmpeg-exited" && e.outputId === "1-2",
+        (e) => e.event === "ffmpeg-exited" && e.outputId === 2,
       );
       assert.ok(exited);
       assert.equal(exited.renditionId, ENCODE);
@@ -4231,7 +4231,7 @@ describe("shared renditions", async () => {
   describe("when to share", () => {
     const SOLO = [
       {
-        id: "1-2",
+        id: 2,
         name: "YouTube",
         url: YOUTUBE,
         videoEncoding: "720p",
@@ -4246,7 +4246,7 @@ describe("shared renditions", async () => {
         makeReadyInputState(),
       );
 
-      await service.start("1-2");
+      await service.start(2);
 
       assert.deepEqual(
         fleet.spawnsTo(YOUTUBE)[0].args,
@@ -4257,7 +4257,7 @@ describe("shared renditions", async () => {
           "720p",
         ),
       );
-      assert.equal(service.getStats("1-2").renditionId, null);
+      assert.equal(service.getStats(2).renditionId, null);
       service.shutdown();
     });
 
@@ -4270,7 +4270,7 @@ describe("shared renditions", async () => {
       });
       t.mock.timers.enable({ apis: ["setTimeout"] });
 
-      await service.start("1-2");
+      await service.start(2);
       ready = true;
       t.mock.timers.tick(1000);
       await flush();
@@ -4285,13 +4285,13 @@ describe("shared renditions", async () => {
       const fleet = await makeFleet(t);
       const db = makeFleetDb(SOLO);
       const service = fleet.createOutputService(db, makeReadyInputState());
-      await service.start("1-2");
+      await service.start(2);
       const direct = fleet.procFor(YOUTUBE);
 
       // Second output with the same recipe, and the encode the reconciler adds.
-      db.outputs.set("1-3", {
-        ...rowOf(db, "1-2"),
-        id: "1-3",
+      db.outputs.set(3, {
+        ...rowOf(db, 2),
+        id: 3,
         name: "Twitch",
         url: TWITCH,
         desiredState: "stopped",
@@ -4299,17 +4299,17 @@ describe("shared renditions", async () => {
       await service.jobs.start(ENCODE_JOB);
       markReady(fleet.procFor(RENDITION_URL));
       await flush();
-      rowOf(db, "1-3").desiredState = "running";
-      await service.start("1-3");
+      rowOf(db, 3).desiredState = "running";
+      await service.start(3);
 
       assert.deepEqual(
         direct.killSignals,
         [],
         "the first output was not touched",
       );
-      assert.equal(service.getStats("1-2").status, "running");
-      assert.equal(service.getStats("1-2").renditionId, null);
-      assert.equal(service.getStats("1-3").renditionId, ENCODE);
+      assert.equal(service.getStats(2).status, "running");
+      assert.equal(service.getStats(2).renditionId, null);
+      assert.equal(service.getStats(3).renditionId, ENCODE);
       assert.deepEqual(
         fleet.spawnsTo(TWITCH)[0].args,
         buildFfmpegArgs(RENDITION_URL, TWITCH, "copy", "copy"),
@@ -4327,10 +4327,10 @@ describe("shared renditions", async () => {
       const db = makeFleetDb();
       const service = fleet.createOutputService(db, makeReadyInputState());
       t.mock.timers.enable({ apis: ["setTimeout"] });
-      await service.start("1-2"); // waits: the encode is not running
+      await service.start(2); // waits: the encode is not running
       assert.equal(fleet.spawned.length, 0);
 
-      db.outputs.delete("1-3"); // its only partner goes away
+      db.outputs.delete(3); // its only partner goes away
       t.mock.timers.tick(1000);
       await flush();
 
@@ -4355,13 +4355,13 @@ describe("shared renditions", async () => {
       await service.jobs.start(ENCODE_JOB);
       markReady(fleet.procFor(RENDITION_URL));
       await flush();
-      await service.start("1-2");
-      await service.start("1-3");
+      await service.start(2);
+      await service.start(3);
       assert.equal(service.encodes.readersOf(ENCODE), 2);
 
-      await service.stopAndWait("1-2");
+      await service.stopAndWait(2);
       assert.equal(service.encodes.readersOf(ENCODE), 1);
-      await service.stopAndWait("1-3");
+      await service.stopAndWait(3);
       assert.equal(service.encodes.readersOf(ENCODE), 0);
       assert.equal(service.encodes.readersOf("nope"), 0);
       service.shutdown();
@@ -4369,19 +4369,19 @@ describe("shared renditions", async () => {
 
     test("a rendition failure restarts the output reading it, never one that runs direct", async (t) => {
       const fleet = await makeFleet(t);
-      const db = makeFleetDb(); // 1-1 encode, 1-2 and 1-3 share it
-      const twitch = rowOf(db, "1-3");
+      const db = makeFleetDb(); // output 1 encodes, 2 and 3 share it
+      const twitch = rowOf(db, 3);
       const service = fleet.createOutputService(db, makeReadyInputState());
-      // 1-2 starts while it is the only output with the recipe, so it runs direct.
-      db.outputs.delete("1-3");
-      await service.start("1-2");
-      db.outputs.set("1-3", twitch);
+      // output 2 starts while it is the only output with the recipe, so it runs direct.
+      db.outputs.delete(3);
+      await service.start(2);
+      db.outputs.set(3, twitch);
       await service.jobs.start(ENCODE_JOB);
       markReady(fleet.procFor(RENDITION_URL));
       await flush();
-      await service.start("1-3"); // now shared: reads the encode
-      assert.equal(service.getStats("1-2").renditionId, null);
-      assert.equal(service.getStats("1-3").renditionId, ENCODE);
+      await service.start(3); // now shared: reads the encode
+      assert.equal(service.getStats(2).renditionId, null);
+      assert.equal(service.getStats(3).renditionId, ENCODE);
 
       const rendition = fleet.procFor(RENDITION_URL);
       rendition.emit("exit", 1, null);
@@ -4394,14 +4394,14 @@ describe("shared renditions", async () => {
         ["SIGTERM"],
         "the reader restarts",
       );
-      assert.equal(crashRecords(db, "1-3").length, 1);
+      assert.equal(crashRecords(db, 3).length, 1);
       assert.deepEqual(
         fleet.procFor(YOUTUBE).killSignals,
         [],
         "the direct output is left alone",
       );
-      assert.equal(crashRecords(db, "1-2").length, 0);
-      assert.equal(service.getStats("1-2").status, "running");
+      assert.equal(crashRecords(db, 2).length, 0);
+      assert.equal(service.getStats(2).status, "running");
       service.shutdown();
     });
 
@@ -4413,15 +4413,15 @@ describe("shared renditions", async () => {
       await service.jobs.start(ENCODE_JOB);
       markReady(fleet.procFor(RENDITION_URL));
       await flush();
-      await service.start("1-2"); // reads the encode
-      db.outputs.delete("1-3"); // now alone: no longer "shared" by the rule
+      await service.start(2); // reads the encode
+      db.outputs.delete(3); // now alone: no longer "shared" by the rule
 
       assert.equal(service.encodes.restart(ENCODE), true);
       await flush();
       await flush();
 
       assert.deepEqual(fleet.procFor(YOUTUBE).killSignals, ["SIGTERM"]);
-      const stopped = db.recordsFor("1-2", "stopped");
+      const stopped = db.recordsFor(2, "stopped");
       assert.match(stopped[0].message, /^Shared encode restarted by user/);
       service.shutdown();
     });
@@ -4446,7 +4446,7 @@ describe("manual start", () => {
     });
     const service = createOutputService(db, makeReadyInputState(), diagnostics);
 
-    await service.start("out1", { byUser: true });
+    await service.start(1, { byUser: true });
 
     assert.deepEqual(db.errorRecords, [
       {
@@ -4462,7 +4462,7 @@ describe("manual start", () => {
         outputId: event.outputId,
         sourceReady: event.sourceReady,
       },
-      { outputId: "out1", sourceReady: true },
+      { outputId: 1, sourceReady: true },
     );
 
     service.shutdown();
@@ -4477,7 +4477,7 @@ describe("manual start", () => {
     });
     const service = createOutputService(db, makeReadyInputState(), diagnostics);
 
-    await service.start("out1");
+    await service.start(1);
 
     assert.deepEqual(db.errorRecords, []);
     assert.equal(
@@ -4496,8 +4496,8 @@ describe("manual start", () => {
     });
     const service = createOutputService(db, makeReadyInputState());
 
-    await service.start("out1");
-    await service.start("out1", { byUser: true });
+    await service.start(1);
+    await service.start(1, { byUser: true });
 
     assert.deepEqual(db.errorRecords, []);
 
@@ -4513,13 +4513,13 @@ describe("manual start", () => {
     const input = { ...makeReadyInputState(), isReady: () => false };
     const service = createOutputService(db, input);
 
-    await service.start("out1", { byUser: true });
+    await service.start(1, { byUser: true });
 
     assert.equal(
       db.errorRecords[0].message,
       "Started manually; waiting for its source to be ready",
     );
-    assert.equal(service.getStats("out1").status, "stopped");
+    assert.equal(service.getStats(1).status, "stopped");
 
     service.shutdown();
   });
@@ -4537,7 +4537,7 @@ describe("recovery from a crash", () => {
   // The current error is what the output row says (as the real db derives it).
   function crashedDb(crashedAtMs: number) {
     const db = Object.assign(makeDb(), { recovered: [] as string[] });
-    const output = db.getOutput("out1");
+    const output = db.getOutput(1);
     assert.ok(output);
     output.lastError = `${crashedAtMs}\nboom`;
     db.markJobRecovered = (jobId: string) => {
@@ -4564,9 +4564,9 @@ describe("recovery from a crash", () => {
     });
     const service = createOutputService(db, makeReadyInputState(), diagnostics);
 
-    await service.start("out1");
+    await service.start(1);
     proc.emit("close", 1, null);
-    assert.equal(service.getStats("out1").failures, 1);
+    assert.equal(service.getStats(1).failures, 1);
     await sleep(1100); // the retry starts it again
     writeData(proc);
     await sleep(40);
@@ -4585,8 +4585,8 @@ describe("recovery from a crash", () => {
 
     now += 31_000;
     await sleep(40);
-    assert.deepEqual(db.recovered, ["out1"]);
-    assert.equal(service.getStats("out1").failures, 0);
+    assert.deepEqual(db.recovered, ["1"]);
+    assert.equal(service.getStats(1).failures, 0);
     const event = diagnostics.events.find((e) => e.event === "job-recovered");
     assert.ok(event);
     assert.deepEqual(
@@ -4595,7 +4595,7 @@ describe("recovery from a crash", () => {
     );
 
     await sleep(40);
-    assert.deepEqual(db.recovered, ["out1"], "only once");
+    assert.deepEqual(db.recovered, ["1"], "only once");
 
     service.shutdown();
   });
@@ -4609,7 +4609,7 @@ describe("recovery from a crash", () => {
     });
     const service = createOutputService(db, makeReadyInputState());
 
-    await service.start("out1");
+    await service.start(1);
     writeData(proc);
     const realNow = Date.now;
     let now = realNow();
@@ -4631,7 +4631,7 @@ describe("recovery from a crash", () => {
     });
     const service = createOutputService(db, makeReadyInputState());
 
-    await service.start("out1");
+    await service.start(1);
     const realNow = Date.now;
     let now = realNow();
     t.mock.method(Date, "now", () => now);

@@ -17,24 +17,24 @@ import { srtPassphrasePending } from "../utils/srtPassphrase.ts";
 // order yet", not a broken config load.
 function parseLayoutOrder(
   raw: string | null,
-): { id: number; outs: string[] }[] {
+): { id: number; outs: number[] }[] {
   if (!raw) return [];
   try {
     const parsed = JSON.parse(raw) as unknown;
     if (!Array.isArray(parsed)) return [];
 
-    const order: { id: number; outs: string[] }[] = [];
+    const order: { id: number; outs: number[] }[] = [];
     for (const item of parsed) {
       if (!item || typeof item !== "object") return [];
       const row = item as Record<string, unknown>;
       if (!Number.isInteger(row.id)) return [];
       if (
         !Array.isArray(row.outs) ||
-        !row.outs.every((o) => typeof o === "string")
+        !row.outs.every((o) => Number.isInteger(o))
       ) {
         return [];
       }
-      order.push({ id: row.id as number, outs: row.outs as string[] });
+      order.push({ id: row.id as number, outs: row.outs as number[] });
     }
     return order;
   } catch {

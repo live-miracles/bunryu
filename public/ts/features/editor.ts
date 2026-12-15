@@ -1501,7 +1501,7 @@ export async function copyOutput(): Promise<void> {
     document.getElementById("out-id-input") as HTMLInputElement
   ).value.trim();
   const output = state.config.outputs?.find(
-    (o) => o.id === outId && String(o.pipelineId) === pipelineId,
+    (o) => String(o.id) === outId && String(o.pipelineId) === pipelineId,
   );
   if (!output) {
     api.showError("Save the output before copying it.");

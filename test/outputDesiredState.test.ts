@@ -27,11 +27,11 @@ function harness({
     },
   } as unknown as Pick<Db, "setOutputDesiredState">;
   const outputService: Pick<OutputService, "start" | "stop"> = {
-    async start(id: string, options?: { byUser?: boolean }) {
+    async start(id: number, options?: { byUser?: boolean }) {
       log.push(`start:${id}:${options?.byUser ? "user" : "auto"}`);
       if (startFails) throw new Error("Invalid output URL");
     },
-    stop(id: string) {
+    stop(id: number) {
       log.push(`stop:${id}`);
     },
   };
@@ -41,27 +41,23 @@ function harness({
 describe("wantRunning", () => {
   test("marks the output desired-running before it starts it", async () => {
     const h = harness();
-    await wantRunning(h.db, h.outputService, "o1", { byUser: true });
-    assert.deepEqual(h.log, ["db:o1:running", "start:o1:user"]);
+    await wantRunning(h.db, h.outputService, 1, { byUser: true });
+    assert.deepEqual(h.log, ["db:1:running", "start:1:user"]);
   });
 
   test("puts the output back to desired-stopped and rethrows when the start fails", async () => {
     const h = harness({ startFails: true });
     await assert.rejects(
-      () => wantRunning(h.db, h.outputService, "o1"),
+      () => wantRunning(h.db, h.outputService, 1),
       /Invalid output URL/,
     );
-    assert.deepEqual(h.log, [
-      "db:o1:running",
-      "start:o1:auto",
-      "db:o1:stopped",
-    ]);
+    assert.deepEqual(h.log, ["db:1:running", "start:1:auto", "db:1:stopped"]);
   });
 
   test("reports the start error even when the rollback write also fails", async () => {
     const h = harness({ startFails: true, dbFailsOn: "stopped" });
     await assert.rejects(
-      () => wantRunning(h.db, h.outputService, "o1"),
+      () => wantRunning(h.db, h.outputService, 1),
       /Invalid output URL/,
     );
   });
@@ -69,23 +65,23 @@ describe("wantRunning", () => {
   test("does not start an output it could not mark desired-running", async () => {
     const h = harness({ dbFailsOn: "running" });
     await assert.rejects(
-      () => wantRunning(h.db, h.outputService, "o1"),
+      () => wantRunning(h.db, h.outputService, 1),
       /db down/,
     );
-    assert.deepEqual(h.log, ["db:o1:running"]);
+    assert.deepEqual(h.log, ["db:1:running"]);
   });
 });
 
 describe("wantStopped", () => {
   test("marks the output desired-stopped before it stops the process", () => {
     const h = harness();
-    wantStopped(h.db, h.outputService, "o1");
-    assert.deepEqual(h.log, ["db:o1:stopped", "stop:o1"]);
+    wantStopped(h.db, h.outputService, 1);
+    assert.deepEqual(h.log, ["db:1:stopped", "stop:1"]);
   });
 
   test("does not touch the process when the database write fails", () => {
     const h = harness({ dbFailsOn: "stopped" });
-    assert.throws(() => wantStopped(h.db, h.outputService, "o1"), /db down/);
-    assert.deepEqual(h.log, ["db:o1:stopped"]);
+    assert.throws(() => wantStopped(h.db, h.outputService, 1), /db down/);
+    assert.deepEqual(h.log, ["db:1:stopped"]);
   });
 });

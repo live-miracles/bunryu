@@ -188,13 +188,12 @@ describe("buildPayload", () => {
     },
   ];
   const out = (
-    id: string,
+    id: number,
     pipelineId: number,
     over: Partial<Output> = {},
   ): Output => ({
     id,
     pipelineId,
-    seq: 1,
     name: `Output ${id}`,
     desiredState: "running",
     videoEncoding: "copy",
@@ -236,12 +235,12 @@ describe("buildPayload", () => {
     instance: "prod",
     hashSecret: SECRET,
     pipelines,
-    outputs: [out("1-1", 1), out("2-1", 2, { desiredState: "stopped" })],
+    outputs: [out(1, 1), out(3, 2, { desiredState: "stopped" })],
     health: {
-      1: { input: { connected: true }, outputs: { "1-1": healthEntry() } },
+      1: { input: { connected: true }, outputs: { "1": healthEntry() } },
       2: {
         input: { connected: false },
-        outputs: { "2-1": healthEntry({ status: "stopped" }) },
+        outputs: { "3": healthEntry({ status: "stopped" }) },
       },
     },
     since: createSinceTracker(),
@@ -263,9 +262,9 @@ describe("buildPayload", () => {
     assert.equal(payload.sentAt, new Date(T).toISOString());
     assert.deepEqual(payload.outputs, [
       {
-        hash: hashDestination(SECRET, "rtmp://dest.example/live/1-1"),
+        hash: hashDestination(SECRET, "rtmp://dest.example/live/1"),
         pipeline: "Hindi",
-        output: "Output 1-1",
+        output: "Output 1",
         status: "running",
         message: "",
         failures: 0,
@@ -273,9 +272,9 @@ describe("buildPayload", () => {
         sinceMs: T - 60_000,
       },
       {
-        hash: hashDestination(SECRET, "rtmp://dest.example/live/2-1"),
+        hash: hashDestination(SECRET, "rtmp://dest.example/live/3"),
         pipeline: "Tamil",
-        output: "Output 2-1",
+        output: "Output 3",
         status: "stopped",
         message: "",
         failures: 0,
@@ -290,9 +289,9 @@ describe("buildPayload", () => {
     const payload = buildPayload(
       source({
         outputs: [
-          out("1-1", 1),
-          out("1-2", 1),
-          out("2-1", 2, {
+          out(1, 1),
+          out(2, 1),
+          out(3, 2, {
             desiredState: "stopped",
             lastError: `${T - 5000}\nConnection to rtmp://a.example/live/KEY123abc failed`,
           }),
@@ -301,11 +300,11 @@ describe("buildPayload", () => {
           1: {
             input: { connected: true },
             outputs: {
-              "1-1": healthEntry({
+              "1": healthEntry({
                 warningReason: "Timestamps jumping on rtmp://a.example/live/K1",
                 warningSinceMs: T - 1000,
               }),
-              "1-2": healthEntry({
+              "2": healthEntry({
                 status: "failed",
                 failures: 3,
                 lastError: `${T - 2000}\nstreamid=#!::r=live/key01_x,m=publish refused`,
@@ -315,14 +314,14 @@ describe("buildPayload", () => {
           2: {
             input: { connected: true },
             outputs: {
-              "2-1": healthEntry({
+              "3": healthEntry({
                 status: "stopped",
                 lastError: `${T - 5000}\nConnection to rtmp://a.example/live/KEY123abc failed`,
               }),
             },
           },
         },
-        failedAttemptsOf: (id: string) => (id === "2-1" ? 8 : 0),
+        failedAttemptsOf: (id: number) => (id === 3 ? 8 : 0),
       }),
     );
     const [warning, error, stopped] = payload.outputs;
@@ -342,12 +341,12 @@ describe("buildPayload", () => {
   test("an output stopped by the operator is plain stopped, even with an old error", () => {
     const payload = buildPayload(
       source({
-        outputs: [out("1-1", 1, { desiredState: "stopped", lastError: null })],
+        outputs: [out(1, 1, { desiredState: "stopped", lastError: null })],
         health: {
           1: {
             input: { connected: true },
             outputs: {
-              "1-1": healthEntry({ status: "stopped", lastError: null }),
+              "1": healthEntry({ status: "stopped", lastError: null }),
             },
           },
         },
@@ -361,15 +360,15 @@ describe("buildPayload", () => {
     const payload = buildPayload(
       source({
         outputs: [
-          out("1-1", 1, { videoEncoding: "720p" }),
-          out("1-2", 1, { videoEncoding: "720p" }),
+          out(1, 1, { videoEncoding: "720p" }),
+          out(2, 1, { videoEncoding: "720p" }),
         ],
         health: {
           1: {
             input: { connected: true },
             outputs: {
-              "1-1": healthEntry({ renditionId: "1:720p_acopy" }),
-              "1-2": healthEntry({ renditionId: "1:720p_acopy" }),
+              "1": healthEntry({ renditionId: "1:720p_acopy" }),
+              "2": healthEntry({ renditionId: "1:720p_acopy" }),
             },
             sharedEncodes: { "1:720p_acopy": encodeEntry() },
           },
@@ -378,7 +377,7 @@ describe("buildPayload", () => {
     );
     assert.deepEqual(
       payload.outputs.map((o) => o.output),
-      ["Output 1-1", "Output 1-2"],
+      ["Output 1", "Output 2"],
     );
     assert.ok(payload.outputs.every((o) => o.status === "running"));
   });
@@ -387,15 +386,15 @@ describe("buildPayload", () => {
     const payload = buildPayload(
       source({
         outputs: [
-          out("1-1", 1, { videoEncoding: "720p" }),
-          out("1-2", 1, { videoEncoding: "720p" }),
+          out(1, 1, { videoEncoding: "720p" }),
+          out(2, 1, { videoEncoding: "720p" }),
         ],
         health: {
           1: {
             input: { connected: true },
             outputs: {
-              "1-1": healthEntry({ status: "stopped", startedAtMs: null }),
-              "1-2": healthEntry({ renditionId: "1:720p_acopy" }),
+              "1": healthEntry({ status: "stopped", startedAtMs: null }),
+              "2": healthEntry({ renditionId: "1:720p_acopy" }),
             },
             sharedEncodes: { "1:720p_acopy": encodeEntry({ ready: false }) },
           },
@@ -415,9 +414,9 @@ describe("buildPayload", () => {
   test("sinceMs holds while the status holds, restarts on a change and forgets deleted outputs", () => {
     const since = createSinceTracker();
     const health = (over: Partial<OutputHealthEntry>) => ({
-      1: { input: { connected: true }, outputs: { "1-1": healthEntry(over) } },
+      1: { input: { connected: true }, outputs: { "1": healthEntry(over) } },
     });
-    const outputs = [out("1-1", 1)];
+    const outputs = [out(1, 1)];
     const build = (nowMs: number, over: Partial<OutputHealthEntry>) =>
       buildPayload(
         source({
@@ -500,10 +499,10 @@ describe("buildPayload", () => {
         source({
           pipelines: [pipelines[0]],
           outputs: outputDesired
-            ? [out("1-1", 1, { desiredState: outputDesired })]
+            ? [out(1, 1, { desiredState: outputDesired })]
             : [],
           health: {
-            1: { input, outputs: { "1-1": healthEntry() }, alerts },
+            1: { input, outputs: { "1": healthEntry() }, alerts },
           },
           nowMs,
           ...rest,
@@ -514,9 +513,9 @@ describe("buildPayload", () => {
       const payload = buildPayload(
         source({
           pipelines: [{ ...pipelines[0], name: " Hindi  " }, pipelines[1]],
-          outputs: [out("1-1", 1)],
+          outputs: [out(1, 1)],
           health: {
-            1: { input: inputEntry(), outputs: { "1-1": healthEntry() } },
+            1: { input: inputEntry(), outputs: { "1": healthEntry() } },
             2: {
               input: inputEntry({ connected: false }),
               outputs: {},
@@ -646,7 +645,7 @@ describe("buildPayload", () => {
       const reported = buildPayload(
         source({
           pipelines: [pipelines[0]],
-          outputs: [out("1-1", 1)],
+          outputs: [out(1, 1)],
           health: {},
         }),
       ).inputs[0];

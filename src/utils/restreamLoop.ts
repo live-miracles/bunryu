@@ -9,7 +9,7 @@ import { matchStreamName } from "./inputKeys.ts";
 // backup on, its `main_` or `back_` input (the Switcher puts either on the plain key).
 export interface RestreamLoopOptions {
   // An output that is being edited: its stored URL is about to be replaced.
-  skipOutputId?: string;
+  skipOutputId?: number;
 }
 
 export type RestreamLoopChecker = (

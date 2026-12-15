@@ -4,7 +4,7 @@ import type Database from "better-sqlite3";
 // migrations: a database stamped with another version, or one that has tables but
 // no stamp, is refused at startup (see DatabaseSchemaError) and has to be
 // recreated. Only an empty database is stamped.
-export const SCHEMA_VERSION = 9;
+export const SCHEMA_VERSION = 10;
 
 export class DatabaseSchemaError extends Error {}
 
@@ -40,7 +40,7 @@ export function setupDatabaseSchema(db: Database.Database): void {
 
     db.prepare(
       `CREATE TABLE IF NOT EXISTS pipelines (
-            id         INTEGER PRIMARY KEY,
+            id         INTEGER PRIMARY KEY AUTOINCREMENT,
             name       TEXT NOT NULL,
             stream_key TEXT UNIQUE NOT NULL,
             group_id   INTEGER REFERENCES pipeline_groups(id) ON DELETE SET NULL,
@@ -57,9 +57,8 @@ export function setupDatabaseSchema(db: Database.Database): void {
     // An output's History is in job_history, under the Job id `output:<id>`.
     db.prepare(
       `CREATE TABLE IF NOT EXISTS outputs (
-            id              TEXT PRIMARY KEY,
+            id              INTEGER PRIMARY KEY AUTOINCREMENT,
             pipeline_id     INTEGER NOT NULL,
-            seq             INTEGER NOT NULL,
             name            TEXT NOT NULL,
             desired_state   TEXT NOT NULL DEFAULT 'stopped',
             encoding        TEXT NOT NULL DEFAULT 'copy',

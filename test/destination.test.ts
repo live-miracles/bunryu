@@ -191,16 +191,16 @@ describe("enforceDestinationPolicy", () => {
   test("stops and annotates only outputs whose destination is forbidden", async () => {
     const state = new Map();
     const outputs = [
-      { id: "a", name: "ok", url: "rtmp://8.8.8.8/live/k" },
-      { id: "b", name: "meta", url: "rtmp://169.254.169.254/live/k" },
-      { id: "c", name: "local", url: "rtmp://127.0.0.1:1985/live/k" },
+      { id: 1, name: "ok", url: "rtmp://8.8.8.8/live/k" },
+      { id: 2, name: "meta", url: "rtmp://169.254.169.254/live/k" },
+      { id: 3, name: "local", url: "rtmp://127.0.0.1:1985/live/k" },
     ];
-    const stopped: string[] = [];
+    const stopped: number[] = [];
     const events: unknown[][] = [];
     const db = {
       listOutputs: () => outputs,
-      setOutputDesiredState: (id: string, value: string) =>
-        state.set(id, { ...state.get(id), value }),
+      setOutputDesiredState: (id: number, value: string) =>
+        state.set(String(id), { ...state.get(String(id)), value }),
       addJobHistory: (jobId: string, message: string, kind: string) => {
         const id = jobId.replace(/^output:/, "");
         state.set(id, { ...state.get(id), message, kind });
@@ -209,7 +209,7 @@ describe("enforceDestinationPolicy", () => {
 
     const count = await enforceDestinationPolicy(
       asDb(db),
-      { stop: (id: string) => stopped.push(id) },
+      { stop: (id: number) => stopped.push(id) },
       {
         event: (name: string, fields?: Record<string, unknown>) =>
           events.push([name, fields?.outputId]),
@@ -218,11 +218,14 @@ describe("enforceDestinationPolicy", () => {
     );
 
     assert.equal(count, 2);
-    assert.deepEqual(stopped.sort(), ["b", "c"]);
-    assert.equal(state.has("a"), false);
-    assert.equal(state.get("b").value, "stopped");
-    assert.equal(state.get("b").kind, "crash");
-    assert.match(state.get("b").message, /^Output stopped: /);
+    assert.deepEqual(
+      stopped.sort((x, y) => x - y),
+      [2, 3],
+    );
+    assert.equal(state.has("1"), false);
+    assert.equal(state.get("2").value, "stopped");
+    assert.equal(state.get("2").kind, "crash");
+    assert.match(state.get("2").message, /^Output stopped: /);
     assert.deepEqual(
       events.map((e) => e[0]),
       ["output-destination-blocked", "output-destination-blocked"],
@@ -233,32 +236,32 @@ describe("enforceDestinationPolicy", () => {
     const state = new Map();
     const outputs = [
       {
-        id: "self",
+        id: 1,
         pipelineId: 1,
         name: "self",
         url: "rtmp://127.0.0.1:21935/live/k1",
       },
       {
-        id: "ab",
+        id: 2,
         pipelineId: 1,
         name: "A to B",
         url: "rtmp://127.0.0.1:21935/live/k2",
       },
       {
-        id: "ba",
+        id: 3,
         pipelineId: 2,
         name: "B to A",
         url: "rtmp://127.0.0.1:21935/live/k1",
       },
       {
-        id: "cb",
+        id: 4,
         pipelineId: 3,
         name: "C to B",
         url: "rtmp://127.0.0.1:21935/live/k2",
       },
-      { id: "out", pipelineId: 3, name: "out", url: "rtmp://8.8.8.8/live/x" },
+      { id: 5, pipelineId: 3, name: "out", url: "rtmp://8.8.8.8/live/x" },
     ];
-    const stopped: string[] = [];
+    const stopped: number[] = [];
     const db = {
       listOutputs: () => outputs,
       listPipelines: () => [
@@ -266,8 +269,8 @@ describe("enforceDestinationPolicy", () => {
         { id: 2, name: "B", streamKey: "k2" },
         { id: 3, name: "C", streamKey: "k3" },
       ],
-      setOutputDesiredState: (id: string, value: string) =>
-        state.set(id, { ...state.get(id), value }),
+      setOutputDesiredState: (id: number, value: string) =>
+        state.set(String(id), { ...state.get(String(id)), value }),
       addJobHistory: (jobId: string, message: string, kind: string) => {
         const id = jobId.replace(/^output:/, "");
         state.set(id, { ...state.get(id), message, kind });
@@ -275,27 +278,30 @@ describe("enforceDestinationPolicy", () => {
     };
 
     const count = await enforceDestinationPolicy(asDb(db), {
-      stop: (id: string) => stopped.push(id),
+      stop: (id: number) => stopped.push(id),
     });
 
     // A to B and B to A loop together, and A's own self output loops; C to B only feeds B.
-    assert.deepEqual(stopped.sort(), ["ab", "ba", "self"]);
+    assert.deepEqual(
+      stopped.sort((x, y) => x - y),
+      [1, 2, 3],
+    );
     assert.equal(count, 3);
-    assert.match(state.get("self").message, /^Output stopped: .*own input/);
-    assert.match(state.get("ab").message, /restream loop/);
-    assert.equal(state.has("cb"), false);
-    assert.equal(state.has("out"), false);
+    assert.match(state.get("1").message, /^Output stopped: .*own input/);
+    assert.match(state.get("2").message, /restream loop/);
+    assert.equal(state.has("4"), false);
+    assert.equal(state.has("5"), false);
   });
 
   test("keeps shared-encode (rendition) outputs: own RTMP port on loopback passes at boot", async () => {
     const outputs = [
       {
-        id: "r",
+        id: 1,
         name: "Shared encode",
         url: "rtmp://127.0.0.1:21935/internal/r1_720p_a0",
       },
     ];
-    const stopped: string[] = [];
+    const stopped: number[] = [];
     const db = {
       listOutputs: () => outputs,
       setOutputDesiredState: () => assert.fail("must not touch a rendition"),
@@ -303,7 +309,7 @@ describe("enforceDestinationPolicy", () => {
     };
 
     const count = await enforceDestinationPolicy(asDb(db), {
-      stop: (id: string) => stopped.push(id),
+      stop: (id: number) => stopped.push(id),
     });
 
     assert.equal(count, 0);

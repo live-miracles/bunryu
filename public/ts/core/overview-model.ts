@@ -324,7 +324,6 @@ export function buildOverviewModel(input: OverviewModelInput): OverviewModel {
     const output = {
       id: "switcher",
       pipelineId: pipeline.id,
-      seq: 0,
       name: label,
       desiredState: "running",
       videoEncoding: "copy",
