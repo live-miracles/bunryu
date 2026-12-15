@@ -45,9 +45,9 @@ const now = () => Date.now();
 const P = (c: Ctx) => c.health.pipelines["1"];
 const inp = (c: Ctx, patch: Record<string, unknown>) =>
   Object.assign(P(c).input, patch);
-const out = (c: Ctx, id: string, patch: Record<string, unknown>) =>
+const out = (c: Ctx, id: number, patch: Record<string, unknown>) =>
   Object.assign(P(c).outputs[id], patch);
-const cfgOut = (c: Ctx, id: string, patch: Record<string, unknown>) =>
+const cfgOut = (c: Ctx, id: number, patch: Record<string, unknown>) =>
   Object.assign(
     c.config.outputs.find((o: any) => o.id === id),
     patch,
@@ -198,15 +198,15 @@ function relay(
 
 const cloneOutputs = (c: Ctx, n: number): void => {
   const base = c.config.outputs[0];
-  const hb = P(c).outputs["1-1"];
+  const hb = P(c).outputs[1];
   for (let i = 5; i < 5 + n; i++) {
     c.config.outputs.push({
       ...base,
-      id: `1-${i}`,
+      id: i,
       name: `Extra_${i - 4}`,
       url: `rtmp://192.0.2.${10 + i}/live/test`,
     });
-    P(c).outputs[`1-${i}`] = { ...hb, pid: hb.pid + i };
+    P(c).outputs[i] = { ...hb, pid: hb.pid + i };
   }
 };
 
@@ -1057,8 +1057,8 @@ export const catalog: Entry[] = [
     when: "Running, bitrate at least 200 kb/s, no warning, input live → green. A stopped output (desired state “stopped”) is grey with no issue.",
     shots: [{ kind: "ov-outputs" }, { kind: "status-card" }],
     apply: (c) => {
-      cfgOut(c, "1-4", { desiredState: "stopped" });
-      out(c, "1-4", {
+      cfgOut(c, 4, { desiredState: "stopped" });
+      out(c, 4, {
         status: "stopped",
         pid: null,
         bitrateKbps: null,
@@ -1074,7 +1074,7 @@ export const catalog: Entry[] = [
     clears: "When a retry connects and runs.",
     shots: [{ kind: "ov-outputs" }, { kind: "status-dot", dot: 0 }],
     apply: (c) => {
-      out(c, "1-1", {
+      out(c, 1, {
         status: "stopped",
         pid: null,
         bitrateKbps: null,
@@ -1095,7 +1095,7 @@ export const catalog: Entry[] = [
     clears: "When the process starts.",
     shots: [{ kind: "ov-outputs" }, { kind: "status-dot", dot: 0 }],
     apply: (c) => {
-      out(c, "1-1", {
+      out(c, 1, {
         status: "stopped",
         pid: null,
         bitrateKbps: null,
@@ -1119,7 +1119,7 @@ export const catalog: Entry[] = [
     title: "Output is running but no bitrate is reported yet.",
     when: "Process running, but FFmpeg has not yet reported a bitrate (first seconds after start). Warning.",
     shots: [{ kind: "ov-outputs" }, { kind: "status-dot", dot: 0 }],
-    apply: (c) => out(c, "1-1", { bitrateKbps: null }),
+    apply: (c) => out(c, 1, { bitrateKbps: null }),
   },
   {
     id: "out-low-bitrate",
@@ -1127,7 +1127,7 @@ export const catalog: Entry[] = [
     title: "Output bitrate is 58 kb/s, below 200 kb/s.",
     when: "Running with a reported bitrate under 200 kb/s; the warning says the measured bitrate (58 kb/s in this fixture) and the limit, like the input’s. Hint: if the input’s bitrate is fine, FFmpeg may be dropping video: look at the input’s Issues and the output’s History.",
     shots: [{ kind: "ov-outputs" }, { kind: "status-dot", dot: 0 }],
-    apply: (c) => out(c, "1-1", { bitrateKbps: 58 }),
+    apply: (c) => out(c, 1, { bitrateKbps: 58 }),
   },
   {
     id: "out-no-bitrate-error",
@@ -1136,7 +1136,7 @@ export const catalog: Entry[] = [
     when: "Process running, no bitrate, and the most recent error is newer than the start (a crash that was just retried and has not recovered). Red, with the error text.",
     shots: [{ kind: "ov-outputs" }, { kind: "status-dot", dot: 0 }],
     apply: (c) =>
-      out(c, "1-1", {
+      out(c, 1, {
         bitrateKbps: null,
         failures: 1,
         lastError: stored("rtmp://192.0.2.10/live/test: Input/output error"),
@@ -1151,7 +1151,7 @@ export const catalog: Entry[] = [
     clears: "30 s after the last such line.",
     shots: [{ kind: "ov-outputs" }, { kind: "status-dot", dot: 0 }],
     apply: (c) =>
-      out(c, "1-1", {
+      out(c, 1, {
         warningReason:
           "FFmpeg reported: [flv @ 0x5598a1c0] Timestamp discontinuity detected on stream 0, ts 5321 -> 128 (corrected)",
         warningSinceMs: now() - 25_000,
@@ -1165,7 +1165,7 @@ export const catalog: Entry[] = [
     when: "Decode errors that persist for more than 10 s (shorter bursts are normal while an output joins mid-GOP and are never shown).",
     shots: [{ kind: "ov-outputs" }],
     apply: (c) =>
-      out(c, "1-1", {
+      out(c, 1, {
         warningReason:
           "FFmpeg reported: [h264 @ 0x55d1] non-existing PPS 0 referenced",
         warningSinceMs: now() - 40_000,
@@ -1178,7 +1178,7 @@ export const catalog: Entry[] = [
     when: "For copy outputs, FFmpeg’s media position advanced faster than 1.1× wall clock for 10 s or more.",
     shots: [{ kind: "ov-outputs" }],
     apply: (c) =>
-      out(c, "1-1", {
+      out(c, 1, {
         warningReason: "FFmpeg media clock is running fast (1.38x realtime).",
         warningSinceMs: now() - 20_000,
       }),
@@ -1190,7 +1190,7 @@ export const catalog: Entry[] = [
     when: "FFmpeg’s output position has not moved for 15 s or more. The stall watchdog restarts the output later if it persists.",
     shots: [{ kind: "ov-outputs" }],
     apply: (c) =>
-      out(c, "1-1", {
+      out(c, 1, {
         warningReason: "FFmpeg media progress has stalled for 21s.",
         warningSinceMs: now() - 21_000,
       }),
@@ -1202,7 +1202,7 @@ export const catalog: Entry[] = [
     when: "FFmpeg’s speed is under 0.9× realtime in two consecutive 30 s windows (slow encode or destination, or the input is slow). Hint: check the destination, the network and CPU headroom.",
     shots: [{ kind: "ov-outputs" }, { kind: "status-dot", dot: 0 }],
     apply: (c) =>
-      out(c, "1-1", {
+      out(c, 1, {
         warningReason:
           "Running at 0.82x realtime and falling behind live (slow encode or destination, or the input is delivering slowly).",
         warningSinceMs: now() - 50_000,
@@ -1215,7 +1215,7 @@ export const catalog: Entry[] = [
     when: "The output’s FFmpeg uses 70 % or more of its memory limit; at 100 % the watchdog restarts it. An early warning of a leak.",
     shots: [{ kind: "ov-outputs" }],
     apply: (c) =>
-      out(c, "1-1", {
+      out(c, 1, {
         memoryUsageBytes: 160 * 1048576,
         warningReason: "High memory usage: 160 MB / 200 MB (80% of limit)",
         warningSinceMs: now() - 120_000,
@@ -1228,7 +1228,7 @@ export const catalog: Entry[] = [
     when: "The socket watchdog (RTMP/RTMPS only) finds the output’s TCP connection to the destination in a bad state (CLOSE_WAIT, FIN_WAIT …) or missing after data was written. If the state persists past the grace period the output is restarted. Added after YouTube half-dead connections.",
     shots: [{ kind: "ov-outputs" }, { kind: "status-dot", dot: 0 }],
     apply: (c) =>
-      out(c, "1-1", {
+      out(c, 1, {
         warningReason:
           "Destination socket unhealthy: RTMP socket CLOSE_WAIT on destination port 1935",
         warningSinceMs: now() - 30_000,
@@ -1242,7 +1242,7 @@ export const catalog: Entry[] = [
     when: "A new output that has written nothing and has no connection to the destination yet: it is still waiting for input data (FFmpeg opens the destination only after reading enough input), so it is not blamed on the destination.",
     shots: [{ kind: "ov-outputs" }],
     apply: (c) =>
-      out(c, "1-1", {
+      out(c, 1, {
         warningReason:
           "No input data: ffmpeg has written nothing and never connected to the destination (RTMP socket missing, port 1935)",
         warningSinceMs: now() - 20_000,
@@ -1256,7 +1256,7 @@ export const catalog: Entry[] = [
     shots: [{ kind: "status-card" }],
     apply: (c) => {
       cloneOutputs(c, 6);
-      out(c, "1-2", {
+      out(c, 2, {
         status: "stopped",
         pid: null,
         bitrateKbps: null,
@@ -1264,13 +1264,13 @@ export const catalog: Entry[] = [
         startedAtMs: now() - 60_000,
         lastError: stored("Connection refused"),
       });
-      out(c, "1-6", {
+      out(c, 6, {
         warningReason: "FFmpeg media progress has stalled for 21s.",
         warningSinceMs: now() - 21_000,
       });
-      out(c, "1-7", { bitrateKbps: 58 });
-      cfgOut(c, "1-8", { desiredState: "stopped" });
-      out(c, "1-8", {
+      out(c, 7, { bitrateKbps: 58 });
+      cfgOut(c, 8, { desiredState: "stopped" });
+      out(c, 8, {
         status: "stopped",
         pid: null,
         bitrateKbps: null,
@@ -1443,7 +1443,7 @@ export const catalog: Entry[] = [
         "input-keyframe-interval",
         "Input keyframes are too far apart: the longest gap in 12 s of video is 9.8 s.",
       );
-      out(c, "1-1", {
+      out(c, 1, {
         status: "stopped",
         pid: null,
         bitrateKbps: null,
@@ -1454,7 +1454,7 @@ export const catalog: Entry[] = [
           "Connection to tcp://192.0.2.10:1935 failed: Connection refused",
         ),
       });
-      out(c, "1-2", {
+      out(c, 2, {
         warningReason: "FFmpeg media progress has stalled for 21s.",
         warningSinceMs: now() - 21_000,
       });
@@ -1474,8 +1474,8 @@ export const catalog: Entry[] = [
     ],
     pipelineView: true,
     apply: (c) =>
-      cfgOut(c, "1-2", {
-        url: c.config.outputs.find((o: any) => o.id === "1-1").url,
+      cfgOut(c, 2, {
+        url: c.config.outputs.find((o: any) => o.id === 1).url,
       }),
   },
   {
@@ -1489,8 +1489,7 @@ export const catalog: Entry[] = [
       { kind: "ov-outputs" },
     ],
     pipelineView: true,
-    apply: (c) =>
-      cfgOut(c, "1-1", { url: c.config.pipelines[0].rtmpPublishUrl }),
+    apply: (c) => cfgOut(c, 1, { url: c.config.pipelines[0].rtmpPublishUrl }),
   },
   {
     id: "adv-rtmp-track",
@@ -1503,7 +1502,7 @@ export const catalog: Entry[] = [
       { kind: "ov-outputs" },
     ],
     pipelineView: true,
-    apply: (c) => cfgOut(c, "1-1", { audioEncoding: "1" }),
+    apply: (c) => cfgOut(c, 1, { audioEncoding: "1" }),
   },
   {
     id: "adv-rtmp-track1",
@@ -1516,7 +1515,7 @@ export const catalog: Entry[] = [
       { kind: "ov-outputs" },
     ],
     pipelineView: true,
-    apply: (c) => cfgOut(c, "1-1", { audioEncoding: "0" }),
+    apply: (c) => cfgOut(c, 1, { audioEncoding: "0" }),
   },
   {
     id: "adv-srt-copy",
@@ -1574,7 +1573,7 @@ export const catalog: Entry[] = [
           },
         ],
       });
-      cfgOut(c, "1-1", { audioEncoding: "2" });
+      cfgOut(c, 1, { audioEncoding: "2" });
     },
   },
   {
@@ -1593,12 +1592,12 @@ export const catalog: Entry[] = [
         "Stopped after 5 failed attempts. Last error: Connection to tcp://192.0.2.10:1935 failed: Connection refused",
         60_000,
       );
-      cfgOut(c, "1-1", {
+      cfgOut(c, 1, {
         desiredState: "stopped",
         lastError: msg,
         hasErrorHistory: true,
       });
-      out(c, "1-1", {
+      out(c, 1, {
         status: "stopped",
         pid: null,
         bitrateKbps: null,
@@ -1621,7 +1620,7 @@ export const catalog: Entry[] = [
     ],
     pipelineView: true,
     apply: (c) => {
-      out(c, "1-1", {
+      out(c, 1, {
         status: "stopped",
         pid: null,
         bitrateKbps: null,
@@ -1632,7 +1631,7 @@ export const catalog: Entry[] = [
           "Connection to tcp://192.0.2.10:1935 failed: Connection refused",
         ),
       });
-      out(c, "1-2", { bitrateKbps: 58 });
+      out(c, 2, { bitrateKbps: 58 });
     },
   },
 
