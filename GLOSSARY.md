@@ -21,7 +21,7 @@ A pipeline's second input, which encoders publish to under its stream key with `
 _Avoid_: backup feed, backup pipeline, secondary
 
 **Main input**:
-The input an encoder publishes to under a pipeline's stream key with `main_` in front, when the pipeline has backup turned on.
+The input an encoder publishes to under a pipeline's stream key itself. The name is only used when the pipeline has backup turned on.
 _Avoid_: primary, main feed
 
 **On-air input**:
@@ -33,7 +33,7 @@ Whichever of the main input and the backup input is not the on-air one. It is ch
 _Avoid_: off-air input, inactive input
 
 **Switcher**:
-The process that copies a pipeline's on-air input onto its stream key, so that its outputs keep reading the same stream when the operator switches between main and backup.
+The process that copies a pipeline's on-air input onto an internal stream that its outputs read, so that they keep reading the same stream when the operator switches between main and backup. Only a pipeline with backup turned on has one.
 _Avoid_: forwarder, program feed, shared encode (it encodes nothing)
 
 **Direct SRT**:
