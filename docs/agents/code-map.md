@@ -264,6 +264,7 @@ only: correct an entry when a change makes it stale, and add one only for a new 
   `require.cache` to clear), for a test that sets the environment a module reads at load;
   `test/helpers/http.ts` is the shared
   request/response double for the API tests; `helpers/verdicts.ts` adds verdicts to fixtures.
+- `scripts/dev-ready.ts` - development stack preflight and control-plane readiness gate before SRS and Goryu start.
 - `Dockerfile`, `compose.yaml`, `docker/entrypoint.sh` - single-container image
   for evaluation; the entrypoint supervises the app, SRS and the relay with the
   same readiness ordering as the systemd units. Media binary pins mirror

@@ -19,29 +19,23 @@ To use a local SRS binary:
 SRS_LOCAL_BIN=./build/srs npm run dev-install
 ```
 
-**2. Start SRS** (terminal 1):
+**2. Start the development stack:**
 
 ```bash
-npm run srs           # runs ./objs/srs -c srs.conf in the foreground
+npm run dev           # control plane, SRS, Goryu, and frontend watchers
 ```
 
-**3. Start Goryu** (terminal 2):
+SRS and Goryu start after the control plane's readiness endpoint answers, so its
+publish hooks are ready first. Press Ctrl+C to stop the stack. If a managed command
+exits, the others stop too; fix the reported error and run `npm run dev` again.
+Stop any separately running development instance first, and run `npm run dev-install`
+if the media binaries are missing. The control plane uses `bunryu.json`'s `port`.
 
-```bash
-npm run goryu          # runs the ./objs/goryu binary built by dev-install
-npm run goryu:update   # pulls the latest ../goryu source and rebuilds ./objs/goryu
-```
-
-The relay also exposes a local HTTP status endpoint on the default
-`status_port` (`127.0.0.1:8081`) in development. The dashboard backend polls
-that endpoint to show the top-level relay health and the per-pipeline
+For separate terminals, `npm run srs` and `npm run goryu` still start the media
+servers individually. `npm run goryu:update` pulls the latest `../goryu` source
+and rebuilds `./objs/goryu`. The relay exposes a local status endpoint on the default
+`status_port` (`127.0.0.1:8081`), which the dashboard polls for relay health and
 bonded-input status.
-
-**4. Start the app** (terminal 3):
-
-```bash
-npm run dev           # node --watch + tsc watch + tailwind watch
-```
 
 `npm run dev` seeds a fresh database with the password `admin`, or
 `BUNRYU_DASHBOARD_PASSWORD` when it is set. The app itself has no default: started
