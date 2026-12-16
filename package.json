@@ -49,7 +49,7 @@
     "oxlint": "1.97.0",
     "oxlint-tsgolint": "7.0.2009",
     "sh-syntax": "0.8.7",
-    "tailwindcss": "4.1.18",
+    "tailwindcss": "4.3.5",
     "typescript": "7.0.2"
   }
 }
