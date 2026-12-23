@@ -1,7 +1,7 @@
 import fs from "node:fs";
 import path from "node:path";
 
-const RETENTION_MS = 7 * 24 * 60 * 60 * 1000;
+const RETENTION_MS = 30 * 24 * 60 * 60 * 1000;
 const MAX_FILE_BYTES = 100 * 1024 * 1024;
 const MAX_TOTAL_BYTES = 5 * 1024 * 1024 * 1024;
 const CLEANUP_INTERVAL_MS = 6 * 60 * 60 * 1000;
