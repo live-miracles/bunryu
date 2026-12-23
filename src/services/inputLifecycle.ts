@@ -137,7 +137,7 @@ export function createInputLifecycle({
     stream: SrsStream | undefined,
     now: number,
   ): number | null {
-    const frames = stream?.frames ?? 0;
+    const frames = stream?.video_frames ?? 0;
     if (!stream || !frames) {
       frameSamples.delete(pipelineId);
       return null;

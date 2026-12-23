@@ -441,22 +441,26 @@ more frames than it declares). It is reporting only, like the other alerts: it s
 in the dashboard and as `pipeline-alert-started` / `pipeline-alert-ended`
 diagnostics events, and nothing is restarted.
 
-Limits: SRS 6.0 adds frames to the counter in batches of about 5 s and starts
-counting roughly 20 s after the publish begins. A window is therefore off by up to
+Limits: SRS adds video frames to the counter (`video_frames` in its API) in batches of
+about 5 s and starts counting roughly 20 s after the publish begins (measured on SRS 6.0). A window is therefore off by up to
 5 s of frames at each end (about ±4 % over 2 minutes), which is why the window is
 long and the band is ±10 %; a shorter window or a tighter band would raise false
 alarms on a steady encoder. The first alert can come about 2 minutes after the
 publish, and a new publisher restarts the measurement. SRT inputs are not checked:
-with `srt_to_rtmp off` SRS does not count their frames (`frames` stays 0). An SRT
+SRS counts their frames in larger batches, which this window has not been measured
+against. An SRT
 input through Goryu has loss, drop and retransmission alerts from the relay; one
 sent straight to SRS port 10080 has no link-quality alerts today.
 
 ## Streams SRS receives but does not serve
 
-SRS 6.0 can list a stream as publishing at its normal rate while sending nothing to
+SRS can list a stream as publishing at its normal rate while sending nothing to
 anything that plays it (a [known issue](5-known-issues.md#a-stream-can-be-accepted-by-srs-and-still-deliver-nothing-to-readers)
 with a race in SRS as its cause). A new publisher session cures it, and readers already
-waiting on the stream are then served without a restart.
+waiting on the stream are then served without a restart. The pinned SRS 7.0 fixes the race
+for RTMP, and for SRT only while the `on_publish` hook answers within 3 s. This check is
+also a safety net: it detects the symptom, so it covers any other cause that leaves a
+publisher and its players apart.
 
 The health poll checks every live input, every Switcher stream and every running shared encode's
 internal stream against SRS's clients list, which it already reads. It counts the **readers** that

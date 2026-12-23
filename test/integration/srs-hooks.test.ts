@@ -1095,7 +1095,7 @@ describe("Goryu publish hook", () => {
 
 describe("kickSrsClientsByStreams", () => {
   test("lists the clients once and disconnects only those on the given streams", async (t) => {
-    // As SRS 6 lists them: `stream` is an id of its own and there is no `app`.
+    // As SRS lists them: `stream` is an id of its own and there is no `app`.
     const client = (id: string, app: string, name: string) => ({
       id,
       stream: `vid-${id}`,

@@ -23,7 +23,7 @@ const stream = (over: Partial<SrsStream> = {}): SrsStream =>
     publish: { active: true, cid: "pub-1" },
     kbps: { recv_30s: 8100, send_30s: 0 },
     clients: 2,
-    frames: 0,
+    video_frames: 0,
     recv_bytes: 0,
     send_bytes: 0,
     ...over,

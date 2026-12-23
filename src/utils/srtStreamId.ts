@@ -1,5 +1,5 @@
 // What SRS makes of an SRT stream id, for the hook that answers for it before SRS sees the
-// stream (the Goryu publish hook). Mirrors srs_srt_streamid_info of the pinned SRS 6.0:
+// stream (the Goryu publish hook). Mirrors srs_srt_streamid_info of the pinned SRS 7.0:
 // `#!::` and then k=v pairs split on `,` `&` `;` `=` `?`, in any order, the last one winning.
 // `r` is app/stream and `h` is its older spelling.
 
@@ -14,7 +14,7 @@ export interface SrtResource {
 }
 
 // The app and stream an SRT stream id names, or null when it names none this way (a plain
-// id, which is a play request to SRS too).
+// id, which is a play request to SRS too while srt_server default_mode is unset).
 export function parseSrtStreamId(streamId: string): SrtResource | null {
   if (!streamId.startsWith("#!::")) return null;
   const tokens = streamId.slice(4).split(/&&|[,&;=?]/);
