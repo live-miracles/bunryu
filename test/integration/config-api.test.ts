@@ -168,9 +168,7 @@ describe("Config API integration", () => {
       );
       assert.match(urls.srtPublishUrl, /^srt:\/\/stream\.example\.com:/);
       assert.ok(
-        urls.srtPublishUrl.includes(
-          `streamid=#!::r=live/${prefix}${p.streamKey},m=publish`,
-        ),
+        urls.srtPublishUrl.includes(`streamid=${prefix}${p.streamKey}&`),
       );
       assert.match(urls.srtPublishUrl, /srs-secret-pass/);
       assert.equal(

@@ -258,7 +258,7 @@ function startRefusedDest() {
   );
 }
 
-const SRT_STREAMID = "?streamid=#!::r=live/srt,m=publish";
+const SRT_STREAMID = "?streamid=srt";
 
 // An SRS whose SRT listener is on destPort(n) (UDP); its RTMP listener is unused.
 function startDestSrsSrt(n) {
@@ -268,7 +268,7 @@ function startDestSrsSrt(n) {
     `pid ${path.join(WORK, `dest-${n}.pid`)};\nlisten ${PORT_BASE + 100 + n};\nmax_connections 100;\n` +
       `daemon off;\nsrs_log_tank console;\nsrs_log_level warn;\n` +
       `srt_server {\n    enabled on;\n    listen ${destPort(n)};\n    connect_timeout 4000;\n` +
-      `    peerlatency 300;\n    recvlatency 300;\n    latency 300;\n}\n` +
+      `    peerlatency 300;\n    recvlatency 300;\n    latency 300;\n    default_mode publish;\n}\n` +
       `vhost __defaultVhost__ {\n    srt {\n        enabled on;\n        srt_to_rtmp off;\n    }\n}\n`,
   );
   const log = fs.openSync(path.join(WORK, `dest-${n}.out`), "w");

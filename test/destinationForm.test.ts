@@ -14,7 +14,7 @@ import {
 
 const localUrls = (key: string) => ({
   rtmpPublishUrlLocal: `rtmp://127.0.0.1/live/${key}`,
-  srtPublishUrlLocal: `srt://127.0.0.1:10080?streamid=#!::r=live/${key},m=publish`,
+  srtPublishUrlLocal: `srt://127.0.0.1:10080?streamid=${key}`,
 });
 const target = (id: number, name: string, key: string, backup: boolean) => ({
   id,
@@ -155,7 +155,7 @@ describe("restream into a pipeline with backup on", () => {
         assert.ok("url" in built);
         assert.match(
           built.url,
-          new RegExp(`live/${key.endsWith("main") ? "" : "back_"}8f8f\\b`),
+          new RegExp(`[/=]${key.endsWith("main") ? "" : "back_"}8f8f$`),
         );
         assert.deepEqual(detectServer(built.url, withBackup), { server, key });
       }

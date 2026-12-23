@@ -115,10 +115,18 @@ export function stoppedAdvice(output: OutputView): string[] {
 }
 
 // The protocol, host, port and stream key of a destination that publishes to a pipeline
-// key on `live/` (RTMP `.../live/<key>`, SRT `streamid=#!::r=live/<key>,m=publish`).
+// key on `live/`: RTMP `.../live/<key>`; SRT `streamid=<key>`, or the other forms SRS takes as
+// a publish, `live/<key>` and `#!::r=live/<key>,m=publish`.
 const RTMP_INGEST = /^rtmps?:\/\/([^/:?#]+)(?::(\d+))?\/live\/([^/?#]+)/;
 const SRT_INGEST =
-  /^srt:\/\/([^/:?#]+)(?::(\d+))?[\s\S]*?r=live\/([^,&#]+)[\s\S]*?m=publish/;
+  /^srt:\/\/([^/:?#]+)(?::(\d+))?[^?]*\?(?:[^&]*&)*?streamid=([^&]*)/;
+
+function srtIdKey(id: string): string | undefined {
+  if (!id.startsWith("#!::"))
+    return /^(?:live\/)?([^/?]+)(?:\?.*)?$/.exec(id)?.[1];
+  if (!/(?:::|,)m=publish(?:,|$)/.test(id)) return undefined;
+  return /(?:::|,)r=live\/([^,#]+)/.exec(id)?.[1];
+}
 
 function ingestParts(
   url: string,
@@ -132,8 +140,9 @@ function ingestParts(
       key: rtmp[3],
     };
   const srt = SRT_INGEST.exec(url);
-  if (srt)
-    return { proto: "srt", host: srt[1], port: srt[2] ?? "", key: srt[3] };
+  const key = srt ? srtIdKey(srt[3]) : undefined;
+  if (srt && key)
+    return { proto: "srt", host: srt[1], port: srt[2] ?? "", key };
   return null;
 }
 

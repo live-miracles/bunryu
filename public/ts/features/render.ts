@@ -42,7 +42,6 @@ import {
   PUBLISH_MODES,
   type PublishMode,
   publishRows,
-  srtPublishStreamId,
 } from "../core/publish-modes.ts";
 import { rejectedVia, rejectedWhy } from "../core/rejected.ts";
 import {
@@ -1419,9 +1418,8 @@ function renderPipelineInfo(selectedId: string | null): void {
   const relayProcessRunning = state.health.srtRelay?.status === "running";
   const bondingHost = state.config.publicHost || "localhost";
   const bondingPortValue = state.health.srtRelay?.port ?? 10081;
-  const bondingStreamId = srtPublishStreamId(tabView.streamKey);
   const relayUrlTail =
-    `&streamid=${bondingStreamId}` +
+    `&streamid=${tabView.streamKey}` +
     (state.config.srtPassphrase
       ? `&passphrase=${encodeURIComponent(state.config.srtPassphrase)}&pbkeylen=16`
       : "");
@@ -1826,7 +1824,7 @@ export function renderPipelines(): void {
 }
 
 // Publish/play attempts SRS refused (key with no pipeline, unrecognized name, or
-// a play request from an encoder whose SRT stream id lacks m=publish). Shown apart
+// a play request from an encoder whose "#!::" SRT stream id lacks m=publish). Shown apart
 // from the pipeline list (below a divider) so it is clear these are not
 // pipelines and nothing is being forwarded — an encoder on such a key can look
 // healthy on its own side. Hidden when there is nothing recent.

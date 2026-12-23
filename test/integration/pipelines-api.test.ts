@@ -223,10 +223,7 @@ describe("Pipelines API integration", () => {
       assert.equal(res.status, 200);
       assert.equal(res.body.id, p.id);
       assert.deepEqual(res.body.srtRelay, { status: "running", pid: 4242 });
-      assert.equal(
-        res.body.srtBonding.streamId,
-        `#!::r=live/${p.streamKey},m=publish`,
-      );
+      assert.equal(res.body.srtBonding.streamId, p.streamKey);
     });
   });
 

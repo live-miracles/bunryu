@@ -21,7 +21,7 @@ function recorded(record: RelayErrorRecord | null): RelayErrorRecord {
 }
 
 const publish = (retryMs: number, reject = "Connection setup failure") =>
-  `Failed to publish to downstream output: srt_connect target=127.0.0.1:10080 streamid=#!::r=live/key01_secret,m=publish: ${reject}; retrying in ${retryMs} ms`;
+  `Failed to publish to downstream output: srt_connect target=127.0.0.1:10080 streamid=key01_secret: ${reject}; retrying in ${retryMs} ms`;
 const inputError = (port: number) =>
   `Input error from peer 203.0.113.9:${port}: Connection was broken`;
 

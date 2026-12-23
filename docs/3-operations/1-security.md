@@ -140,16 +140,17 @@ and they're also hardened at the SRS/relay layer:
   plus one aggregate "Unrecognized" row per protocol for empty or non-key
   stream names. The row shows how many distinct names it combines (counted by
   an in-memory hash, capped at 100); names are never shown or stored.
-  Outside `on_play` rejections are listed too, marked "Play request": an SRT
-  stream id without `m=publish` is a play request to SRS, so an encoder with an
-  incomplete id lands there rather than in `on_publish`.
+  Outside `on_play` rejections are listed too, marked "Play request": a `#!::`
+  SRT stream id without `m=publish` is a play request to SRS, so an encoder
+  sending one to port 10080 lands there rather than in `on_publish`.
 
 ### SRT encoders are checked at the relay
 
 SRS sees every stream from Goryu only after the relay has accepted the encoder, and as
 coming from this host. So `goryu.json` sets `publish_hook`, and Goryu asks the app
-(`POST /api/goryu/on_publish`) with the encoder's stream id and address. The app applies
-the key rules of SRS's `on_publish` and also refuses an outside encoder on `swch_<key>`. A
+(`POST /api/goryu/on_publish`) with the encoder's stream id and address. The app takes the
+whole id as the stream name under `live`, applies the key rules of SRS's `on_publish` and
+also refuses an outside encoder on `swch_<key>`. A
 refused encoder is disconnected and listed under "Rejected publish attempts".
 
 No Bunryu setting turns the check off, and a passphrase change or an update writes
