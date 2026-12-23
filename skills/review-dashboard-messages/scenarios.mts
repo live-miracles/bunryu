@@ -76,7 +76,7 @@ const hostAlert = (
   });
 
 // A pipeline with backup on (the baseline's pipeline 1): both inputs as the server reports them
-// in `inputs`, the plain key carrying the on-air one, and the Switcher running on it.
+// in `inputs`, the pipeline's `input` being the on-air one, and the Switcher running on it.
 const INPUT_OFF = {
   connected: false,
   mediaOk: null,
@@ -437,11 +437,11 @@ export const catalog: Entry[] = [
   {
     id: "bk-switcher-failed",
     section: "Backup input",
-    title: "The Switcher’s FFmpeg keeps failing",
-    when: "The Switcher is retrying after its FFmpeg exited (back-off 1 to 16 s): its dot is red, the card shows “Failed: <last error>” and the number of consecutive failures; Restart is available. The fixture keeps the input connected; in reality the plain key has no publisher while the Switcher is down, so after the 10 s hold the outputs see the input as offline.",
+    title: "The Switcher is failing and being restarted",
+    when: "The Switcher is retrying after its FFmpeg exited (back-off 1 to 16 s) while the on-air input is connected: the input stays live, and the pipeline has an error of its own (the `switcher-failing` alert), “The Switcher is failing and is being restarted, so the outputs get no data: <last error>”, with a hint. The Switcher’s dot is red, the card shows “Failed: <last error>” and the number of consecutive failures; Restart is available.",
     clears: "When the Switcher’s FFmpeg runs again.",
     shots: [{ kind: "backup-panel" }, { kind: "ov-inputs" }],
-    apply: (c) =>
+    apply: (c) => {
       backupOn(c, {
         switcher: {
           state: "retrying",
@@ -449,7 +449,15 @@ export const catalog: Entry[] = [
           lastError: "ffmpeg exited with code 1",
           nextRetryAtMs: now() + 8000,
         },
-      }),
+      });
+      alert(
+        c,
+        "switcher-failing",
+        "The Switcher is failing and is being restarted, so the outputs get no data: ffmpeg exited with code 1",
+        30_000,
+        "error",
+      );
+    },
   },
 
   // ───────────────────────── Input ─────────────────────────
@@ -1301,9 +1309,9 @@ export const catalog: Entry[] = [
             streamsCapped: false,
           },
           {
-            label: "main_3f9a…",
+            label: "swch_3f9a…",
             kind: "publish",
-            reason: "unknown",
+            reason: "switcher",
             protocol: "srt",
             ip: "203.0.113.31",
             attempts: 3,

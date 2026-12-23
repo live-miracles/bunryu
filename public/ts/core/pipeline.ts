@@ -149,6 +149,7 @@ export const INPUT_ALERT_CODES = new Set([
   "input-keyframe-interval",
   "stream-not-served",
   "input-auto-switched",
+  "switcher-failing",
 ]);
 
 export function parsePipelines(
@@ -272,8 +273,8 @@ export function parsePipelines(
       rendition.dependents.push({ id: o.id, name: o.name });
     }
 
-    // With backup on the relay (when an input arrives through it) sits behind the on-air input's
-    // own stream, not the plain key the Switcher feeds, so that is the relay the views show.
+    // With backup on the relay (when an input arrives through it) sits behind the on-air
+    // encoder's own stream, so that is the relay the views show.
     const inputTabs = p.backup
       ? parseInputTabs(String(p.id), ph?.inputs, health.verdicts)
       : null;

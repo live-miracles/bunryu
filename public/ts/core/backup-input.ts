@@ -2,12 +2,12 @@ import type { PipelineInput, PipelineView, StatusVerdict } from "../types.ts";
 import type { InputStatus } from "./status.ts";
 
 // The stream name an encoder publishes a pipeline's main or backup input to (the server's
-// inputStreamName): `main_<key>` or `back_<key>`.
+// inputStreamName): the pipeline's plain `<key>` or `back_<key>`.
 export function inputStreamName(
   streamKey: string,
   input: PipelineInput,
 ): string {
-  return `${input === "main" ? "main_" : "back_"}${streamKey}`;
+  return input === "main" ? streamKey : `back_${streamKey}`;
 }
 
 // What the dashboard draws for a pipeline with a backup input (see GLOSSARY.md): the Main and
@@ -56,9 +56,9 @@ export function shownInput(
 }
 
 // The pipeline as the tab of `input` shows it: that input's own media and relay blocks in place
-// of the pipeline's (which are the on-air input as the Switcher passes it on), and the name and
-// URLs encoders publish it to. The alerts of the plain key (the input's own checks, the relay's)
-// and the verdict that includes them describe the on-air input, so only its tab keeps them; a
+// of the pipeline's (which are the on-air encoder's), and the name and URLs encoders publish it
+// to. The pipeline's alerts (the input's own checks, the relay's, the Switcher's) and the
+// verdict that includes them describe the on-air input, so only its tab keeps them; a
 // standby input shows its own verdict alone.
 export function inputTabView(
   pipeline: PipelineView,

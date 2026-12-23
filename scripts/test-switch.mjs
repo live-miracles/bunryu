@@ -1,19 +1,22 @@
 #!/usr/bin/env node
 // Backup input acceptance on the isolated test stack (scripts/test-stack.sh): a pipeline with
-// backup on, two real encoders on its `main_` and `back_` names, real copy outputs and a
-// shared encode on the plain key, and the real Switcher between them.
+// backup on, two real encoders on its names (`<key>` and `back_<key>`), real copy outputs and a
+// shared encode on the Switcher stream (`swch_<key>`), and the real Switcher between them.
 //
 //   switch    N manual switches (default 8) both ways between two inputs of one format:
 //             every output and the shared encode keep their FFmpeg (same pid, same start
-//             time), the plain key is absent from SRS for about a second per switch, and the
-//             pipeline log has the switches and no input offline/online lines (the hold rule)
+//             time), the Switcher stream is absent from SRS for about a second per switch, and
+//             the pipeline log has the switches and no input offline/online lines
 //   mismatch  a backup input of another resolution: the Advice shows, a switch is refused
 //             until confirmRestart, and the running outputs restart once
 //   srt       a backup input over SRT while main is RTMP: the same, for a protocol mismatch
-//   drop      the on-air encoder stops and starts again: the Switcher idles (no failure, no hold
-//             of the dropped input) and runs again when the input publishes
+//   drop      the on-air encoder stops and starts again: the Switcher idles (no failure) and
+//             runs again when the input publishes; the standby input doing the same changes nothing
+//   crash     the Switcher's FFmpeg is killed while the input is live: only it restarts
+//   toggle    backup off and on again: refused while outputs run, and the main encoder keeps its
+//             connection to SRS throughout
 //   srtswap   both inputs over SRT, so a switch is a swap inside one protocol and restarts nothing:
-//             the same checks as `switch` with SRT readers (the plain key is absent for about
+//             the same checks as `switch` with SRT readers (their stream is absent for about
 //             2 s, the cut is mid-GOP), and the first switch after which an output lost its
 //             FFmpeg is named (the spike lost every SRT reader once in 56 switches); run it
 //             with --switches 20 or more
@@ -21,7 +24,7 @@
 //             each running output restarts once, not once for each rule
 //
 // Usage:  scripts/test-stack.sh start
-//         node scripts/test-switch.mjs [switch|mismatch|srt|srtswap|both|drop|all] [--switches N]
+//         node scripts/test-switch.mjs [switch|mismatch|srt|srtswap|both|drop|crash|toggle|all] [--switches N]
 //         scripts/test-stack.sh stop
 //
 // The stack's own pipeline 1 is left alone; this creates its own. Exits 1 if a check fails, 2 if the setup never comes up.
@@ -170,9 +173,14 @@ async function stopEncoder(proc) {
   await sleep(POLL_WAIT_MS);
 }
 
+// While it exists every output runs the real FFmpeg (scripts/test-stack.sh). A second run at the
+// same time, on a pipeline of its own, leaves it to the first.
+const REAL_OUTPUTS = path.join(WORK, "real-outputs");
+const ownsRealOutputs = !fs.existsSync(REAL_OUTPUTS);
+
 function stopEverything() {
   for (const proc of encoders) proc.kill("SIGKILL");
-  fs.rmSync(path.join(WORK, "real-outputs"), { force: true });
+  if (ownsRealOutputs) fs.rmSync(REAL_OUTPUTS, { force: true });
 }
 process.on("exit", stopEverything);
 process.on("SIGINT", () => process.exit(130));
@@ -261,8 +269,8 @@ function diagnosticsEvents(event, sinceMs) {
   return events;
 }
 
-// How long the plain key was absent from SRS, each time (ms), sampled every 50 ms.
-function watchPlainKey() {
+// How long the Switcher stream was absent from SRS, each time (ms), sampled every 50 ms.
+function watchSwitcherStream() {
   const gaps = [];
   let absentSince = null;
   let stopped = false;
@@ -274,7 +282,7 @@ function watchPlainKey() {
         });
         const { streams } = await res.json();
         const live = streams.some(
-          (s) => s.name === streamKey && s.publish?.active,
+          (s) => s.name === `swch_${streamKey}` && s.publish?.active,
         );
         if (!live && absentSince === null) absentSince = Date.now();
         if (live && absentSince !== null) {
@@ -306,8 +314,8 @@ async function setUp({ srt = false } = {}) {
   });
   pipelineId = created.body.id;
   streamKey = created.body.streamKey;
-  // Every output runs the real FFmpeg and reads the plain key (the shim discards its output).
-  fs.writeFileSync(path.join(WORK, "real-outputs"), "");
+  // Every output runs the real FFmpeg and reads the Switcher stream (the shim discards its output).
+  fs.writeFileSync(REAL_OUTPUTS, "");
   for (const [i, videoEncoding] of [
     "copy",
     "copy",
@@ -321,14 +329,14 @@ async function setUp({ srt = false } = {}) {
       videoEncoding,
     });
   }
-  const main = encoder(`main_${streamKey}`, { pattern: "testsrc", srt });
+  const main = encoder(streamKey, { pattern: "testsrc", srt });
   const backup = encoder(`back_${streamKey}`, { pattern: "testsrc2", srt });
   const live = await waitFor(async () => {
     const h = await pipelineHealth();
     return h?.switcher?.state === "running" && h.input.connected ? h : null;
   }, 60_000);
   check(
-    "the Switcher starts on the main input and the plain key goes live",
+    "the Switcher starts on the main input and the pipeline is live",
     !!live,
   );
   await api("POST", `/api/pipelines/${pipelineId}/outputs/start-all`);
@@ -340,7 +348,7 @@ async function setUp({ srt = false } = {}) {
       : null;
   }, 60_000);
   check(
-    "every output and the shared encode run on the plain key",
+    "every output and the shared encode run on the Switcher stream",
     !!running,
     running
       ? `${Object.keys(running.outputs).length} FFmpegs`
@@ -362,8 +370,8 @@ async function setUp({ srt = false } = {}) {
 
 // ── scenarios ───────────────────────────────────────────────────────────────
 
-// N switches both ways between two inputs of one protocol and format. `maxGapMs` is what the plain
-// key may be absent from SRS at a switch (SRT: about 2 s, with no GOP cache).
+// N switches both ways between two inputs of one protocol and format. `maxGapMs` is what the
+// Switcher stream may be absent from SRS at a switch (SRT: about 2 s, with no GOP cache).
 async function scenarioSwitch({
   label = "one format",
   maxGapMs = 3000,
@@ -372,7 +380,7 @@ async function scenarioSwitch({
   console.log(`\n== ${switches} switches between inputs of ${label} ==`);
   const since = Date.now();
   const before = outputSnapshot(await pipelineHealth());
-  const watcher = watchPlainKey();
+  const watcher = watchSwitcherStream();
   let to = "backup";
   let failedSwitches = 0;
   let firstLost = 0;
@@ -415,10 +423,10 @@ async function scenarioSwitch({
   );
   const gaps = watcher.gaps;
   console.log(
-    `     plain key absent from SRS per switch (ms): ${gaps.join(", ")}`,
+    `     Switcher stream absent from SRS per switch (ms): ${gaps.join(", ")}`,
   );
   check(
-    `the plain key was absent only briefly at each switch (max under ${maxGapMs / 1000} s)`,
+    `the Switcher stream was absent only briefly at each switch (max under ${maxGapMs / 1000} s)`,
     gaps.length > 0 && Math.max(...gaps) < maxGapMs,
     gaps.length ? `max ${Math.max(...gaps)} ms` : "no gap seen",
   );
@@ -430,13 +438,9 @@ async function scenarioSwitch({
     `${count("switched")} switched`,
   );
   check(
-    "the input never went offline and came back (the hold rule)",
+    "the input never went offline and came back",
     count("offline") === 0 && count("online") <= 1,
     `${count("offline")} offline, ${count("online")} online`,
-  );
-  const holds = diagnosticsEvents("input-hold-started", since).length;
-  console.log(
-    `     polls that landed in a gap and were held: ${holds} of ${switches}`,
   );
   const exits = diagnosticsEvents("ffmpeg-exited", since).filter(
     (e) => e.pipelineId === pipelineId || Object.hasOwn(before, e.outputId),
@@ -444,8 +448,7 @@ async function scenarioSwitch({
   check("no output FFmpeg exited", exits.length === 0, `${exits.length} exits`);
   check(
     "the Switcher never failed",
-    health.switcher.failures === 0 &&
-      diagnosticsEvents("switcher-exited", since).length === 0,
+    health.switcher.failures === 0,
     `${health.switcher.starts} processes started`,
   );
   const history = (
@@ -503,10 +506,16 @@ async function mismatchSwitch(label, advicePattern) {
     `${label}: the backup input is on air and every output runs`,
     !!settledHealth,
   );
+  // The restart waits for the Switcher to carry the new input, so for a later health poll; then
+  // two more polls, in which nothing may restart a second time.
+  const ids = Object.keys(before);
+  await waitFor(async () => {
+    const now = outputSnapshot(await pipelineHealth());
+    return ids.every((id) => now[id]?.pid && now[id].pid !== before[id].pid);
+  }, 40_000);
   await sleep(POLL_WAIT_MS * 2);
   await allRunning();
   const after = outputSnapshot(await pipelineHealth());
-  const ids = Object.keys(before);
   const restarted = ids.filter((id) => after[id]?.pid !== before[id].pid);
   const startsByOutput = {};
   // Every Job logs ffmpeg-started; the Switcher's and the shared encode's have no outputId.
@@ -520,7 +529,7 @@ async function mismatchSwitch(label, advicePattern) {
   );
   check(
     `${label}: the running outputs restarted, each once`,
-    restarted.length > 0 && maxStarts === 1,
+    restarted.length === ids.length && maxStarts === 1,
     `max ${maxStarts} starts`,
   );
   check(
@@ -597,7 +606,6 @@ async function scenarioBoth(backup) {
 async function scenarioDrop(main) {
   console.log("\n== the on-air input drops and comes back ==");
   await returnToMain();
-  const since = Date.now();
   await stopEncoder(main);
   // FFmpeg ends with its input, or is stopped by the poll that sees the input gone; either
   // way the Switcher is idle, the input is reported down and nothing failed.
@@ -610,11 +618,7 @@ async function scenarioDrop(main) {
     !!dropped && dropped.switcher.failures === 0,
     dropped ? `${dropped.switcher.failures} failures` : "never went idle",
   );
-  check(
-    "no Switcher failure was recorded",
-    diagnosticsEvents("switcher-exited", since).length === 0,
-  );
-  const again = encoder(`main_${streamKey}`, { pattern: "testsrc" });
+  const again = encoder(streamKey, { pattern: "testsrc" });
   const back = await settled("main");
   check(
     "the Switcher runs again, with no failure streak, once the input publishes",
@@ -622,6 +626,105 @@ async function scenarioDrop(main) {
     back ? `${back.switcher.starts} processes started` : "did not settle",
   );
   return again;
+}
+
+// The standby encoder goes away and returns: nothing happens to what is on air.
+async function scenarioStandby(backup) {
+  console.log("\n== the standby input drops and comes back ==");
+  await returnToMain();
+  const before = outputSnapshot(await allRunning());
+  const { pid } = (await pipelineHealth()).switcher;
+  await stopEncoder(backup);
+  const again = encoder(`back_${streamKey}`, { pattern: "testsrc2" });
+  await sleep(POLL_WAIT_MS * 2);
+  const health = await pipelineHealth();
+  check(
+    "the standby input dropping and returning restarted nothing",
+    sameFfmpegs(before, outputSnapshot(health)) && health.switcher.pid === pid,
+  );
+  return again;
+}
+
+async function scenarioCrash() {
+  console.log(
+    "\n== the Switcher's FFmpeg is killed while the input is live ==",
+  );
+  await returnToMain();
+  const before = outputSnapshot(await allRunning());
+  const { pid } = (await pipelineHealth()).switcher;
+  const since = Date.now();
+  process.kill(pid, "SIGKILL");
+  const back = await waitFor(async () => {
+    const h = await pipelineHealth();
+    return h.switcher.pid && h.switcher.pid !== pid && h.input.connected
+      ? h
+      : null;
+  }, 30_000);
+  check("a new Switcher process runs", !!back, `pid ${pid} killed`);
+  await sleep(POLL_WAIT_MS * 2);
+  check(
+    "every output and the shared encode kept the same FFmpeg",
+    sameFfmpegs(before, outputSnapshot(await pipelineHealth())),
+  );
+  const logs = (await api("GET", `/api/pipelines/${pipelineId}/logs`)).body;
+  check(
+    "the input was never reported offline",
+    !logs.some((l) => l.event === "offline" && l.ts >= since),
+  );
+}
+
+// The connection that publishes the main input, as SRS numbers it.
+async function mainPublisher() {
+  const res = await fetch(`${SRS_API}/api/v1/streams/`);
+  const { streams } = await res.json();
+  return streams.find((s) => s.name === streamKey && s.publish?.active)?.publish
+    .cid;
+}
+
+async function scenarioToggle(backup) {
+  console.log("\n== backup off and on again ==");
+  await returnToMain();
+  const publisher = await mainPublisher();
+  const name = `Switch_Test_${pipelineId}`;
+  const set = (on) =>
+    api("POST", `/api/pipelines/${pipelineId}`, { name, backup: on }, [409]);
+  check(
+    "turning backup off is refused while outputs run",
+    (await set(false)).status === 409,
+  );
+  await api("POST", `/api/pipelines/${pipelineId}/outputs/stop-all`);
+  // A shared encode stops 15 s after its last output.
+  const off = await waitFor(
+    async () => (await set(false)).status === 200,
+    60_000,
+    2000,
+  );
+  check("it is turned off once they are stopped", !!off);
+  check(
+    "the backup encoder is disconnected",
+    !!(await waitFor(() => backup.exitCode !== null, 15_000)),
+  );
+  await api("POST", `/api/pipelines/${pipelineId}/outputs/start-all`);
+  const direct = await allRunning();
+  check(
+    "the outputs run on the main input itself",
+    !!direct && !direct.switcher && direct.input.connected,
+  );
+  await api("POST", `/api/pipelines/${pipelineId}/outputs/stop-all`);
+  const on = await waitFor(
+    async () => (await set(true)).status === 200,
+    60_000,
+    2000,
+  );
+  await api("POST", `/api/pipelines/${pipelineId}/outputs/start-all`);
+  check(
+    "with backup on again the outputs run on the Switcher",
+    !!on && !!(await settled("main")),
+  );
+  check(
+    "the main encoder kept its connection throughout",
+    !!publisher && (await mainPublisher()) === publisher,
+  );
 }
 
 // ── main ────────────────────────────────────────────────────────────────────
@@ -661,7 +764,12 @@ if (scenario === "srt" || scenario === "all")
   backup = await scenarioSrt(backup);
 if (scenario === "both" || scenario === "all")
   backup = await scenarioBoth(backup);
-if (scenario === "drop" || scenario === "all") main = await scenarioDrop(main);
+if (scenario === "drop" || scenario === "all") {
+  main = await scenarioDrop(main);
+  backup = await scenarioStandby(backup);
+}
+if (scenario === "crash" || scenario === "all") await scenarioCrash();
+if (scenario === "toggle" || scenario === "all") await scenarioToggle(backup);
 if (scenario === "srtswap")
   await scenarioSwitch({ label: "SRT", maxGapMs: 5000, srt: true });
 if (scenario === "all") await scenarioSrtSwap();

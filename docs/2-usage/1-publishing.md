@@ -11,7 +11,7 @@ again a mode you picked stays. Each row shows a value, shortened with an ellipsi
 copy button (two overlapping squares): server URL, key, stream ID or passphrase separately for encoders
 that ask for them in separate fields, and the full publish URL (SRT has two: **Single-link URL** for an ordinary encoder, and **Bonded URL** for one that sends over several links). The stream key, the
 key in the stream ID and the passphrase are masked whole (`••••••••`; an input of a pipeline with
-backup on keeps its prefix, `main_••••••••`); the eye button beside each shows the real value for 15 s, for typing it
+the backup input keeps its `back_` prefix, `back_••••••••`); the eye button beside each shows the real value for 15 s, for typing it
 into an encoder by hand. Copy always copies the real value.
 
 ## The stream key
@@ -37,20 +37,22 @@ Below it, **Switch automatically when the on-air input is down** is the `autoSwi
 off by default and only for a pipeline with backup on: see [Automatic switch](#automatic-switch).
 Both change only while no output of the pipeline is in use, as for a key, and the dialog
 disables them with that reason while one is; turning backup off puts the main input on air.
-The **Switcher** (one copy FFmpeg per pipeline with backup on) reads the on-air input and
-republishes it onto the pipeline's plain key, so outputs, previews and probes see one stream
-whichever input feeds it.
+The main encoder keeps publishing to the pipeline's stream key; backup only adds a second name for
+the backup encoder. The **Switcher** (one copy FFmpeg per pipeline with backup on) reads the on-air
+input and republishes it onto the **Switcher stream**, `swch_<stream-key>`. Outputs, shared encodes
+and the default preview read that stream, whichever input feeds it; the input's figures, probes and
+recovery follow the on-air encoder's own stream.
 
 In the dashboard a pipeline with backup on has a **Main** and a **Backup** tab above its input
 panel, each with a dot for that input (green live, yellow warning, red error, grey not publishing) and a blue **On air** mark on the one
-feeding the outputs (shown whether or not that input is publishing). A tab shows that input's own probe, bitrate and publish URLs; the Publish card names `main_<key>` or `back_<key>`.
+feeding the outputs (shown whether or not that input is publishing). A tab shows that input's own probe, bitrate and publish URLs; the Publish card names `<key>` (Main) or `back_<key>` (Backup).
 The **Switch to Main** / **Switch to Backup** button sits beside the tabs, on the tab that is
 not on air, next to an **Auto-switch** or **Manual switch** badge that says whether the pipeline switches by itself; it is disabled, and the panel says "Backup is not publishing" (or Main), while that input is not publishing.
 While the on-air input is not publishing and the other one is, the panel says "Backup is live:
 switch in the Backup tab" (or Main). The **Preview** button shows the input of the tab you are on.
 The **Switcher** card has a status dot (left half the Switcher's FFmpeg, right half the on-air
-input it copies), **Restart**, the input it reads, its uptime, the number of readers on the plain
-key, a count of consecutive failures when there are any, and **History**. The Overview's
+input it copies), **Restart**, the input it reads, its uptime, the number of readers on the Switcher
+stream, a count of consecutive failures when there are any, and **History**. The Overview's
 Pipeline processes table has the same process as a row, "Switcher (Backup)", with its CPU, RAM
 and bitrate and the History and Restart buttons. Restart asks first; it
 restarts no output, and viewers see a short freeze. A pipeline that is on its backup input shows
@@ -64,16 +66,16 @@ toward the pipeline's status: a standby input that is down or weak is shown on i
 makes the pipeline a Problem. The "switch in the Backup tab" line and the format difference are
 advice, listed in the hover text and the Overview's Issues column but not counted as problems.
 
-With backup on, encoders publish to `main_<stream-key>` and `back_<stream-key>` (the URLs in
-the table below with that name in place of the key), over RTMP or SRT, with the same secret as the
-key (masked as `main_••••••••`). The plain `<stream-key>` then takes only a publisher on the
-server itself (the Switcher; the hook cannot tell it from another local publisher, see the
-[security review](../3-operations/6-security-review.md#with-backup-on-the-plain-stream-key-is-accepted-from-loopback-not-from-the-switcher-alone)), and is refused from outside. With backup off `main_` and `back_`
-names are refused and the plain key works as it always has. The setting alone decides; the server never
-guesses from which key an encoder used. A refused attempt is listed under **Rejected publishers**
-with its reason, "backup is off for this pipeline" or "backup is on: publish to `main_…` or
-`back_…`". Turning the setting on or off disconnects whoever publishes to a name the pipeline then
-stops taking, and regenerating the key or deleting the pipeline disconnects all three names.
+With backup on, the main encoder publishes to `<stream-key>` as before and the backup encoder to
+`back_<stream-key>` (the URLs in the table below with that name in place of the key), over RTMP or
+SRT, with the same secret (masked as `back_••••••••`). With backup off `back_` is refused. The
+Switcher stream `swch_<stream-key>` takes only a publisher on the server itself, and only with backup
+on (the hook cannot tell the Switcher from another local publisher, see the
+[security review](../3-operations/6-security-review.md#with-backup-on-the-switcher-stream-is-accepted-from-loopback-not-from-the-switcher-alone)). The setting alone decides; the server never guesses from which name an
+encoder used. A refused attempt is listed under **Rejected publishers** with its reason, "backup is
+off for this pipeline" or "this name is the Switcher's". Turning backup on or off never disconnects
+the main encoder; turning it off disconnects the backup encoder. Turning it either way also stops a
+running preview. Regenerating the key or deleting the pipeline disconnects all three names.
 
 ### Switching inputs
 
@@ -85,11 +87,10 @@ see a short freeze." When Main and Backup differ in format and an output is want
 
 `POST /api/pipelines/:id/switch` with `{ "to": "main" | "backup" }` puts that input on air (`onAir`
 in `GET /api/config`). The Switcher stops its FFmpeg, waits for it to exit (SRS takes one
-publisher per key), and starts one on the other input. Outputs and shared encodes keep running:
-to them a switch is an encoder reconnecting, about 0.8 to 1.2 s of no data on the plain key in the
-measured RTMP runs (an output keeps its process; its History shows no restart). The pipeline stays "connected"
-through the swap, so the input is not reported offline and no output is restarted on the return
-([hold](../3-operations/4-reliability.md#the-switcher-of-a-pipeline-with-backup-on)).
+publisher per name), and starts one on the other input. Outputs and shared encodes keep running:
+to them a switch is an encoder reconnecting, about 0.8 to 1.2 s of no data on the Switcher stream in the
+measured RTMP runs (an output keeps its process; its History shows no restart). The other input's
+encoder has been publishing all along, so a switch is not reported as a disconnect.
 
 - A switch to the input already on air is a no-op and answers `200` with `switched: false`.
 - `409` with `reason: "not-publishing"` when the other input has no publisher, and
@@ -98,14 +99,17 @@ through the swap, so the input is not reported offline and no output is restarte
   frame rate, audio layout, as probed), the outputs cannot follow a switch without a restart, and
   the pipeline's health says so in `inputMismatch`. The switch is then refused with `409`,
   `reason: "needs-confirmation"` and `outputsRestart: true`, until the request repeats with
-  `"confirmRestart": true`; the running outputs are then restarted once, after the switch.
+  `"confirmRestart": true`; the running outputs are then restarted once, when the Switcher carries the
+  new input.
   Make both encoders send the same format and `inputMismatch` stays `null`.
 - An SRT input is cut mid-GOP: SRS keeps no GOP cache for SRT, so the first frames after a switch
   can show decoder errors (for example "non-existing PPS") until the next keyframe.
 - A Switcher that crashes is restarted after a back-off ([Reliability](../3-operations/4-reliability.md#the-switcher-of-a-pipeline-with-backup-on)),
   and one whose on-air input stopped publishing waits idle until it publishes again.
   `POST /api/pipelines/:id/switcher/restart` restarts it by hand; it
-  restarts no output. The Switcher is also restarted when SRS does not serve the plain key.
+  restarts no output. The Switcher is also restarted when SRS does not serve the Switcher stream.
+  While it keeps failing with its input live, the input stays shown as live and the pipeline has a
+  `switcher-failing` error.
 - `GET /api/pipelines/:id/switcher/history` is the Switcher's History, stored like an output's
   (it survives a server restart and goes with the pipeline): its crashes and recoveries. Each
   switch and each restart is a line in the

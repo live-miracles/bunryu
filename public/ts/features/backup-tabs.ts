@@ -158,7 +158,7 @@ function rowHtml(pipeline: PipelineView, row: SwitcherRow): string {
     parts.push(
       badge(
         `from ${row.from}`,
-        "The input the Switcher is copying onto the pipeline's key",
+        "The input the Switcher is copying to the outputs",
       ),
     );
   }

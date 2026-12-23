@@ -222,9 +222,9 @@ passphrases, destination RTMP/SRT URLs (they can embed a third-party
 platform's own stream key, e.g. YouTube), or customer/encoder IP addresses —
 this applies to code and config as much as to prose, and especially to
 fail-reports and other incident write-ups, which tend to paste real log
-output verbatim. Redact these before committing (e.g. `<key>`, `main_<key>`,
+output verbatim. Redact these before committing (e.g. `<key>`, `back_<key>`,
 `<redacted-ip>`, `<redacted-srt-passphrase>` — keep the non-secret parts, like
-a `main_` or `back_` prefix or a bare destination hostname, since they're still useful
+a `back_` prefix or a bare destination hostname, since they're still useful
 for understanding an incident). If a real secret is committed and pushed
 anyway, treat it as compromised: rotate it, and don't rely on a history
 rewrite alone to undo the exposure.

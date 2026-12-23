@@ -10,9 +10,9 @@ import { pipelineEventSeverity } from "../utils/activityFeed.ts";
 import type { KickStream } from "../utils/boundedKick.ts";
 import type { DiagnosticsLogger } from "../utils/diagnostics.ts";
 import {
+  allStreamNames,
   inputStreamName,
   onAirStreamName,
-  PIPELINE_INPUTS,
 } from "../utils/inputKeys.ts";
 import { parseName } from "../utils/inputLimits.ts";
 import { parseId } from "../utils/parseId.ts";
@@ -63,12 +63,9 @@ export function registerPipelineApi(
 ): void {
   // Disconnects whoever publishes on a key the pipeline no longer has (replaced or
   // deleted): the key is no pipeline's by now, so the publisher's reconnect is refused
-  // as an unknown key. That is the plain key and its main_ and back_ inputs.
+  // as an unknown key. That is every name of the key, the Switcher stream included.
   const disconnectPublisher = (oldKey: string): void => {
-    kickStream("live", oldKey);
-    for (const input of PIPELINE_INPUTS) {
-      kickStream("live", inputStreamName(oldKey, input));
-    }
+    for (const name of allStreamNames(oldKey)) kickStream("live", name);
   };
 
   // A pipeline always gets a stream key of its own. With no body it is named
@@ -158,7 +155,7 @@ export function registerPipelineApi(
     const settings = parseBackupSettings(req.body, existing);
     if ("error" in settings)
       return res.status(400).json({ error: settings.error });
-    // The inputs encoders publish to, and what the Switcher does, change under running
+    // The stream the outputs read, and what the Switcher does, would change under running
     // outputs: only with none in use. Saving the settings as they are always works, so a
     // name or group edit does not depend on them.
     const settingsChanged =
@@ -183,16 +180,13 @@ export function registerPipelineApi(
         settings.backup,
         settings.autoSwitch,
       );
-      // Whoever publishes to a name the pipeline no longer takes is disconnected, so its
-      // reconnect is refused with the reason: the plain key from outside when backup turns
-      // on, the inputs when it turns off.
       if (settings.backup !== existing.backup) {
-        if (settings.backup) {
-          kickStream("live", existing.streamKey);
-        } else {
-          for (const input of PIPELINE_INPUTS) {
-            kickStream("live", inputStreamName(existing.streamKey, input));
-          }
+        // The main encoder stays connected either way. The backup encoder is disconnected when
+        // backup turns off, so its reconnect is refused with the reason. The preview shows
+        // what the outputs read, which is another stream now: it is started again by hand.
+        previewService.stop(id);
+        if (!settings.backup) {
+          kickStream("live", inputStreamName(existing.streamKey, "backup"));
         }
       }
       diagnostics.event("pipeline-backup-changed", {
@@ -208,8 +202,8 @@ export function registerPipelineApi(
     }
   });
 
-  // Puts the main or the backup input on air. The Switcher republishes it onto the plain key,
-  // which to the outputs is an encoder reconnecting. When the two inputs differ in protocol
+  // Puts the main or the backup input on air. The Switcher republishes it onto its
+  // stream, which to the outputs is an encoder reconnecting. When the two inputs differ in protocol
   // or format that restarts the running outputs, so it is refused (409, reason
   // "needs-confirmation", outputsRestart true) until the request says confirmRestart.
   app.post("/api/pipelines/:id/switch", (req, res) => {

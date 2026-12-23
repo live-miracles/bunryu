@@ -5,8 +5,8 @@ import { matchStreamName } from "./inputKeys.ts";
 // An output that publishes into this server's own ingest feeds whichever pipelines read
 // that stream key. A loop is a chain of such outputs that comes back to the key the
 // output's own pipeline reads: A to itself, A to B to A, and so on. A key belongs to one
-// pipeline, so a destination's key names the pipeline it feeds: its plain key or, with
-// backup on, its `main_` or `back_` input (the Switcher puts either on the plain key).
+// pipeline, so a destination's key names the pipeline it feeds: its main
+// input (the plain key), its backup input (`back_`) or its Switcher stream (`swch_`).
 export interface RestreamLoopOptions {
   // An output that is being edited: its stored URL is about to be replaced.
   skipOutputId?: number;

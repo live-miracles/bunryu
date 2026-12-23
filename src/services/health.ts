@@ -18,6 +18,7 @@ import {
   inputStreamName,
   onAirStreamName,
   PIPELINE_INPUTS,
+  switcherStreamName,
 } from "../utils/inputKeys.ts";
 import { createLogThrottle } from "../utils/logThrottle.ts";
 import { parseId } from "../utils/parseId.ts";
@@ -62,6 +63,7 @@ import {
 import { readSrsConfigValues } from "../utils/srsConfig.ts";
 import {
   type PipelineAlert,
+  type RaisedAlert,
   type RelayInputSample,
   srtIntervalAlerts,
 } from "../utils/srtLinkAlerts.ts";
@@ -167,20 +169,73 @@ interface SharedEncodeHealth extends Omit<OutputHealth, "renditionId"> {
   readers: number;
 }
 
-// What the health poll uses of the Switchers: whether a swap of a pipeline's publisher is
-// under way (the input lifecycle's hold rule), what each one is doing, and how to replace
-// its process when the stream it publishes is not served.
+// What the health poll uses of the Switchers: what each one is doing and carries, and how to
+// replace its process.
 export type HealthSwitcher = Pick<
   Switcher,
-  "swapAgeMs" | "publishProtocol" | "status" | "restart" | "requestAutoSwitch"
+  "stream" | "status" | "restart" | "requestAutoSwitch"
 >;
 
-// A stream the poll checks for being served: a pipeline's plain key, or a shared encode's
-// internal stream. `viaSwitcher`: its publisher is the pipeline's Switcher.
-interface ServedStream {
-  pipelineId: number;
-  renditionId: string | null;
-  viaSwitcher: boolean;
+// A stream the poll checks for being served: an input of a pipeline (the on-air one), its
+// Switcher stream, or a shared encode's internal stream.
+type ServedStream = { pipelineId: number } & (
+  | { kind: "input"; input: PipelineInput }
+  | { kind: "switcher" }
+  | { kind: "rendition"; renditionId: string }
+);
+
+// What the serving tracker knows it by. Each input has its own: a reconnect of one encoder
+// must not hold back one the other needs after a switch.
+function servedStreamKey(target: ServedStream): string {
+  switch (target.kind) {
+    case "input":
+      return `input:${target.pipelineId}:${target.input}`;
+    case "switcher":
+      return `switcher:${target.pipelineId}`;
+    case "rendition":
+      return `rendition:${target.renditionId}`;
+  }
+}
+
+function servedStreamLabel(target: ServedStream): string {
+  switch (target.kind) {
+    case "input":
+      return "Input";
+    case "switcher":
+      return "Switcher stream";
+    case "rendition":
+      return `Shared encode ${target.renditionId}`;
+  }
+}
+
+// The pipeline alert for a Switcher that fails while its input is live, else none: it waits
+// for a retry or could not be started, has failed twice in a row (it can be running again each
+// time a poll looks, where a single crash that is over is in its History only), or runs but
+// has written no data for this long (a start takes about 3 s, over SRT the longest).
+export const SWITCHER_FAILING_CODE = "switcher-failing";
+const SWITCHER_FAILURES_TO_ALERT = 2;
+const SWITCHER_SILENT_MS = 20_000;
+
+function switcherAlerts(
+  status: SwitcherStatus | null,
+  ready: boolean,
+  now: number,
+): RaisedAlert[] {
+  if (!status) return [];
+  const running = status.state === "running";
+  const silent =
+    running &&
+    !ready &&
+    status.startedAtMs !== null &&
+    now - status.startedAtMs >= SWITCHER_SILENT_MS;
+  const failing =
+    (!running && status.lastError !== null) ||
+    status.failures >= SWITCHER_FAILURES_TO_ALERT;
+  if (!silent && !failing) return [];
+  const message = failing
+    ? `The Switcher is failing and is being restarted, so the outputs get no data: ${status.lastError ?? "no error recorded"}`
+    : "The Switcher is running but passes on no data, so the outputs get none. It is restarted if that lasts";
+  return [{ severity: "error", code: SWITCHER_FAILING_CODE, message }];
 }
 
 // One input of a pipeline with backup on: its `input` block and relay block.
@@ -384,7 +439,7 @@ export function createHealthService(
   });
   // What each pipeline's main and backup inputs are doing (only for pipelines with backup
   // on). Their probes only say whether the input is usable: they write no pipeline log line,
-  // run no keyframe check and feed no restart rule, which stay with the plain key above.
+  // run no keyframe check and feed no restart rule, which stay with the on-air input above.
   const standbyProbes = (input: PipelineInput) =>
     createProbeScheduler({
       db: { appendPipelineLog: () => 0 },
@@ -410,8 +465,8 @@ export function createHealthService(
   });
 
   // Streams SRS receives but serves to no reader (see utils/streamServing.ts): a pipeline's
-  // input and each shared encode's internal stream. Keyed `input:<pipelineId>` and
-  // `rendition:<outputId>`.
+  // input, its Switcher stream and each shared encode's internal stream. Keyed
+  // by servedStreamKey.
   const streamServing = createStreamServingTracker();
 
   // Records what was done about a stream that is not served. Never throws: it also runs
@@ -425,7 +480,8 @@ export function createHealthService(
       const { notServed } = finding;
       diagnostics?.event("stream-not-served", {
         pipelineId: target.pipelineId,
-        renditionId: target.renditionId,
+        stream: servedStreamKey(target),
+        renditionId: target.kind === "rendition" ? target.renditionId : null,
         action: finding.action,
         kickError,
         kicksInARow: finding.kicksInARow,
@@ -436,9 +492,9 @@ export function createHealthService(
       });
       const line = notServedLogLine(
         finding,
-        target.renditionId ? `Shared encode ${target.renditionId}` : "Input",
+        servedStreamLabel(target),
         kickError,
-        target.viaSwitcher,
+        target.kind === "switcher",
       );
       console.warn(`[srs] pipeline ${target.pipelineId}: ${line}`);
       db.appendPipelineLog(target.pipelineId, "stream_not_served", line);
@@ -457,25 +513,27 @@ export function createHealthService(
     clients: SrsClient[],
     now: number,
   ): ServingFinding | null {
-    const key = target.renditionId
-      ? `rendition:${target.renditionId}`
-      : `input:${target.pipelineId}`;
-    const finding = streamServing.observe(key, stream, clients, now);
+    const finding = streamServing.observe(
+      servedStreamKey(target),
+      stream,
+      clients,
+      now,
+    );
     if (!finding) return null;
     if (finding.action === "kick") {
       const publisherId = finding.notServed.publisherId;
-      // The publisher of a backup pipeline's plain key is its Switcher: it is replaced by a
-      // new process (the same new publisher session the kick makes) rather than kicked, which
+      // The Switcher is replaced by a new process (the same new publisher session the kick makes) rather than kicked, which
       // would end its FFmpeg as a failure.
-      const reconnect = target.viaSwitcher
-        ? () => {
-            const why =
-              "its stream was not served: SRS received it but sent nothing to its readers";
-            if (!switcher.restart(target.pipelineId, why)) {
-              throw new Error("the pipeline has no Switcher");
+      const reconnect =
+        target.kind === "switcher"
+          ? () => {
+              const why =
+                "its stream was not served: SRS received it but sent nothing to its readers";
+              if (!switcher.restart(target.pipelineId, why)) {
+                throw new Error("the pipeline has no Switcher");
+              }
             }
-          }
-        : () => srs.kick(publisherId);
+          : () => srs.kick(publisherId);
       Promise.resolve()
         .then(reconnect)
         .then(
@@ -567,9 +625,20 @@ export function createHealthService(
     const outputRows = db.listOutputs();
     const encodes = sharedEncodes.list();
     const watchedStreams = new Set<string>();
-    for (const pipeline of pipelines)
-      watchedStreams.add(`input:${pipeline.id}`);
-    for (const e of encodes) watchedStreams.add(`rendition:${e.id}`);
+    for (const pipeline of pipelines) {
+      const pipelineId = pipeline.id;
+      for (const input of PIPELINE_INPUTS) {
+        watchedStreams.add(
+          servedStreamKey({ pipelineId, kind: "input", input }),
+        );
+      }
+      watchedStreams.add(servedStreamKey({ pipelineId, kind: "switcher" }));
+    }
+    for (const { id, pipelineId } of encodes) {
+      watchedStreams.add(
+        servedStreamKey({ pipelineId, kind: "rendition", renditionId: id }),
+      );
+    }
     streamServing.keepOnly(watchedStreams);
     const encodesByPipeline = new Map<number, typeof encodes>();
     for (const e of encodes) {
@@ -676,9 +745,8 @@ export function createHealthService(
     for (const client of clients) {
       if (client.publish && client.id) publisherByCid.set(client.id, client);
     }
-    // One input of a pipeline with backup on, from its own SRS stream (`main_<key>` or
-    // `back_<key>`). Its keyframe check is the plain key's, which carries the same picture,
-    // so only the on-air input has one. Leg health and relay alerts are tracked for the
+    // One input of a pipeline with backup on, from its own SRS stream (`<key>` or
+    // `back_<key>`). The keyframe check runs for the on-air input only. Leg health and relay alerts are tracked for the
     // on-air input at the pipeline level (the relay stream of `onAirStreamName`), not here.
     const backupInputHealth = (
       pipeline: Pipeline,
@@ -712,27 +780,28 @@ export function createHealthService(
           legHealth: new Map(),
           recent: inputSrtRecent[which].update(pipeline.id, now, raw),
         },
-        localSrtPublisherConflict: false,
-        viaSwitcher: false,
+        localSrtPublisherConflict: hasLocalSrtConflict(
+          localTargets,
+          pipeline.id,
+          inputStreamName(pipeline.streamKey, which),
+        ),
       });
-    };
-    const switcherHealth = (pipeline: Pipeline): PipelineHealth["switcher"] => {
-      const status = switcher.status(pipeline);
-      return status && { ...status, verdict: switcherVerdict(status) };
     };
     const pipelinesHealth: Record<string, PipelineHealth> = {};
     const staggers: PollStaggers = { ffprobe: 0, restart: 0 };
-    for (const pipeline of pipelines) {
-      const path = `live/${pipeline.streamKey}`;
+    for (const listed of pipelines) {
+      pipelineInputs.observe(listed, liveByPath, srsReachable, staggers);
+      // Before the input lifecycle: a switch puts the other input on air, which the rest of
+      // this poll then follows.
+      const pipeline = autoSwitch.evaluate(listed, srsReachable)
+        ? (db.getPipeline(listed.id) ?? listed)
+        : listed;
+      const inputName = onAirStreamName(pipeline);
       // When SRS is unreachable we can't distinguish a real stream drop from a
       // transient API failure, so there is no stream to observe: the lifecycle keeps
       // the last known live state and fires no spurious offline/online transitions
       // or mass restarts.
-      const s = srsReachable ? liveByPath.get(path) : undefined;
-      pipelineInputs.observe(pipeline, liveByPath, srsReachable, staggers);
-      // Before the input lifecycle looks at the plain key: a switch starts the hold that
-      // keeps that key's input connected through the swap.
-      autoSwitch.evaluate(pipeline, srsReachable);
+      const s = srsReachable ? liveByPath.get(`live/${inputName}`) : undefined;
       const { connected: displayConnected, isSrt: nowSrtInput } =
         inputLifecycle.observe(pipeline, s, srsReachable, staggers);
 
@@ -747,15 +816,15 @@ export function createHealthService(
       const sharedEncodesHealth: Record<string, SharedEncodeHealth> = {};
       for (const encode of encodesByPipeline.get(pipeline.id) ?? []) {
         const stats = sharedEncodes.getStats(encode.id);
-        // Internal streams never feed pipeline liveness (that looks up
-        // live/<key> only); they are read here, for the encode's readers.
+        // Internal streams never feed pipeline liveness (that looks up the
+        // on-air input only); they are read here, for the encode's readers.
         const stream = liveByPath.get(`${RENDITION_APP}/${encode.streamName}`);
         if (srsReachable && clientsKnown) {
           checkServing(
             {
               pipelineId: pipeline.id,
+              kind: "rendition",
               renditionId: encode.id,
-              viaSwitcher: false,
             },
             stream,
             clients,
@@ -784,7 +853,7 @@ export function createHealthService(
         displayConnected ? (displayVideo?.height ?? null) : null,
       );
       // The relay forwards the encoder's own stream: with backup on, the on-air input's.
-      const bondingStreamId = srtPublishStreamId(onAirStreamName(pipeline));
+      const bondingStreamId = srtPublishStreamId(inputName);
       const rawBondingStatus = srtRelayService.getStreamStatus(bondingStreamId);
       const now = Date.now();
       // A switch makes another relay stream the pipeline's: its counters are not comparable
@@ -842,23 +911,37 @@ export function createHealthService(
         rawBondingStatus.inputActive,
         now,
       );
-      alerts.push(...legAlerts, ...autoSwitch.alerts(pipeline.id, now));
+      const switcherStatus = switcher.status(pipeline);
+      alerts.push(
+        ...legAlerts,
+        ...autoSwitch.alerts(pipeline.id, now),
+        ...(srsReachable
+          ? switcherAlerts(
+              switcherStatus,
+              switcher.stream(pipeline.id)?.ready ?? false,
+              now,
+            )
+          : []),
+      );
       if (srsReachable && clientsKnown) {
-        const finding = checkServing(
-          {
-            pipelineId: pipeline.id,
-            renditionId: null,
-            viaSwitcher: pipeline.backup,
-          },
-          s,
-          clients,
-          now,
-        );
-        if (finding) {
+        const pipelineId = pipeline.id;
+        const served: [ServedStream, SrsStream | undefined][] = [
+          [{ pipelineId, kind: "input", input: pipeline.onAir }, s],
+        ];
+        if (pipeline.backup) {
+          const name = switcherStreamName(pipeline.streamKey);
+          served.push([
+            { pipelineId, kind: "switcher" },
+            liveByPath.get(`live/${name}`),
+          ]);
+        }
+        for (const [target, stream] of served) {
+          const finding = checkServing(target, stream, clients, now);
+          if (!finding) continue;
           alerts.push({
             severity: "error",
             code: STREAM_NOT_SERVED_CODE,
-            message: notServedAlertMessage(finding),
+            message: notServedAlertMessage(finding, target.kind === "switcher"),
           });
         }
       }
@@ -874,7 +957,6 @@ export function createHealthService(
             describePublisherSource({
               protocol: nowSrtInput ? "srt" : "rtmp",
               ip: publisher?.ip ?? null,
-              switcherInput: pipeline.backup ? pipeline.onAir : null,
               loopback: isLoopbackIp(publisher?.ip),
               relay: {
                 active: rawBondingStatus.inputActive,
@@ -924,16 +1006,18 @@ export function createHealthService(
         localSrtPublisherConflict: hasLocalSrtConflict(
           localTargets,
           pipeline.id,
-          pipeline.streamKey,
+          inputName,
         ),
-        viaSwitcher: pipeline.backup,
       });
       pipelinesHealth[String(pipeline.id)] = {
         input,
         outputs: outputsHealth,
         sharedEncodes: sharedEncodesHealth,
         alerts: alertEpisodes.track(pipeline.id, alerts, now),
-        switcher: switcherHealth(pipeline),
+        switcher: switcherStatus && {
+          ...switcherStatus,
+          verdict: switcherVerdict(switcherStatus),
+        },
         inputMismatch: pipeline.backup
           ? pipelineInputs.mismatch(pipeline)
           : null,
@@ -1117,7 +1201,7 @@ export function createHealthService(
         res.status(409).json({ error: "Input is not connected" });
         return;
       }
-      if (!probes.reprobe(pipelineId, pipeline.streamKey, protocol)) {
+      if (!probes.reprobe(pipelineId, onAirStreamName(pipeline), protocol)) {
         res
           .status(409)
           .json({ error: "An ffprobe is already running for this input" });

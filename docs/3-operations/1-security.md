@@ -112,9 +112,9 @@ and they're also hardened at the SRS/relay layer:
   regenerated or deleted pipeline), and any app other than
   `live`, are rejected before any restream starts. Regenerating a pipeline's key, or
   deleting the pipeline, also disconnects whoever still publishes on the old key. A pipeline
-  with backup on also takes `main_<key>` and `back_<key>`, with the same secret, and its
-  plain key only from this host (any local publisher, not only the Switcher: see the
-  [security review](6-security-review.md#with-backup-on-the-plain-stream-key-is-accepted-from-loopback-not-from-the-switcher-alone));
+  with backup on also takes `back_<key>`, with the same secret, and `swch_<key>`, the Switcher
+  stream, only from this host (any local publisher, not only the Switcher: see the
+  [security review](6-security-review.md#with-backup-on-the-switcher-stream-is-accepted-from-loopback-not-from-the-switcher-alone));
   with backup off those two names are refused (see
   [Backup input](../2-usage/1-publishing.md#backup-input)).
 - `on_play` rejects any playback request not from loopback, so the public
@@ -127,7 +127,7 @@ and they're also hardened at the SRS/relay layer:
   to one line a minute),
   but this app does not install fail2ban; see [Don't ban abusive ingest clients with fail2ban](../4-reference/3-design-decisions.md#dont-ban-abusive-ingest-clients-with-fail2ban).
 - Rejected publishes also appear in the dashboard under the pipeline list
-  ("Rejected publish attempts", kept for 5 minutes): one row per key, labelled by its first 4 hex characters (with its `main_` or `back_` prefix),
+  ("Rejected publish attempts", kept for 5 minutes): one row per key, labelled by its first 4 hex characters (with its `back_` or `swch_` prefix),
   plus one aggregate "Unrecognized" row per protocol for empty or non-key
   stream names. The row shows how many distinct names it combines (counted by
   an in-memory hash, capped at 100); names are never shown or stored. An SRT encoder on a key that is no pipeline's

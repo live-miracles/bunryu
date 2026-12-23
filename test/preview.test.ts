@@ -7,7 +7,10 @@ import path from "node:path";
 import { PassThrough } from "node:stream";
 import type { TestContext } from "node:test";
 import { after, afterEach, beforeEach, describe, test } from "node:test";
-import type { InputState } from "../src/services/inputState.ts";
+import {
+  createPipelineSource,
+  type PipelineSource,
+} from "../src/services/pipelineSource.ts";
 import type { PreviewService } from "../src/services/preview.ts";
 import type { Db, PipelineInput } from "../src/types.ts";
 import { freshImport } from "./helpers/freshImport.ts";
@@ -70,15 +73,12 @@ function makeDb() {
 // No pipeline here has an input of its own publishing.
 const NO_INPUTS = { inputProtocol: () => null };
 
-function makeInputState(): InputState {
-  return {
-    getProtocol() {
-      return "rtmp";
-    },
-    pullUrl(_pipelineId: number, streamKey: string) {
-      return `rtmp://127.0.0.1:1935/live/${streamKey}`;
-    },
-  } as unknown as InputState;
+// `carries`: the protocol of the Switcher stream, for a pipeline with backup on.
+function makePipelineSource(carries: "rtmp" | "srt" = "rtmp"): PipelineSource {
+  return createPipelineSource(
+    { getProtocol: () => "rtmp", isReady: () => true, isHighRes: () => false },
+    () => ({ input: "main", protocol: carries, startedAtMs: 1, ready: true }),
+  );
 }
 
 async function loadPreviewService(
@@ -151,7 +151,11 @@ describe("preview lifecycle", () => {
       spawnArgs = args;
       return proc;
     });
-    const service = createPreviewService(makeDb(), makeInputState(), NO_INPUTS);
+    const service = createPreviewService(
+      makeDb(),
+      makePipelineSource(),
+      NO_INPUTS,
+    );
 
     const { hlsUrl } = await startWithPlaylist(service, 1, 1);
 
@@ -177,7 +181,11 @@ describe("preview lifecycle", () => {
       spawnArgs = args;
       return proc;
     });
-    const service = createPreviewService(makeDb(), makeInputState(), NO_INPUTS);
+    const service = createPreviewService(
+      makeDb(),
+      makePipelineSource(),
+      NO_INPUTS,
+    );
 
     await startWithPlaylist(service, 1, 1);
 
@@ -200,7 +208,11 @@ describe("preview lifecycle", () => {
       spawnArgs = args;
       return proc;
     });
-    const service = createPreviewService(makeDb(), makeInputState(), NO_INPUTS);
+    const service = createPreviewService(
+      makeDb(),
+      makePipelineSource(),
+      NO_INPUTS,
+    );
 
     const { hlsUrl } = await startWithPlaylist(service, 1, 2);
 
@@ -221,7 +233,7 @@ describe("preview lifecycle", () => {
   test("reaps a preview that receives no keepalive within the TTL", async (t) => {
     const proc = new FakeFfmpeg();
     const createPreviewService = await loadPreviewService(t, () => proc);
-    const service = createPreviewService(makeDb(), makeInputState(), {
+    const service = createPreviewService(makeDb(), makePipelineSource(), {
       ...NO_INPUTS,
       ttlMs: 400,
       reapIntervalMs: 50,
@@ -242,7 +254,7 @@ describe("preview lifecycle", () => {
     const proc = new FakeFfmpeg();
     proc.ignoreSigterm = true;
     const createPreviewService = await loadPreviewService(t, () => proc);
-    const service = createPreviewService(makeDb(), makeInputState(), {
+    const service = createPreviewService(makeDb(), makePipelineSource(), {
       ...NO_INPUTS,
       killDelayMs: 100,
     });
@@ -260,7 +272,7 @@ describe("preview lifecycle", () => {
   test("keepalives keep a preview running past the TTL", async (t) => {
     const proc = new FakeFfmpeg();
     const createPreviewService = await loadPreviewService(t, () => proc);
-    const service = createPreviewService(makeDb(), makeInputState(), {
+    const service = createPreviewService(makeDb(), makePipelineSource(), {
       ...NO_INPUTS,
       ttlMs: 400,
       reapIntervalMs: 50,
@@ -284,7 +296,11 @@ describe("preview lifecycle", () => {
       spawnCount++;
       return proc;
     });
-    const service = createPreviewService(makeDb(), makeInputState(), NO_INPUTS);
+    const service = createPreviewService(
+      makeDb(),
+      makePipelineSource(),
+      NO_INPUTS,
+    );
 
     const first = await startWithPlaylist(service, 1, 1);
     assert.equal(first.hlsUrl, "/hls/1/index.m3u8");
@@ -319,16 +335,13 @@ describe("preview lifecycle", () => {
           ? { id: 1, name: "Live", streamKey: "stream-key", backup: true }
           : undefined,
       ),
-      makeInputState(),
+      makePipelineSource("srt"),
       { inputProtocol: (_id, input) => protocols[input] },
     );
     const inputOf = (args: string[]) => args[args.indexOf("-i") + 1];
 
     await startWithPlaylist(service, 1, 1, "main");
-    assert.equal(
-      inputOf(spawned[0]),
-      "rtmp://127.0.0.1:1935/live/main_stream-key",
-    );
+    assert.equal(inputOf(spawned[0]), "rtmp://127.0.0.1:1935/live/stream-key");
 
     // Another input replaces the running preview, the same one is not started twice.
     await startWithPlaylist(service, 1, 1, "backup");
@@ -336,6 +349,10 @@ describe("preview lifecycle", () => {
     assert.match(inputOf(spawned[1]), /^srt:\/\/.*back_stream-key/);
     await service.start(1, 1, "backup");
     assert.equal(spawned.length, 2);
+
+    // With no input asked for it shows what the outputs read.
+    await startWithPlaylist(service, 1, 1, null);
+    assert.match(inputOf(spawned[2]), /^srt:\/\/.*swch_stream-key/);
 
     service.shutdown();
   });
@@ -346,7 +363,11 @@ describe("preview lifecycle", () => {
       spawnCount++;
       return new FakeFfmpeg();
     });
-    const service = createPreviewService(makeDb(), makeInputState(), NO_INPUTS);
+    const service = createPreviewService(
+      makeDb(),
+      makePipelineSource(),
+      NO_INPUTS,
+    );
 
     await assert.rejects(
       () => service.start(1, 1, "backup"),
@@ -363,7 +384,11 @@ describe("preview lifecycle", () => {
       spawnCount++;
       return new FakeFfmpeg();
     });
-    const service = createPreviewService(makeDb(), makeInputState(), NO_INPUTS);
+    const service = createPreviewService(
+      makeDb(),
+      makePipelineSource(),
+      NO_INPUTS,
+    );
 
     await assert.rejects(
       () => service.start(9999, 1, null),
@@ -377,7 +402,11 @@ describe("preview lifecycle", () => {
   test("shutdown SIGKILLs an active preview process and clears its state", async (t) => {
     const proc = new FakeFfmpeg();
     const createPreviewService = await loadPreviewService(t, () => proc);
-    const service = createPreviewService(makeDb(), makeInputState(), NO_INPUTS);
+    const service = createPreviewService(
+      makeDb(),
+      makePipelineSource(),
+      NO_INPUTS,
+    );
 
     await startWithPlaylist(service, 1, 1);
     service.shutdown();
@@ -391,7 +420,11 @@ describe("preview lifecycle", () => {
   test("an ffmpeg crash (not a deliberate stop) still removes it from the running map and cleans up its HLS dir", async (t) => {
     const proc = new FakeFfmpeg();
     const createPreviewService = await loadPreviewService(t, () => proc);
-    const service = createPreviewService(makeDb(), makeInputState(), NO_INPUTS);
+    const service = createPreviewService(
+      makeDb(),
+      makePipelineSource(),
+      NO_INPUTS,
+    );
 
     await startWithPlaylist(service, 1, 1);
     const outDir = path.join(tempDir, "hls", "1");
@@ -425,7 +458,7 @@ describe("preview lifecycle", () => {
       if (id === 2) return { id: 2, name: "B", streamKey: "key2" };
       return undefined;
     });
-    const service = createPreviewService(db, makeInputState(), NO_INPUTS);
+    const service = createPreviewService(db, makePipelineSource(), NO_INPUTS);
 
     await startWithPlaylist(service, 1, 1);
     await startWithPlaylist(service, 2, 1);
@@ -473,7 +506,11 @@ describe("preview spawn failure", () => {
       t,
       failingSpawn(spawned),
     );
-    const service = createPreviewService(makeDb(), makeInputState(), NO_INPUTS);
+    const service = createPreviewService(
+      makeDb(),
+      makePipelineSource(),
+      NO_INPUTS,
+    );
 
     const startedAt = Date.now();
     await assert.rejects(service.start(1, 1, null), /EAGAIN/);

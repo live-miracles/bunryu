@@ -3,18 +3,22 @@ import type { TestContext } from "node:test";
 import { describe, test } from "node:test";
 import type { InputAlertSources } from "../src/services/inputLifecycle.ts";
 import { createInputLifecycle } from "../src/services/inputLifecycle.ts";
-import {
-  createInputState,
-  type InputProtocol,
-} from "../src/services/inputState.ts";
+import { createInputState } from "../src/services/inputState.ts";
 import type { ProbeResult } from "../src/services/mediaProbe.ts";
 import type { ProbeScheduler } from "../src/services/probeScheduler.ts";
+import type { SwitcherStream } from "../src/services/switcher.ts";
+import type { PipelineInput } from "../src/types.ts";
 import type { SrsStream, SrsStreamVideo } from "../src/utils/srs.ts";
 
 const START = 1_700_000_000_000;
 const SEC = 1000;
 
-const pipeline = { id: 1, streamKey: "key01" };
+const pipeline = {
+  id: 1,
+  streamKey: "key01",
+  backup: false,
+  onAir: "main" as PipelineInput,
+};
 
 interface FormatRestart {
   id: number;
@@ -89,10 +93,11 @@ function setup(t: TestContext) {
   // Pipelines whose outputs' watchdogs found their input stuck since the last poll.
   const inputFaults = new Set<number>();
   const inputState = createInputState();
-  // When the Switcher last started a switch (or restart), by pipeline.
-  const switches = new Map<number, number>();
-  // The protocol each pipeline's Switcher publishes its plain key with.
-  const published = new Map<number, InputProtocol>();
+  // What the pipeline's Switcher carries, for a test with backup on.
+  const switcher: { stream: SwitcherStream | null; restarts: string[] } = {
+    stream: null,
+    restarts: [],
+  };
   const lifecycle = createInputLifecycle({
     db: {
       appendPipelineLog: (pipelineId, event, message) =>
@@ -111,11 +116,11 @@ function setup(t: TestContext) {
     },
     inputState,
     switcher: {
-      swapAgeMs: (id) => {
-        const startedAt = switches.get(id);
-        return startedAt === undefined ? null : Date.now() - startedAt;
+      stream: () => switcher.stream,
+      restart: (_id, why) => {
+        switcher.restarts.push(why);
+        return true;
       },
-      publishProtocol: (id) => published.get(id) ?? null,
     },
     probes: {
       ensure: (...args: Parameters<ProbeScheduler["ensure"]>) => {
@@ -140,6 +145,9 @@ function setup(t: TestContext) {
   const staggers = { ffprobe: 0, restart: 0 };
   const observe = (s: SrsStream | undefined, reachable = true) =>
     lifecycle.observe(pipeline, s, reachable, staggers);
+  // A poll of the same pipeline with backup on: `s` is the stream of the input on air.
+  const observeOn = (onAir: PipelineInput, s: SrsStream | undefined) =>
+    lifecycle.observe({ ...pipeline, backup: true, onAir }, s, true, staggers);
   const alerts = (over: Partial<InputAlertSources> = {}) =>
     lifecycle.alerts(
       1,
@@ -165,9 +173,9 @@ function setup(t: TestContext) {
     staggers,
     launches,
     inputFaults,
-    switches,
-    published,
+    switcher,
     observe,
+    observeOn,
     alerts,
     tick,
   };
@@ -607,69 +615,154 @@ describe("input lifecycle: format changes", () => {
   });
 });
 
-describe("input lifecycle: hold during a switch", () => {
-  test("an input that vanishes while the Switcher swaps stays connected, and its return restarts nothing", (t) => {
-    const { observe, switches, logs, restarts, events, inputState, tick } =
-      setup(t);
-    observe(stream());
-    restarts.length = 0;
-    logs.length = 0;
+describe("input lifecycle: a pipeline with backup on", () => {
+  const main = (over: Partial<SrsStream> = {}) =>
+    stream({ publish: { active: true, cid: "main-1" }, ...over });
+  const back = (over: Partial<SrsStream> = {}) =>
+    stream({
+      name: "back_key01",
+      publish: { active: true, cid: "back-1" },
+      ...over,
+    });
+  // A Switcher carrying `input` since `startedAtMs`.
+  const carrying = (
+    input: PipelineInput,
+    startedAtMs: number,
+    over: Partial<SwitcherStream> = {},
+  ): SwitcherStream => ({
+    input,
+    protocol: "rtmp",
+    startedAtMs,
+    ready: true,
+    ...over,
+  });
 
-    switches.set(1, Date.now());
-    tick(2 * SEC);
-    const seen = observe(undefined);
-    assert.deepEqual(seen, { connected: true, isSrt: false });
-    assert.equal(inputState.isLive(1), true);
-    assert.deepEqual(logs, [], "no offline line while held");
-    assert.deepEqual(
-      events.filter((e) => e.event === "input-hold-started").length,
-      1,
+  test("a switch between matching inputs only probes the other encoder: no line, no alert, no output touched", (t) => {
+    const h = setup(t);
+    h.observeOn("main", main());
+    h.lifecycle.noteProbe(1, probeResult());
+    h.restarts.length = 0;
+    h.logs.length = 0;
+    h.events.length = 0;
+    h.probeCalls.length = 0;
+
+    h.tick(5 * SEC);
+    h.switcher.stream = carrying("backup", Date.now() - SEC);
+    assert.equal(h.observeOn("backup", back()).connected, true);
+    h.lifecycle.noteProbe(1, probeResult());
+    h.tick(5 * SEC);
+    h.observeOn("backup", back());
+
+    assert.deepEqual(h.probeCalls.slice(0, 2), [
+      ["clear", 1],
+      ["ensure", 1, "back_key01", "rtmp", 1],
+    ]);
+    assert.deepEqual(h.logs, []);
+    assert.deepEqual(h.events, []);
+    assert.deepEqual(h.alerts(), []);
+    assert.deepEqual(h.restarts, []);
+    assert.deepEqual(h.formatRestarts, []);
+  });
+
+  test("the on-air input going down is a disconnect, and the switch away from it an input that is back", (t) => {
+    const h = setup(t);
+    h.observeOn("main", main());
+    h.lifecycle.noteProbe(1, probeResult());
+    h.observeOn("main", undefined);
+    assert.equal(h.logs.at(-1)?.event, "offline");
+    h.restarts.length = 0;
+
+    h.switcher.stream = carrying("backup", Date.now());
+    h.observeOn("backup", back());
+    h.lifecycle.noteProbe(1, probeResult());
+    assert.equal(h.logs.at(-1)?.event, "online");
+    // Starts the outputs that stopped; one still running is not restarted.
+    assert.equal(h.restarts.length, 1);
+    assert.deepEqual(h.formatRestarts, []);
+  });
+
+  test("a switch to an input that differs restarts the outputs only once the Switcher carries it", (t) => {
+    const h = setup(t);
+    h.switcher.stream = carrying("main", START);
+    h.observeOn("main", main());
+    h.lifecycle.noteProbe(1, probeResult(1920));
+
+    // The Switcher is still being replaced, then starts, then publishes.
+    h.tick(5 * SEC);
+    h.switcher.stream = carrying("main", START, { ready: false });
+    h.observeOn("backup", back({ tcUrl: "srt://x:10080" }));
+    h.switcher.stream = carrying("backup", Date.now(), {
+      protocol: "srt",
+      ready: false,
+    });
+    h.lifecycle.noteProbe(1, probeResult(1280));
+    assert.deepEqual(h.formatRestarts, []);
+    assert.match(
+      h.logs.at(-1)?.message ?? "",
+      /restart once the Switcher carries it$/,
     );
 
-    tick(5 * SEC);
-    observe(stream({ publish: { active: true, cid: "cid-2" } }));
-    assert.deepEqual(restarts, [], "the return is not a new input");
-    assert.deepEqual(logs, []);
-    const released = events.find((e) => e.event === "input-hold-ended");
-    assert.equal(released?.outcome, "returned");
-    assert.equal(released?.heldMs, 5 * SEC, "from the first held poll");
+    const switcherStart = Date.now();
+    h.tick(5 * SEC);
+    h.switcher.stream = carrying("backup", switcherStart, { protocol: "srt" });
+    h.observeOn("backup", back({ tcUrl: "srt://x:10080" }));
+    const restarted = h.formatRestarts as FormatRestart[];
+    assert.equal(restarted.length, 1, "once for both differences");
+    assert.equal(
+      restarted[0].since,
+      switcherStart,
+      "an output that started on the new Switcher process is left alone",
+    );
+    assert.match(restarted[0].why, /protocol changed.*; .*format changed/);
+    h.tick(5 * SEC);
+    h.observeOn("backup", back({ tcUrl: "srt://x:10080" }));
+    assert.equal(restarted.length, 1);
   });
 
-  test("after 10 seconds the hold ends: an ordinary disconnect, and the return restarts the outputs", (t) => {
-    const { observe, switches, logs, restarts, events, inputState, tick } =
-      setup(t);
-    observe(stream());
-    restarts.length = 0;
-
-    switches.set(1, Date.now());
-    tick(4 * SEC);
-    assert.equal(observe(undefined).connected, true);
-    tick(7 * SEC);
-    assert.equal(observe(undefined).connected, false);
-    assert.equal(inputState.isLive(1), false);
-    assert.equal(logs.at(-1)?.event, "offline");
-    const ended = events.find((e) => e.event === "input-hold-ended");
-    assert.equal(ended?.outcome, "expired");
-
-    observe(stream({ publish: { active: true, cid: "cid-2" } }));
-    assert.equal(restarts.length, 1);
+  test("a switch back to a differing input within a minute is not held back by the cooldown", (t) => {
+    const h = setup(t);
+    h.switcher.stream = carrying("main", START);
+    h.observeOn("main", main());
+    h.lifecycle.noteProbe(1, probeResult(1920));
+    for (const [input, s, width] of [
+      ["backup", back(), 1280],
+      ["main", main(), 1920],
+    ] as const) {
+      h.tick(10 * SEC);
+      h.switcher.stream = carrying(input, Date.now());
+      h.observeOn(input, s);
+      h.lifecycle.noteProbe(1, probeResult(width));
+    }
+    assert.equal(h.formatRestarts.length, 2);
   });
 
-  test("an input that goes away with no switch under way is not held", (t) => {
-    const { observe, logs, switches, tick } = setup(t);
-    observe(stream());
-    // A switch long over does not hold a later, unrelated disconnect.
-    switches.set(1, Date.now());
-    tick(30 * SEC);
-    assert.equal(observe(undefined).connected, false);
-    assert.equal(logs.at(-1)?.event, "offline");
+  test("outputs still attached after a dead input restart when the other one has another protocol", (t) => {
+    const h = setup(t);
+    h.switcher.stream = carrying("main", START);
+    h.observeOn("main", main());
+    h.observeOn("main", undefined);
+    h.switcher.stream = carrying("backup", Date.now(), { protocol: "srt" });
+    h.observeOn("backup", back({ tcUrl: "srt://x:10080" }));
+    assert.equal(h.formatRestarts.length, 1);
   });
 
-  test("a pipeline that was not connected is not held by a switch", (t) => {
-    const { observe, switches, inputState } = setup(t);
-    switches.set(1, Date.now());
-    assert.equal(observe(undefined).connected, false);
-    assert.equal(inputState.isLive(1), false);
+  test("an encoder that comes back in another format gets a new Switcher process before the outputs restart", (t) => {
+    const h = setup(t);
+    h.switcher.stream = carrying("main", START);
+    h.observeOn("main", main());
+    h.lifecycle.noteProbe(1, probeResult(1920));
+    h.tick(5 * SEC);
+    const again = main({ publish: { active: true, cid: "main-2" } });
+    h.observeOn("main", again);
+    h.lifecycle.noteProbe(1, probeResult(1280));
+    assert.equal(h.switcher.restarts.length, 1);
+    assert.deepEqual(h.formatRestarts, [], "the old process has old headers");
+
+    h.tick(5 * SEC);
+    h.switcher.stream = carrying("main", Date.now() - SEC);
+    h.observeOn("main", again);
+    assert.equal(h.switcher.restarts.length, 1);
+    assert.equal(h.formatRestarts.length, 1);
   });
 });
 
@@ -703,7 +796,7 @@ describe("input lifecycle: protocol change under a live input", () => {
   // The protocol rule restarts at once, the format rule when the new publisher has been
   // probed. Both restart the outputs that started before the publisher changed, and an output
   // the first restarted starts after it, so the second finds it started late enough.
-  test("a switch to an input that differs in protocol and in format restarts each output once, not once per rule", (t) => {
+  test("an encoder that changes protocol and format at once restarts each output once, not once per rule", (t) => {
     const { observe, lifecycle, formatRestarts, tick } = setup(t);
     observe(stream());
     lifecycle.noteProbe(1, probeResult(1920));
@@ -726,21 +819,6 @@ describe("input lifecycle: protocol change under a live input", () => {
       formatRestarts[1].since <= restartedStartAt,
       "the format rule leaves an output the protocol rule restarted alone",
     );
-  });
-
-  // SRS keeps the stream's tcUrl of the first publisher while any reader is connected: after
-  // the Switcher swaps RTMP for SRT the stream still says rtmp, so the Switcher's own protocol
-  // is the one that counts.
-  test("a backup pipeline's protocol is the Switcher's, not the stale tcUrl SRS reports", (t) => {
-    const { observe, formatRestarts, published, inputState } = setup(t);
-    published.set(1, "rtmp");
-    observe(stream());
-    published.set(1, "srt");
-    const seen = observe(stream({ publish: { active: true, cid: "cid-2" } }));
-    assert.equal(seen.isSrt, true);
-    assert.equal(inputState.getProtocol(1), "srt");
-    assert.equal(formatRestarts.length, 1);
-    assert.match(formatRestarts[0].why, /changed from rtmp to srt/);
   });
 
   test("a first connect, or the same protocol again, restarts nothing", (t) => {

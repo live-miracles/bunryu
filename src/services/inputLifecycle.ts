@@ -1,6 +1,7 @@
-import type { Db } from "../types.ts";
+import type { Db, Pipeline, PipelineInput } from "../types.ts";
 import type { DiagnosticsLogger } from "../utils/diagnostics.ts";
 import { formatDuration } from "../utils/duration.ts";
+import { onAirStreamName } from "../utils/inputKeys.ts";
 import { inputFormatOf } from "../utils/inputShape.ts";
 import { appendPipelineLogSafe } from "../utils/pipelineLog.ts";
 import { createPipelineMaps } from "../utils/pipelineMaps.ts";
@@ -18,7 +19,8 @@ import type { OutputService } from "./outputs.ts";
 import type { ProbeScheduler } from "./probeScheduler.ts";
 import type { Switcher } from "./switcher.ts";
 
-// What the health poll keeps about each pipeline's input between polls: whether it is
+// What the health poll keeps about each pipeline's input (with backup on, the encoder on the
+// on-air input) between polls: whether it is
 // connected and since when, which publisher is on it, how often it dropped, the
 // format of the last probed publisher, and the frame counter samples behind the
 // frame-rate alert. One `observe` per poll per pipeline records the transitions
@@ -42,12 +44,6 @@ const INPUT_FPS_WINDOW_MS = 2 * 60 * 1000;
 const INPUT_FPS_TOLERANCE = 0.1;
 // How long "SRT publisher reconnected" stays an alert after the publisher changed.
 const PUBLISHER_RECONNECTED_ALERT_MS = 30_000;
-// How long the input of a pipeline whose Switcher is swapping stays connected without a
-// stream (ADR 0009). The Switcher's gap is 2 s at most (spike, ADR 0009); this is five times
-// that, and under the 7 s after which a destination such as SRS drops an idle publisher. A
-// swap that takes longer is an ordinary disconnect.
-export const SWITCH_HOLD_MS = 10_000;
-
 export interface InputLifecycleDeps {
   db: Pick<Db, "appendPipelineLog">;
   outputService: Pick<
@@ -55,9 +51,8 @@ export interface InputLifecycleDeps {
     "restartPipelineOutputs" | "restartRunningOutputs" | "takeInputFault"
   >;
   inputState: InputState;
-  // How long ago the pipeline's Switcher started a swap of its publisher (a switch, a
-  // restart, a crash and its restart), null if it never did: see SWITCH_HOLD_MS.
-  switcher: Pick<Switcher, "swapAgeMs" | "publishProtocol">;
+  // What the Switcher of a pipeline with backup on carries: the outputs read that, not the input.
+  switcher: Pick<Switcher, "stream" | "restart">;
   probes: Pick<ProbeScheduler, "ensure" | "clear" | "suspect">;
   diagnostics?: DiagnosticsLogger;
 }
@@ -112,9 +107,20 @@ export function createInputLifecycle({
     why: string;
     startedBeforeMs: number;
   }>();
-  // When the input of a pipeline stopped being seen during a switch and was kept connected
-  // regardless, until it came back or the hold ran out.
-  const holdStartedAt = pipelineMaps.map<number>();
+  // The input each pipeline was last seen to have on air, and whether a Switcher carries it.
+  const followed = pipelineMaps.map<{
+    onAir: PipelineInput;
+    viaSwitcher: boolean;
+  }>();
+  // Pipelines switched to their other input since the last successful probe.
+  const switchedSinceProbe = pipelineMaps.map<true>();
+  // The protocol a backup pipeline's input last had, kept while it is away: outputs that
+  // stayed attached to the Switcher stream still read that one.
+  const lastProtocol = pipelineMaps.map<InputProtocol>();
+  // A restart of the running outputs of a pipeline with backup on, waiting for its Switcher to
+  // carry the changed input: outputs restarted any earlier would read the old one again.
+  // `sinceMs`: a Switcher process older than this may carry the input as it was.
+  const owedRestart = pipelineMaps.map<{ why: string; sinceMs: number }>();
   // When each pipeline's input disconnected, within INPUT_FLAP_WINDOW_MS.
   const disconnectsAt = pipelineMaps.map<number[]>();
   // Per-pipeline RTMP video-frame counter samples, one per poll, covering
@@ -154,55 +160,95 @@ export function createInputLifecycle({
     return ((frames - oldest.frames) * 1000) / elapsedMs;
   }
 
+  // The outputs of a pipeline read an input that is no longer what they started with:
+  // restarts the running ones that started before `sinceMs`, the new publisher's start. With
+  // backup on they read the Switcher, so it has to carry the new input first, and only the
+  // outputs older than its process restart. Returns how many restart, null when that waits.
+  function restartReaders(
+    id: number,
+    why: string,
+    sinceMs: number,
+  ): number | null {
+    if (!followed.get(id)?.viaSwitcher)
+      return outputService.restartRunningOutputs(id, why, sinceMs);
+    const earlier = owedRestart.get(id);
+    owedRestart.set(id, {
+      why: earlier ? `${earlier.why}; ${why}` : why,
+      sinceMs: Math.max(earlier?.sinceMs ?? 0, sinceMs),
+    });
+    return settleOwedRestart(id);
+  }
+
+  // Makes the owed restart if the Switcher carries the input as it is now, else null. A
+  // Switcher that ran through an encoder's change of format still has the old headers, so it
+  // is replaced first.
+  function settleOwedRestart(id: number): number | null {
+    const owed = owedRestart.get(id);
+    if (!owed) return null;
+    const carried = switcher.stream(id);
+    if (!carried) {
+      owedRestart.delete(id);
+      return null;
+    }
+    if (
+      !carried.ready ||
+      carried.startedAtMs === null ||
+      carried.input !== followed.get(id)?.onAir ||
+      carried.protocol !== inputState.getProtocol(id)
+    )
+      return null;
+    if (carried.startedAtMs < owed.sinceMs) {
+      switcher.restart(id, owed.why);
+      return null;
+    }
+    owedRestart.delete(id);
+    return outputService.restartRunningOutputs(
+      id,
+      owed.why,
+      carried.startedAtMs,
+    );
+  }
+
+  const restartText = (restarted: number | null): string =>
+    restarted === null
+      ? "the running outputs restart once the Switcher carries it"
+      : `restarting ${restarted} running ${restarted === 1 ? "output" : "outputs"}`;
+
   return {
     // Records this poll's view of a pipeline's input. `stream` is its live SRS
-    // stream, none when it is not publishing or SRS is unreachable (then the
+    // stream (onAirStreamName), none when it is not publishing or SRS is unreachable (then the
     // last known state stands, so an API failure is not a mass disconnect).
     observe(
-      pipeline: { id: number; streamKey: string },
+      pipeline: Pick<Pipeline, "id" | "streamKey" | "backup" | "onAir">,
       stream: SrsStream | undefined,
       srsReachable: boolean,
       staggers: PollStaggers,
     ): InputObservation {
       const id = pipeline.id;
+      const streamName = onAirStreamName(pipeline);
       const prevConnected = connected.get(id) ?? false;
       const prevLive = inputState.isLive(id);
       const nowConnected = srsReachable ? !!stream : prevConnected;
-      // A backup pipeline's stream is its Switcher's, and SRS keeps the first publisher's
-      // protocol in the stream while it has readers: the Switcher knows what it publishes.
-      const publishProtocol = switcher.publishProtocol(id);
-      const isSrt =
-        publishProtocol !== null
-          ? publishProtocol === "srt"
-          : !!stream?.tcUrl?.startsWith("srt://");
-      // The Switcher swapping its publisher leaves the stream absent for a moment: keep the
-      // input connected (nothing is logged, cleared or restarted) instead of treating the
-      // swap as an input that went away and came back.
-      if (srsReachable && prevConnected && !stream) {
-        const swapAgeMs = switcher.swapAgeMs(id);
-        if (swapAgeMs !== null && swapAgeMs < SWITCH_HOLD_MS) {
-          if (!holdStartedAt.has(id)) {
-            holdStartedAt.set(id, Date.now());
-            diagnostics?.event("input-hold-started", {
-              pipelineId: id,
-              switchStartedMs: swapAgeMs,
-              holdMs: SWITCH_HOLD_MS,
-            });
-          }
-          return {
-            connected: true,
-            isSrt: inputState.getProtocol(id) === "srt",
-          };
-        }
-      }
-      const heldSince = holdStartedAt.get(id);
-      if (heldSince !== undefined && srsReachable) {
-        holdStartedAt.delete(id);
-        diagnostics?.event("input-hold-ended", {
-          pipelineId: id,
-          heldMs: Date.now() - heldSince,
-          outcome: stream ? "returned" : "expired",
+      const isSrt = !!stream?.tcUrl?.startsWith("srt://");
+      // A switch: the pipeline follows its other input from now on. That input's encoder has
+      // been publishing all along, so it is neither a disconnect nor a reconnect, only another
+      // publisher to probe.
+      if (srsReachable) {
+        const before = followed.get(id);
+        const switched =
+          pipeline.backup &&
+          before !== undefined &&
+          before.onAir !== pipeline.onAir;
+        followed.set(id, {
+          onAir: pipeline.onAir,
+          viaSwitcher: pipeline.backup,
         });
+        if (switched) {
+          probes.clear(id);
+          publisherCid.delete(id);
+          publisherChangedAt.delete(id);
+          switchedSinceProbe.set(id, true);
+        }
       }
       const prevPublisherCid = publisherCid.get(id) ?? null;
       const nowPublisherCid = stream?.publish?.cid ?? null;
@@ -241,13 +287,21 @@ export function createInputLifecycle({
         // The same live input now arriving by another protocol (a switch to an input that
         // publishes the other one): the outputs pull it by the old protocol, which the
         // stream no longer offers, so they restart on the new one.
-        const prevProtocol = inputState.getProtocol(id);
-        if (prevLive && prevProtocol && nowProtocol !== prevProtocol) {
+        const prevProtocol = pipeline.backup
+          ? lastProtocol.get(id)
+          : prevLive
+            ? inputState.getProtocol(id)
+            : null;
+        inputState.setPipelineState(id, nowConnected, nowProtocol);
+        if (nowProtocol) lastProtocol.set(id, nowProtocol);
+        if (prevProtocol && nowProtocol !== prevProtocol) {
           const why = `input protocol changed from ${prevProtocol} to ${nowProtocol}`;
-          const restarted = outputService.restartRunningOutputs(
+          // The Switcher restarts by itself when the protocol it reads changes, so there is no
+          // older process of it to replace.
+          const restarted = restartReaders(
             id,
             why,
-            Date.now(),
+            pipeline.backup ? 0 : Date.now(),
           );
           diagnostics?.event("input-protocol-changed", {
             pipelineId: id,
@@ -259,20 +313,17 @@ export function createInputLifecycle({
             db,
             id,
             "format_changed",
-            `Input ${why}; restarting ${restarted} running ${restarted === 1 ? "output" : "outputs"}`,
+            `Input ${why}; ${restartText(restarted)}`,
           );
         }
-        inputState.setPipelineState(id, nowConnected, nowProtocol);
         if (nowProtocol) {
-          if (
-            probes.ensure(id, pipeline.streamKey, nowProtocol, staggers.ffprobe)
-          ) {
+          if (probes.ensure(id, streamName, nowProtocol, staggers.ffprobe)) {
             staggers.ffprobe++;
           }
           // An output's watchdog found this input stuck: probe its media again if
           // the last probe passed (the scheduler bounds how often).
           if (outputService.takeInputFault(id)) {
-            probes.suspect(id, pipeline.streamKey, nowProtocol);
+            probes.suspect(id, streamName, nowProtocol);
           }
         }
         const held = heldFormatRestart.get(id);
@@ -281,11 +332,7 @@ export function createInputLifecycle({
         if (held && sinceLastRestartMs >= INPUT_FORMAT_RESTART_COOLDOWN_MS) {
           heldFormatRestart.delete(id);
           lastFormatRestartAt.set(id, Date.now());
-          const restarted = outputService.restartRunningOutputs(
-            id,
-            held.why,
-            held.startedBeforeMs,
-          );
+          const restarted = restartReaders(id, held.why, held.startedBeforeMs);
           diagnostics?.event("input-format-deferred-restart", {
             pipelineId: id,
             why: held.why,
@@ -295,7 +342,22 @@ export function createInputLifecycle({
             db,
             id,
             "format_changed",
-            `The input format change held back by the cooldown is applied; restarting ${restarted} running ${restarted === 1 ? "output" : "outputs"}`,
+            `The input format change held back by the cooldown is applied; ${restartText(restarted)}`,
+          );
+        }
+        const owedWhy = owedRestart.get(id)?.why;
+        const settled = settleOwedRestart(id);
+        if (settled !== null) {
+          diagnostics?.event("input-change-outputs-restarted", {
+            pipelineId: id,
+            why: owedWhy,
+            outputsRestarted: settled,
+          });
+          appendPipelineLogSafe(
+            db,
+            id,
+            "format_changed",
+            `The Switcher carries the changed input; ${restartText(settled)}`,
           );
         }
       } else if (!nowConnected) {
@@ -423,6 +485,7 @@ export function createInputLifecycle({
     // probe, which proves nothing about the format).
     noteProbe(pipelineId: number, result: ProbeResult): void {
       const format = inputFormatOf(result);
+      const switched = switchedSinceProbe.delete(pipelineId);
       const previous = formats.get(pipelineId);
       formats.set(pipelineId, format);
       if (previous === undefined || previous === format) return;
@@ -435,9 +498,12 @@ export function createInputLifecycle({
       );
       const sinceLastRestartMs =
         now - (lastFormatRestartAt.get(pipelineId) ?? -Infinity);
-      const suppressed = sinceLastRestartMs < INPUT_FORMAT_RESTART_COOLDOWN_MS;
+      // A switch between inputs that differ was confirmed by an operator: no encoder storm to
+      // hold back, and the Switcher has moved to the new input already.
+      const suppressed =
+        !switched && sinceLastRestartMs < INPUT_FORMAT_RESTART_COOLDOWN_MS;
       const why = `input format changed from ${previous} to ${format}`;
-      let restarted = 0;
+      let restarted: number | null = 0;
       if (suppressed && publisherStartedAt > 0) {
         heldFormatRestart.set(pipelineId, {
           why,
@@ -446,10 +512,10 @@ export function createInputLifecycle({
       } else if (publisherStartedAt > 0) {
         heldFormatRestart.delete(pipelineId);
         lastFormatRestartAt.set(pipelineId, now);
-        restarted = outputService.restartRunningOutputs(
+        restarted = restartReaders(
           pipelineId,
           why,
-          publisherStartedAt,
+          switched ? 0 : publisherStartedAt,
         );
       }
       diagnostics?.event("input-format-changed", {
@@ -466,7 +532,7 @@ export function createInputLifecycle({
         "format_changed",
         suppressed
           ? `Input format changed from ${previous} to ${format}; outputs restart when the ${INPUT_FORMAT_RESTART_COOLDOWN_MS / 1000} s since the last format restart are over`
-          : `Input format changed from ${previous} to ${format}; restarting ${restarted} running ${restarted === 1 ? "output" : "outputs"}`,
+          : `Input format changed from ${previous} to ${format}; ${restartText(restarted)}`,
       );
     },
 

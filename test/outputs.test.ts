@@ -16,6 +16,7 @@ import {
 import type { InputState } from "../src/services/inputState.ts";
 import type { JobRunner } from "../src/services/jobs.ts";
 import type { OutputService } from "../src/services/outputs.ts";
+import { createPipelineSource } from "../src/services/pipelineSource.ts";
 import type { SharedEncodes } from "../src/services/renditions.ts";
 import type { Db, Output, OutputErrorKind } from "../src/types.ts";
 import type { DiagnosticsLogger } from "../src/utils/diagnostics.ts";
@@ -271,17 +272,19 @@ async function loadOutputService(
     fetchStreams?: () => Promise<SrsStream[]>,
     fetchClients?: () => Promise<SrsClient[]>,
   ): OutputService & { jobs: JobRunner; encodes: SharedEncodes } => {
+    // No pipeline here has backup on: the outputs read the main input.
+    const pipelineSource = createPipelineSource(inputState, () => null);
     const jobs = createJobRunner({
       db,
-      inputState,
+      pipelineSource,
       diagnostics,
       fetchStreams: fetchStreams ?? options.fetchStreams ?? unreachable,
       fetchClients: fetchClients ?? options.fetchClients ?? unreachable,
     });
-    const encodes = createSharedEncodes(db, inputState, jobs, diagnostics);
+    const encodes = createSharedEncodes(db, pipelineSource, jobs, diagnostics);
     const service = createOutputService(
       db,
-      inputState,
+      pipelineSource,
       jobs,
       encodes,
       diagnostics,
@@ -300,9 +303,8 @@ function makeReadyInputState(
     isHighRes() {
       return options.highRes ?? false;
     },
-    pullUrl(_pipelineId: number, streamKey: string) {
-      if (options.srt) return `srt://127.0.0.1:10080?streamid=${streamKey}`;
-      return `rtmp://127.0.0.1:1935/live/${streamKey}`;
+    getProtocol() {
+      return options.srt ? "srt" : "rtmp";
     },
   } as unknown as InputState;
 }
@@ -2311,7 +2313,7 @@ describe("output service control surface", () => {
     const notReady = {
       isReady: () => false,
       isHighRes: () => false,
-      pullUrl: () => "rtmp://x",
+      getProtocol: () => "rtmp",
     } as unknown as InputState;
     const service = createOutputService(db, notReady);
 
@@ -3423,7 +3425,7 @@ describe("shared renditions", async () => {
         "-rw_timeout",
         "600000000",
         "-i",
-        "rtmp://127.0.0.1:1935/live/stream-key",
+        "rtmp://127.0.0.1:21935/live/stream-key",
         "-progress",
         "pipe:1",
         "-map",
@@ -3455,7 +3457,7 @@ describe("shared renditions", async () => {
         "-rw_timeout",
         "600000000",
         "-i",
-        "srt://127.0.0.1:10080?streamid=stream-key",
+        "srt://127.0.0.1:10080?streamid=#!::r=live/stream-key,m=request&latency=200000&transtype=live&timeout=600000000&passphrase=bunryu-default-srt-passphrase&pbkeylen=16",
         "-progress",
         "pipe:1",
         "-map",
@@ -3555,7 +3557,7 @@ describe("shared renditions", async () => {
       assert.deepEqual(
         args,
         buildFfmpegArgs(
-          "srt://127.0.0.1:10080?streamid=stream-key",
+          "srt://127.0.0.1:10080?streamid=#!::r=live/stream-key,m=request&latency=200000&transtype=live&timeout=600000000&passphrase=bunryu-default-srt-passphrase&pbkeylen=16",
           RENDITION_URL,
           "1",
           "720p",
@@ -4251,7 +4253,7 @@ describe("shared renditions", async () => {
       assert.deepEqual(
         fleet.spawnsTo(YOUTUBE)[0].args,
         buildFfmpegArgs(
-          "rtmp://127.0.0.1:1935/live/stream-key",
+          "rtmp://127.0.0.1:21935/live/stream-key",
           YOUTUBE,
           "1",
           "720p",
@@ -4338,7 +4340,7 @@ describe("shared renditions", async () => {
       assert.deepEqual(
         fleet.spawnsTo(YOUTUBE)[0].args,
         buildFfmpegArgs(
-          "rtmp://127.0.0.1:1935/live/stream-key",
+          "rtmp://127.0.0.1:21935/live/stream-key",
           YOUTUBE,
           "1",
           "720p",

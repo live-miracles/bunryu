@@ -1,5 +1,5 @@
-// The two inputs a pipeline with backup on has: encoders publish to `main_<streamKey>` and
-// `back_<streamKey>`, and the Switcher puts the on-air one on the plain `<streamKey>`.
+// The two inputs a pipeline with backup on has: encoders publish to `<streamKey>` and
+// `back_<streamKey>`, and the Switcher puts the on-air one on `swch_<streamKey>`.
 export type PipelineInput = "main" | "backup";
 
 export interface Pipeline {

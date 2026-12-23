@@ -142,7 +142,7 @@ async function togglePreview(): Promise<void> {
   const pipeline = state.pipelines.find((p) => p.id === id);
   // The tab open on a pipeline with backup on is the input to show; none otherwise.
   const input = openInput(id);
-  // The tab's own media, not the pipeline's (the on-air input as the Switcher passes it on).
+  // The tab's own media, not the pipeline's (which is the on-air input's).
   const shown = pipeline && input ? inputTabView(pipeline, input) : pipeline;
   // The server accepts at most 50; a publisher can advertise more.
   const audioTrackCount = Math.min(

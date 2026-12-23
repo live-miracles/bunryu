@@ -190,7 +190,6 @@ describe("relayAdmission", () => {
   };
   const admit = (over: Partial<Parameters<typeof relayAdmission>[0]> = {}) =>
     relayAdmission({
-      viaSwitcher: false,
       srtStream: true,
       clientsKnown: true,
       publisher: relayClient,
@@ -206,13 +205,6 @@ describe("relayAdmission", () => {
       admit({ publisher: { ...relayClient, type: undefined } }).acceptedBySrs,
       true,
     );
-  });
-
-  test("the Switcher's loopback SRT publish is not the relay, and the relay being busy elsewhere is no conflict", () => {
-    assert.deepEqual(admit({ viaSwitcher: true }), {
-      acceptedBySrs: false,
-      publishConflict: false,
-    });
   });
 
   test("it does not when the stream is not SRT or the publisher is not the relay", () => {
@@ -338,7 +330,6 @@ describe("buildPipelineHealth", () => {
       recent: recent(),
     },
     localSrtPublisherConflict: false,
-    viaSwitcher: false,
     ...over,
   });
 

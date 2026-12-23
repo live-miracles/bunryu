@@ -312,7 +312,7 @@ function populateGroupSelect(currentGroupId: number | null): void {
 }
 
 const BACKUP_HINT =
-  "Encoders publish to a main and a backup key, and you choose which one is on air.";
+  "Adds a back_ key for a second encoder; the main encoder stays where it is. You choose which one is on air.";
 
 function backupBoxes(): {
   backup: HTMLInputElement;
@@ -554,13 +554,13 @@ function restreamPipelineOpts(selectedId: string): string {
   // The placeholder stays selected when the saved destination is a pipeline that is not
   // offered (a loop saved earlier), so the form does not show another pipeline instead.
   const known = pipelines.some((p) =>
-    restreamOptions(p, selectedId).some((o) => o.value === selectedId),
+    restreamOptions(p).some((o) => o.value === selectedId),
   );
   const header = `<option value="" disabled${known ? "" : " selected"}>Pipeline</option>`;
   return (
     header +
     pipelineOptionsHtml(pipelines, (p) =>
-      restreamOptions(p, selectedId)
+      restreamOptions(p)
         .map(
           (o) =>
             `<option value="${escapeHtml(o.value)}"${o.value === selectedId ? " selected" : ""}>${escapeHtml(o.label)}</option>`,

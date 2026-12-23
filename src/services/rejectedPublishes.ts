@@ -7,9 +7,9 @@
 // Goryu even connects and streams at full bitrate until SRS refuses the
 // downstream publish), and without this the only trace is a journal line.
 //
-// Names shaped like a stream key (32 hex, optionally with "main_" or "back_" in front) are
+// Names shaped like a stream key (32 hex, optionally with "back_" or "swch_" in front) are
 // tracked one entry per label: the optional prefix and the key's first 4 hex characters
-// ("main_3f9a…"). Every other name (empty, a typo, a key cut short, a scan) is folded
+// ("back_3f9a…"). Every other name (empty, a typo, a key cut short, a scan) is folded
 // into one aggregate entry per protocol, so the map is bounded no matter what a public
 // RTMP port is sent. The aggregate also counts distinct names (by a short in-memory
 // hash, never the name) so the dashboard can say how many different streams it stands
@@ -24,16 +24,16 @@ export type RejectedPublishReason =
   | "unknown"
   | "unrecognized"
   | "backup-off"
-  | "backup-on";
+  | "switcher";
 // What the stream name matched: a key some pipeline uses (and for a refused publish, what
-// was wrong with using it: its backup setting), or no key at all (only meaningful for
+// was wrong with using it), or no key at all (only meaningful for
 // key-shaped names).
-export type KeyState = "assigned" | "unknown" | "backup-off" | "backup-on";
+export type KeyState = "assigned" | "unknown" | "backup-off" | "switcher";
 export type RejectedKind = "publish" | "play";
 
 export interface RejectedPublish {
-  // "3f9a…" or "main_3f9a…": the first 4 hex characters of the stream key, with its
-  // input prefix. Empty for the 'unrecognized' aggregate, which stands for every non-key
+  // "3f9a…" or "back_3f9a…": the first 4 hex characters of the stream key, with its
+  // name's prefix. Empty for the 'unrecognized' aggregate, which stands for every non-key
   // name.
   label: string;
   // 'publish': on_publish refused it. 'play': on_play refused a non-loopback
@@ -42,8 +42,8 @@ export interface RejectedPublish {
   // 'assigned': the key belongs to a pipeline (a play, or a publish to an app other than
   // live). 'unknown': a key-shaped name that matches no key (a stale key
   // after a regenerate or a delete, or a typo). 'unrecognized': not shaped like a key.
-  // 'backup-off': the pipeline's main_ or back_ input, which has backup off.
-  // 'backup-on': the pipeline's plain key from outside, which has backup on.
+  // 'backup-off': the pipeline's back_ input, which has backup off.
+  // 'switcher': the pipeline's swch_ stream, which only its Switcher publishes.
   reason: RejectedPublishReason;
   protocol: "rtmp" | "srt";
   ip: string | null;
@@ -63,9 +63,9 @@ export interface RecordResult {
   suppressed: number;
 }
 
-// A whole stream key, optionally with an input prefix. Capture 1: the prefix and the key's
+// A whole stream key, optionally with a name prefix. Capture 1: the prefix and the key's
 // first 4 hex characters, which is all that is kept of it.
-const KEY_NAME_RE = /^((?:(?:main|back)_)?[0-9a-f]{4})[0-9a-f]{28}$/;
+const KEY_NAME_RE = /^((?:(?:back|swch)_)?[0-9a-f]{4})[0-9a-f]{28}$/;
 const OTHER_BUCKET = "";
 const OTHER_LABEL = "";
 // A stuck encoder (or the relay retrying a refused SRT publish every second)

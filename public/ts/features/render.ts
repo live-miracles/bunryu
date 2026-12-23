@@ -7,10 +7,10 @@ import {
 import { inputTabView, isOnBackup, shownInput } from "../core/backup-input.ts";
 import { audioSpecLines, videoSpec } from "../core/media-spec.ts";
 import {
-  backupKeyAdvice,
   duplicateDestinations,
   outputAdvice,
   restreamLoops,
+  switcherNameAdvice,
 } from "../core/output-advice.ts";
 import { deriveOutputMedia } from "../core/output-media.ts";
 import {
@@ -1510,7 +1510,7 @@ const publishModeLive = new Map<string, PublishMode | null>();
 let publishCopyValues: string[] = [];
 let publishCardWired = false;
 let publishCardPipelineId: string | null = null;
-// The name the card shows (the pipeline's stream key, or its `main_` / `back_` name), which
+// The name the card shows (the pipeline's stream key, or its `back_` name), which
 // keys its mode choice and revealed rows: each tab of a backup pipeline has its own.
 let publishCardName: string | null = null;
 // Secret rows revealed with the eye button, until the time given.
@@ -1676,7 +1676,7 @@ function renderOutputsList(pipeline: PipelineView): void {
   // Destination URL → the outputs that use it, across all pipelines, to flag duplicates.
   const dupUrls = duplicateDestinations(state.pipelines);
   const loops = restreamLoops(state.pipelines);
-  const backupKeys = backupKeyAdvice(state.pipelines);
+  const switcherNames = switcherNameAdvice(state.pipelines);
 
   const ctx = {
     relayProcessRunning: state.health.srtRelay?.status === "running",
@@ -1685,7 +1685,7 @@ function renderOutputsList(pipeline: PipelineView): void {
   const advice = new Map(
     pipeline.outs.map((o) => [
       o.id,
-      outputAdvice(o, pipeline.input, dupUrls, loops, backupKeys),
+      outputAdvice(o, pipeline.input, dupUrls, loops, switcherNames),
     ]),
   );
   const rows = pipelineProblems(pipeline, { ...ctx, advice }).outputs.map(
@@ -1716,7 +1716,7 @@ function renderOutputsList(pipeline: PipelineView): void {
             renderOutputCard(output, pipeline.input, dupUrls, {
               pendingOutputs,
               loops,
-              backupKeys,
+              switcherNames,
             }),
           )
           .join("");

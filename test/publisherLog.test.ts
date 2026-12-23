@@ -21,7 +21,6 @@ const describe_ = (over: Partial<SourceParams> = {}) =>
   describePublisherSource({
     protocol: "rtmp",
     ip: "198.51.100.4",
-    switcherInput: null,
     loopback: false,
     relay: idle,
     waitedMs: 0,
@@ -29,19 +28,6 @@ const describe_ = (over: Partial<SourceParams> = {}) =>
   });
 
 describe("describePublisherSource", () => {
-  test("the Switcher of a backup pipeline is named, whatever the relay says", () => {
-    assert.deepEqual(
-      describe_({
-        protocol: "srt",
-        ip: "127.0.0.1",
-        loopback: true,
-        switcherInput: "backup",
-        relay: plain,
-      }),
-      { line: "Switcher on the backup input (srt)", wait: false },
-    );
-  });
-
   test("RTMP and direct SRT use the address SRS reports", () => {
     assert.deepEqual(describe_({}), {
       line: "rtmp from 198.51.100.4",

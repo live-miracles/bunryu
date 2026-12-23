@@ -499,7 +499,7 @@ export interface HealthData {
 export interface RejectedPublish {
   label: string;
   kind: "publish" | "play";
-  reason: "assigned" | "unknown" | "unrecognized" | "backup-off" | "backup-on";
+  reason: "assigned" | "unknown" | "unrecognized" | "backup-off" | "switcher";
   protocol: "rtmp" | "srt";
   ip: string | null;
   attempts: number;

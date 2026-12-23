@@ -20,7 +20,6 @@ import {
   sharedEncodeId,
   sharedRecipe,
 } from "../utils/renditions.ts";
-import type { InputState } from "./inputState.ts";
 import {
   type JobDecl,
   type JobOwner,
@@ -31,6 +30,7 @@ import {
   RESTART_STAGGER_MS,
   restartWording,
 } from "./jobs.ts";
+import type { PipelineSource } from "./pipelineSource.ts";
 import type { SharedEncodes } from "./renditions.ts";
 
 // Outputs, the owner of the output Jobs (ADR 0010): each output row is one Job,
@@ -131,7 +131,7 @@ function declOf(output: Output): JobDecl {
 // outputs owner with it. `sharedEncodes` is asked which encodes a pipeline's restarts cover.
 export function createOutputService(
   db: Db,
-  inputState: InputState,
+  pipelineSource: Pick<PipelineSource, "stream">,
   jobs: JobRunner,
   sharedEncodes: Pick<SharedEncodes, "list" | "restart">,
   diagnostics?: DiagnosticsLogger,
@@ -158,8 +158,7 @@ export function createOutputService(
   }
 
   // A shared output (see utils/renditions.ts) copies its encode's internal stream;
-  // every other output pulls the input back the same way it was published (default
-  // RTMP until known).
+  // every other output pulls the pipeline's source (see pipelineSource.ts).
   function plan(decl: JobDecl): JobPlan {
     const output = db.getOutput(outputIdOf(decl.id));
     if (!output) throw new Error("Output not found");
@@ -167,9 +166,8 @@ export function createOutputService(
     const pipeline = db.getPipeline(output.pipelineId);
     if (!pipeline) throw new Error("Pipeline not found");
     const shared = resolveShared(output);
-    const inputUrl = shared
-      ? shared.url
-      : inputState.pullUrl(pipeline.id, pipeline.streamKey);
+    const source = pipelineSource.stream(pipeline);
+    const inputUrl = shared ? shared.url : source.url;
     return {
       args: shared
         ? buildFfmpegArgs(inputUrl, output.url, "copy", "copy")
@@ -184,7 +182,7 @@ export function createOutputService(
       upstream: shared ? encodeJobId(shared.encodeId) : null,
       stream: shared
         ? { app: RENDITION_APP, name: shared.streamName }
-        : { app: "live", name: pipeline.streamKey },
+        : { app: "live", name: source.name },
       // A shared output only copies, whatever preset its recipe names.
       memoryEncoding: shared ? "copy" : output.videoEncoding,
       // Only an audio transcode logs how it read its input.
@@ -266,15 +264,21 @@ export function createOutputService(
       startedBeforeMs: number,
     ): number {
       let scheduled = 0;
+      // Asked again when its turn comes: a second change noticed while the first one's
+      // staggered restarts are still pending must not restart anything twice.
+      const outdated = (jobId: string) =>
+        (jobs.startedAtMs(jobId) ?? Infinity) < startedBeforeMs;
       // Shared encodes first: their readers restart with them.
       for (const encode of sharedEncodes.list(pipelineId)) {
-        const startedAt = jobs.startedAtMs(encodeJobId(encode.id));
-        if ((startedAt ?? Infinity) >= startedBeforeMs) continue;
+        const encodeJob = encodeJobId(encode.id);
+        if (!outdated(encodeJob)) continue;
         setTimeout(
           () =>
             runLogged(
               `restart-encode-${encode.id}`,
-              () => sharedEncodes.restart(encode.id, why),
+              () => {
+                if (outdated(encodeJob)) sharedEncodes.restart(encode.id, why);
+              },
               diagnostics,
             ),
           scheduled * RESTART_STAGGER_MS,
@@ -286,12 +290,14 @@ export function createOutputService(
         const jobId = outputJobId(output.id);
         // A reader goes down with its shared encode (see SharedEncodes.restart).
         if (jobs.upstreamOf(jobId) !== null) continue;
-        if ((jobs.startedAtMs(jobId) ?? Infinity) >= startedBeforeMs) continue;
+        if (!outdated(jobId)) continue;
         setTimeout(
           () =>
             runLogged(
               `restart-${output.id}`,
-              () => service.restart(output.id, why),
+              () => {
+                if (outdated(jobId)) service.restart(output.id, why);
+              },
               diagnostics,
             ),
           scheduled * RESTART_STAGGER_MS,

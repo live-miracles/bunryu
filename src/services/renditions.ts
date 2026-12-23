@@ -19,7 +19,6 @@ import {
   sharedEncodeId,
   sharedRecipe,
 } from "../utils/renditions.ts";
-import type { InputState } from "./inputState.ts";
 import {
   type JobDecl,
   type JobOwner,
@@ -29,6 +28,7 @@ import {
   type JobStats,
   restartWording,
 } from "./jobs.ts";
+import type { PipelineSource } from "./pipelineSource.ts";
 
 // Shared encodes, the owner of the encode Jobs (ADR 0010). Outputs of one pipeline
 // that need the same encode (utils/renditions.ts) share one FFmpeg that publishes an
@@ -92,7 +92,7 @@ export function createSharedEncodes(
     | "getJobHistory"
     | "addJobHistory"
   >,
-  inputState: InputState,
+  pipelineSource: Pick<PipelineSource, "stream">,
   jobs: JobRunner,
   diagnostics?: DiagnosticsLogger,
 ): SharedEncodes {
@@ -311,7 +311,8 @@ export function createSharedEncodes(
       const pipeline = db.getPipeline(parsed.pipelineId);
       if (!pipeline) throw new Error("Pipeline not found");
       const { recipe } = parsed;
-      const inputUrl = inputState.pullUrl(pipeline.id, pipeline.streamKey);
+      const { url: inputUrl, name: streamName } =
+        pipelineSource.stream(pipeline);
       const destination = renditionUrl(pipeline.id, recipe);
       return {
         args: buildFfmpegArgs(
@@ -323,7 +324,7 @@ export function createSharedEncodes(
         inputUrl,
         destination,
         upstream: null,
-        stream: { app: "live", name: pipeline.streamKey },
+        stream: { app: "live", name: streamName },
         memoryEncoding: recipe.videoEncoding,
         logInputInfo: logsInputInfo(recipe.audioEncoding),
       };

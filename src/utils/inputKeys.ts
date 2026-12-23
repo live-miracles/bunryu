@@ -12,38 +12,50 @@ export function otherInput(input: PipelineInput): PipelineInput {
   return input === "main" ? "backup" : "main";
 }
 
-// The prefix of the SRS stream name an encoder publishes a pipeline's main or backup input
-// to: `main_<streamKey>` or `back_<streamKey>`. A key is hex, so it never contains `_` and
-// the names cannot be confused.
-export const INPUT_PREFIXES: Record<PipelineInput, string> = {
-  main: "main_",
+// The SRS stream names of a pipeline, all in the `live` app. The main input is published to
+// the pipeline's plain `<streamKey>`, backup on or off. With backup on the backup input is
+// published to `back_<streamKey>`, and the Switcher publishes the on-air one of the two to
+// `swch_<streamKey>` (ADR 0012). A key is hex, so it never contains `_` and the names cannot
+// be confused.
+const NAME_PREFIXES: Record<StreamNameForm, string> = {
+  main: "",
   backup: "back_",
+  switcher: "swch_",
 };
 
-// The SRS stream name an encoder publishes a pipeline's main or backup input to. The plain
-// `<streamKey>` belongs to the pipeline itself (what its outputs read).
+// Which of a pipeline's stream names a name is.
+export type StreamNameForm = PipelineInput | "switcher";
+
+// The SRS stream name an encoder publishes a pipeline's main or backup input to.
 export function inputStreamName(
   streamKey: string,
   input: PipelineInput,
 ): string {
-  return `${INPUT_PREFIXES[input]}${streamKey}`;
+  return `${NAME_PREFIXES[input]}${streamKey}`;
 }
 
-// The stream name the SRT relay and SRS know the pipeline's own input by: its plain key, or
-// with backup on the on-air input's name. An encoder publishes (and the relay forwards) the
-// `main_` or `back_` name; the plain key then carries what the Switcher copied from it.
+// The Switcher stream: what the outputs of a pipeline with backup on read.
+export function switcherStreamName(streamKey: string): string {
+  return `${NAME_PREFIXES.switcher}${streamKey}`;
+}
+
+// Every name a publisher may hold for a pipeline's key.
+export function allStreamNames(streamKey: string): string[] {
+  return Object.values(NAME_PREFIXES).map((prefix) => `${prefix}${streamKey}`);
+}
+
+// The stream of the encoder that is on air: the main input's, or with backup on the on-air
+// input's. The pipeline's input figures, probes and recovery follow it.
 export function onAirStreamName(pipeline: {
   streamKey: string;
   backup: boolean;
   onAir: PipelineInput;
 }): string {
-  return pipeline.backup
-    ? inputStreamName(pipeline.streamKey, pipeline.onAir)
-    : pipeline.streamKey;
+  return inputStreamName(
+    pipeline.streamKey,
+    pipeline.backup ? pipeline.onAir : "main",
+  );
 }
-
-// Which of a pipeline's three stream names a name is.
-export type StreamNameForm = "plain" | PipelineInput;
 
 export interface StreamNameMatch<T> {
   pipeline: T;
@@ -51,19 +63,17 @@ export interface StreamNameMatch<T> {
 }
 
 // The pipeline a stream name belongs to, and which of its names it is; undefined when it is
-// none. The whole name must match: a key, or a key with exactly `main_` or `back_` in front.
+// none. The whole name must match: a key, or a key with exactly `back_` or `swch_` in front.
 export function matchStreamName<T extends { streamKey: string }>(
   pipelines: readonly T[],
   name: string,
 ): StreamNameMatch<T> | undefined {
-  const plain = pipelines.find((p) => p.streamKey === name);
-  if (plain) return { pipeline: plain, form: "plain" };
-  for (const input of PIPELINE_INPUTS) {
-    const prefix = INPUT_PREFIXES[input];
+  for (const form of ["main", "backup", "switcher"] as const) {
+    const prefix = NAME_PREFIXES[form];
     if (!name.startsWith(prefix)) continue;
     const key = name.slice(prefix.length);
     const pipeline = pipelines.find((p) => p.streamKey === key);
-    if (pipeline) return { pipeline, form: input };
+    if (pipeline) return { pipeline, form };
   }
   return undefined;
 }

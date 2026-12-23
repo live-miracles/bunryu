@@ -3,7 +3,7 @@
 # output ffmpeg. Never touches a developer's own `npm run dev` (8080/1985).
 # Usage: scripts/test-stack.sh start | status | publish <key> [rtmp|srt] [pattern] | unpublish <key>
 #        | flood on|off | shot <png> [js] [waitMs] | eval <js> [waitMs] | stop
-# BACKUP=1 start turns the backup input on and publishes to the main_ and back_ inputs.
+# BACKUP=1 start turns the backup input on and publishes to both inputs, <key> and back_<key>.
 set -euo pipefail
 HERE=$(cd "$(dirname "$0")" && pwd)
 REPO=$(cd "$HERE/.." && pwd)
@@ -140,7 +140,7 @@ JSON
     #   ffmpeg with the destination replaced by /dev/null, so it really reads the
     #   shared encode from SRS (readers, fan-out, restarts are real);
     # - a Switcher (a backup pipeline's republisher, recognised by -output_ts_offset) runs the
-    #   real ffmpeg, so a switch really changes what the plain key carries;
+    #   real ffmpeg, so a switch really changes what the outputs read;
     # - while $WORK/real-outputs exists every output does that (CPU comparisons);
     # - an output to rtmp://192.0.2.<N>/<name> with $WORK/dest-<N>.port present really
     #   pushes to rtmp://127.0.0.1:<port>/dest/<name> (a destination that
@@ -229,7 +229,7 @@ SHIM
         -d "{\"name\":\"$n\",\"url\":\"rtmp://192.0.2.10/live/test\"}" "$B/api/pipelines/1/outputs" > /dev/null
     done
     if [ "$backup" = true ]; then
-      publish "pub-main_${KEY}" "main_${KEY}"
+      publish pub "$KEY"
       publish "pub-back_${KEY}" "back_${KEY}" rtmp testsrc2
     else
       publish pub "$KEY"
@@ -238,7 +238,7 @@ SHIM
     sleep 6
     curl -s -b "$WORK/cj" -X POST "$B/api/pipelines/1/outputs/start-all"
     echo
-    # With backup on, the Switcher has to publish the plain key before the outputs can read it.
+    # With backup on, the Switcher has to publish its stream before the outputs can read it.
     settle=8
     [ "$backup" = false ] || settle=16
     sleep "$settle"

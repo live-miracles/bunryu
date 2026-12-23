@@ -61,7 +61,7 @@ Replace, keeping the useful non-secret part:
 
 | Found in logs                                                                 | Write                                         |
 | ----------------------------------------------------------------------------- | --------------------------------------------- |
-| Stream key (32 hex), also as `main_…` or `back_…`                             | `<key>`, `main_<key>`, `back_<key>`           |
+| Stream key (32 hex), also as `back_…`, `swch_…` or `main_…`                   | `<key>`, `back_<key>`, `swch_<key>`           |
 | SRT passphrase, `passphrase=...`                                              | `<redacted-srt-passphrase>`                   |
 | Destination RTMP/SRT URL with a key (`rtmp://a.rtmp.youtube.com/live2/<key>`) | bare hostname only, e.g. `a.rtmp.youtube.com` |
 | Encoder / customer / viewer IPs, `ip:port`                                    | `<redacted-ip>`                               |

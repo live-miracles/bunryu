@@ -27,7 +27,10 @@ import type {
   SrtRelayService,
   SrtRelayStreamStatus,
 } from "../src/services/srtRelay.ts";
-import type { SwitcherStatus } from "../src/services/switcher.ts";
+import type {
+  SwitcherStatus,
+  SwitcherStream,
+} from "../src/services/switcher.ts";
 import type { Db, Output, Pipeline, PipelineInput } from "../src/types.ts";
 import type { DiagnosticsLogger } from "../src/utils/diagnostics.ts";
 import type { HealthVerdicts } from "../src/utils/healthVerdicts.ts";
@@ -152,12 +155,14 @@ function makeFakeDb(
   pipelines: Array<Partial<Pipeline>>,
   outputs: Array<Partial<Output>> = [],
 ) {
+  for (const p of pipelines) p.onAir ??= "main";
   const logs: FakeLogRow[] = [];
   const db = {
     logs,
     appendLogThrows: false,
     getConfigRev: () => 1,
     listPipelines: () => pipelines,
+    getPipeline: (id: number) => pipelines.find((p) => p.id === id),
     listOutputs: () => outputs,
     appendPipelineLog(pipelineId: number, event: string, message: string) {
       if (this.appendLogThrows) throw new Error("db busy");
@@ -397,8 +402,7 @@ function mockExecFile(
 
 // A health service for pipelines none of which has backup on.
 const NO_SWITCHER: HealthSwitcher = {
-  swapAgeMs: () => null,
-  publishProtocol: () => null,
+  stream: () => null,
   status: () => null,
   restart: () => false,
   requestAutoSwitch: () => ({
@@ -837,7 +841,7 @@ describe("createHealthService poll orchestration", () => {
     service.shutdown();
   });
 
-  test("the inputs of a pipeline with backup on are observed apart from its plain key", async (t) => {
+  test("the inputs of a pipeline with backup on are observed each for itself, and the pipeline's own input is the one on air", async (t) => {
     const createHealthService = await loadHealthService(t);
     const stream = (name: string) => ({
       id: `id-${name}`,
@@ -854,7 +858,13 @@ describe("createHealthService poll orchestration", () => {
       send_bytes: 0,
     });
     const db = makeFakeDb([
-      { id: 1, name: "On", streamKey: "key01_a", backup: true, onAir: "main" },
+      {
+        id: 1,
+        name: "On",
+        streamKey: "key01_a",
+        backup: true,
+        onAir: "backup",
+      },
       { id: 2, name: "Off", streamKey: "key02_b", backup: false },
     ]);
     const service = createHealthService(
@@ -865,11 +875,7 @@ describe("createHealthService poll orchestration", () => {
       undefined,
       undefined,
       fakeSrs({
-        streams: [
-          stream("main_key01_a"),
-          stream("main_key02_b"),
-          stream("key02_b"),
-        ],
+        streams: [stream("key01_a"), stream("swch_key01_a"), stream("key02_b")],
       }),
       NO_SWITCHER,
     );
@@ -889,7 +895,7 @@ describe("createHealthService poll orchestration", () => {
     assert.equal(
       snapshot.pipelines["1"].input.connected,
       false,
-      "the pipeline's own input is its plain key, which nothing published to",
+      "nothing publishes the input on air, whatever the others do",
     );
     assert.equal(snapshot.pipelines["2"].input.connected, true);
 
@@ -4373,7 +4379,7 @@ describe("shared encodes in the health snapshot", () => {
   });
 });
 
-describe("pipelines with a backup input: the Switcher feeds the plain key", () => {
+describe("pipelines with a backup input: the Switcher stream carries the on-air input", () => {
   beforeEach(() => {
     process.chdir(tempDir);
   });
@@ -4445,6 +4451,12 @@ describe("pipelines with a backup input: the Switcher feeds the plain key", () =
       warningSinceMs: null,
       hasHistory: false,
     };
+    const carried: SwitcherStream = {
+      input: "main",
+      protocol: "rtmp",
+      startedAtMs: 1,
+      ready: true,
+    };
     return {
       restarts,
       autoSwitches,
@@ -4459,8 +4471,8 @@ describe("pipelines with a backup input: the Switcher feeds the plain key", () =
           outputsRestart: false,
         };
       },
-      swapAgeMs: () => null,
-      publishProtocol: () => null,
+      carried,
+      stream: () => carried,
       status: () => report,
       restart(id: number, why: string) {
         restarts.push({ id, why });
@@ -4498,9 +4510,12 @@ describe("pipelines with a backup input: the Switcher feeds the plain key", () =
     return { service, app, db, diagnostics, switcher };
   }
 
-  test("a plain key that is not served is cured by restarting the Switcher, not by kicking it", async (t) => {
+  test("a Switcher stream that is not served is cured by restarting the Switcher, not by kicking it", async (t) => {
     const srs = fakeSrs({
-      streams: [plainStream()],
+      streams: [
+        plainStream({ id: "s-main", publish: { active: true, cid: "enc" } }),
+        plainStream({ name: "swch_key11" }),
+      ],
       clients: [publisherClient(), starvedReader("r1"), starvedReader("r2")],
     });
     const { service, app, db, switcher } = await run(t, srs, [pipeline]);
@@ -4508,15 +4523,77 @@ describe("pipelines with a backup input: the Switcher feeds the plain key", () =
     assert.equal(switcher.restarts.length, 1);
     assert.equal(switcher.restarts[0].id, 1);
     assert.match(switcher.restarts[0].why, /not served/);
-    // The alert and the log line are those of any input.
-    const snap = await getSnapshot(app);
-    assert.ok(
-      snap.pipelines["1"].alerts.some((a) => a.code === "stream-not-served"),
+    const alert = (await getSnapshot(app)).pipelines["1"].alerts.find(
+      (a) => a.code === "stream-not-served",
     );
+    assert.match(alert?.message ?? "", /the Switcher's stream/);
     assert.match(
       db.logs.find((l) => l.event === "stream_not_served")?.message ?? "",
-      /restarted the Switcher/,
+      /^Switcher stream: .*restarted the Switcher/,
     );
+    service.shutdown();
+  });
+
+  test("an on-air encoder whose stream is not served is reconnected, and the Switcher left alone", async (t) => {
+    const srs = fakeSrs({
+      streams: [plainStream()],
+      clients: [publisherClient(), starvedReader("r1"), starvedReader("r2")],
+    });
+    const { service, switcher } = await run(t, srs, [pipeline]);
+    assert.deepEqual(srs.kicks, ["pub-11"]);
+    assert.deepEqual(switcher.restarts, []);
+    service.shutdown();
+  });
+
+  test("an encoder reconnected before a switch does not hold back the other one's reconnect", async (t) => {
+    const streams = [plainStream()];
+    const srs = fakeSrs({
+      streams,
+      clients: [publisherClient(), starvedReader("r1"), starvedReader("r2")],
+    });
+    const onAir: Partial<Pipeline> = { ...pipeline };
+    const { service } = await run(t, srs, [onAir]);
+    assert.deepEqual(srs.kicks, ["pub-11"]);
+    onAir.onAir = "backup";
+    streams[0] = plainStream({ name: "back_key11" });
+    await tickPoll(t);
+    assert.deepEqual(srs.kicks, ["pub-11", "pub-11"]);
+    service.shutdown();
+  });
+
+  test("a failing Switcher is an error of the pipeline, whose input stays live", async (t) => {
+    const srs = fakeSrs({
+      streams: [plainStream()],
+      clients: [publisherClient()],
+    });
+    const { service, app, switcher } = await run(t, srs, [pipeline]);
+    const failing = async () => {
+      await tickPoll(t);
+      const { input, alerts } = (await getSnapshot(app)).pipelines["1"];
+      assert.equal(input.connected, true);
+      return alerts.find((a) => a.code === "switcher-failing");
+    };
+    assert.equal(await failing(), undefined);
+
+    Object.assign(switcher.report, {
+      state: "retrying",
+      failures: 1,
+      lastError: "exit=1 refused",
+    });
+    const alert = await failing();
+    assert.equal(alert?.severity, "error");
+    assert.match(alert?.message ?? "", /exit=1 refused/);
+
+    switcher.report.state = "running";
+    assert.equal(await failing(), undefined, "one crash, over");
+    switcher.report.failures = 3;
+    assert.ok(await failing(), "crashing again between polls");
+
+    Object.assign(switcher.report, { failures: 0, lastError: null });
+    switcher.carried.ready = false;
+    assert.match((await failing())?.message ?? "", /passes on no data/);
+    switcher.report.startedAtMs = Date.now();
+    assert.equal(await failing(), undefined, "one that has just started");
     service.shutdown();
   });
 
@@ -4533,19 +4610,26 @@ describe("pipelines with a backup input: the Switcher feeds the plain key", () =
     service.shutdown();
   });
 
-  test("the Switcher's SRT publish is not the relay: not accepted as relay input, described as the Switcher", async (t) => {
+  test("the relay's publish is accepted as the on-air input, and named in the pipeline log", async (t) => {
     const srs = fakeSrs({
-      streams: [plainStream({ tcUrl: "srt://127.0.0.1:10080/live" })],
-      clients: [publisherClient({ type: "srt-publish" })],
+      streams: [
+        plainStream({ tcUrl: "srt://127.0.0.1:10080/live" }),
+        plainStream({
+          id: "s-swch",
+          name: "swch_key11",
+          publish: { active: true, cid: "swch" },
+        }),
+      ],
+      clients: [
+        publisherClient({ type: "srt-publish", ip: "::1" }),
+        publisherClient({ id: "swch", stream: "s-swch" }),
+      ],
     });
-    const { service, app, db } = await run(t, srs, [pipeline]);
-    const { srtBonding } = (await getSnapshot(app)).pipelines["1"];
-    assert.equal(srtBonding.acceptedBySrs, false);
-    assert.equal(srtBonding.publishConflict, false);
-    assert.equal(
-      db.logs.find((l) => l.event === "publisher")?.message,
-      "Publisher: Switcher on the main input (srt)",
-    );
+    const { service, app } = await run(t, srs, [pipeline]);
+    const { srtBonding, input } = (await getSnapshot(app)).pipelines["1"];
+    assert.equal(srtBonding.acceptedBySrs, true);
+    assert.equal(srtBonding.srsPublisher?.id, "pub-11");
+    assert.equal(input.isSrt, true);
     service.shutdown();
   });
 
@@ -4661,7 +4745,7 @@ describe("pipelines with a backup input: the Switcher feeds the plain key", () =
     } as unknown as SrtRelayService;
     const idOf = (name: string) => `#!::r=live/${name},m=publish`;
     statusByStream.set(
-      idOf("main_key11"),
+      idOf("key11"),
       makeBondingStatus({
         forwardedPackets: 111,
         lastError: "main leg refused",
@@ -4712,8 +4796,8 @@ describe("pipelines with a backup input: the Switcher feeds the plain key", () =
       "the on-air stream's relay error is logged",
     );
     assert.ok(
-      !asked.includes(idOf("key11")),
-      "the plain key is not a relay stream with backup on",
+      !asked.includes(idOf("swch_key11")),
+      "the relay does not carry the Switcher stream",
     );
 
     onAirPipeline.onAir = "backup";

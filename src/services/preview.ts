@@ -8,11 +8,8 @@ import { ffmpegEnv, INPUT_TIMEOUT_US } from "../utils/ffmpeg.ts";
 import { inputStreamName } from "../utils/inputKeys.ts";
 import { MAX_AUDIO_TRACKS } from "../utils/inputLimits.ts";
 import { PipelineNotFoundError } from "../utils/pipelineNotFoundError.ts";
-import {
-  type InputProtocol,
-  type InputState,
-  inputPullUrl,
-} from "./inputState.ts";
+import { type InputProtocol, inputPullUrl } from "./inputState.ts";
+import type { PipelineSource } from "./pipelineSource.ts";
 
 const FFMPEG_CMD = readAppConfig().ffmpegPath;
 const STDERR_TAIL_BYTES = 2000;
@@ -67,9 +64,9 @@ async function waitForPlaylist(
 export class PreviewRefusedError extends Error {}
 
 export interface PreviewService {
-  // `input`: which input of a pipeline with backup on to show (its `main_` or `back_`
-  // stream, over the protocol that input publishes with); null for the pipeline's own
-  // stream, which is what its outputs read. A pipeline has one preview: asking for another
+  // `input`: which input of a pipeline with backup on to show (its own stream,
+  // over the protocol that input publishes with); null for what the pipeline's outputs
+  // read (see pipelineSource.ts). A pipeline has one preview: asking for another
   // input replaces the running one.
   start(
     pipelineId: number,
@@ -106,7 +103,7 @@ interface PreviewEntry {
 
 export function createPreviewService(
   db: Db,
-  inputState: InputState,
+  pipelineSource: Pick<PipelineSource, "stream">,
   options: PreviewServiceOptions,
 ): PreviewService {
   const baseDir = resolveBaseDir();
@@ -172,18 +169,16 @@ export function createPreviewService(
       );
     }
 
-    // Pull the input back over its own protocol. Default to RTMP until known.
-    const inputProtocol =
-      input === null
-        ? (inputState.getProtocol(pipelineId) ?? "rtmp")
-        : (options.inputProtocol(pipelineId, input) ?? "rtmp");
-    const inputUrl =
-      input === null
-        ? inputState.pullUrl(pipelineId, pipeline.streamKey)
-        : inputPullUrl(
-            inputStreamName(pipeline.streamKey, input),
-            inputProtocol,
-          );
+    // What the outputs read, or one input over its own protocol (RTMP until known).
+    let source: { protocol: InputProtocol; url: string };
+    if (input === null) {
+      source = pipelineSource.stream(pipeline);
+    } else {
+      const protocol = options.inputProtocol(pipelineId, input) ?? "rtmp";
+      const name = inputStreamName(pipeline.streamKey, input);
+      source = { protocol, url: inputPullUrl(name, protocol) };
+    }
+    const { protocol: inputProtocol, url: inputUrl } = source;
 
     // A preview is already running: refresh its keepalive and hand back the
     // URL it was started with (its playlist layout may differ from what this

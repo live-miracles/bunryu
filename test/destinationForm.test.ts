@@ -22,7 +22,7 @@ const target = (id: number, name: string, key: string, backup: boolean) => ({
   backup,
   ...localUrls(key),
   inputs: {
-    main: localUrls(`main_${key}`),
+    main: localUrls(key),
     backup: localUrls(`back_${key}`),
   },
 });
@@ -138,12 +138,12 @@ describe("restreamChoices", () => {
 });
 
 describe("restream into a pipeline with backup on", () => {
-  test("is offered as its Main and Backup inputs, never by the plain key", () => {
-    assert.deepEqual(restreamOptions(withBackup[1], ""), [
+  test("is offered as its Main and Backup inputs", () => {
+    assert.deepEqual(restreamOptions(withBackup[1]), [
       { value: "8:main", label: "Show · Main" },
       { value: "8:backup", label: "Show · Backup" },
     ]);
-    assert.deepEqual(restreamOptions(withBackup[0], ""), [
+    assert.deepEqual(restreamOptions(withBackup[0]), [
       { value: "7", label: "Plain" },
     ]);
   });
@@ -155,26 +155,23 @@ describe("restream into a pipeline with backup on", () => {
         assert.ok("url" in built);
         assert.match(
           built.url,
-          new RegExp(`/${key.endsWith("main") ? "main" : "back"}_8f8f\\b`),
+          new RegExp(`live/${key.endsWith("main") ? "" : "back_"}8f8f\\b`),
         );
         assert.deepEqual(detectServer(built.url, withBackup), { server, key });
       }
     }
   });
 
-  test("a destination on the plain key, saved before backup was turned on, still reads back and saves", () => {
+  test("Main is the pipeline's plain key: a destination saved before backup was turned on reads back as Main", () => {
     const url = withBackup[1].rtmpPublishUrlLocal;
-    const choice = detectServer(url, withBackup);
-    assert.deepEqual(choice, { server: "restream-rtmp", key: "8" });
-    assert.deepEqual(
-      buildDestinationUrl(choice.server, choice.key, withBackup),
-      {
-        url,
-      },
-    );
-    // It is listed only while it is the selected value.
-    assert.equal(restreamOptions(withBackup[1], "8").at(-1)?.value, "8");
-    assert.equal(restreamOptions(withBackup[1], "8:main").length, 2);
+    assert.equal(url, withBackup[1].inputs.main.rtmpPublishUrlLocal);
+    assert.deepEqual(detectServer(url, withBackup), {
+      server: "restream-rtmp",
+      key: "8:main",
+    });
+    assert.deepEqual(buildDestinationUrl("restream-rtmp", "8", withBackup), {
+      url,
+    });
   });
 
   test("an input of a pipeline without backup is no destination", () => {

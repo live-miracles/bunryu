@@ -51,8 +51,8 @@ const backupPipeline = (
     streamKey: "key01_abc",
     inputs: {
       main: {
-        rtmpPublishUrl: "rtmp://h/live/main_key01_abc",
-        srtPublishUrl: "srt://h/main_key01_abc",
+        rtmpPublishUrl: "rtmp://h/live/key01_abc",
+        srtPublishUrl: "srt://h/key01_abc",
       },
       backup: {
         rtmpPublishUrl: "rtmp://h/live/back_key01_abc",
@@ -122,7 +122,7 @@ describe("the Main and Backup tabs", () => {
     assert.equal(p.input.connected, true);
   });
 
-  test("the on-air tab keeps what the plain key's alerts say about the input and the relay", () => {
+  test("the on-air tab keeps what the pipeline's alerts say about the input and the relay", () => {
     const p = backupPipeline("main", tab(true, "good"), tab(true, "good"));
     p.input = {
       connected: true,
@@ -140,6 +140,12 @@ describe("the Main and Backup tabs", () => {
     const standby = inputTabView(p, "backup");
     assert.equal(standby.input.verdict.status, "good");
     assert.deepEqual(standby.alerts, []);
+  });
+
+  test("Main is published with the pipeline's plain key and URLs", () => {
+    const view = inputTabView(backupPipeline("backup"), "main");
+    assert.equal(view.streamKey, "key01_abc");
+    assert.equal(view.rtmpPublishUrl, "rtmp://h/live/key01_abc");
   });
 
   test("a pipeline without backup is its own view", () => {
@@ -318,7 +324,7 @@ describe("the pipeline view of a backup pipeline", () => {
     assert.equal(b.switcher, null);
   });
 
-  test("the pipeline's own relay block is the on-air input's, since the Switcher feeds the plain key", () => {
+  test("the pipeline's own relay block is the on-air input's, since that is what the Switcher carries", () => {
     const [a, b] = parsePipelines(config, health);
     assert.equal(a.srtBonding.inputActive, true);
     assert.equal(b.srtBonding.inputActive, false);

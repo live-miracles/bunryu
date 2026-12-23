@@ -92,11 +92,11 @@ function makeFakeSwitcher() {
   return { calls, answers, switcher };
 }
 
-// The streams a key's publishers can be on: the plain key and its main_ and back_ inputs.
+// The streams a key's publishers can be on: every name of the key.
 const streamsOfKey = (key: string) => [
   `live/${key}`,
-  `live/main_${key}`,
   `live/back_${key}`,
+  `live/swch_${key}`,
 ];
 
 function createHarness() {
@@ -546,19 +546,15 @@ describe("Pipelines API integration", () => {
       assert.equal(harness.db.getPipeline(p.id)?.name, p.name);
     });
 
-    test("turning backup on disconnects the plain key's publishers, turning it off the inputs'", async () => {
+    test("the main encoder stays connected when backup turns on or off; turning it off disconnects the backup encoder", async () => {
       const harness = createHarness();
       const p = harness.db.createPipeline();
 
       await update(harness, p.id, { name: p.name, backup: true });
-      assert.deepEqual(harness.kicks, [`live/${p.streamKey}`]);
+      assert.deepEqual(harness.kicks, []);
 
-      harness.kicks.length = 0;
       await update(harness, p.id, { name: p.name, backup: false });
-      assert.deepEqual(harness.kicks, [
-        `live/main_${p.streamKey}`,
-        `live/back_${p.streamKey}`,
-      ]);
+      assert.deepEqual(harness.kicks, [`live/back_${p.streamKey}`]);
 
       harness.kicks.length = 0;
       await update(harness, p.id, { name: p.name, backup: false });

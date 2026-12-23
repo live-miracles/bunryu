@@ -7,7 +7,7 @@ import type {
 import { readAppConfig } from "../utils/appConfig.ts";
 import type { DiagnosticsLogger } from "../utils/diagnostics.ts";
 import { buildSwitcherArgs, isSwitcherFfmpegArgs } from "../utils/ffmpeg.ts";
-import { inputStreamName } from "../utils/inputKeys.ts";
+import { inputStreamName, switcherStreamName } from "../utils/inputKeys.ts";
 import {
   SWITCHER_JOB_PREFIX,
   switcherJobId,
@@ -34,19 +34,20 @@ import type {
 import type { PipelineInputs } from "./pipelineInputs.ts";
 
 // The Switcher of a pipeline with backup on: one copy-mode FFmpeg that reads the on-air input
-// (`main_<key>` or `back_<key>`) from SRS and publishes it onto the pipeline's own stream
-// key, over the same protocol. Outputs, shared encodes, the preview and the probes read that
-// key as they always did, so a switch is, to them, an encoder reconnecting (ADR 0009).
+// (`<key>` or `back_<key>`) from SRS and publishes it onto the Switcher stream, `swch_<key>`,
+// over the same protocol. Outputs, shared encodes and the default preview read that stream
+// whichever input is on air (services/pipelineSource.ts), so a switch is, to them, an encoder
+// reconnecting (ADR 0012).
 //
 // It is not an output: no row, no desired state. It is a Job of the Job module (ADR 0010),
 // `switcher:<pipelineId>`, and this owner only says what should run: backup on and the on-air
 // input publishing, whether or not outputs run. The spec is the input and its protocol, so a
 // switch is a spec change, which the runner carries out as stop, wait for the exit, start:
-// never two publishers on the key (SRS refuses a second one). Retries with back-off, the
+// never two publishers on the stream (SRS refuses a second one). Retries with back-off, the
 // stall, socket and memory watchdogs, History and the stats are the Job module's.
 
 // The timestamp offset counts from the pipeline's epoch, the start of its first process. With
-// no process for this long the readers of the key have had a gap longer than any swap, so a
+// no process for this long the readers of the stream have had a gap longer than any swap, so a
 // new epoch starts: the offset must not grow for ever (FLV timestamps wrap at 49 days).
 const EPOCH_IDLE_RESET_MS = 60_000;
 const SHORT_ERROR_CHARS = 200;
@@ -119,13 +120,22 @@ export interface SwitcherDeps {
     | "appendPipelineLog"
     | "getJobHistory"
   >;
-  inputs: Pick<
-    PipelineInputs,
-    "isLive" | "getProtocol" | "mismatch" | "observations"
-  >;
+  inputs: Pick<PipelineInputs, "isLive" | "getProtocol" | "mismatch">;
   urls: SwitcherUrls;
   jobs: JobRunner;
   diagnostics?: DiagnosticsLogger;
+}
+
+// The Switcher stream as its readers find it. SRS keeps the first publisher's protocol in its
+// stream stats while a stream has readers, so the protocol is known here, not read from SRS.
+export interface SwitcherStream {
+  // What the latest process was started on; null before the first.
+  input: PipelineInput | null;
+  protocol: InputProtocol | null;
+  // When the running process started; null while there is none.
+  startedAtMs: number | null;
+  // The process runs on the on-air input, is not being stopped and has published data.
+  ready: boolean;
 }
 
 export interface Switcher {
@@ -147,15 +157,8 @@ export interface Switcher {
   // Replaces the process by a new one on the same input: nothing downstream restarts. False
   // when the pipeline has no Switcher (no such pipeline, or backup off).
   restart(pipelineId: number, why: string): boolean;
-  // How long ago the pipeline's publisher began to be swapped (a switch or restart Bunryu
-  // made, or a crash of the process while its input still publishes), for the input
-  // lifecycle's hold rule; null if never. An exit caused by the input going away is no swap.
-  swapAgeMs(pipelineId: number): number | null;
-  // The protocol the pipeline's plain key is published with: its latest process's, kept while
-  // there is none, null with backup off or before the first. SRS keeps the first publisher's
-  // protocol in its stream stats while the key has readers, so after a swap to an input of
-  // the other protocol its own report is stale (ADR 0009).
-  publishProtocol(pipelineId: number): InputProtocol | null;
+  // What the Switcher stream carries now; null when the pipeline has no Switcher (backup off).
+  stream(pipelineId: number): SwitcherStream | null;
   // Stops the Switcher and waits for its process to exit, and keeps it stopped until
   // `resume`: the caller deletes the pipeline next, and a stop that came after the delete
   // would leave a History row for a pipeline id the next new pipeline is given.
@@ -180,18 +183,11 @@ function shortError(message: string): string {
     : line;
 }
 
-// The input the latest process was planned on, for the status and the hold rule.
+// The input the latest process was planned on, for the status and `stream`.
 interface Planned {
   input: PipelineInput;
   protocol: InputProtocol;
   starts: number;
-}
-
-// A process that failed on its own: whether it is a swap of the key's publisher or only the
-// input ending is told by whether that input still publishes (see swapAgeMs).
-interface Crash {
-  at: number;
-  input: PipelineInput;
 }
 
 export function createSwitcher({
@@ -202,10 +198,6 @@ export function createSwitcher({
   diagnostics,
 }: SwitcherDeps): Switcher {
   const planned = new Map<number, Planned>();
-  const crashes = new Map<number, Crash>();
-  // When a swap of the publisher of the plain key last began (a switch Bunryu made, a
-  // restart it asked for): see SWITCH_HOLD_MS.
-  const switchStartedAt = new Map<number, number>();
   const epochMs = new Map<number, number>();
   const lastRunningAt = new Map<number, number>();
   // Pipelines being deleted: nothing is wanted of them (see Switcher.retire).
@@ -263,13 +255,7 @@ export function createSwitcher({
     list(): JobDecl[] {
       const pipelines = db.listPipelines();
       const present = new Set(pipelines.map((p) => p.id));
-      for (const map of [
-        planned,
-        crashes,
-        switchStartedAt,
-        epochMs,
-        lastRunningAt,
-      ]) {
+      for (const map of [planned, epochMs, lastRunningAt]) {
         for (const id of map.keys()) if (!present.has(id)) map.delete(id);
       }
       for (const id of retiring) if (!present.has(id)) retiring.delete(id);
@@ -320,7 +306,10 @@ export function createSwitcher({
       const offsetSec = (at - epoch) / 1000;
       const streamName = inputStreamName(pipeline.streamKey, input);
       const inputUrl = urls.pull(streamName, protocol);
-      const destination = urls.publish(pipeline.streamKey, protocol);
+      const destination = urls.publish(
+        switcherStreamName(pipeline.streamKey),
+        protocol,
+      );
       planned.set(pipeline.id, {
         input,
         protocol,
@@ -339,8 +328,6 @@ export function createSwitcher({
     eventFields: () => ({}),
     onFailed(id: string, reason: string): void {
       const pipelineId = switcherPipelineIdOf(id);
-      const input = planned.get(pipelineId)?.input;
-      if (input) crashes.set(pipelineId, { at: Date.now(), input });
       if (failureLogged.has(pipelineId)) return;
       failureLogged.add(pipelineId);
       appendPipelineLogSafe(
@@ -405,7 +392,6 @@ export function createSwitcher({
       );
     }
     db.setPipelineOnAir(pipelineId, to);
-    switchStartedAt.set(pipelineId, Date.now());
     const how =
       automaticReason === null ? "" : ` automatically: ${automaticReason}`;
     const text = `Switched from ${from} to ${to}${how}`;
@@ -441,8 +427,6 @@ export function createSwitcher({
     restart(pipelineId, why) {
       const pipeline = db.getPipeline(pipelineId);
       if (!pipeline?.backup) return false;
-      switchStartedAt.set(pipelineId, Date.now());
-      crashes.delete(pipelineId);
       diagnostics?.event("switcher-restarted", {
         pipelineId,
         input: pipeline.onAir,
@@ -471,23 +455,21 @@ export function createSwitcher({
       jobs.kick(switcherJobId(pipelineId), 0);
     },
 
-    swapAgeMs(pipelineId) {
-      // A crash is a swap only while its input still publishes.
-      const crash = crashes.get(pipelineId);
-      const crashedAt =
-        crash && inputs.isLive(pipelineId, crash.input) ? crash.at : null;
-      const switchedAt = switchStartedAt.get(pipelineId) ?? null;
-      const startedAt =
-        crashedAt === null || switchedAt === null
-          ? (crashedAt ?? switchedAt)
-          : Math.max(crashedAt, switchedAt);
-      return startedAt === null ? null : Date.now() - startedAt;
+    stream(pipelineId) {
+      const pipeline = db.getPipeline(pipelineId);
+      if (!pipeline?.backup) return null;
+      const id = switcherJobId(pipelineId);
+      const plan = planned.get(pipelineId);
+      return {
+        input: plan?.input ?? null,
+        protocol: plan?.protocol ?? null,
+        startedAtMs: jobs.startedAtMs(id),
+        ready:
+          jobs.state(id) === "running" &&
+          jobs.isReady(id) &&
+          plan?.input === pipeline.onAir,
+      };
     },
-
-    publishProtocol: (pipelineId) =>
-      db.getPipeline(pipelineId)?.backup
-        ? (planned.get(pipelineId)?.protocol ?? null)
-        : null,
 
     status(pipeline) {
       if (!pipeline.backup) return null;
@@ -543,7 +525,7 @@ export const srsSwitcherUrls: SwitcherUrls = {
   },
 };
 
-// A Switcher a previous instance of the server left running would hold its pipeline's key
+// A Switcher a previous instance of the server left running would hold its pipeline's Switcher stream
 // against the new one. Asked to end, not waited for, like the outputs' orphans.
 export function killOrphanedSwitchers(diagnostics: DiagnosticsLogger): number {
   let killed = 0;

@@ -112,14 +112,14 @@ export function localSrtTargets(
   return index;
 }
 
-// Another pipeline's running output already publishes into this pipeline's stream key, so
+// Another pipeline's running output already publishes into this pipeline's input, so
 // SRS cannot take the relay's stream for it.
 export function hasLocalSrtConflict(
   index: ReadonlyMap<string, ReadonlySet<number>>,
   pipelineId: number,
-  streamKey: string,
+  streamName: string,
 ): boolean {
-  for (const id of index.get(`live/${streamKey}`) ?? []) {
+  for (const id of index.get(`live/${streamName}`) ?? []) {
     if (id !== pipelineId) return true;
   }
   return false;
@@ -148,9 +148,6 @@ export function displayedMedia(
 // pipeline's output publishes into the same key. The relay having a live input that SRS
 // does not take is a publish conflict, a mistake that keeps the pipeline offline.
 export function relayAdmission(params: {
-  // The pipeline's plain key is published by its Switcher, not by the relay: the relay's
-  // stream is on the pipeline's `main_` or `back_` name.
-  viaSwitcher: boolean;
   srtStream: boolean;
   clientsKnown: boolean;
   publisher: SrsClient | undefined;
@@ -159,7 +156,6 @@ export function relayAdmission(params: {
   relayInputActive: boolean;
 }): { acceptedBySrs: boolean; publishConflict: boolean } {
   const acceptedBySrs =
-    !params.viaSwitcher &&
     params.srtStream &&
     (!params.clientsKnown ||
       srsClientLooksLikeRelayPublisher(params.publisher)) &&
@@ -167,15 +163,12 @@ export function relayAdmission(params: {
   return {
     acceptedBySrs,
     publishConflict:
-      !params.viaSwitcher &&
-      params.inputConnected &&
-      params.relayInputActive &&
-      !acceptedBySrs,
+      params.inputConnected && params.relayInputActive && !acceptedBySrs,
   };
 }
 
 export interface PipelineReadings {
-  // The live SRS stream of the pipeline's key: none while SRS is unreachable or nobody
+  // The live SRS stream of the input: none while SRS is unreachable or nobody
   // publishes.
   stream: SrsStream | undefined;
   // The SRS client that publishes it.
@@ -199,8 +192,6 @@ export interface PipelineReadings {
   };
   // hasLocalSrtConflict for this pipeline.
   localSrtPublisherConflict: boolean;
-  // The pipeline has backup on: its Switcher publishes the stream.
-  viaSwitcher: boolean;
 }
 
 export function buildPipelineHealth(r: PipelineReadings): {
@@ -211,7 +202,6 @@ export function buildPipelineHealth(r: PipelineReadings): {
   const srtStream = isSrtStream(connected, s);
   const { probed, video } = displayedMedia(probe.status, s);
   const { acceptedBySrs, publishConflict } = relayAdmission({
-    viaSwitcher: r.viaSwitcher,
     srtStream,
     clientsKnown: r.clientsKnown,
     publisher,

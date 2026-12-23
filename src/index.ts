@@ -39,6 +39,7 @@ import { createInputState } from "./services/inputState.ts";
 import { createJobRunner } from "./services/jobs.ts";
 import { createKeyVaultReporter } from "./services/keyVaultReporter.ts";
 import { createOutputService } from "./services/outputs.ts";
+import { createPipelineSource } from "./services/pipelineSource.ts";
 import { createPreviewService } from "./services/preview.ts";
 import { createRejectedPublishes } from "./services/rejectedPublishes.ts";
 import { createSharedEncodes } from "./services/renditions.ts";
@@ -146,17 +147,26 @@ function errorText(err: unknown): string {
 
 const inputState = createInputState();
 const rejectedPublishes = createRejectedPublishes();
+// The Switcher is a Job, so it is made after the runner that asks whether its stream is ready.
+const pipelineSource = createPipelineSource(inputState, (pipelineId) =>
+  switcher.stream(pipelineId),
+);
 const jobs = createJobRunner({
   db,
-  inputState,
+  pipelineSource,
   diagnostics,
   fetchStreams: fetchSrsStreams,
   fetchClients: fetchSrsClientsForHealth,
 });
-const sharedEncodes = createSharedEncodes(db, inputState, jobs, diagnostics);
+const sharedEncodes = createSharedEncodes(
+  db,
+  pipelineSource,
+  jobs,
+  diagnostics,
+);
 const outputService = createOutputService(
   db,
-  inputState,
+  pipelineSource,
   jobs,
   sharedEncodes,
   diagnostics,
@@ -165,14 +175,14 @@ const srtRelayService = createSrtRelayService(diagnostics);
 const resourceUsage = createResourceUsage({
   relayPid: () => srtRelayService.getStats().pid,
 });
-const previewService = createPreviewService(db, inputState, {
+const previewService = createPreviewService(db, pipelineSource, {
   // The health service is made after this one: it is asked when a preview starts.
   inputProtocol: (pipelineId, input) =>
     healthService.pipelineInputs.getProtocol(pipelineId, input),
 });
-// The Switchers read which inputs publish from the health service, which in turn holds an
-// input connected while a Switcher swaps and reports each one's status: each is handed the
-// other through a call made after both exist.
+// The Switchers read which inputs publish from the health service, which in turn reads
+// what each Switcher carries and reports its status: each is handed the other through a call
+// made after both exist.
 const switcher = createSwitcher({
   db,
   inputs: {
@@ -181,8 +191,6 @@ const switcher = createSwitcher({
     getProtocol: (pipelineId, input) =>
       healthService.pipelineInputs.getProtocol(pipelineId, input),
     mismatch: (pipeline) => healthService.pipelineInputs.mismatch(pipeline),
-    observations: (pipelineId) =>
-      healthService.pipelineInputs.observations(pipelineId),
   },
   urls: srsSwitcherUrls,
   jobs,

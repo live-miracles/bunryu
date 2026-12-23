@@ -667,7 +667,7 @@ describe("SRS publish hook: backup input keys", () => {
     loopback6: "::1",
   } as const;
   const BACKUP_OFF_WHY = /backup is off for this pipeline/;
-  const BACKUP_ON_WHY = /backup is on: publish to `main_…` or `back_…`/;
+  const SWITCHER_WHY = /this name is the Switcher's/;
 
   function body(
     stream: string,
@@ -686,64 +686,61 @@ describe("SRS publish hook: backup input keys", () => {
     for (const from of ["outside", "loopback", "loopback6"] as const) {
       const where = `${protocol} from ${from}`;
 
-      test(`backup off: the plain key is accepted, main_ and back_ are refused (${where})`, async () => {
-        const harness = createHarness([KEY]);
-
-        assert.equal(
-          (await harness.publish(body(KEY, from, protocol))).status,
-          200,
-        );
-        for (const prefix of ["main_", "back_"]) {
-          const res = await harness.publish(
-            body(`${prefix}${KEY}`, from, protocol),
-          );
-          assert.equal(res.status, 403, prefix);
-        }
-        const refused = harness.events.filter(
-          (e) => e.event === "publish-rejected",
-        );
-        assert.equal(refused.length, 2, "one entry and one log per label");
-        for (const r of refused) assert.match(r.why ?? "", BACKUP_OFF_WHY);
-        const { rejected } = (await harness.rejected()).body;
-        assert.deepEqual(
-          rejected.map((e: RejectedEntry) => [e.label, e.reason]).sort(),
-          [
-            ["back_a1a1…", "backup-off"],
-            ["main_a1a1…", "backup-off"],
-          ],
-        );
-      });
-
-      test(`backup on: main_ and back_ are accepted from anywhere (${where})`, async () => {
-        const harness = createHarness([KEY], [], [KEY]);
-
-        for (const prefix of ["main_", "back_"]) {
-          const res = await harness.publish(
-            body(`${prefix}${KEY}`, from, protocol),
-          );
-          assert.equal(res.status, 200, prefix);
+      test(`the plain key is the main input, backup on or off (${where})`, async () => {
+        for (const backupKeys of [[], [KEY]]) {
+          const harness = createHarness([KEY], [], backupKeys);
+          const res = await harness.publish(body(KEY, from, protocol));
+          assert.equal(res.status, 200);
           assert.deepEqual(res.body, { code: 0 });
         }
-        assert.deepEqual((await harness.rejected()).body.rejected, []);
       });
 
-      test(`backup on: the plain key is accepted from loopback only (${where})`, async () => {
-        const harness = createHarness([KEY], [], [KEY]);
+      test(`the back_ name is accepted only while backup is on (${where})`, async () => {
+        const on = createHarness([KEY], [], [KEY]);
+        const accepted = await on.publish(body(`back_${KEY}`, from, protocol));
+        assert.equal(accepted.status, 200);
 
-        const res = await harness.publish(body(KEY, from, protocol));
+        const off = createHarness([KEY]);
+        const refused = await off.publish(body(`back_${KEY}`, from, protocol));
+        assert.equal(refused.status, 403);
+        assert.match(
+          off.events.find((e) => e.event === "publish-rejected")?.why ?? "",
+          BACKUP_OFF_WHY,
+        );
+        const [entry] = (await off.rejected()).body.rejected;
+        assert.deepEqual(
+          [entry.label, entry.reason],
+          ["back_a1a1…", "backup-off"],
+        );
+      });
 
-        if (from === "outside") {
-          assert.equal(res.status, 403);
-          const [entry] = (await harness.rejected()).body.rejected;
-          assert.equal(entry.reason, "backup-on");
-          assert.equal(entry.label, "a1a1…");
-          const refused = harness.events.find(
-            (e) => e.event === "publish-rejected",
+      test(`the swch_ name is accepted only from loopback while backup is on (${where})`, async () => {
+        for (const backupKeys of [[], [KEY]]) {
+          const harness = createHarness([KEY], [], backupKeys);
+          const res = await harness.publish(
+            body(`swch_${KEY}`, from, protocol),
           );
-          assert.match(refused?.why ?? "", BACKUP_ON_WHY);
-        } else {
-          assert.equal(res.status, 200);
-          assert.deepEqual((await harness.rejected()).body.rejected, []);
+          if (backupKeys.length > 0 && from !== "outside") {
+            assert.equal(res.status, 200);
+            assert.deepEqual((await harness.rejected()).body.rejected, []);
+            continue;
+          }
+          assert.equal(res.status, 403);
+          assert.match(
+            harness.events.find((e) => e.event === "publish-rejected")?.why ??
+              "",
+            SWITCHER_WHY,
+          );
+          const [entry] = (await harness.rejected()).body.rejected;
+          assert.deepEqual(
+            [entry.label, entry.reason],
+            ["swch_a1a1…", "switcher"],
+          );
+          // A kick goes by name: with backup on it would hit the pipeline's own Switcher.
+          assert.deepEqual(
+            harness.kicks,
+            backupKeys.length > 0 ? [] : [[`live/swch_${KEY}`]],
+          );
         }
       });
     }
@@ -752,21 +749,22 @@ describe("SRS publish hook: backup input keys", () => {
   test("a publish with no ip is not loopback (fail closed)", async () => {
     const harness = createHarness([KEY], [], [KEY]);
 
-    const res = await harness.publish({ app: "live", stream: KEY });
+    const res = await harness.publish({ app: "live", stream: `swch_${KEY}` });
 
     assert.equal(res.status, 403);
   });
 
-  test("only the exact prefixes are inputs; anything else is not a stream key", async () => {
+  test("only the exact prefixes are a pipeline's names; anything else is not a stream key", async () => {
     const harness = createHarness([KEY], [], [KEY]);
 
     for (const stream of [
       `_${KEY}`,
       `other_${KEY}`,
-      `Main_${KEY}`,
-      `main_main_${KEY}`,
+      `main_${KEY}`,
+      `Back_${KEY}`,
+      `back_back_${KEY}`,
       `backup_${KEY}`,
-      `${KEY}_main`,
+      `${KEY}_back`,
     ]) {
       const res = await harness.publish(body(stream, "outside", "rtmp"));
       assert.equal(res.status, 403, stream);
@@ -778,7 +776,7 @@ describe("SRS publish hook: backup input keys", () => {
   test("another pipeline's key with a prefix is not accepted for this one", async () => {
     const harness = createHarness([KEY, OTHER], [], [KEY]);
 
-    const res = await harness.publish(body(`main_${OTHER}`, "outside", "rtmp"));
+    const res = await harness.publish(body(`back_${OTHER}`, "outside", "rtmp"));
 
     assert.equal(res.status, 403, "pipeline 2 has backup off");
   });
@@ -786,22 +784,20 @@ describe("SRS publish hook: backup input keys", () => {
   test("a refused backup publish is kicked like any other refused key", async () => {
     const harness = createHarness([KEY]);
 
-    await harness.publish(body(`main_${KEY}`, "outside", "rtmp"));
+    await harness.publish(body(`back_${KEY}`, "outside", "rtmp"));
     await settleKicks();
 
-    assert.deepEqual(harness.kicks, [[`live/main_${KEY}`]]);
+    assert.deepEqual(harness.kicks, [[`live/back_${KEY}`]]);
   });
 
   test("the protocol rule applies to each input on its own", async () => {
     const harness = createHarness([KEY], [], [KEY]);
     harness.setInputLive(1, "main", "rtmp");
+    // The pipeline's own state is the on-air input's: here the backup's, over SRT.
+    harness.inputState.setPipelineState(1, true, "srt");
 
-    const crossed = await harness.publish(
-      body(`main_${KEY}`, "outside", "srt"),
-    );
-    const sameProtocol = await harness.publish(
-      body(`main_${KEY}`, "outside", "rtmp"),
-    );
+    const crossed = await harness.publish(body(KEY, "outside", "srt"));
+    const sameProtocol = await harness.publish(body(KEY, "outside", "rtmp"));
     const otherInput = await harness.publish(
       body(`back_${KEY}`, "outside", "srt"),
     );
@@ -812,20 +808,18 @@ describe("SRS publish hook: backup input keys", () => {
     const refused = harness.events.filter(
       (e) => e.event === "publish-rejected",
     );
-    assert.match(refused[0].why ?? "", /main input already live via rtmp/);
+    assert.match(refused[0].why ?? "", /^already live via rtmp/);
   });
 
-  test("the Switcher may swap the plain key to the other protocol; without backup a live key may not", async () => {
-    // Backup on: the plain key is the Switcher's. Switching to an input that publishes the
-    // other protocol is a publish of the other protocol on a key the 5 s poll still shows
-    // live, which must not be refused.
+  test("the Switcher may publish its stream over another protocol than the last time; a live key may not change it", async () => {
+    // A switch to an input that publishes the other protocol: the 5 s poll still shows the
+    // old state, and refusing the publish would leave the outputs without a stream.
     const on = createHarness([KEY], [], [KEY]);
-    on.setInputLive(1, "main", "srt");
+    on.setInputLive(1, "main", "rtmp");
     on.inputState.setPipelineState(1, true, "rtmp");
-    const swapped = await on.publish(body(KEY, "loopback", "srt"));
+    const swapped = await on.publish(body(`swch_${KEY}`, "loopback", "srt"));
     assert.equal(swapped.status, 200);
 
-    // Backup off: an encoder cannot take a live key over by another protocol.
     const off = createHarness([KEY]);
     off.inputState.setPipelineState(1, true, "rtmp");
     const crossed = await off.publish(body(KEY, "loopback", "srt"));
@@ -852,7 +846,7 @@ describe("SRS publish hook: backup input keys", () => {
     const lines: string[] = [];
     t.mock.method(console, "log", (line: unknown) => lines.push(String(line)));
 
-    await harness.publish(body(`main_${KEY}`, "outside", "rtmp"));
+    await harness.publish(body(KEY, "outside", "rtmp"));
     await harness.publish(body(`back_${KEY}`, "outside", "rtmp"));
 
     const allowed = lines.filter((l) => l.includes("allowed publish"));
@@ -862,11 +856,19 @@ describe("SRS publish hook: backup input keys", () => {
 
 describe("kickSrsClientsByStreams", () => {
   test("lists the clients once and disconnects only those on the given streams", async (t) => {
+    // As SRS 6 lists them: `stream` is an id of its own and there is no `app`.
+    const client = (id: string, app: string, name: string) => ({
+      id,
+      stream: `vid-${id}`,
+      tcUrl: `rtmp://127.0.0.1:1935/${app}`,
+      url: `/${app}/${name}`,
+      name,
+    });
     const clients = [
-      { id: "c1", app: "live", stream: BAD97 },
-      { id: "c2", app: "live", stream: BAD96 },
-      { id: "c3", app: "live", stream: GOOD },
-      { id: "c4", app: "other", stream: BAD97 },
+      client("c1", "live", BAD97),
+      client("c2", "live", BAD96),
+      client("c3", "live", GOOD),
+      client("c4", "other", BAD97),
     ];
     let listings = 0;
     const deleted: string[] = [];
@@ -928,6 +930,7 @@ describe("SRS publish hook: internal app (shared encodes)", () => {
     const res = await publish(harness, { ip: "203.0.113.9" });
 
     assert.equal(res.status, 403);
+    assert.deepEqual(harness.kicks, [], "a kick would hit the real encode");
     assert.equal(harness.calls.servesStream, 0);
   });
 

@@ -71,7 +71,7 @@ export function serverById(id: ServerId): (typeof SERVERS)[number] {
 }
 
 // The pipelines a Restream destination can point at (their local publish URLs). With backup
-// on, the plain key belongs to the Switcher, so the inputs are the targets instead.
+// on, each of the two inputs is a target; Main is the pipeline's plain key.
 export interface RestreamTarget {
   id: string | number;
   name: string;
@@ -111,24 +111,16 @@ const INPUT_LABELS: Record<PipelineInput, string> = {
 };
 
 // What the Pipeline dropdown offers for one pipeline: itself, or with backup on its Main and
-// Backup inputs (the plain key is the Switcher's). A destination saved on the plain key of a
-// backup pipeline (before backup was turned on, or pasted) is shown as it is while it is
-// selected, so the form still reads it back; the output's advice says it is probably a mistake.
+// Backup inputs.
 export function restreamOptions(
   pipeline: Pick<RestreamTarget, "id" | "name" | "backup">,
-  selected: string,
 ): RestreamOption[] {
   const id = String(pipeline.id);
   if (!pipeline.backup) return [{ value: id, label: pipeline.name }];
-  const options: RestreamOption[] = (["main", "backup"] as const).map(
-    (input) => ({
-      value: `${id}:${input}`,
-      label: `${pipeline.name} · ${INPUT_LABELS[input]}`,
-    }),
-  );
-  if (selected === id)
-    options.push({ value: id, label: `${pipeline.name} · plain key` });
-  return options;
+  return (["main", "backup"] as const).map((input) => ({
+    value: `${id}:${input}`,
+    label: `${pipeline.name} · ${INPUT_LABELS[input]}`,
+  }));
 }
 
 // A Pipeline field value: the pipeline and the input it names (null: the plain key).
@@ -151,18 +143,15 @@ export function detectRestream(
 ): { server: "restream-rtmp" | "restream-srt"; key: string } | null {
   for (const p of pipelines) {
     const id = String(p.id);
-    const targets: [string | null, string, string, string][] = [
-      [null, id, p.rtmpPublishUrlLocal, p.srtPublishUrlLocal],
-      ...(["main", "backup"] as const).map(
-        (input): [string, string, string, string] => [
-          input,
+    // With backup on the plain key is read back as Main, the option the form offers.
+    const targets: [string, string, string][] = p.backup
+      ? (["main", "backup"] as const).map((input) => [
           `${id}:${input}`,
           p.inputs[input].rtmpPublishUrlLocal,
           p.inputs[input].srtPublishUrlLocal,
-        ],
-      ),
-    ];
-    for (const [, key, rtmp, srt] of targets) {
+        ])
+      : [[id, p.rtmpPublishUrlLocal, p.srtPublishUrlLocal]];
+    for (const [key, rtmp, srt] of targets) {
       if (url === rtmp) return { server: "restream-rtmp", key };
       if (url === srt) return { server: "restream-srt", key };
     }

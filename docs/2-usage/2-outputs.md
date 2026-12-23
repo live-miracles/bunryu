@@ -28,10 +28,10 @@ input, and when the pipeline it feeds leads back to it through other restreams
 
 In the **Restream RTMP** and **Restream SRT** presets the Pipeline list offers every other
 pipeline. One with a [backup input](1-publishing.md#switching-inputs) is listed twice, as
-"Pipeline · Main" and "Pipeline · Backup", and feeds that input; its own key is the
-Switcher's, which republishes the on-air input onto it. A destination that already points at
-that key (saved before backup was turned on, or pasted) is kept and shown as "Pipeline ·
-plain key" in the list, with advice on its card (below).
+"Pipeline · Main" and "Pipeline · Backup", and feeds that input. A pasted URL that publishes to
+another pipeline's `swch_` [Switcher stream](1-publishing.md#backup-input) is allowed, as it may be
+deliberate: the output and that Switcher compete for the name, whichever connects first wins and the
+other retries with its back-off. The output's card says so.
 
 ## Watch link
 
@@ -196,7 +196,7 @@ dragged, because the saved order covers all of them.
 
 A card can also carry **advice** about how the output is set up, separate from what is
 happening to the stream: the same destination as another output, a destination that
-publishes back into this pipeline's own input (a loop; it cannot work), a destination on the plain key of a pipeline with a backup input (it clashes with that pipeline's Switcher, SRS refuses the second publisher and the retries run out; use its Main or Backup input), a track selection the
+publishes back into this pipeline's own input (a loop; it cannot work), a destination on another pipeline's Switcher stream (it competes with that pipeline's Switcher for the name; use its Main or Backup input unless that is deliberate), a track selection the
 input cannot supply (an RTMP input has one audio track; an SRT input may have fewer than you
 chose), Track 1 re-encoding the audio (costs CPU), SRT to RTMP with copy audio (can
 jitter), and an output that was stopped after repeated failed attempts (the one line such an output shows: after how many attempts, to check the link and stream key, update the output and start it again, then its last error; it has no red error line and no time, which are in its History). Each is one yellow line on the card. The output's dot on its card and on the **Status** view, and its status

@@ -25,6 +25,8 @@ export const INPUT_ALERT_CODES: ReadonlySet<string> = new Set([
   "stream-not-served",
   // A pipeline with backup on was switched to its other input automatically.
   "input-auto-switched",
+  // The Switcher of a pipeline with backup on keeps failing while its input is live.
+  "switcher-failing",
 ]);
 
 export type InputStatus = "good" | "warn" | "error" | "off";

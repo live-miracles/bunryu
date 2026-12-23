@@ -13,7 +13,6 @@ import {
   type TestContext,
   test,
 } from "node:test";
-import type { InputState } from "../src/services/inputState.ts";
 import type { JobDecl, JobOwner, JobRunner } from "../src/services/jobs.ts";
 import { freshImport } from "./helpers/freshImport.ts";
 
@@ -104,8 +103,8 @@ async function setup(t: TestContext) {
   t.mock.method(Math, "random", () => 1);
 
   const decls = new Map<string, JobDecl>();
-  // inputReady: the pipeline's plain key; direct: the owner's Jobs read their own stream.
-  const flags = { inputReady: true, direct: false };
+  // inputReady: the pipeline's input, switcherReady: its Switcher; direct: the owner's Jobs read their own stream.
+  const flags = { inputReady: true, switcherReady: true, direct: false };
   // Jobs that read another Job (a shared output reading its encode): id -> upstream id.
   const upstreams = new Map<string, string>();
   const hooks: {
@@ -152,10 +151,11 @@ async function setup(t: TestContext) {
       },
       markJobRecovered: () => null,
     },
-    inputState: {
-      isReady: () => flags.inputReady,
+    pipelineSource: {
+      isReady: () => flags.inputReady && flags.switcherReady,
+      waitsForSwitcher: () => flags.inputReady && !flags.switcherReady,
       isHighRes: () => false,
-    } as unknown as InputState,
+    },
     diagnostics: {
       event: (event: string, fields: Record<string, unknown>) =>
         events.push({ event, ...fields }),
@@ -182,17 +182,17 @@ async function setup(t: TestContext) {
 }
 
 describe("a Job that reads its own stream", () => {
-  test("starts while the plain key is not ready", async (t) => {
+  test("starts while the pipeline's input is not ready", async (t) => {
     const { runner, decls, procs, flags } = await setup(t);
     flags.inputReady = false;
     flags.direct = true;
     decls.set("test:a", decl("test:a", "rtmp://dest.example/live/one"));
     await runner.start("test:a");
-    assert.equal(procs.length, 1, "the plain key's readiness does not gate it");
+    assert.equal(procs.length, 1, "that readiness does not gate it");
     assert.equal(runner.state("test:a"), "running");
   });
 
-  test("a Job reading the pipeline input waits for the plain key", async (t) => {
+  test("a Job reading the pipeline input waits for it", async (t) => {
     const { runner, decls, procs, flags } = await setup(t);
     flags.inputReady = false;
     decls.set("test:a", decl("test:a", "rtmp://dest.example/live/one"));

@@ -139,5 +139,5 @@ Enforced by oxlint (`no-floating-promises`, `no-misused-promises`, `await-thenab
 ## Public repository
 
 No real stream key, SRT passphrase, destination URL or customer IP in code, config, tests,
-docs or fail reports. Redact to `<key>` (`main_<key>`, `back_<key>`), `<redacted-ip>`,
-`<redacted-srt-passphrase>`, keeping the non-secret parts (a `main_` or `back_` prefix, a bare hostname).
+docs or fail reports. Redact to `<key>` (`back_<key>`), `<redacted-ip>`,
+`<redacted-srt-passphrase>`, keeping the non-secret parts (a `back_` prefix, a bare hostname).

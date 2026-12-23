@@ -47,8 +47,8 @@ export interface HealthVerdicts {
   // By output id, and by shared encode id (`<pipelineId>:<recipe key>`).
   outputs: Record<string, OutputVerdict>;
   // By pipeline id, for a pipeline with backup on: the verdict on each of its two inputs, which
-  // the Main and Backup tabs show. `inputs` above is the pipeline's own (its on-air input as
-  // the Switcher passes it on): the standby input being off or failing is on its tab only,
+  // the Main and Backup tabs show. `inputs` above is the pipeline's own (its on-air input,
+  // and the Switcher that passes it on): the standby input being off or failing is on its tab only,
   // never in the pipeline's status or the Problems.
   backupInputs: Record<string, Record<PipelineInput, InputVerdict>>;
 }

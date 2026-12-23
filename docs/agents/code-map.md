@@ -35,19 +35,23 @@ only: correct an entry when a change makes it stale, and add one only for a new 
   formats; `src/utils/lastError.ts` the last-error text of a Job's History. The dashboard twins
   are in `public/ts/core/renditions.ts`.
 - `src/services/switcher.ts` - the Switcher: one copy FFmpeg per pipeline with
-  backup on, republishing the on-air input (`main_<key>` or `back_<key>`) onto the plain key. It
+  backup on, republishing the on-air input (`<key>` or `back_<key>`) onto the Switcher stream `swch_<key>`. It
   is a `JobOwner` of `services/jobs.ts` (job id `switcher:<pipelineId>`, `utils/jobId.ts`), whose
   source is `direct` (it reads its own stream, gated only by the owner's `list()`, not by the
-  plain key's readiness), so supervision, back-off, watchdogs and History are the Job's.
+  pipeline source's readiness), so supervision, back-off, watchdogs and History are the Job's.
   `createSwitcher` takes the runner and the clock; it owns the switch (`jobs.restart`: stop,
   wait for exit, start), `retire`/`resume` for a pipeline being deleted, the epoch behind
-  `-output_ts_offset`, `swapAgeMs` (read by `inputLifecycle.ts`'s hold; a crash counts only while its input still publishes) and `publishProtocol`
-  (the protocol `inputLifecycle.ts` trusts for such a pipeline, because SRS reports the first
-  publisher's). `buildSwitcherArgs` and `isSwitcherFfmpegArgs` are in `utils/ffmpeg.ts` (the
+  `-output_ts_offset` and `stream` (which input and protocol the running process carries, since when, and
+  whether it is ready; SRS's own protocol is not trusted, it keeps the first publisher's).
+  `buildSwitcherArgs` and `isSwitcherFfmpegArgs` are in `utils/ffmpeg.ts` (the
   latter finds orphans at startup, `killOrphanedSwitchers`). `health.ts` shows its state as
   `switcher` and the mismatch advice (`pipelineInputs.mismatch`) as `inputMismatch`, and asks it
-  to restart when SRS does not serve a backup pipeline's plain key. The routes are in
+  to restart when SRS does not serve the Switcher stream; it raises `switcher-failing`. The routes are in
   `api/pipelines.ts`; `scripts/test-switch.mjs` is the acceptance run on the test stack.
+- `src/services/pipelineSource.ts` - the one place that knows what a pipeline's outputs, shared
+  encodes and default preview read (the main input, or with backup on the Switcher stream) and
+  whether it is ready (`waitsForSwitcher`: the input is live but the Switcher is not carrying it,
+  which `jobs.ts` re-checks faster and does not count as a stall).
 - `src/services/autoSwitch.ts` - the `autoSwitch` setting's rules: once per pipeline per health
   poll, `health.ts` calls `evaluate` (after `pipelineInputs.observe`, before the input
   lifecycle), and it asks the Switcher for `requestAutoSwitch`. Holds the wait and the once-a-minute
@@ -60,27 +64,28 @@ only: correct an entry when a change makes it stale, and add one only for a new 
     flapping alerts) and acts on them through the output service, the probe scheduler and
     `inputState`. A new publisher whose probed format differs from the last one restarts
     the running outputs, and so does a live input that changes protocol (`restartRunningOutputs`).
-    While a Switcher swap is under way it holds the input "connected" for at most
-    `SWITCH_HOLD_MS` (10 s) so the swap is not an outage.
+    It follows the on-air input (a switch is neither a disconnect nor a reconnect), and with backup
+    on it restarts outputs for a format or protocol change only once the Switcher carries the
+    changed input.
   - `probeScheduler.ts` owns each publisher's ffprobe lifecycle: when to probe, the
     retries, the once-per-publisher keyframe check, the one re-probe an output watchdog asks
     for (`suspect()`, read from `jobs.ts`'s `takeInputFault` by `inputLifecycle.ts`), and
     cancelling it all when the publisher changes (`mediaProbe.ts` is the runner and parser).
-  - `inputState.ts` holds per-input readiness and protocol and builds the pull URL
-    outputs read. It, `inputLifecycle.ts` and the probe scheduler describe the pipeline's
-    plain stream key only (what outputs, previews, verdicts and alerts follow).
+  - `inputState.ts` holds each pipeline's readiness, protocol and resolution and builds pull URLs.
+    It, `inputLifecycle.ts` and the probe scheduler describe the on-air input only (with backup off,
+    the main input), which verdicts, restarts and alerts follow.
   - `pipelineInputs.ts` is the same for the two inputs of a pipeline with backup on
-    (`main_<key>`, `back_<key>`): per (pipeline, input) whether SRS has a publisher, its
+    (`<key>`, `back_<key>`): per (pipeline, input) whether SRS has a publisher, its
     protocol, an ffprobe result and the relay's status for its stream id, and how each input last
     looked, for `mismatch` (the one comparison of two inputs, `utils/inputShape.ts`). It is a separate
-    module on purpose, so it cannot change what the plain-key observation does: it restarts
+    module on purpose, so it cannot change what the on-air observation does: it restarts
     no output, sets no verdict and writes no pipeline log line. Its probes are two more
     `probeScheduler` instances (`keyframeChecks: false`, no feed to the format-restart rule),
     run only for pipelines with backup on. `health.ts` creates it, calls `observe` once per
     pipeline per poll and exposes it as `pipelineInputs`; the publish hook reads its
     `isLive`/`getProtocol` for the per-input protocol rule. `utils/inputKeys.ts` is the one
-    place that tells a stream name's three forms (plain, `main_`, `back_`) apart
-    (`matchStreamName`): the hook, the key kicks, the restream loop check and the plays' key
+    place that tells a stream name's three forms (plain, `back_`, `swch_`) apart
+    (`matchStreamName`; `onAirStreamName`, `switcherStreamName`, `allStreamNames`): the hook, the key kicks, the restream loop check and the plays' key
     labelling use it.
   - `legTracker.ts` keeps each pipeline's SRT legs between polls (the group's size, which
     legs stopped delivering, health, history, and the pipeline-log lines for a leg joining, leaving or
@@ -102,7 +107,7 @@ only: correct an entry when a change makes it stale, and add one only for a new 
     for the banners and the top bar's colours) and Server events (readings are injectable).
   - `utils/streamServing.ts` finds a stream SRS receives but serves to no reader (each
     reader's `send_bytes` in SRS's clients list, readers of this publisher session only),
-    for every input and shared encode, and decides when the poll reconnects its publisher
+    for every input, Switcher stream and shared encode, and decides when the poll reconnects its publisher
     (`SrsApi.kick`; once per 10 min, 3 in a row), with the alert's wording.
   - `utils/alertHold.ts` keeps each SRT interval alert in the payload for 30 s, so the status
     it sets stays on screen.
@@ -163,7 +168,7 @@ only: correct an entry when a change makes it stale, and add one only for a new 
   replaced by `POST /api/pipelines/:id/regenerate-key`; when a key stops being a pipeline's (replaced or
   deleted), `api/pipelines.ts` disconnects its publisher with `utils/boundedKick.ts`, the bounded kick
   (one sweep at a time, one kick per stream per window) the SRS hooks also use for refused publishers;
-  it kicks the plain key and the `main_` and `back_` names. A pipeline's backup input settings
+  it kicks the plain key and the `back_` and `swch_` names. A pipeline's backup input settings
   (`backup`, `auto_switch`) and its on-air input (`on_air`) are columns too; `POST /api/pipelines/:id`
   changes the settings only while no output is in use.
 - `public/input.css` - the dashboard's design tokens (`light-dark()` pairs, in the style of

@@ -11,15 +11,10 @@ import {
   type RejectedPublishes,
 } from "../services/rejectedPublishes.ts";
 import type { SharedEncodes } from "../services/renditions.ts";
-import type { Db } from "../types.ts";
+import type { Db, Pipeline, PipelineInput } from "../types.ts";
 import type { KickStream } from "../utils/boundedKick.ts";
 import type { DiagnosticsLogger } from "../utils/diagnostics.ts";
-import {
-  inputStreamName,
-  matchStreamName,
-  PIPELINE_INPUTS,
-  type StreamNameForm,
-} from "../utils/inputKeys.ts";
+import { allStreamNames, matchStreamName } from "../utils/inputKeys.ts";
 import { createLogThrottle } from "../utils/logThrottle.ts";
 import { RENDITION_APP } from "../utils/renditions.ts";
 
@@ -170,36 +165,28 @@ export function registerSrsHooks(
     const rev = db.getConfigRev();
     if (rev !== keySetRev) {
       assignedKeys = new Set(
-        db
-          .listPipelines()
-          .flatMap((p) => [
-            p.streamKey,
-            ...PIPELINE_INPUTS.map((input) =>
-              inputStreamName(p.streamKey, input),
-            ),
-          ]),
+        db.listPipelines().flatMap((p) => allStreamNames(p.streamKey)),
       );
       keySetRev = rev;
     }
     return assignedKeys.has(stream) ? "assigned" : "unknown";
   };
 
-  // Whether a name's publisher is live, and over which protocol, as the health poll saw it.
-  // Each name is its own stream: the plain key as the pipeline's input, `main_<key>` and `back_<key>`
-  // as the inputs of its own.
+  // Whether an input's publisher is live, and over which protocol, as the health poll saw it.
+  // With backup on each input is watched for itself: the pipeline's own state is the on-air
+  // input's, which may be the other one.
   const publisherOf = (
-    pipelineId: number,
-    form: StreamNameForm,
-  ): { live: boolean; protocol: InputProtocol | null } =>
-    form === "plain"
+    pipeline: Pipeline,
+    input: PipelineInput,
+  ): { live: boolean; protocol: InputProtocol | null } => {
+    const { id } = pipeline;
+    return pipeline.backup
       ? {
-          live: inputState.isLive(pipelineId),
-          protocol: inputState.getProtocol(pipelineId),
+          live: pipelineInputs.isLive(id, input),
+          protocol: pipelineInputs.getProtocol(id, input),
         }
-      : {
-          live: pipelineInputs.isLive(pipelineId, form),
-          protocol: pipelineInputs.getProtocol(pipelineId, form),
-        };
+      : { live: inputState.isLive(id), protocol: inputState.getProtocol(id) };
+  };
 
   const crossProtocolLog = createLogThrottle({
     intervalMs: CROSS_PROTOCOL_LOG_INTERVAL_MS,
@@ -283,12 +270,13 @@ export function registerSrsHooks(
         );
         return res.json({ code: 0 });
       }
+      // Not kicked: that goes by stream name, so an outside publish to a running encode's
+      // name would take down the encode and its readers. The refusal keeps it out.
       noteRejection(stream, "unknown", "not a running shared encode");
-      kickRejected(hookApp, stream);
       return res.status(403).json({ code: 403 });
     }
 
-    // A pipeline's key, or its key with `main_` or `back_` in front (see matchStreamName).
+    // A pipeline's key, or its key with `back_` or `swch_` in front (see matchStreamName).
     const match = matchStreamName(db.listPipelines(), stream);
     if (!match) {
       noteRejection(stream, "unknown", "unknown stream key");
@@ -308,22 +296,18 @@ export function registerSrsHooks(
       return res.status(403).json({ code: 403 });
     }
 
-    // The pipeline's backup setting decides which of its names take a publisher. With
-    // backup off only the plain key is an input. With backup on, `main_<key>` and `back_<key>` are
-    // the inputs, and the plain key carries what the Switcher puts on air, so it takes only
-    // a publisher on this host. That cannot tell the Switcher from another local publisher
-    // (the SRT relay, a restream output): see the security review.
-    if (form !== "plain" && !pipeline.backup) {
-      noteRejection(stream, "backup-off", "backup is off for this pipeline");
-      if (hookApp) kickRejected(hookApp, stream);
+    // The Switcher stream takes only a publisher on this host, and only while the pipeline has
+    // a Switcher. That cannot tell the Switcher from another local publisher (the SRT relay,
+    // a restream output): see the security review.
+    if (form === "switcher" && !(pipeline.backup && isLoopbackIp(ip))) {
+      noteRejection(stream, "switcher", "this name is the Switcher's");
+      // Kicking goes by stream name, so with backup on it would take down the pipeline's own
+      // Switcher and every output reading it. The refusal alone keeps the publisher out.
+      if (!pipeline.backup) kickRejected(hookApp, stream);
       return res.status(403).json({ code: 403 });
     }
-    if (form === "plain" && pipeline.backup && !isLoopbackIp(ip)) {
-      noteRejection(
-        stream,
-        "backup-on",
-        "backup is on: publish to `main_…` or `back_…`",
-      );
+    if (form === "backup" && !pipeline.backup) {
+      noteRejection(stream, "backup-off", "backup is off for this pipeline");
       if (hookApp) kickRejected(hookApp, stream);
       return res.status(403).json({ code: 403 });
     }
@@ -338,19 +322,14 @@ export function registerSrsHooks(
     // after switching an already-live pipeline's publisher to SRT. Reject a
     // cross-protocol publish to an already-live pipeline outright so this
     // can't happen; the existing stream must be stopped first.
-    const { live, protocol: currentProtocol } = publisherOf(pipeline.id, form);
-    // The one exception is the Switcher swapping a backup pipeline's plain key to an input that
-    // publishes the other protocol: the new publish arrives before the poll has seen the old
-    // one go, and refusing it would leave the key without a publisher.
-    const switcherSwap =
-      form === "plain" && pipeline.backup && isLoopbackIp(ip);
-    if (
-      !switcherSwap &&
-      live &&
-      currentProtocol &&
-      currentProtocol !== protocol
-    ) {
-      const why = `${form === "plain" ? "" : `${form} input `}already live via ${currentProtocol}, attempted ${protocol}`;
+    // The Switcher stream is exempt: a switch to an input of the other protocol publishes it
+    // with that one, and nothing reads the protocol of that stream from SRS.
+    const { live, protocol: currentProtocol } =
+      form === "switcher"
+        ? { live: false, protocol: null }
+        : publisherOf(pipeline, form);
+    if (live && currentProtocol && currentProtocol !== protocol) {
+      const why = `${form === "main" ? "" : `${form} input `}already live via ${currentProtocol}, attempted ${protocol}`;
       if (
         crossProtocolLog.note(`${pipeline.id}|${why}`, Date.now()).shouldLog
       ) {
@@ -369,7 +348,7 @@ export function registerSrsHooks(
     }
 
     const logKey =
-      form === "plain" ? String(pipeline.id) : `${pipeline.id}/${form}`;
+      form === "main" ? String(pipeline.id) : `${pipeline.id}/${form}`;
     const logged = allowedPublishLog.note(logKey, Date.now());
     if (logged.shouldLog) {
       const held =

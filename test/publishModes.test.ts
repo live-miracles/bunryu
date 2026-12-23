@@ -67,7 +67,7 @@ describe("maskSecrets", () => {
     assert.equal(maskSecrets("x=pass%20phrase%2B1", secrets), `x=${MASK}`);
   });
 
-  test("the key inside an input's main_ or back_ name is masked, the prefix stays readable", () => {
+  test("the key inside the backup input's back_ name is masked, the prefix stays readable", () => {
     const secrets = [
       {
         value: "3f9a0c1d5e7b2a4c6d8e0f1a2b3c4d5e",
@@ -75,11 +75,8 @@ describe("maskSecrets", () => {
       },
     ];
     assert.equal(
-      maskSecrets(
-        "rtmp://h/live/main_3f9a0c1d5e7b2a4c6d8e0f1a2b3c4d5e",
-        secrets,
-      ),
-      `rtmp://h/live/main_${MASK}`,
+      maskSecrets("rtmp://h/live/3f9a0c1d5e7b2a4c6d8e0f1a2b3c4d5e", secrets),
+      `rtmp://h/live/${MASK}`,
     );
     assert.equal(
       maskSecrets(
@@ -138,11 +135,7 @@ describe("publishRows", () => {
 });
 
 describe("the key of a backup pipeline's input", () => {
-  test("keeps its main_ or back_ prefix visible when masked", () => {
-    assert.equal(
-      maskKey("main_3f9a0c1d5e7b2a4c6d8e0f1a2b3c4d5e"),
-      `main_${MASK}`,
-    );
+  test("keeps its back_ prefix visible when masked", () => {
     assert.equal(
       maskKey("back_3f9a0c1d5e7b2a4c6d8e0f1a2b3c4d5e"),
       `back_${MASK}`,
@@ -151,21 +144,21 @@ describe("the key of a backup pipeline's input", () => {
   });
 
   test("the rows show the masked name and copy the real one", () => {
-    const main = {
+    const backup = {
       ...ctx,
-      streamKey: "main_3f9a0c1d5e7b2a4c6d8e0f1a2b3c4d5e",
+      streamKey: "back_3f9a0c1d5e7b2a4c6d8e0f1a2b3c4d5e",
       rtmpUrl:
-        "rtmp://live.example.org:1935/live/main_3f9a0c1d5e7b2a4c6d8e0f1a2b3c4d5e",
+        "rtmp://live.example.org:1935/live/back_3f9a0c1d5e7b2a4c6d8e0f1a2b3c4d5e",
     };
-    const rtmp = publishRows("rtmp", main);
+    const rtmp = publishRows("rtmp", backup);
     assert.equal(
       row(rtmp, "Full URL").shown,
-      `rtmp://live.example.org:1935/live/main_${MASK}`,
+      `rtmp://live.example.org:1935/live/back_${MASK}`,
     );
-    assert.equal(row(rtmp, "Stream key").shown, `main_${MASK}`);
+    assert.equal(row(rtmp, "Stream key").shown, `back_${MASK}`);
     assert.equal(
       row(rtmp, "Stream key").value,
-      "main_3f9a0c1d5e7b2a4c6d8e0f1a2b3c4d5e",
+      "back_3f9a0c1d5e7b2a4c6d8e0f1a2b3c4d5e",
     );
   });
 });

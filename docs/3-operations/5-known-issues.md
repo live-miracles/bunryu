@@ -57,11 +57,18 @@ that are switched. Not measured: a switch between SRT inputs with several audio 
 Switcher probes SRT for 1 s and 500 kB, so a track that starts late can be missed), and whether every
 RTMP/SRT reader type survives the swap, which was verified with the outputs' own FFmpeg only.
 
+## An output that starts between two quick switches can keep the other input's format
+
+Switching to an input of another format (same protocol) and back before that input's probe has
+succeeded (a few seconds) shows the server no format change, so nothing is restarted. An output
+that happened to start in between has the other input's codec headers. Workaround: restart that
+output, or wait for the first switch to settle before switching back.
+
 ## A standby input of a pipeline with backup on is checked less than the on-air one
 
 The Main and Backup tabs show each input's own probe, bitrate and health verdict, but the SRT
 relay's per-link health, relay link alerts and leg history are kept per pipeline, not per input:
-they follow the plain key, so they describe the on-air input only, and the SRT details modal
+they follow the on-air input, so they describe it only, and the SRT details modal
 shows the on-air one. A standby input has no keyframe check and no re-probe button, and a
 standby input that stops or weakens is shown on its tab only, never as a pipeline alert.
 Workaround: switch to the input to see its relay links, or watch its tab's dot.

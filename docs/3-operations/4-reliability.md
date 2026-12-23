@@ -110,7 +110,7 @@ succeeds:
 | --------------------------------- | --------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Media validation                  | Connected RTMP/SRT inputs without a successful probe yet for this publisher                                           | Immediate probe (staggered across pipelines), then retried every `FFPROBE_FAILED_REFRESH_MS` (30s) while it keeps failing | Stops re-probing once a probe succeeds for the current publisher, except for the re-check below; a new probe cycle starts on the next publisher change. Every failed probe is written to diagnostics as `media-probe-failed` (reason `timeout`/`exit`/`parse`/`unusable`, elapsed time, exit status, ffprobe stderr tail) and the first failure and the later recovery per publisher are added to the pipeline log (`probe_failed` / `probe_recovered`). Input liveness and output recovery do not wait for a valid ffprobe result — ffprobe fills in media/track details when available. |
 | Re-check after an output watchdog | An input whose last probe passed, when one of its outputs is killed for getting no input data or for a progress stall | One ffprobe at once, at most one per pipeline per 5 minutes (`media-probe-requested` with `reason: output-watchdog`)      | An encoder that lost its source (an SDI feed switched off) keeps sending at the same bitrate with nothing decodable, so the connect-time probe stays green. A failing re-check turns the input red and the 30 s retry above watches for its recovery; outputs keep retrying meanwhile. Needs a running output. Why: [Re-probe an input when an output's watchdog finds it stuck](../4-reference/3-design-decisions.md#re-probe-an-input-when-an-outputs-watchdog-finds-it-stuck-not-on-a-timer).                                                                                          |
-| Streams not served                | Every live input and running shared encode                                                                            | Every 5 s poll, from SRS's clients list (no extra process)                                                                | Reconnects the publisher, at most once per 10 minutes and 3 times in a row. See [Streams SRS receives but does not serve](#streams-srs-receives-but-does-not-serve).                                                                                                                                                                                                                                                                                                                                                                                                                      |
+| Streams not served                | Every live input, Switcher stream and running shared encode                                                           | Every 5 s poll, from SRS's clients list (no extra process)                                                                | Reconnects the publisher, at most once per 10 minutes and 3 times in a row. See [Streams SRS receives but does not serve](#streams-srs-receives-but-does-not-serve).                                                                                                                                                                                                                                                                                                                                                                                                                      |
 | Keyframe interval                 | Each publisher, once, 60 s after its first successful probe                                                           | One more ffprobe that reads the video packets for 12 s, at most 4 at a time (the rest queue)                              | Never retried: a failed check is a `keyframe-probe-failed` diagnostics event and leaves the media state alone. See [Input keyframe interval](#input-keyframe-interval).                                                                                                                                                                                                                                                                                                                                                                                                                   |
 
 **Control-plane errors.** The health poll and the output watchdog
@@ -427,18 +427,20 @@ anything that plays it (a [known issue](5-known-issues.md#a-stream-can-be-accept
 with a race in SRS as its cause). A new publisher session cures it, and readers already
 waiting on the stream are then served without a restart.
 
-The health poll checks every live input and every running shared encode's internal
-stream against SRS's clients list, which it already reads. It counts the **readers** that
+The health poll checks every live input, every Switcher stream and every running shared encode's
+internal stream against SRS's clients list, which it already reads. It counts the **readers** that
 joined during the current publisher session and are at least 10 s old: outputs, the input
 probe, a shared encode, a preview. A reader SRS has sent less than 64 KB is starved (a stuck
 one stays at about 4.4 KB; a healthy one has megabytes). When two different readers have
 been starved and none was fed, while the publisher sends at least 100 kbps, the stream is
 not served:
 
-- on an input, a `stream-not-served` error alert, which turns the input red;
+- on an input or its Switcher stream, a `stream-not-served` error alert, which turns the input red;
 - the publisher's SRS connection is ended (`DELETE /api/v1/clients/<id>`), so it publishes
   again: an RTMP encoder or an output reconnects by itself, the relay publishes an SRT input
-  again, and a shared encode's FFmpeg exits and is restarted with its outputs;
+  again, and a shared encode's FFmpeg exits and is restarted with its outputs. A stuck Switcher
+  stream has the Switcher restarted instead; a stuck encoder stream has the encoder reconnected,
+  whether or not the pipeline has backup on;
 - a `stream-not-served` diagnostics event with the starved readers and the result, and a
   `stream_not_served` pipeline-log line.
 
@@ -488,10 +490,10 @@ than 3 disconnects remain inside the window. Each disconnect is still its own li
 the pipeline log; the alert is what makes a pattern visible without reading it.
 
 Input alerts (`input-flapping`, `input-low-framerate`, `input-high-framerate`,
-`input-keyframe-interval`, `input-interlaced`, `stream-not-served`, `input-auto-switched`) belong
+`input-keyframe-interval`, `input-interlaced`, `stream-not-served`, `input-auto-switched`, `switcher-failing`) belong
 to the input itself, so they show on every input, RTMP included: the pipeline's
 status icon and the Inputs table's status and Issues column turn to warning (error for
-`stream-not-served`), with the time the alert began. The SRT link-quality alerts (loss, drops, retransmissions,
+`stream-not-served` and `switcher-failing`), with the time the alert began. The SRT link-quality alerts (loss, drops, retransmissions,
 belated packets, latency, a bitrate collapse, forwarding) stay with the SRT relay views, and
 they set its status too: the relay's input half (its forward to SRS for the forwarding alert)
 turns to a warning, or an error for 5% or 1000 dropped packets in one 5 s interval, 10% loss, or
@@ -580,28 +582,34 @@ dependable basis for any future automatic restart would be the media timeline it
 ## The Switcher of a pipeline with backup on
 
 A pipeline with [backup on](../2-usage/1-publishing.md#backup-input) has one supervised
-copy FFmpeg, the Switcher, that reads the on-air input (`main_<key>` or `back_<key>`) on
-loopback and publishes it onto the plain key. Everything downstream (outputs, shared
-encodes, preview, probes) reads the plain key as before, so a switch looks to them like an
-encoder reconnecting and **outputs are not restarted**, with two exceptions.
+copy FFmpeg, the Switcher, that reads the on-air input (`<key>` or `back_<key>`) on
+loopback and publishes it onto the Switcher stream, `swch_<key>`, in that input's protocol.
+Outputs, shared encodes and the default preview read the Switcher stream; they are ready once the
+on-air input is live and the Switcher has published data, after a server restart too. The input's
+state, probes, keyframe check and alerts follow the on-air encoder's own stream. A switch therefore
+looks to the readers like an encoder reconnecting and **outputs are not restarted**, and to the input
+it is neither a disconnect nor a reconnect. The standby input dropping or returning touches nothing.
 
-- **Hold.** While a swap Bunryu makes is under way (a switch, a restart, or a crash of the
-  process while its input still publishes) the input lifecycle keeps the pipeline
-  "connected" for at most 10 s, so the gap (0.8 to 1.2 s measured on RTMP, well under the 5 s after which SRS closes a shared
-  encode's publish) is not an input outage and the
-  return does not trigger the restart of non-running outputs. After 10 s the input is
-  offline as for any outage. The on-air input really dropping is no swap and is never held.
-  `input-hold-started` and `input-hold-ended` (`returned` or
-  `expired`) diagnostics events record it.
 - **A different format or protocol restarts the outputs once.** A switch between inputs
   that differ in probed format restarts the running outputs by the
-  [changed-format rule](#encoder-restarts-do-not-restart-outputs) (200 ms apart, at most
-  once a minute). One that differs in protocol (RTMP and SRT) restarts them by a rule of its
-  own, with no rate limit, because an output reads the plain key over the protocol it was
-  started with; the Switcher's own protocol is the one that counts, since SRS keeps the
-  first publisher's protocol for a stream while it has readers. The API refuses such a
-  switch until the request confirms it, and the health field `inputMismatch` warns
-  beforehand; it is advice, never a problem or a verdict.
+  [changed-format rule](#encoder-restarts-do-not-restart-outputs) (200 ms apart, with no
+  once-a-minute limit for a switch). One that differs in protocol (RTMP and SRT) restarts them by
+  a rule of its own, with no rate limit, because an output reads the Switcher stream over the
+  protocol it was started with. Both wait until the Switcher carries the changed input (for an
+  encoder that changed format on the same input, a Switcher process older than the change is
+  restarted first), and restart only the outputs older than that Switcher process, so each restarts
+  exactly once. The API refuses such a switch until the request confirms it, and the health field
+  `inputMismatch` warns beforehand; it is advice, never a problem or a verdict.
+- **Outputs are not blamed for a missing Switcher.** While the input is live but the Switcher is not
+  carrying it (starting, switching or failing), an output that is waiting checks again every second,
+  and the stall watchdog does not count that time against an attached output: it gets the whole
+  stall window once the Switcher is back. A Switcher (or shared encode) that hangs counts as
+  not ready after a third of the stall time (15 s of 45 s) without writing data, so its readers
+  wait for it instead of reaching the stall limit together with it.
+- **A failing Switcher is its own error.** The input stays shown as live and the pipeline gets a
+  `switcher-failing` error alert while the Switcher waits for a retry, could not be started, has failed
+  twice in a row (it can be running again each time a poll looks; one crash that is over is in its
+  History only), or runs but passes on no data 20 s after it started (a start takes about 3 s).
 
 Recovery. The Switcher is a [Job](../adr/0010-one-job-module-runs-every-long-running-ffmpeg.md)
 like an output or a shared encode, owned by its pipeline (`switcher:<pipelineId>`), so it has the
@@ -614,20 +622,20 @@ apart (up to 5 s); in between the exit is recorded as a crash and retried, and o
 sees the input gone the Job is no longer wanted, so it is stopped, its status shows no error and
 the entry stays in History for a few seconds only. A failure streak is one `switcher_failed`
 line in the pipeline log (error) and a `switcher_recovered` line ends it; every exit is a
-`switcher-exited` diagnostics event with the stderr tail. A stop is SIGTERM, then SIGKILL
+`ffmpeg-exited` diagnostics event with the stderr tail. A stop is SIGTERM, then SIGKILL
 after 5 s, and a new process starts only after the old one has exited: a switch is a stop, a
-wait for exit and a start of the one Job, so two publishers never share the plain key. An
+wait for exit and a start of the one Job, so two of them never share the Switcher stream. An
 input that does not deliver for 10 s ends the process (`-rw_timeout`), so a dead input does
 not leave it hanging. A start that fails (the process cannot be spawned) is not retried at
-once; the Job's backstop starts it within about a minute. When SRS receives the plain key but
-does not serve it, the cure is to restart the Switcher (the stream's publisher), not to kick a
-publisher. Its CPU, RAM and bitrate are measured like an output's, a stall or a high CPU is
+once; the Job's backstop starts it within about a minute. When SRS receives the Switcher stream
+but does not serve it, the Switcher is restarted
+([below](#streams-srs-receives-but-does-not-serve)). Its CPU, RAM and bitrate are measured like an output's, a stall or a high CPU is
 the Switcher's warning (`warningReason`), and its History is stored like an output's
 (`GET /api/pipelines/:id/switcher/history`), so it survives a restart of the server and is
 deleted with the pipeline. The Overview lists it in the Pipeline processes table. Starting and
 stopping the server starts and stops the Switchers, and a Switcher FFmpeg left behind by a
 crashed server is killed at startup. Timestamps: the Switcher shifts the input's timeline with
-`-output_ts_offset` by the seconds since the pipeline's first Switcher start, so the plain key's
+`-output_ts_offset` by the seconds since the pipeline's first Switcher start, so the Switcher stream's
 timeline continues across a switch (the epoch restarts after 60 s without a process).
 
 A switch from an SRT input is cut anywhere in the GOP (SRS keeps no GOP cache for SRT), so
@@ -652,10 +660,6 @@ being unreachable restarts the 4 s wait.
   per 5 minutes, however long it lasts. An error in the decision is an `auto-switch-failed`
   event (then `auto-switch-recovered`), and the poll carries on. Turning the setting off, or
   backup off, takes the warning with it.
-
-The switch starts the [hold](#the-switcher-of-a-pipeline-with-backup-on) like any other,
-and the poll decides before it looks at the plain key, so the outputs see the swap as an
-encoder reconnecting.
 
 ## SRT-input output stalls
 

@@ -1,6 +1,6 @@
 # A backup pipeline's outputs read the Switcher stream; the main input keeps the pipeline's own key
 
-Status: accepted, 2026-12-16, not implemented yet ([#53](https://github.com/live-miracles/bunryu/issues/53)). Amended 2026-12-23: the Switcher stream is `live/swch_<key>`, not `internal/<key>`. Replaces [ADR 0009](0009-switch-inputs-by-republishing-onto-the-pipelines-own-key.md), which describes the code until then.
+Status: accepted and implemented, 2026-12-23 ([#53](https://github.com/live-miracles/bunryu/issues/53)). Replaces [ADR 0009](0009-switch-inputs-by-republishing-onto-the-pipelines-own-key.md).
 
 With backup on, the main input is published to the pipeline's plain `<key>`, as with backup off, and the backup input to `back_<key>`. The **Switcher** stays one copy-mode FFmpeg Job per pipeline, but publishes the on-air input onto the **Switcher stream**, `swch_<key>` in the same `live` app, instead of onto the plain key. Outputs, shared encodes and the default preview read that stream, whichever input is on air. Input figures, probes, input recovery and the watchdogs follow the on-air input's own stream. With backup off there is no Switcher and everything reads the plain key as before.
 

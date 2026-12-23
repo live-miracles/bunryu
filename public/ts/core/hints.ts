@@ -84,6 +84,8 @@ const ALERT_HINTS: Record<string, string> = {
     "Check the encoder (power, crashes, cabling) and its uplink; the pipeline log lists each disconnect.",
   "input-auto-switched":
     "Find out why the other input went down (encoder, uplink). This one stays on air until you switch back in the other input’s tab.",
+  "switcher-failing":
+    "The outputs read the Switcher’s stream. See the Switcher’s History for the error, and check that no output or encoder is publishing to this pipeline’s swch_ name.",
   "relay-forwarding-stalled":
     "The relay is receiving but not forwarding to SRS: see the relay and SRS logs under Server logs.",
 };

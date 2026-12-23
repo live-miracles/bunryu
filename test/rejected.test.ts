@@ -62,11 +62,11 @@ describe("rejected attempt explanation", () => {
     );
     assert.match(
       rejectedWhy(entry({ reason: "backup-off" })),
-      /Backup is off for this pipeline.*plain key/,
+      /Backup is off for this pipeline.*normal key, not to back_…/,
     );
     assert.match(
-      rejectedWhy(entry({ reason: "backup-on" })),
-      /Backup is on for this pipeline: publish to main_… or back_…/,
+      rejectedWhy(entry({ reason: "switcher" })),
+      /swch_… is reserved for this server’s Switcher/,
     );
   });
 

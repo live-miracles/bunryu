@@ -137,29 +137,32 @@ function ingestParts(
   return null;
 }
 
-// Where a destination publishes on this server: the pipeline whose key it names and, for
-// a backup pipeline's input name, which input (null for the plain key). The server refuses
+type IngestName = PipelineInput | "switcher";
+
+// Where a destination publishes on this server: the pipeline whose key it names and which of
+// its names it is (the plain key is the main input). The server refuses
 // nothing here and is the one that resolves any spelling of the address (a decimal IP, a name
 // of this machine); this reads the destination as the form and a copied output write it:
 // this server's RTMP or SRT host and port as the pipelines' publish URLs show them (the public
-// host or the loopback one, `localhost` and `127.0.0.1` alike) and a stream key.
+// host or the loopback one, `localhost` and `127.0.0.1` alike) and a stream name.
 function ingestResolver(
   pipelines: readonly PipelineView[],
-): (
-  url: string,
-) => { pipeline: PipelineView; input: PipelineInput | null } | undefined {
+): (url: string) => { pipeline: PipelineView; name: IngestName } | undefined {
   const loopback = new Set(["localhost", "127.0.0.1"]);
   const endpoints = new Set<string>();
-  const byKey = new Map<
+  const byName = new Map<
     string,
-    { pipeline: PipelineView; input: PipelineInput | null }
+    { pipeline: PipelineView; name: IngestName }
   >();
   for (const p of pipelines) {
-    byKey.set(p.streamKey, { pipeline: p, input: null });
+    byName.set(p.streamKey, { pipeline: p, name: "main" });
     if (p.backup) {
-      for (const input of ["main", "backup"] as const) {
-        byKey.set(inputStreamName(p.streamKey, input), { pipeline: p, input });
-      }
+      byName.set(inputStreamName(p.streamKey, "backup"), {
+        pipeline: p,
+        name: "backup",
+      });
+      // The Switcher stream (the server's name for what a backup pipeline's outputs read).
+      byName.set(`swch_${p.streamKey}`, { pipeline: p, name: "switcher" });
     }
     for (const url of [
       p.rtmpPublishUrl,
@@ -177,16 +180,16 @@ function ingestResolver(
   return (url) => {
     const parts = ingestParts(url);
     return parts && endpoints.has(`${parts.proto}:${parts.host}:${parts.port}`)
-      ? byKey.get(parts.key)
+      ? byName.get(parts.key)
       : undefined;
   };
 }
 
-// Output id → the advice line for each output that publishes onto the plain key of a pipeline
-// with backup on. That key is the Switcher's: SRS refuses the second publisher, so the output
-// fails and its bounded retries run out. It is not refused when saved, because a destination
-// may predate the backup input or be pasted.
-export function backupKeyAdvice(
+// Output id → the advice line for each output that publishes onto the Switcher stream of
+// another pipeline with backup on. That name takes one publisher: the output and that
+// pipeline's Switcher compete for it. It is allowed, as it may be deliberate. Into its own
+// pipeline's Switcher stream it is a loop (restreamLoops).
+export function switcherNameAdvice(
   pipelines: readonly PipelineView[],
 ): Map<string, string> {
   const resolve = ingestResolver(pipelines);
@@ -194,10 +197,10 @@ export function backupKeyAdvice(
   for (const p of pipelines) {
     for (const o of p.outs) {
       const target = resolve(o.url);
-      if (target?.pipeline.backup && target.input === null) {
+      if (target?.name === "switcher" && target.pipeline.id !== p.id) {
         advice.set(
           o.id,
-          `Publishes directly onto the own key of "${target.pipeline.name}", which has a backup input; it will clash with the Switcher, so this is probably a mistake. Use its Main or Backup input instead.`,
+          `Publishes to the swch_ stream name of "${target.pipeline.name}", which its Switcher uses: the output competes for it (the first to connect wins, the other retries). Use its Main or Backup input unless this is deliberate.`,
         );
       }
     }
@@ -255,8 +258,8 @@ export function restreamLoops(
 }
 
 // The advice for one output, one line each: a loop back into its own pipeline (`loops` is
-// restreamLoops), a destination on a backup pipeline's own key (`backupKeys` is
-// backupKeyAdvice), the other outputs with the same destination (`dupUrls` is
+// restreamLoops), a destination on another pipeline's Switcher stream (`switcherNames` is
+// switcherNameAdvice), the other outputs with the same destination (`dupUrls` is
 // duplicateDestinations), what to do about a stop after repeated failures, then the audio
 // settings.
 export function outputAdvice(
@@ -264,16 +267,16 @@ export function outputAdvice(
   input: InputHealth,
   dupUrls: Map<string, DupRef[]>,
   loops: ReadonlyMap<string, string> = new Map(),
-  backupKeys: ReadonlyMap<string, string> = new Map(),
+  switcherNames: ReadonlyMap<string, string> = new Map(),
 ): string[] {
   const others = (output.url ? (dupUrls.get(output.url) ?? []) : []).filter(
     (ref) => ref.outputId !== output.id,
   );
   const loop = loops.get(output.id);
-  const backupKey = backupKeys.get(output.id);
+  const switcherName = switcherNames.get(output.id);
   return [
     ...(loop ? [loop] : []),
-    ...(backupKey ? [backupKey] : []),
+    ...(switcherName ? [switcherName] : []),
     ...(others.length > 0
       ? [`Same destination as ${others.map(refLabel).join(", ")}`]
       : []),
@@ -289,11 +292,11 @@ export function adviceByOutput(
 ): Map<string, string[]> {
   const dupUrls = duplicateDestinations(pipelines);
   const loops = restreamLoops(pipelines);
-  const backupKeys = backupKeyAdvice(pipelines);
+  const switcherNames = switcherNameAdvice(pipelines);
   const byOutput = new Map<string, string[]>();
   for (const p of pipelines) {
     for (const o of p.outs) {
-      const lines = outputAdvice(o, p.input, dupUrls, loops, backupKeys);
+      const lines = outputAdvice(o, p.input, dupUrls, loops, switcherNames);
       if (lines.length > 0) byOutput.set(o.id, lines);
     }
   }

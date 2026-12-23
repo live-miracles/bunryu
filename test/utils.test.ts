@@ -374,7 +374,7 @@ describe("isOutputFfmpegArgs", () => {
 // ── buildSwitcherArgs ─────────────────────────────────
 
 describe("buildSwitcherArgs", () => {
-  const rtmpIn = "rtmp://127.0.0.1:21935/live/main_key01_aa";
+  const rtmpIn = "rtmp://127.0.0.1:21935/live/key01_aa";
   const rtmpOut = "rtmp://127.0.0.1:21935/live/key01_aa";
 
   test("RTMP: a copy of every stream, shifted by the offset, as FLV", () => {
@@ -398,7 +398,7 @@ describe("buildSwitcherArgs", () => {
   });
 
   test("SRT: short probing, so the Switcher publishes within the hold, as MPEG-TS", () => {
-    const srtIn = "srt://127.0.0.1:10080?streamid=#!::r=live/main_k,m=request";
+    const srtIn = "srt://127.0.0.1:10080?streamid=#!::r=live/k,m=request";
     const srtOut = "srt://127.0.0.1:10080?streamid=#!::r=live/k,m=publish";
     const args = buildSwitcherArgs(srtIn, srtOut, 0);
     const before = args.slice(0, args.indexOf("-i"));
@@ -417,7 +417,7 @@ describe("buildSwitcherArgs", () => {
 describe("isSwitcherFfmpegArgs", () => {
   test("recognises what buildSwitcherArgs builds, and no output or preview", () => {
     for (const [i, o] of [
-      ["rtmp://a/live/main_k", "rtmp://a/live/k"],
+      ["rtmp://a/live/k", "rtmp://a/live/swch_k"],
       ["srt://a:1?streamid=x", "srt://a:1?streamid=y"],
     ]) {
       const args = buildSwitcherArgs(i, o, 5);

@@ -16,6 +16,7 @@ import {
 import { createDb } from "../src/db/index.ts";
 import type { InputState } from "../src/services/inputState.ts";
 import type { JobRunner } from "../src/services/jobs.ts";
+import { createPipelineSource } from "../src/services/pipelineSource.ts";
 import type { SharedEncodes } from "../src/services/renditions.ts";
 import { RENDITION_IDLE_GRACE_MS } from "../src/utils/renditions.ts";
 import { freshImport } from "./helpers/freshImport.ts";
@@ -101,7 +102,7 @@ async function setup(t: TestContext) {
   const inputState = {
     isReady: () => true,
     isHighRes: () => false,
-    pullUrl: (_id: number, key: string) => `rtmp://127.0.0.1/live/${key}`,
+    getProtocol: () => "rtmp",
   } as unknown as InputState;
   const diagnostics = {
     event: (event: string, fields: Record<string, unknown>) =>
@@ -114,16 +115,17 @@ async function setup(t: TestContext) {
   const { createSharedEncodes } = await freshImport<
     typeof import("../src/services/renditions.ts")
   >("../src/services/renditions.ts", import.meta.url);
+  const pipelineSource = createPipelineSource(inputState, () => null);
   const jobs: JobRunner = createJobRunner({
     db,
-    inputState,
+    pipelineSource,
     diagnostics,
     fetchStreams: () => Promise.reject(new Error("no SRS")),
     fetchClients: () => Promise.reject(new Error("no SRS")),
   });
   const encodes: SharedEncodes = createSharedEncodes(
     db,
-    inputState,
+    pipelineSource,
     jobs,
     diagnostics,
   );

@@ -26,7 +26,6 @@ export interface InputState {
   isReady(pipelineId: number): boolean;
   getProtocol(pipelineId: number): InputProtocol | null;
   isHighRes(pipelineId: number): boolean;
-  pullUrl(pipelineId: number, streamKey: string): string;
 }
 
 export function inputPullUrl(
@@ -100,10 +99,6 @@ export function createInputState(): InputState {
     isHighRes(pipelineId: number): boolean {
       const res = inputResolutions.get(pipelineId);
       return !!res && Math.max(res.width, res.height) >= HIGH_RES_MIN_DIMENSION;
-    },
-
-    pullUrl(pipelineId: number, streamKey: string): string {
-      return inputPullUrl(streamKey, inputProtocols.get(pipelineId) ?? null);
     },
   };
 }

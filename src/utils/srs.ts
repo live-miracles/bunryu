@@ -102,11 +102,12 @@ export async function kickSrsClientsByStreams(
     );
     if (!res.ok) return;
     const data = (await res.json()) as {
-      clients?: Array<{ id: string; app: string; stream: string }>;
+      clients?: SrsClient[];
     };
     const clients = data.clients ?? [];
     for (const client of clients) {
-      if (streams.has(`${client.app}/${client.stream}`)) {
+      // `url` is "/app/name"; a client's `stream` is an id of SRS's own, not the name.
+      if (client.url && streams.has(client.url.slice(1))) {
         toKick.push(client.id);
       }
     }

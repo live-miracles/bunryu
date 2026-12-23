@@ -36,8 +36,8 @@ type OutputCardDeps = {
   pendingOutputs: PendingOutputs;
   // The outputs that loop back into their own pipeline (restreamLoops).
   loops?: ReadonlyMap<string, string>;
-  // The outputs that publish onto a backup pipeline's own key (backupKeyAdvice).
-  backupKeys?: ReadonlyMap<string, string>;
+  // The outputs that publish onto another pipeline's Switcher stream (switcherNameAdvice).
+  switcherNames?: ReadonlyMap<string, string>;
 };
 
 const ICON_WARN = `<svg xmlns="http://www.w3.org/2000/svg" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3Z"/><path d="M12 9v4"/><path d="M12 17h.01"/></svg>`;
@@ -177,7 +177,7 @@ export function renderOutputCard(
     input,
     dupUrls,
     deps.loops,
-    deps.backupKeys,
+    deps.switcherNames,
   );
   const warnings = outputWarnings(output);
   // The dot's hover text: the same problems as the lines below, so it never shows

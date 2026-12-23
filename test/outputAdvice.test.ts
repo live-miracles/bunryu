@@ -5,11 +5,11 @@ import assert from "node:assert/strict";
 import { describe, test } from "node:test";
 import {
   adviceByOutput,
-  backupKeyAdvice,
   duplicateDestinations,
   outputAdvice,
   refLabel,
   restreamLoops,
+  switcherNameAdvice,
 } from "../public/ts/core/output-advice.ts";
 import type {
   InputHealth,
@@ -391,7 +391,7 @@ describe("restreamLoops", () => {
   });
 });
 
-describe("backupKeyAdvice", () => {
+describe("switcherNameAdvice", () => {
   const withKey = (
     id: number,
     name: string,
@@ -411,39 +411,40 @@ describe("backupKeyAdvice", () => {
     }) as PipelineView;
   const at = (key: string) => `rtmp://127.0.0.1:1935/live/${key}`;
 
-  test("an output on the plain key of a backup pipeline gets advice, over RTMP and SRT", () => {
+  test("an output on another backup pipeline's Switcher name is told it competes for it, over RTMP and SRT", () => {
     const show = withKey(2, "Show", "kB", true, []);
     const feed = withKey(1, "Feed", "kA", false, [
-      out("1-1", "Plain", at("kB")),
+      out("1-1", "Rtmp", at("swch_kB")),
       out(
         "1-2",
         "Srt",
-        "srt://127.0.0.1:10080?streamid=#!::r=live/kB,m=publish",
+        "srt://127.0.0.1:10080?streamid=#!::r=live/swch_kB,m=publish",
       ),
     ]);
-    const advice = backupKeyAdvice([feed, show]);
+    const advice = switcherNameAdvice([feed, show]);
     assert.deepEqual([...advice.keys()], ["1-1", "1-2"]);
-    assert.match(
-      advice.get("1-1") ?? "",
-      /"Show".*backup input.*Switcher.*probably a mistake/,
-    );
+    assert.match(advice.get("1-1") ?? "", /"Show".*Switcher.*competes/);
     assert.ok(adviceByOutput([feed, show]).get("1-1")?.length);
   });
 
-  test("an input, a pipeline without backup and another server get none", () => {
-    const show = withKey(2, "Show", "kB", true, []);
+  test("a plain key, an input, a pipeline without backup, its own pipeline and another server get none", () => {
+    const show = withKey(2, "Show", "kB", true, [
+      out("2-1", "Own", at("swch_kB")),
+    ]);
     const plain = withKey(3, "Plain", "kC", false, []);
     const feed = withKey(1, "Feed", "kA", false, [
-      out("1-1", "Main", at("main_kB")),
+      out("1-1", "Main", at("kB")),
       out("1-2", "Backup", at("back_kB")),
-      out("1-3", "Plain", at("kC")),
-      out("1-4", "Elsewhere", "rtmp://other.example.net/live/kB"),
+      out("1-3", "Off", at("swch_kC")),
+      out("1-4", "Elsewhere", "rtmp://other.example.net/live/swch_kB"),
     ]);
-    assert.equal(backupKeyAdvice([feed, show, plain]).size, 0);
+    assert.equal(switcherNameAdvice([feed, show, plain]).size, 0);
   });
 
-  test("an output into a backup pipeline's own input counts for a loop", () => {
-    const a = withKey(1, "A", "kA", true, [out("1-1", "Loop", at("back_kA"))]);
-    assert.match(restreamLoops([a]).get("1-1") ?? "", /^Loops back/);
+  test("an output into its own pipeline's input or Switcher name counts for a loop", () => {
+    for (const name of ["kA", "back_kA", "swch_kA"]) {
+      const a = withKey(1, "A", "kA", true, [out("1-1", "Loop", at(name))]);
+      assert.match(restreamLoops([a]).get("1-1") ?? "", /^Loops back/, name);
+    }
   });
 });

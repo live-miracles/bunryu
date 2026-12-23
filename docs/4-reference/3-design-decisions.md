@@ -735,7 +735,8 @@ gap and no reader restarted. The automatic recovery is the next entry.
 ### A stream SRS receives but does not serve is found from SRS's byte counts, and its publisher reconnected
 
 **Decision (November 2026):** every 5 s poll checks each live input and each running
-shared encode's internal stream against SRS's clients list (`utils/streamServing.ts`). A
+shared encode's internal stream against SRS's clients list (`utils/streamServing.ts`), and with
+backup on the Switcher stream too (its publisher is replaced by restarting the Switcher). A
 reader that joined during the current publisher session, is at least 10 s old and has been
 sent under 64 KB is starved. Two different starved readers, none fed, and a publisher
 sending at least 100 kbps make the stream not served: an input gets a `stream-not-served`
@@ -2369,52 +2370,57 @@ through shows up in practice.
 ### The backup input settings and the two input names (the main input and the backup input)
 
 **Decision (December 2026):** a pipeline stores `backup`, `auto_switch` and `on_air` as
-columns (schema version 7). With backup on the publish hook takes `main_<key>` and
-`back_<key>` and takes the plain key only from loopback; with it off the reverse. The
-setting alone decides, so what the hook does never depends on which input is live. The
-settings change only while no output is in use (the rule behind regenerating a key), because
-what the Switcher publishes and what encoders may publish to change with them; a name or group
-edit never depends on it, which a configuration paste relies on. A paste gives an idle existing
-pipeline the pasted settings and leaves one whose outputs run alone, saying so. Turning the
-setting on or off disconnects whoever publishes to a name the pipeline stops taking, so the
-refusal is visible at once and not at the encoder's next reconnect.
+columns (schema version 7). The main encoder publishes to the plain `<key>` with backup on or off;
+with it on the hook also takes `back_<key>`, and `swch_<key>` from loopback. The setting alone
+decides, so what the hook does never depends on which input is live. The settings change only while
+no output is in use (the rule behind regenerating a key), because the stream the outputs read and
+what the Switcher does change with them; a name or group edit never depends on it, which a
+configuration paste relies on. A paste gives an idle existing pipeline the pasted settings and leaves
+one whose outputs run alone, saying so. Turning backup off disconnects the backup encoder, so the
+refusal is visible at once and not at its next reconnect.
 
 **Why a module of its own for the inputs' state:** `pipelineInputs.ts` holds per (pipeline,
-input) what the plain key has in `inputState`, `inputLifecycle` and the probe scheduler,
+input) what the on-air input has in `inputState`, `inputLifecycle` and the probe scheduler,
 instead of adding an input dimension to them. Those three drive output restarts, verdicts and
-the input alerts from the plain key, and a change there would touch what every running event
-depends on; a separate module has no path to an output. The cost is a second small set of
-probe schedulers (no keyframe check, no pipeline log, only for pipelines with backup on, so
-the poll's ffprobe cost does not grow for pipelines without it).
+the input alerts, and a change there would touch what every running event depends on; a separate
+module has no path to an output. The cost is a second small set of probe schedulers (no keyframe
+check, no pipeline log, only for pipelines with backup on, so the poll's ffprobe cost does not grow
+for pipelines without it).
 
 **Known limit:** loopback is not an identity: the relay's forwards and a local restream also
-arrive from loopback, so the hook cannot tell the Switcher from them. The security review has
-the reasoning; a credential of the Switcher's own is the way out if that is ever not enough.
+arrive from loopback, so the hook cannot tell the Switcher from them on `swch_<key>`. The
+[security review](../3-operations/6-security-review.md#with-backup-on-the-switcher-stream-is-accepted-from-loopback-not-from-the-switcher-alone)
+has the reasoning; a credential of the Switcher's own is the way out if that is ever not enough.
 
-**Revisit when:** a second publisher on the plain key shows up in practice, or the inputs'
-state needs the plain key's restart rules.
+**Revisit when:** a second publisher on a Switcher stream shows up in practice.
 
-### Switching inputs by republishing onto the plain key
+### Switching inputs by republishing onto one name
 
-**Decision (December 2026,** [ADR 0009](../adr/0009-switch-inputs-by-republishing-onto-the-pipelines-own-key.md)**):**
+**Decision (December 2026,** [ADR 0012](../adr/0012-a-backup-pipelines-outputs-read-the-switcher-stream.md)**):**
 each pipeline with backup on has one Switcher, a copy-mode FFmpeg
 (`-map 0 -c copy -output_ts_offset <seconds since the pipeline's first Switcher start>`) that
-reads `main_<key>` or `back_<key>` from SRS on loopback and publishes it onto the plain key
+reads `<key>` or `back_<key>` from SRS on loopback and publishes it onto `swch_<key>`
 over the same protocol (`-f flv` for RTMP; `-f mpegts` with `-analyzeduration 1000000
 -probesize 500000` for SRT, because the default probing delays the publish by 5 s or more and
-the outputs gave up). Outputs, shared encodes, previews and probes read the plain key as before,
-so the output management is unchanged. A switch stops the Switcher, waits for it to exit
-(SRS refuses a second publisher on a busy key; a new publish succeeds at once after the old
+the outputs gave up). Outputs, shared encodes and the default preview read `swch_<key>`; one module
+(`services/pipelineSource.ts`) answers what a pipeline's readers read and whether it is ready, so none
+of them looks at the backup setting. A switch stops the Switcher, waits for it to exit
+(SRS refuses a second publisher on a busy name; a new publish succeeds at once after the old
 one exits), then starts the next. `-rw_timeout` is 10 s, so a dead input ends the process
 instead of hanging it. The epoch of the timestamp offset restarts after 60 s with no
 Switcher process (FLV timestamps wrap at 49 days).
 
+This supersedes [ADR 0009](../adr/0009-switch-inputs-by-republishing-onto-the-pipelines-own-key.md),
+which republished onto the pipeline's plain key and moved the main encoder to a second name: an
+encoder left on the plain key was then refused, a mistake that shows up just before an event.
+
 **Spike evidence (SRS 6.0.195, FFmpeg 7.1.4, 720p25 x264 2 Mbps plus AAC; three copy outputs,
-a shared-encode stand-in with its own output and a preview-style reader on the plain key):**
+a shared-encode stand-in with its own output and a preview-style reader on the republished name).**
+The mechanism, a republish onto one name, is the one in use:
 
 - RTMP, 22 switches both ways: no output, shared encode or reader exited or reconnected, and with
   `-output_ts_offset` no log had a timestamp warning (without it, two harmless 11 ms
-  "Non-monotonic DTS" audio warnings per output over 12 switches). The plain key was absent from
+  "Non-monotonic DTS" audio warnings per output over 12 switches). The name was absent from
   SRS for 0.38 to 0.55 s or 1.45 to 1.89 s; the freeze at a destination was 0.7 to 1.2 s, at worst
   2.3 s on a busy machine. A fresh pull starts on a keyframe (SRS's GOP cache).
 - SRT with the short probe, 34 of 34 swaps kept every SRT reader, but a third run (22 switches)
@@ -2426,28 +2432,20 @@ a shared-encode stand-in with its own output and a preview-style reader on the p
 - A publisher gap of 2.5 s and 6 s was survived by the outputs, one of 10 s and 17 s was not (the
   test destination closes an idle publisher after 7 s; a real one decides its own limit).
 
-**The hold rule (10 s).** The plain key is absent for up to about 2 s, and the health poll
-runs every 5 s, so about one poll in five lands in a gap. Without a rule the input would
-go offline and come back, which counts as an outage and runs the recovery for the outputs
-waiting on it. While a swap is under way `inputLifecycle.ts` therefore keeps the input connected for
-at most `SWITCH_HOLD_MS` = 10 s: above the gap with margin, below what a destination tolerates.
-A stream that has not returned after 10 s is an ordinary disconnect. On the test stack (20
-switches, 6 FFmpegs) no poll landed in a gap, so the hold itself is covered by the unit tests
-(`test/inputLifecycle.test.ts`), not by the run.
-
 **What restarts the outputs.** A switch between inputs of the same protocol and format restarts
 nothing. A different probed format restarts the running outputs through the existing format
 rule (`noteProbe`), because a copy output keeps the codec headers it wrote at its start. A different
-protocol is a new rule in the lifecycle, because an output pulls the plain key over the
+protocol is a rule of its own in the lifecycle, because an output pulls `swch_<key>` over the
 protocol it was started with. SRS keeps the first publisher's `tcUrl` for a stream while it has
-readers (found on the test stack: after an SRT swap its stats still said rtmp and the
-protocol rule never fired), so for a pipeline with backup on the lifecycle takes the protocol from
-the Switcher (`publishProtocol`), not from SRS. The API refuses a mismatched switch with `409
-needs-confirmation` until the request says `confirmRestart: true`, and health carries the
-same fact as `inputMismatch`, computed on the server from the two inputs' protocol and probes
-(while the other input publishes, against the on-air input as it last looked while it
-published, so a switch away from a dead input asks too; advice, not a problem, so it is in no
-verdict and not in the Key Vault status). The input down alert does not carry "Backup is live:
+readers (found on the test stack: after an SRT swap its stats still said rtmp), so the protocol of
+the Switcher stream is taken from what the Switcher was started with, not from SRS. Either restart
+waits until the Switcher carries the changed input, then restarts only the outputs older than that
+process: an earlier restart would read the old input and need a second one. The API refuses a
+mismatched switch with `409 needs-confirmation` until the request says `confirmRestart: true`, and
+health carries the same fact as `inputMismatch`, computed on the server from the two inputs'
+protocol and probes (while the other input publishes, against the on-air input as it last looked
+while it published, so a switch away from a dead input asks too; advice, not a problem, so it is in
+no verdict and not in the Key Vault status). The input down alert does not carry "Backup is live:
 switch in the Backup tab" as its text: the sentence is the separate `switchHint` notice, which
 is advice about the other input and must not turn the pipeline's alert, status or Problems
 into something an operator has to clear.
@@ -2457,41 +2455,39 @@ so its crashes and recoveries are stored in the Job History table like an output
 `GET /api/pipelines/:id/switcher/history`, kept across a restart, deleted with the pipeline). Every
 switch, restart and failure is also written to the diagnostics and the persisted pipeline log
 (`switched`, `switcher_restarted`, `switcher_failed` once per failure streak,
-`switcher_recovered`). The earlier in-memory ring of 20 events, lost at a restart, was removed with
-the Switcher's own supervisor.
+`switcher_recovered`).
 
 **Other rules.** Restarts, back-off and the stop sequence are in
-[Reliability](../3-operations/4-reliability.md#the-switcher-of-a-pipeline-with-backup-on) (no
-jitter: one process per pipeline, so no herd). An exit that comes with the on-air input going
-away is not a failure: FFmpeg ends when its input does, so the next health poll decides between
-that and a crash, and the Switcher idles until the input publishes again. The Switcher is the
-publisher of a backup pipeline's plain key, so when SRS receives it but serves nothing the cure
-is to restart the Switcher, not to kick a publisher; the relay-admission rule and the
-publisher's description in health do not mistake its loopback SRT publish for the relay; and the
-publish hook lets a loopback publisher swap the protocol on the plain key of a backup
-pipeline (its cross-protocol check would otherwise refuse the Switcher's own swap). The
-Switcher's FFmpeg is started with piped stdio and `-progress pipe:1`, so a dead server ends it
-by SIGPIPE, and a startup sweep kills one left behind. Redaction removes the key and the
-passphrase from everything it writes.
+[Reliability](../3-operations/4-reliability.md#the-switcher-of-a-pipeline-with-backup-on). An exit
+that comes with the on-air input going away is not a failure: FFmpeg ends when its input does, so
+the next health poll decides between that and a crash, and the Switcher idles until the input
+publishes again. A Switcher that fails while its input is live is shown as the pipeline's
+`switcher-failing` error, not as a disconnected input. When SRS receives `swch_<key>` but serves
+nothing the Switcher is restarted; a stuck encoder stream has the encoder reconnected. The publish
+hook's cross-protocol check does not apply to `swch_<key>`, which would otherwise refuse the
+Switcher's own swap. The Switcher's FFmpeg is started with piped stdio and `-progress pipe:1`, so a
+dead server ends it by SIGPIPE, and a startup sweep kills one left behind. Redaction removes the key
+and the passphrase from everything it writes.
 
-**Measured on the test stack** (real FFmpeg, `scripts/test-switch.mjs all --switches 20`;
-one pipeline with three copy outputs and two outputs sharing a 720p encode): 20 RTMP
-switches both ways, every one of the 6 FFmpegs kept its pid and start time, plain key absent
-from SRS for 750 to 1170 ms (one 1870 ms), 0 offline events, 0 output exits, 0 Switcher
-failures. A switch to an input of another resolution, and one to an SRT input beside an RTMP
-main (and back), restarted the 6 FFmpegs once each, after the `needs-confirmation` refusal.
-Two SRT inputs (`scripts/test-switch.mjs srtswap`, the same pipeline shape with SRT readers): 20 and
-then 40 switches both ways, every one of the 6 FFmpegs kept its pid and start time in both runs,
-plain key absent from SRS for 1440 to 1680 ms, 0 offline events, 0 exits, 0 Switcher failures, and
-the hold rule carried the poll through the gap on 5 of 20 and 12 of 40 switches (so it is exercised
-on the stack for SRT, where the gap is longer). That is 60 of 60 swaps with the readers kept; the
-spike's one loss (22 switches, cause not found) did not recur.
+**Measured on the test stack** (2026-12-23, real FFmpeg, `scripts/test-switch.mjs`; one pipeline
+with three copy outputs and two outputs sharing a 720p encode, two runs side by side): 8 RTMP
+switches both ways, every one of the 6 FFmpegs kept its pid and start time, the Switcher stream
+absent from SRS for 710 to 1140 ms, 0 offline events, 0 output exits, 0 Switcher failures. A
+switch to an input of another resolution, to an SRT input beside an RTMP main, and to one that
+differs in both restarted the 6 FFmpegs once each, after the `needs-confirmation` refusal. Two SRT
+inputs (`srtswap`): 60 switches both ways, every FFmpeg kept, the stream absent for 1290 to
+1640 ms, 0 exits, 0 Switcher failures; the spike's one loss (22 switches, cause not found) did not
+recur. Killing the Switcher's FFmpeg restarted only the Switcher.
 
-**Known limits:** an SRT cut is mid-GOP and SRT survival of readers is not certain (above; the 60 swaps of
-the later runs kept them, the spike lost them once);
+**Considered and rejected:** no Switcher, with each shared encode (and one copy encode for the copy
+outputs) restarted on the other input, which turns one restart per switch into one per encode;
+outputs reading the main input while it is on air, which restarts every output on every switch; and
+the Switcher stream in the reserved `internal` app, which would open that app to SRT for this alone.
+
+**Known limits:** an SRT cut is mid-GOP and SRT survival of readers is not certain (above);
 a multi-audio-track SRT input with the short probe was not measured; real third-party
 destinations were not tried; a Switcher stopped by SIGKILL mid-publish with a half-open
-socket keeps the key busy in SRS until its publish timeout.
+socket keeps the name busy in SRS until its publish timeout.
 
 **Revisit when:** an SRT reader loss after a switch shows up in practice (a GOP-aligned or
 jitter-buffered Switcher, or a separate program stream, are the alternatives), or the
@@ -2503,22 +2499,19 @@ Switcher's History should record the switches too (it holds crashes only).
 pipeline with `autoSwitch` on switches to its other input when the on-air input has been seen
 down at two health polls in a row and the other is publishing with a passing probe. The
 decision is `services/autoSwitch.ts`, called once per pipeline per poll before the input
-lifecycle looks at the plain key; it asks the Switcher for `requestAutoSwitch`, the manual
+lifecycle looks at the pipeline (which then follows the new on-air input); it asks the Switcher for `requestAutoSwitch`, the manual
 switch marked as automatic and never allowed to confirm a restart of the outputs.
 
 - **The wait is 4 s.** The poll runs every 5 s, so the first poll that sees the input down
   starts the wait and the next one ends it: 5 to 10 s after the drop, with a 5 s SRS publish
   timeout in front for an encoder that stays connected but silent. The wait is under the poll
   interval on purpose: at exactly 5 s the poll's own jitter would push a switch to the third
-  poll. It rides out an encoder that reconnects within a poll or two. The
-  [hold rule](../3-operations/4-reliability.md#the-switcher-of-a-pipeline-with-backup-on), which
-  the switch renews because the decision runs before the lifecycle looks, keeps outputs from
-  restarting either way.
+  poll. It rides out an encoder that reconnects within a poll or two.
 - **No `on_unpublish` wake-up.** SRS can call a hook when a publisher goes away, which would
   cut the detection to about 3 s. Left out: it needs a new hook route and a second path that
-  must agree with the poll (confirm with the streams API, race with the poll), and the hold
-  rule already means outputs do not restart, so the extra seconds are seconds without a picture
-  on the plain key only. **Revisit** if the diagnostics show that the 5 to 10 s matter, that is,
+  must agree with the poll (confirm with the streams API, race with the poll), and a switch
+  restarts no matching output, so the extra seconds are seconds without a picture
+  only. **Revisit** if the diagnostics show that the 5 to 10 s matter, that is,
   `auto-switch` events with `downMs` near 10 s that operators report as too slow, or a
   destination that gives up inside the gap.
 - **A missing publisher only: no black, frozen or silent picture detection.** It would mean

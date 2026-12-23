@@ -20,13 +20,13 @@ import {
   readProcRssBytes,
 } from "../utils/procStats.ts";
 import type { SrsClient, SrsStream } from "../utils/srs.ts";
-import type { InputState } from "./inputState.ts";
 import {
   destinationSocketWarning,
   isNoInputDataWarning,
   parseTcpSocketSnapshot,
   type TcpSocket,
 } from "./outputSockets.ts";
+import type { PipelineSource } from "./pipelineSource.ts";
 
 // The Job module (ADR 0010): one place runs every long-running FFmpeg. An owner
 // (outputs today; shared encodes and Switchers later) declares the Jobs it wants;
@@ -53,7 +53,8 @@ const RECHECK_DELAY_MS = 5000;
 // 5 s) to pick it up. An older one is dropped, so it cannot trigger a probe of an input
 // that has since reconnected.
 const INPUT_FAULT_TTL_MS = 30_000;
-// A Job reading another Job (a shared output reading its encode) waits for a
+// A Job reading another Job (a shared output reading its encode, or any reader of a
+// backup pipeline while its Switcher starts) waits for a
 // local process a few seconds from ready, so it polls faster than one waiting
 // for an input.
 const UPSTREAM_RECHECK_DELAY_MS = 1000;
@@ -86,6 +87,10 @@ const appConfig = readAppConfig();
 const FFMPEG_CMD = appConfig.ffmpegPath;
 const OUTPUT_WATCHDOG_WARMUP_MS = appConfig.outputWatchdog.warmupMs;
 const OUTPUT_WATCHDOG_STALL_MS = appConfig.outputWatchdog.stallMs;
+// How long a Job that others read may write nothing before it counts as not ready: several
+// -progress reports (one every 3 s), and far enough under the stall limit that its readers
+// are never judged first.
+const SOURCE_QUIET_MS = OUTPUT_WATCHDOG_STALL_MS / 3;
 const OUTPUT_WATCHDOG_INTERVAL_MS = appConfig.outputWatchdog.intervalMs;
 const OUTPUT_SOCKET_WARMUP_MS = appConfig.outputWatchdog.socketWarmupMs;
 const OUTPUT_SOCKET_GRACE_MS = appConfig.outputWatchdog.socketGraceMs;
@@ -187,9 +192,9 @@ export interface JobDecl {
 
 // Where a Job reads from: the pipeline's input, or another Job's output (null while
 // that Job does not exist yet). Either way the input must be ready. "direct" is a Job
-// that reads its own stream (the Switcher reads the on-air input and publishes the
-// plain key): the pipeline's plain key says nothing about it, so its owner's list()
-// is the only gate.
+// that reads its own stream (the Switcher reads the on-air input and publishes what the
+// others read): what the pipeline's readers read says nothing about it, so its owner's list() is the
+// only gate.
 export type JobSource =
   | { kind: "input" }
   | { kind: "job"; jobId: string | null }
@@ -295,7 +300,7 @@ export interface JobRunner {
   failJob(id: string, reason: string, why: string): boolean;
   stats(id: string): JobStats;
   state(id: string): JobState | null;
-  // Running and already writing data.
+  // Running and writing data.
   isReady(id: string): boolean;
   isRunning(id: string): boolean;
   upstreamOf(id: string): string | null;
@@ -338,6 +343,8 @@ const SPEED_GAP_RESET_MS = 10_000;
 interface JobProgress {
   lastProgressAtMs: number;
   lastOutputProgressAtMs: number;
+  // The stall watchdog counts from here when it is later than the last progress.
+  stallCountsFromMs: number;
   lastOutTimeMs: number | null;
   lastOutTimeWallMs: number | null;
   lastTotalSize: number | null;
@@ -399,12 +406,16 @@ export function restartWording(why?: string): [string, string, string] {
 
 export function createJobRunner(deps: {
   db: Pick<Db, "addJobHistory" | "markJobRecovered">;
-  inputState: InputState;
+  // What the pipelines' readers read, and whether it is ready.
+  pipelineSource: Pick<
+    PipelineSource,
+    "isReady" | "waitsForSwitcher" | "isHighRes"
+  >;
   diagnostics?: DiagnosticsLogger;
   fetchStreams: () => Promise<SrsStream[]>;
   fetchClients: () => Promise<SrsClient[]>;
 }): JobRunner {
-  const { db, inputState, diagnostics, fetchStreams, fetchClients } = deps;
+  const { db, pipelineSource, diagnostics, fetchStreams, fetchClients } = deps;
   const owners: JobOwner[] = [];
   const processes = new Map<string, ChildProcess>();
   // What each process was started from (label updated in place by reconcile).
@@ -639,8 +650,17 @@ export function createJobRunner(deps: {
   // stays connected to SRS through the new encode's publish (a reader that does
   // lose its feed is retried as usual). Waiting for the new encode instead holds
   // every reader off air until it has written data.
+  // Running and writing data now. A process that has gone quiet is not ready well before its
+  // own stall limit: its readers then wait for it instead of reaching the limit with it and
+  // being killed for a fault that is not theirs.
   function isReady(id: string): boolean {
-    return processes.has(id) && (progress.get(id)?.lastTotalSize ?? 0) > 0;
+    const p = progress.get(id);
+    return (
+      processes.has(id) &&
+      p !== undefined &&
+      (p.lastTotalSize ?? 0) > 0 &&
+      Date.now() - p.lastOutputProgressAtMs <= SOURCE_QUIET_MS
+    );
   }
 
   function upstreamOf(id: string): string | null {
@@ -654,9 +674,11 @@ export function createJobRunner(deps: {
   function sourceGate(decl: JobDecl): { ready: boolean; recheckMs: number } {
     const source = ownerOf(decl.id).source(decl);
     const recheckMs =
-      source.kind === "job" ? UPSTREAM_RECHECK_DELAY_MS : RECHECK_DELAY_MS;
+      source.kind === "job" || pipelineSource.waitsForSwitcher(decl.pipelineId)
+        ? UPSTREAM_RECHECK_DELAY_MS
+        : RECHECK_DELAY_MS;
     if (source.kind === "direct") return { ready: true, recheckMs };
-    if (!inputState.isReady(decl.pipelineId))
+    if (!pipelineSource.isReady(decl.pipelineId))
       return { ready: false, recheckMs };
     if (source.kind === "input") return { ready: true, recheckMs };
     const ready = source.jobId !== null && isReady(source.jobId);
@@ -670,7 +692,7 @@ export function createJobRunner(deps: {
   // A Job that reads its pipeline's input while that input is not live: the
   // backstop leaves it waiting and the watchdog does not judge it.
   function inputDown(decl: JobDecl): boolean {
-    return !readsOwnStream(decl) && !inputState.isReady(decl.pipelineId);
+    return !readsOwnStream(decl) && !pipelineSource.isReady(decl.pipelineId);
   }
 
   function readersOf(id: string): number {
@@ -1734,18 +1756,27 @@ export function createJobRunner(deps: {
       const startedAtMs = startTimes.get(id);
       const p = progress.get(id);
       if (!startedAtMs || !p || !plan) continue;
-      if (inputDown(decl)) continue;
+      if (inputDown(decl)) {
+        // A Switcher that was away for a while is not this Job's stall: it is given the
+        // whole stall time to get data again once the Switcher is back.
+        if (pipelineSource.waitsForSwitcher(decl.pipelineId))
+          p.stallCountsFromMs = now;
+        continue;
+      }
       // A Job reading another Job reads it, not the input: while that one is
       // not ready (restarting, or about to be restarted by its own watchdog) a
       // lack of data is not this Job's fault.
-      if (plan.upstream !== null && !isReady(plan.upstream)) continue;
+      if (plan.upstream !== null && !isReady(plan.upstream)) {
+        p.stallCountsFromMs = now;
+        continue;
+      }
       noteRecovery(decl, startedAtMs, p, now);
 
       const rssBytes = proc.pid == null ? null : readProcRssBytes(proc.pid);
       const limitBytes = outputMemoryLimitBytes(
         appConfig.outputWatchdog,
         plan.memoryEncoding,
-        inputState.isHighRes(decl.pipelineId),
+        pipelineSource.isHighRes(decl.pipelineId),
       );
       if (rssBytes != null) {
         memoryUsage.set(id, { rssBytes, limitBytes });
@@ -1804,7 +1835,11 @@ export function createJobRunner(deps: {
       }
 
       if (now - startedAtMs < OUTPUT_WATCHDOG_WARMUP_MS) continue;
-      if (now - p.lastOutputProgressAtMs <= OUTPUT_WATCHDOG_STALL_MS) continue;
+      if (
+        now - Math.max(p.lastOutputProgressAtMs, p.stallCountsFromMs) <=
+        OUTPUT_WATCHDOG_STALL_MS
+      )
+        continue;
 
       const stalledSeconds = Math.round(
         (now - p.lastOutputProgressAtMs) / 1000,
@@ -1940,6 +1975,7 @@ export function createJobRunner(deps: {
     progress.set(id, {
       lastProgressAtMs: Date.now(),
       lastOutputProgressAtMs: Date.now(),
+      stallCountsFromMs: 0,
       lastOutTimeMs: null,
       lastTotalSize: null,
       lastBitrateKbps: null,

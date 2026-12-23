@@ -104,26 +104,16 @@ describe("pipeline inputs (main and backup)", () => {
     poll([srsStream("back_key01_aaaa")]);
     assert.equal(inputs.isLive(1, "main"), false);
     assert.equal(inputs.isLive(1, "backup"), true);
-    // The plain key is the Switcher's, not an input.
-    poll([srsStream("key01_aaaa")]);
+    // What the Switcher publishes is no input.
+    poll([srsStream("swch_key01_aaaa")]);
     assert.equal(inputs.isLive(1, "main"), false);
     assert.equal(inputs.isLive(1, "backup"), false);
-  });
-
-  test("each look at SRS counts, one made while SRS was unreachable does not", () => {
-    const { inputs, poll } = setup();
-    assert.equal(inputs.observations(1), 0);
-    poll([srsStream("main_key01_aaaa")]);
-    poll([], PIPELINE, false);
-    assert.equal(inputs.observations(1), 1);
-    poll([]);
-    assert.equal(inputs.observations(1), 2);
   });
 
   test("the protocol of an input follows how it publishes, per input", () => {
     const { inputs, poll } = setup();
     poll([
-      srsStream("main_key01_aaaa", { tcUrl: "srt://x:10080" }),
+      srsStream("key01_aaaa", { tcUrl: "srt://x:10080" }),
       srsStream("back_key01_aaaa"),
     ]);
     assert.equal(inputs.getProtocol(1, "main"), "srt");
@@ -142,11 +132,11 @@ describe("pipeline inputs (main and backup)", () => {
 
   test("a pipeline with backup off is not probed and forgets what it held", () => {
     const { inputs, main, backup, poll } = setup();
-    poll([srsStream("main_key01_aaaa")]);
+    poll([srsStream("key01_aaaa")]);
     assert.equal(inputs.isLive(1, "main"), true);
     main.calls.length = 0;
     backup.calls.length = 0;
-    const staggers = poll([srsStream("main_key01_aaaa")], {
+    const staggers = poll([srsStream("key01_aaaa")], {
       ...PIPELINE,
       backup: false,
     });
@@ -164,7 +154,7 @@ describe("pipeline inputs (main and backup)", () => {
 
   test("an input that disconnects drops its probe result", () => {
     const { inputs, main, poll } = setup();
-    poll([srsStream("main_key01_aaaa")]);
+    poll([srsStream("key01_aaaa")]);
     main.calls.length = 0;
     poll([]);
     assert.equal(inputs.isLive(1, "main"), false);
@@ -173,17 +163,17 @@ describe("pipeline inputs (main and backup)", () => {
 
   test("a new publisher on an input drops the probe of the old one", () => {
     const { main, poll } = setup();
-    poll([srsStream("main_key01_aaaa")]);
+    poll([srsStream("key01_aaaa")]);
     main.calls.length = 0;
     poll([
-      srsStream("main_key01_aaaa", { publish: { active: true, cid: "other" } }),
+      srsStream("key01_aaaa", { publish: { active: true, cid: "other" } }),
     ]);
-    assert.deepEqual(main.calls, ["clear 1", "ensure 1 main_key01_aaaa rtmp"]);
+    assert.deepEqual(main.calls, ["clear 1", "ensure 1 key01_aaaa rtmp"]);
   });
 
   test("an unreachable SRS keeps the last known state and asks no probe", () => {
     const { inputs, main, poll } = setup();
-    poll([srsStream("main_key01_aaaa")]);
+    poll([srsStream("key01_aaaa")]);
     main.calls.length = 0;
     poll([], PIPELINE, false);
     assert.equal(inputs.isLive(1, "main"), true);
@@ -192,7 +182,7 @@ describe("pipeline inputs (main and backup)", () => {
 
   test("an input's status carries its probe and the relay's view of its stream id", () => {
     const { inputs, main, relayAsked, poll } = setup();
-    poll([srsStream("main_key01_aaaa", { tcUrl: "srt://x:10080" })]);
+    poll([srsStream("key01_aaaa", { tcUrl: "srt://x:10080" })]);
     const probe = { ok: true } as unknown as ProbeStatus;
     main.statuses.set(1, probe);
     const status = inputs.status(PIPELINE, "main");
@@ -200,7 +190,7 @@ describe("pipeline inputs (main and backup)", () => {
     assert.equal(status.protocol, "srt");
     assert.equal(status.probe, probe);
     assert.equal(status.relay.inputActive, true);
-    assert.deepEqual(relayAsked, ["#!::r=live/main_key01_aaaa,m=publish"]);
+    assert.deepEqual(relayAsked, ["#!::r=live/key01_aaaa,m=publish"]);
     const idle = inputs.status(PIPELINE, "backup");
     assert.equal(idle.live, false);
     assert.equal(idle.probe, null);
@@ -224,7 +214,7 @@ describe("pipeline inputs (main and backup)", () => {
 
   test("keepOnly forgets a deleted pipeline everywhere, shutdown stops both schedulers", () => {
     const { inputs, main, backup, poll } = setup();
-    poll([srsStream("main_key01_aaaa")]);
+    poll([srsStream("key01_aaaa")]);
     inputs.keepOnly(new Set([2]));
     assert.equal(inputs.isLive(1, "main"), false);
     assert.ok(main.calls.includes("keepOnly 2"));
@@ -270,7 +260,7 @@ describe("mismatch between the main and the backup input", () => {
     };
   };
   const both = (over: Partial<SrsStream> = {}) => [
-    srsStream("main_key01_aaaa"),
+    srsStream("key01_aaaa"),
     srsStream("back_key01_aaaa", over),
   ];
 
@@ -348,7 +338,7 @@ describe("mismatch between the main and the backup input", () => {
 
   test("nothing is said while an input is down or not probed yet", () => {
     const { inputs, main, backup, poll } = setup();
-    poll([srsStream("main_key01_aaaa")]);
+    poll([srsStream("key01_aaaa")]);
     assert.equal(inputs.mismatch(PIPELINE), null);
     poll(both());
     main.statuses.set(1, probeOf(1920));

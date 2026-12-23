@@ -1,5 +1,3 @@
-import type { PipelineInput } from "../types.ts";
-
 // Says who is publishing an input, for the pipeline log and the diagnostics.
 //
 // SRS reports the publisher's address, except for SRT that came through goryu: the
@@ -36,21 +34,12 @@ export interface PublisherSource {
 export function describePublisherSource(params: {
   protocol: "rtmp" | "srt";
   ip: string | null;
-  // The input the pipeline's Switcher republishes, when the publisher is that Switcher
-  // (a pipeline with backup on): it is neither an encoder nor the relay.
-  switcherInput: PipelineInput | null;
   loopback: boolean;
   relay: RelayInputView;
   waitedMs: number;
 }): PublisherSource {
-  const { protocol, ip, switcherInput, loopback, relay, waitedMs } = params;
+  const { protocol, ip, loopback, relay, waitedMs } = params;
   if (!ip) return { line: null, wait: false };
-  if (switcherInput !== null) {
-    return {
-      line: `Switcher on the ${switcherInput} input (${protocol})`,
-      wait: false,
-    };
-  }
   if (protocol === "rtmp" || !loopback)
     return { line: `${protocol} from ${ip}`, wait: false };
   if (relay.active && relay.bonded) return { line: null, wait: false };

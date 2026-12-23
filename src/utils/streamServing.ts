@@ -223,15 +223,20 @@ function readersText(n: number): string {
 }
 
 // The input alert's message.
-export function notServedAlertMessage(finding: ServingFinding): string {
+export function notServedAlertMessage(
+  finding: ServingFinding,
+  viaSwitcher: boolean,
+): string {
   const { recvKbps, starved } = finding.notServed;
-  const what = `SRS receives this input (${formatRate(recvKbps)}) but sends nothing to the ${readersText(starved.length)} that played it, so its outputs get no data.`;
+  const what = `SRS receives ${viaSwitcher ? "the Switcher's stream" : "this input"} (${formatRate(recvKbps)}) but sends nothing to the ${readersText(starved.length)} that played it, so its outputs get no data.`;
   switch (finding.action) {
     case "kick":
     case "wait":
-      return `${what} Its publisher is being reconnected.`;
+      return `${what} ${viaSwitcher ? "The Switcher" : "Its publisher"} is being ${viaSwitcher ? "restarted" : "reconnected"}.`;
     case "limit":
-      return `${what} Reconnecting its publisher ${MAX_KICKS_IN_A_ROW} times did not help: restart the encoder or the output that feeds it.`;
+      return viaSwitcher
+        ? `${what} Restarting the Switcher ${MAX_KICKS_IN_A_ROW} times did not help: restart SRS when the event allows it.`
+        : `${what} Reconnecting its publisher ${MAX_KICKS_IN_A_ROW} times did not help: restart the encoder or the output that feeds it.`;
   }
 }
 

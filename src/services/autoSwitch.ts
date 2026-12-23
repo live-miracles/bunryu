@@ -13,7 +13,7 @@ import type { Switcher } from "./switcher.ts";
 
 // The automatic switch of a pipeline with backup on and `autoSwitch` on: when the on-air
 // input stops publishing and the other one is publishing with a passing probe, the pipeline
-// is switched to it, in either direction (ADR 0009). It is decided from the health poll
+// is switched to it, in either direction (ADR 0012). It is decided from the health poll
 // alone, once per poll per pipeline, so it is never a loop of its own: a pipeline whose
 // setting is off costs one comparison. Its memory is in this process only: after a restart
 // nothing is remembered, and the first minute has no bound (the bound exists to stop a
@@ -64,14 +64,14 @@ export interface AutoSwitchDeps {
 
 export interface AutoSwitch {
   // Once per health poll per pipeline, after the inputs were observed and before the input
-  // lifecycle looks at the pipeline (a switch starts the lifecycle's hold).
+  // lifecycle looks at the pipeline. True when it switched: `onAir` has changed.
   evaluate(
     pipeline: Pick<
       Pipeline,
       "id" | "streamKey" | "backup" | "autoSwitch" | "onAir"
     >,
     srsReachable: boolean,
-  ): void;
+  ): boolean;
   // The warning for a pipeline that was switched lately; empty otherwise.
   alerts(pipelineId: number, now: number): RaisedAlert[];
   keepOnly(activePipelineIds: Set<number>): void;
@@ -130,7 +130,7 @@ export function createAutoSwitch({
 
   function evaluateOne(
     pipeline: Pick<Pipeline, "id" | "streamKey" | "autoSwitch" | "onAir">,
-  ): void {
+  ): boolean {
     const { id } = pipeline;
     const at = now();
     const from = pipeline.onAir;
@@ -138,14 +138,14 @@ export function createAutoSwitch({
     const onAir = inputs.status(pipeline, from);
     if (onAir.live) {
       downSince.delete(id);
-      return;
+      return false;
     }
     const since = downSince.get(id) ?? at;
     downSince.set(id, since);
-    if (at - since < AUTO_SWITCH_DOWN_MS) return;
+    if (at - since < AUTO_SWITCH_DOWN_MS) return false;
     const other = inputs.status(pipeline, to);
     // Both down, or the other one not proven yet: the usual input-down state, nothing more.
-    if (!other.live || !other.probe?.ok) return;
+    if (!other.live || !other.probe?.ok) return false;
 
     const differs = inputs.mismatch(pipeline);
     if (differs !== null) {
@@ -155,7 +155,7 @@ export function createAutoSwitch({
         `Not switched to ${INPUT_LABELS[to]} automatically: ${differs}. Switch by hand to confirm`,
         { from, to, differences: differs },
       );
-      return;
+      return false;
     }
     const last = lastAttemptAt.get(id);
     if (last !== undefined && at - last < AUTO_SWITCH_MIN_SPACING_MS) {
@@ -165,7 +165,7 @@ export function createAutoSwitch({
         `Not switched to ${INPUT_LABELS[to]} automatically: the last automatic switch attempt was ${Math.round((at - last) / 1000)} s ago (at most one a minute)`,
         { from, to, lastAttemptMsAgo: at - last },
       );
-      return;
+      return false;
     }
 
     lastAttemptAt.set(id, at);
@@ -178,9 +178,9 @@ export function createAutoSwitch({
         `Automatic switch to ${INPUT_LABELS[to]} failed: ${result.error}`,
         { from, to, refusal: result.reason },
       );
-      return;
+      return false;
     }
-    if (!result.switched) return;
+    if (!result.switched) return false;
     lastSwitch.set(id, {
       atMs: at,
       alert: `Switched to ${INPUT_LABELS[to]} automatically: ${reason}`,
@@ -193,25 +193,28 @@ export function createAutoSwitch({
       to,
       downMs: at - since,
     });
+    return true;
   }
 
   return {
     evaluate(pipeline, srsReachable) {
       if (!pipeline.backup || !pipeline.autoSwitch) {
         forget(pipeline.id);
-        return;
+        return false;
       }
       // With SRS out of reach nothing is known about the inputs; once it is back, they
       // reconnect on their own, and the wait starts over.
       if (!srsReachable) {
         downSince.delete(pipeline.id);
-        return;
+        return false;
       }
       try {
-        evaluateOne(pipeline);
+        const switched = evaluateOne(pipeline);
         failures.succeeded();
+        return switched;
       } catch (err) {
         failures.failed(err);
+        return false;
       }
     },
 

@@ -19,9 +19,9 @@ const KEY_WHY: Record<RejectedPublish["reason"], string> = {
     "Key not recognized (wrong secret, or the key was regenerated or its pipeline deleted)",
   unrecognized: "Stream name is not a stream key (a typo, or a key cut short)",
   "backup-off":
-    "Backup is off for this pipeline: publish to its plain key, not to main_… or back_…",
-  "backup-on":
-    "Backup is on for this pipeline: publish to main_… or back_…, not to the plain key",
+    "Backup is off for this pipeline: publish to its normal key, not to back_…",
+  switcher:
+    "swch_… is reserved for this server’s Switcher: publish to the pipeline’s normal key, or back_… for its backup input",
 };
 
 // Plain text (callers escape it): why SRS refused the attempt.

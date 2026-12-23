@@ -40,7 +40,7 @@ Short records of decisions that are hard to reverse and surprising without conte
 - [0006 The server decides the status of an input or output; the dashboard shows it](adr/0006-the-server-decides-status.md)
 - [0007 The code is ES modules, run by Node's own type stripping; there is no tsx](adr/0007-esm-and-native-typescript.md)
 - [0008 Each pipeline owns its stream key; there is no key pool](adr/0008-each-pipeline-owns-its-stream-key.md)
-- [0009 Switch inputs by republishing onto the pipeline's own stream key; hold the input through the swap](adr/0009-switch-inputs-by-republishing-onto-the-pipelines-own-key.md)
+- [0009 Switch inputs by republishing onto the pipeline's own stream key; hold the input through the swap](adr/0009-switch-inputs-by-republishing-onto-the-pipelines-own-key.md) (superseded by 0012)
 - [0010 One Job module runs every long-running FFmpeg; owners declare what they want](adr/0010-one-job-module-runs-every-long-running-ffmpeg.md)
 - [0011 Pipeline and output ids are never reused](adr/0011-pipeline-and-output-ids-are-never-reused.md)
 - [0012 A backup pipeline's outputs read the Switcher stream; the main input keeps the pipeline's own key](adr/0012-a-backup-pipelines-outputs-read-the-switcher-stream.md)

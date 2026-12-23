@@ -422,8 +422,8 @@
                 <span class="flex flex-col gap-0.5">
                   <span class="text-sm font-medium">Backup input</span>
                   <span class="text-muted text-xs" id="pipe-backup-hint">
-                    Encoders publish to a main and a backup key, and you choose
-                    which one is on air.
+                    Adds a back_ key for a second encoder; the main encoder
+                    stays where it is. You choose which one is on air.
                   </span>
                 </span>
                 <input
@@ -1178,7 +1178,7 @@
             </div>
           </div>
 
-          <!-- Switcher: the copy-mode FFmpeg that puts the on-air input on the pipeline's own key -->
+          <!-- Switcher: the copy-mode FFmpeg that puts the on-air input on the Switcher stream the outputs read -->
           <div
             id="switcher-card"
             class="border-base-content/10 bg-base-100/50 hidden rounded-lg border p-2.5"

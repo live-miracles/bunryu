@@ -156,7 +156,7 @@ describe("Config API integration", () => {
     assert.equal(pipeline.autoSwitch, true);
     assert.equal(pipeline.onAir, "main");
     for (const [input, prefix] of [
-      ["main", "main_"],
+      ["main", ""],
       ["backup", "back_"],
     ]) {
       const urls = pipeline.inputs[input];

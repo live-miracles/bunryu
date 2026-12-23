@@ -34,20 +34,20 @@ describe("rejected publishes store", () => {
     assert.equal(list.find((e) => e.label === "b2b2…")?.reason, "unknown");
   });
 
-  test("a refused main_ or back_ name is listed by its prefix and first 4 hex characters, never the rest", () => {
+  test("a refused back_ or swch_ name is listed by its prefix and first 4 hex characters, never the rest", () => {
     const { store } = clockedStore();
     store.record(
-      `main_${key("a1a1", "f")}`,
+      `back_${key("a1a1", "f")}`,
       "backup-off",
       "srt",
       "203.0.113.5",
     );
-    store.record(key("b2b2", "f"), "backup-on", "rtmp", "203.0.113.6");
+    store.record(`swch_${key("b2b2", "f")}`, "switcher", "rtmp", "203.0.113.6");
 
     const list = store.list();
     assert.deepEqual(list.map((e) => [e.label, e.reason]).sort(), [
-      ["b2b2…", "backup-on"],
-      ["main_a1a1…", "backup-off"],
+      ["back_a1a1…", "backup-off"],
+      ["swch_b2b2…", "switcher"],
     ]);
     assert.ok(!JSON.stringify(list).includes("ffff"));
   });

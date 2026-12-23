@@ -53,9 +53,9 @@ $H stop           # kills app, SRS, Chrome, every publisher; prints "all test po
 ```
 
 `BACKUP=1 $H start` turns [backup input](../../docs/2-usage/1-publishing.md#backup-input) on for "Test_Live"
-and publishes to `main_$K` and `back_$K` (testsrc2, so the two look different) instead of
-`$K`; the outputs read the plain key once the Switcher publishes it, so `start` waits longer.
-`$H unpublish main_$K` takes the on-air input away. `publish`/`unpublish` track each encoder
+and publishes to `$K` and `back_$K` (testsrc2, so the two look different); the outputs read the
+Switcher stream once it is published, so `start` waits longer.
+`$H unpublish $K` takes the on-air input away. `publish`/`unpublish` track each encoder
 by pid in `$WORK/pub-<key>.pid` and log to `pub-<key>.log` (`pub.pid` and `pub.log` for `$K`);
 never `pkill -f` a publisher (see Gotchas).
 
@@ -83,8 +83,8 @@ alert, by design ([Reliability](../../docs/3-operations/4-reliability.md#input-t
 
 ### Backup input switching (`scripts/test-switch.mjs`)
 
-`scripts/test-switch.mjs` creates its own pipeline with backup on, two real encoders on its `main_`
-and `back_` names, three copy outputs plus two sharing a 720p encode with real FFmpeg, and
+`scripts/test-switch.mjs` creates its own pipeline with backup on, two real encoders on its `<key>`
+and `back_<key>` names, three copy outputs plus two sharing a 720p encode with real FFmpeg, and
 the real Switcher (the shim runs the real `objs/ffmpeg` for the Switcher's command line only):
 
 ```bash
@@ -94,12 +94,14 @@ node scripts/test-switch.mjs mismatch             # another resolution: advice, 
 node scripts/test-switch.mjs srt                  # an SRT backup next to an RTMP main, and back
 node scripts/test-switch.mjs srtswap --switches 20 # both inputs SRT (its own pipeline): outputs keep their FFmpeg
 node scripts/test-switch.mjs both                 # SRT and another resolution at once: one restart each
-node scripts/test-switch.mjs drop                 # the on-air encoder stops and returns: Switcher idles, no failure
-node scripts/test-switch.mjs all                  # the six (about 12 minutes)
+node scripts/test-switch.mjs drop                 # the on-air encoder stops and returns: Switcher idles, no failure; the standby too: no change
+node scripts/test-switch.mjs crash                # the Switcher's FFmpeg is killed while the input is live: only it restarts
+node scripts/test-switch.mjs toggle               # backup off and on: refused while outputs run, main encoder stays connected
+node scripts/test-switch.mjs all                  # the eight (about 15 minutes)
 $H stop
 ```
 
-It exits 1 on any failed check and prints, per switch, how long SRS lacked the plain key.
+It exits 1 on any failed check and prints, per switch, how long SRS lacked the Switcher stream.
 
 ### Fault scenarios (`scripts/test-faults.mjs`)
 

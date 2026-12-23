@@ -3,7 +3,9 @@ import { describe, test } from "node:test";
 import {
   inputStreamName,
   matchStreamName,
+  onAirStreamName,
   PIPELINE_INPUTS,
+  switcherStreamName,
 } from "../src/utils/inputKeys.ts";
 
 const pipelines = [
@@ -12,25 +14,34 @@ const pipelines = [
 ];
 
 describe("input stream names", () => {
-  test("an input's stream name is the pipeline's key with main_ or back_ in front", () => {
-    assert.equal(inputStreamName("aaaa", "main"), "main_aaaa");
+  test("the main input is on the plain key, the backup input and the Switcher stream have a prefix", () => {
+    assert.equal(inputStreamName("aaaa", "main"), "aaaa");
     assert.equal(inputStreamName("aaaa", "backup"), "back_aaaa");
+    assert.equal(switcherStreamName("aaaa"), "swch_aaaa");
     assert.deepEqual([...PIPELINE_INPUTS], ["main", "backup"]);
   });
 
-  test("a name is matched to its pipeline and which of its three forms it is", () => {
-    assert.deepEqual(matchStreamName(pipelines, "aaaa"), {
-      pipeline: pipelines[0],
-      form: "plain",
-    });
-    assert.deepEqual(matchStreamName(pipelines, "main_bbbb"), {
-      pipeline: pipelines[1],
-      form: "main",
-    });
-    assert.deepEqual(matchStreamName(pipelines, "back_bbbb"), {
-      pipeline: pipelines[1],
-      form: "backup",
-    });
+  test("the on-air stream is the on-air input's own, and the main input's without backup", () => {
+    const on = { streamKey: "aaaa", backup: true };
+    assert.equal(onAirStreamName({ ...on, onAir: "main" }), "aaaa");
+    assert.equal(onAirStreamName({ ...on, onAir: "backup" }), "back_aaaa");
+    assert.equal(
+      onAirStreamName({ ...on, backup: false, onAir: "backup" }),
+      "aaaa",
+    );
+  });
+
+  test("a name is matched to its pipeline and which of its three names it is", () => {
+    for (const [name, form] of [
+      ["bbbb", "main"],
+      ["back_bbbb", "backup"],
+      ["swch_bbbb", "switcher"],
+    ]) {
+      assert.deepEqual(matchStreamName(pipelines, name), {
+        pipeline: pipelines[1],
+        form,
+      });
+    }
   });
 
   test("a name that is not exactly a key or a key with one prefix matches nothing", () => {
@@ -39,12 +50,13 @@ describe("input stream names", () => {
       "aaa",
       "_aaaa",
       "other_aaaa",
-      "main_main_aaaa",
-      "Main_aaaa",
+      "main_aaaa",
+      "back_back_aaaa",
+      "Back_aaaa",
       "backup_aaaa",
-      "main2_aaaa",
-      "aaaa_main",
-      "main_cccc",
+      "back2_aaaa",
+      "aaaa_back",
+      "swch_cccc",
     ]) {
       assert.equal(matchStreamName(pipelines, name), undefined, name);
     }
