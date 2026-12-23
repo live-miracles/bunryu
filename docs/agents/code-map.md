@@ -120,7 +120,7 @@ only: correct an entry when a change makes it stale, and add one only for a new 
     `utils/inputStatus.ts` (the only copy: the dashboard shows the result); one that throws is
     unknown and logged, never a failed response.
 - `src/services/resourceUsage.ts` - samples the host's CPU, RAM, disk and network and the CPU/RAM
-  of this server, SRS and the relay on timers, and keeps two hours of history (`createResourceUsage`;
+  of this server, SRS and the relay on timers, and keeps 24 hours of history (`createResourceUsage`;
   the readers and the clock are injectable). `api/metrics.ts` only serves it; the health poll's
   diagnostics snapshot and CPU suspects read the same samples. `utils/procStats.ts` has the
   readings, including `watchedFilesystems`, the one rule for which disks the dashboard figure
@@ -202,10 +202,12 @@ only: correct an entry when a change makes it stale, and add one only for a new 
   rows under the All / Active / Issues filter and the search boxes, its counts and empty-state
   sentence, the chip totals and the System usage sums; `features/render.ts` only draws the
   HTML), on top of `core/problems.ts` and the search and label helpers in `core/overview-filter.ts`;
-  `core/leg-history.ts` is the SRT details modal's leg history (`createLegHistory`: which
-  30-minute window to load, the live window's increments, the page cache and read-ahead, and
-  dropping a response a newer request replaced; fetch, clock and tab visibility are injected,
-  and `features/srt-bonding-details.ts` only draws);
+  `core/chart-view.ts` is what a time chart shows (its range and position, moving and zooming,
+  the samples thinned to one low and high per pixel, holes, time labels);
+  `features/time-charts.ts` draws it, with the pointer's value and the controls, for the
+  Overview, the Status view and the SRT details modal;
+  `core/leg-history.ts` is that modal's leg history (`createLegHistory`: loaded whole, then
+  grown by each poll; fetch is injected);
   `core/support-bundle.ts` is the Server Logs button's support bundle download (busy state,
   refusal and broken-download messages, cancel; fetch and saving are injected, and
   `features/support-bundle.ts` has the DOM half);

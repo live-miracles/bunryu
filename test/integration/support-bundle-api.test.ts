@@ -33,6 +33,13 @@ const DESTINATION = "rtmp://live.example.com/app/fake-destination-key";
 const TODAYS_FILE = "diagnostics-2026-12-23.jsonl";
 const OLDER_FILE = "diagnostics-2026-12-22.1.jsonl";
 
+const LEG_HISTORY = [
+  {
+    ip: "192.0.2.10",
+    port: 5000,
+    samples: [{ ts: 1, lossTotal: 3, dropTotal: null }],
+  },
+];
 const METRIC_SAMPLE = {
   ts: 1,
   cpu: 42,
@@ -137,6 +144,7 @@ async function createHarness(
       verdicts: { inputs: {}, outputs: {}, backupInputs: {} },
     }),
     getMetricsHistory: () => [METRIC_SAMPLE],
+    getLegHistory: () => LEG_HISTORY,
     readVersions: () =>
       Promise.resolve({
         app: "3.3.0",
@@ -327,6 +335,7 @@ describe("support bundle", () => {
       "manifest.json",
       "state/health.json",
       "state/histories.json",
+      `state/leg-history-${pipeline.id}.json`,
       "state/metrics-history.json",
       "state/outputs.json",
       "state/pipeline-groups.json",
@@ -370,6 +379,10 @@ describe("support bundle", () => {
     assert.deepEqual(JSON.parse(files["state/metrics-history.json"]), [
       METRIC_SAMPLE,
     ]);
+    assert.deepEqual(
+      JSON.parse(files[`state/leg-history-${pipeline.id}.json`]),
+      LEG_HISTORY,
+    );
 
     assert.deepEqual(manifest.versions, {
       bunryu: "3.3.0",

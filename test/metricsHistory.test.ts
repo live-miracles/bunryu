@@ -3,7 +3,7 @@ import { describe, test } from "node:test";
 
 import {
   mergeMetricSamples,
-  METRICS_HISTORY_WINDOW_MS as WINDOW,
+  CHART_HISTORY_MS as WINDOW,
 } from "../public/ts/core/metrics-history.ts";
 import type { MetricSample } from "../public/ts/types.ts";
 
@@ -44,7 +44,7 @@ describe("mergeMetricSamples", () => {
     assert.equal(mergeMetricSamples(held, []), held);
   });
 
-  test("drops samples older than two hours before the newest", () => {
+  test("drops samples older than 24 hours before the newest", () => {
     const newest = 10 * WINDOW;
     const held = [
       sample(newest - WINDOW - 5000),
@@ -58,11 +58,15 @@ describe("mergeMetricSamples", () => {
 
   test("stays at the window however long the tab is open", () => {
     let held: MetricSample[] = [];
-    for (let i = 0; i < 3 * 24 * 720; i++) {
-      held = mergeMetricSamples(held, [sample(i * 5000)]);
+    // Three days, fetched an hour at a time.
+    for (let hour = 0; hour < 3 * 24; hour++) {
+      held = mergeMetricSamples(
+        held,
+        Array.from({ length: 720 }, (_, i) => sample((hour * 720 + i) * 5000)),
+      );
     }
-    // Two hours at one sample per 5 s, both edges included.
-    assert.equal(held.length, 1441);
+    // 24 hours at one sample per 5 s, both edges included.
+    assert.equal(held.length, 17_281);
     assert.equal(held.at(-1)?.ts, (3 * 24 * 720 - 1) * 5000);
   });
 });

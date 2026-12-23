@@ -51,7 +51,8 @@ to a 1080p input. Both production feeds are 50 fps.
 ### Fixed and ingest
 
 - The Node process uses about 1% of a vCPU and 140–220 MB, SRS 44–85 MB and the relay
-  12–25 MB.
+  12–25 MB. The 24 hours of SRT charts add about 1.3 MB to Node for each SRT link (a bonded
+  input has one per leg).
 - Ingest costs about **0.01 vCPU per Mbps**: a 4K (19.9 Mbps) and a 1080p (9.1 Mbps)
   SRT feed cost SRS 0.10 and the relay 0.20.
 - A pipeline with [backup on](../2-usage/1-publishing.md#backup-input) adds one copy FFmpeg, the

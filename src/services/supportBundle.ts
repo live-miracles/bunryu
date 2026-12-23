@@ -10,6 +10,7 @@ import type { DiagnosticsLogger } from "../utils/diagnostics.ts";
 import type { HealthVerdicts } from "../utils/healthVerdicts.ts";
 import { encodeJobId, outputJobId, switcherJobId } from "../utils/jobId.ts";
 import type { HealthSnapshot } from "./health.ts";
+import type { LegHistorySeries } from "./legTracker.ts";
 import type { MetricSample } from "./resourceUsage.ts";
 
 // The support bundle (GLOSSARY.md): one archive with everything on this server that explains
@@ -58,6 +59,7 @@ export interface SupportBundleDeps {
   >;
   getHealth: () => Health;
   getMetricsHistory: () => MetricSample[];
+  getLegHistory: (pipelineId: number) => LegHistorySeries[];
   readVersions: () => Promise<
     Record<"app" | "commit" | "srs" | "srtRelay" | "ffmpeg" | "node", string>
   >;
@@ -185,7 +187,12 @@ function pick<T, K extends keyof T>(value: T, keys: readonly K[]): Pick<T, K> {
   return Object.fromEntries(keys.map((key) => [key, value[key]])) as Pick<T, K>;
 }
 
-const STATE_FILES: { part: string; read: (deps: StateDeps) => unknown }[] = [
+interface StateFile {
+  part: string;
+  read: (deps: StateDeps) => unknown;
+}
+
+const STATE_FILES: StateFile[] = [
   {
     part: "state/pipelines.json",
     read: ({ db }) =>
@@ -491,7 +498,7 @@ export function createSupportBundles(deps: SupportBundleDeps): SupportBundles {
   }
 
   async function collectState(
-    { part, read }: (typeof STATE_FILES)[number],
+    { part, read }: StateFile,
     folder: string,
     parts: Parts,
   ): Promise<void> {
@@ -501,6 +508,40 @@ export function createSupportBundles(deps: SupportBundleDeps): SupportBundles {
       parts.collected.push({ part, bytes: Buffer.byteLength(text) });
     } catch (err) {
       parts.failed.push({ part, reason: errorText(err) });
+    }
+  }
+
+  // One file per pipeline that has any, written one after the other: a day of samples for
+  // every link in one go would hold up the control plane.
+  async function collectLegHistories(
+    folder: string,
+    parts: Parts,
+    signal: AbortSignal,
+  ): Promise<void> {
+    let pipelines: ReturnType<StateDeps["db"]["listPipelines"]>;
+    try {
+      pipelines = deps.db.listPipelines();
+    } catch (err) {
+      parts.failed.push({ part: "state/leg-history", reason: errorText(err) });
+      return;
+    }
+    for (const { id } of pipelines) {
+      if (signal.aborted) return;
+      const legs = deps.getLegHistory(id);
+      if (legs.length === 0) continue;
+      const read = () =>
+        legs.map(({ ip, port, samples }) => ({
+          ip,
+          port,
+          samples: samples.map((s) =>
+            pick(s, ["ts", "lossTotal", "dropTotal"]),
+          ),
+        }));
+      await collectState(
+        { part: `state/leg-history-${id}.json`, read },
+        folder,
+        parts,
+      );
     }
   }
 
@@ -576,6 +617,7 @@ export function createSupportBundles(deps: SupportBundleDeps): SupportBundles {
       collectVersions(parts),
       ...HOST_COMMANDS.map((c) => collectCommand(c, folder, parts, signal)),
       ...STATE_FILES.map((f) => collectState(f, folder, parts)),
+      collectLegHistories(folder, parts, signal),
     ]);
     signal.throwIfAborted();
     await fsp.writeFile(

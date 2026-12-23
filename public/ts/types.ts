@@ -405,21 +405,8 @@ export interface PipelineAlert {
 
 export interface LegHistorySample {
   ts: number;
-  state: string;
-  health: "ok" | "warn" | "error";
-  recvRateMbps: number | null;
-  rttMs: number | null;
-  latencyMs: number | null;
-  lossPct: number | null;
-  dropPct: number | null;
-  retransmissionPct: number | null;
-  belated: number | null;
-  receivedPackets?: number | null;
-  lossPackets?: number | null;
-  dropPackets?: number | null;
-  lossTotal?: number | null;
-  dropTotal?: number | null;
-  retransmittedPackets?: number | null;
+  lossTotal: number | null;
+  dropTotal: number | null;
 }
 
 export interface LegHistorySeries {
@@ -430,10 +417,6 @@ export interface LegHistorySeries {
 
 export interface LegHistoryData {
   pipelineId: number;
-  from: number;
-  to: number;
-  oldestTs: number | null;
-  intervalMs: number;
   legs: LegHistorySeries[];
 }
 

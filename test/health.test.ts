@@ -2343,7 +2343,7 @@ describe("createHealthService diagnostics and bonded-leg alerts", () => {
         input: { legs: [makeLeg({ ip: "198.51.100.20" })] },
       }),
     );
-    t.mock.timers.tick(61 * 60 * 1000 - 5000);
+    t.mock.timers.tick((24 * 60 + 1) * 60 * 1000 - 5000);
     await sleep(20);
     await tickPoll(t);
 
@@ -3761,6 +3761,8 @@ describe("createHealthService diagnostics and bonded-leg alerts", () => {
         srs: { cpuPercent: 31.5, ramBytes: 1 },
         relay: { cpuPercent: null, ramBytes: null },
         hostCpuPercent: null,
+        hostRxBytesPerSec: null,
+        hostTxBytesPerSec: null,
       }),
       undefined,
       NO_SWITCHER,
@@ -3923,7 +3925,9 @@ describe("createHealthService diagnostics and bonded-leg alerts", () => {
         node: { cpuPercent: 7, ramBytes: 1 }, // node RSS is read fresh, not from here
         srs: { cpuPercent: 12, ramBytes: 48 * MB },
         relay: { cpuPercent: null, ramBytes: 10 * MB },
-        hostCpuPercent: null,
+        hostCpuPercent: 64,
+        hostRxBytesPerSec: 1000,
+        hostTxBytesPerSec: 9000,
       }),
       undefined,
       NO_SWITCHER,
@@ -3953,6 +3957,9 @@ describe("createHealthService diagnostics and bonded-leg alerts", () => {
         totalBytes: 1000 * MB,
         availableBytes: 500 * MB,
       },
+      cpuPercent: 64,
+      rxBytesPerSec: 1000,
+      txBytesPerSec: 9000,
       cpuPressure: { some10: 0.88, some60: 0.38 },
       udp: {
         rcvbufErrors: 5,

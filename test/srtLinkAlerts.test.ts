@@ -6,7 +6,6 @@ import {
   type LegHealth,
   legQualityHealth,
   linkGrowth,
-  percentOfReceived,
   type RaisedAlert,
   type RelayInputSample,
   srtIntervalAlerts,
@@ -102,16 +101,6 @@ describe("linkGrowth", () => {
     const growth = linkGrowth(counters({ loss: null }), counters());
     assert.equal(growth.loss, null);
     assert.equal(growth.received, 0);
-  });
-});
-
-describe("percentOfReceived", () => {
-  test("is the share of the received packets, or unknown", () => {
-    assert.equal(percentOfReceived(5, 1000), 0.5);
-    assert.equal(percentOfReceived(0, 1000), 0);
-    assert.equal(percentOfReceived(5, 0), null, "nothing received");
-    assert.equal(percentOfReceived(5, null), null);
-    assert.equal(percentOfReceived(null, 1000), null);
   });
 });
 

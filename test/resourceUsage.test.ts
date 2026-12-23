@@ -324,16 +324,16 @@ describe("history", () => {
     assert.equal(resourceUsage.history(1_000_000 - 1).length, 3);
   });
 
-  test("keeps the last two hours and no more", (t) => {
+  test("keeps the last 24 hours and no more", (t) => {
     const { resourceUsage, tick } = setup(t);
     resourceUsage.start();
-    tick(5000 * 1500);
+    tick(5000 * 17_300);
     const history = resourceUsage.history();
-    assert.equal(history.length, 1440);
+    assert.equal(history.length, 17_280);
     const last = history.at(-1);
     assert.ok(last);
-    assert.equal(last.ts, 1_000_000 + 5000 * 1500);
-    assert.equal(history[0].ts, last.ts - 5000 * 1439);
+    assert.equal(last.ts, 1_000_000 + 5000 * 17_300);
+    assert.equal(history[0].ts, last.ts - 5000 * 17_279);
   });
 
   test("hands out a copy, so a caller cannot change what is kept", (t) => {

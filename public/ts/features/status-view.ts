@@ -1,4 +1,5 @@
 import * as api from "../core/api.ts";
+import { chartWindow, LIVE_CHART_VIEW } from "../core/chart-view.ts";
 import { summarizeEventMessage } from "../core/events.ts";
 import { healthNowMs, state } from "../core/state.ts";
 import type { OutStatus, StatusIssue } from "../core/status.ts";
@@ -16,13 +17,12 @@ import {
 import {
   escapeHtml,
   formatBitrate,
-  formatBitrateAxis,
   formatLocalTime,
   getUrlParam,
 } from "../core/utils.ts";
 import type { ActivityEvent } from "../types.ts";
-import { CHART_WINDOW_MS, drawChart } from "./dashboard-charts.ts";
 import { issueLinesHtml } from "./status-tooltip.ts";
+import { chartNow, drawHostCharts } from "./time-charts.ts";
 
 // The Status view: every pipeline as a card with a dot per output, the host graphs and the
 // recent problems, on one page. It is drawn on every dashboard poll from the same state as
@@ -379,9 +379,9 @@ export function renderStatusView(): void {
     changed.scrollTop = eventsPinned ? changed.scrollHeight : eventsTop;
 
   // The graphs change with every poll: update the values and draw again.
-  const windowStart = Date.now() - CHART_WINDOW_MS;
-  const samples = state.metricsHistory.filter((s) => s.ts >= windowStart);
-  const last = samples[samples.length - 1];
+  const newest = state.metricsHistory.at(-1);
+  const shown = chartWindow(LIVE_CHART_VIEW, chartNow(newest?.ts));
+  const last = newest && newest.ts >= shown.from ? newest : undefined;
   const fmtBps = (bps: number) => formatBitrate((bps * 8) / 1000);
   const setValue = (id: string, value: string): void => {
     const span = document.getElementById(`${id}-value`);
@@ -395,39 +395,7 @@ export function renderStatusView(): void {
   setValue("status-chart-rx", last ? fmtBps(last.rxBps) : "—");
   setValue("status-chart-tx", last ? fmtBps(last.txBps) : "—");
 
-  const fmtPct = (v: number) => `${Math.round(v)}%`;
-  drawChart(
-    "status-chart-cpu",
-    samples,
-    (s) => s.cpu,
-    100,
-    "var(--chart-cpu)",
-    fmtPct,
-  );
-  drawChart(
-    "status-chart-ram",
-    samples,
-    (s) => (s.ramUsed / s.ramTotal) * 100,
-    100,
-    "var(--chart-ram)",
-    fmtPct,
-  );
-  drawChart(
-    "status-chart-rx",
-    samples,
-    (s) => (s.rxBps * 8) / 1000,
-    10,
-    "var(--chart-rx)",
-    formatBitrateAxis,
-  );
-  drawChart(
-    "status-chart-tx",
-    samples,
-    (s) => (s.txBps * 8) / 1000,
-    10,
-    "var(--chart-tx)",
-    formatBitrateAxis,
-  );
+  drawHostCharts("status-chart", state.metricsHistory, shown, null);
 
   refreshEventsIfStale();
 }

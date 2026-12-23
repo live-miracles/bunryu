@@ -194,7 +194,8 @@ input, per-leg, output and graph content, within the screen width. It refreshes 
 At the top of the dialog each leg has its own loss and drop charts, each with its own value axis, so a
 leg with far larger counts does not flatten the others. The axis spans the counts in the
 window, not zero up, so a new drop stands out even after hours of accumulated ones. A leg's two
-charts sit side by side when the dialog is wide enough.
+charts sit side by side when the dialog is wide enough. They cover up to 24 hours, with the
+same range buttons, arrows and zoom as the [Overview's charts](2-outputs.md#overview).
 What is wrong with the link or the forward to SRS (a leg down, dropped packets, no media
 reaching SRS) is listed in the card under the legs, with an info icon for the advice, as
 the input's problems are above; a healthy relay lists nothing. The card's circle only

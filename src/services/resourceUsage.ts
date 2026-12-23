@@ -25,7 +25,7 @@ const DISK_STATS_INTERVAL_MS = 30_000;
 const NET_STATS_INTERVAL_MS = 3_000;
 const SAMPLE_INTERVAL_MS = 5_000;
 const PROC_STATS_INTERVAL_MS = 10_000;
-const HISTORY_MAX = 1440; // 2 hours at 5 s — client trims to desired window
+const HISTORY_MAX = (24 * 60 * 60 * 1000) / SAMPLE_INTERVAL_MS;
 
 export interface ProcessUsage {
   cpuPercent: number | null;
@@ -39,6 +39,9 @@ export interface ProcessUsages {
   // The machine's busy percent at the latest sample (the figure of the top bar's CPU),
   // null before the first one. The host CPU alert reads it.
   hostCpuPercent: number | null;
+  // The machine's network rates at the same sample.
+  hostRxBytesPerSec: number | null;
+  hostTxBytesPerSec: number | null;
 }
 
 export interface MetricSample {
@@ -309,11 +312,16 @@ export function createResourceUsage(
     system,
     history: (after) =>
       after === undefined ? [...samples] : samples.filter((s) => s.ts > after),
-    processUsage: () => ({
-      node: nodeUsage,
-      srs: srsUsage,
-      relay: relayUsage,
-      hostCpuPercent: samples[samples.length - 1]?.cpu ?? null,
-    }),
+    processUsage: () => {
+      const latest = samples.at(-1);
+      return {
+        node: nodeUsage,
+        srs: srsUsage,
+        relay: relayUsage,
+        hostCpuPercent: latest?.cpu ?? null,
+        hostRxBytesPerSec: latest?.rxBps ?? null,
+        hostTxBytesPerSec: latest?.txBps ?? null,
+      };
+    },
   };
 }

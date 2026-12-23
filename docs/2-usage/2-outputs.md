@@ -221,6 +221,14 @@ you type. An input matches on its name, stream key or publish URL; an output on 
 name, its pipeline's name or its destination URL, so a full URL or a stream key finds it. The heading badge
 shows how many rows are left ("20 of 500").
 
+The charts at the top show the server's CPU, RAM, downlink and uplink over the last 15 minutes,
+1, 6 or 24 hours. The arrows go back and forward, **Live** returns to now, and a click on a
+chart zooms in around that time, down to 15 minutes; a stretch in the past stays put while new
+samples come in. Point at a chart for the time and value. On a long range one pixel covers many
+samples and shows their lowest and highest, so a short spike is still visible. A gap is time
+without samples: they are kept in memory for 24 hours, and a restart of the dashboard service
+clears them.
+
 Under Outputs, a **Pipeline processes** table (shown only while the server has any) has one row
 per process the server runs for a pipeline besides its outputs: one per
 [shared encode](#shared-encodes), labelled "Satsang_Hall · Shared encode 720p", and one per
@@ -333,7 +341,7 @@ empty.
 **Download support bundle**, at the top of Server Logs, saves one `.tar.gz` for the developers to
 explain a failure: the diagnostics, the logs of the dashboard, SRS, the relay and the kernel, the
 pipelines and outputs with their Histories and pipeline logs, a snapshot of the server
-and its CPU, memory and network history of the last 2 hours
+and the last 24 hours of its CPU, memory and network and of the SRT links' losses
 ([full contents](../4-reference/1-api.md#support-bundle)). It can be downloaded while streams
 run ([how they are protected](../3-operations/4-reliability.md#support-bundle)).
 

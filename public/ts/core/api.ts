@@ -149,15 +149,9 @@ export const getMetricsHistory = (after?: number) =>
       ? "/api/metrics/history"
       : `/api/metrics/history?after=${after}`,
   );
-export const getLegHistory = (
-  pipelineId: string,
-  from: number,
-  to: number,
-  after?: number,
-) =>
+export const getLegHistory = (pipelineId: string, after?: number) =>
   apiRequest<LegHistoryData>(
-    `/api/health/pipelines/${encodeURIComponent(pipelineId)}/legs/history?from=${Math.round(from)}&to=${Math.round(to)}${after === undefined ? "" : `&after=${Math.round(after)}`}`,
-    { timeoutMs: 15_000 },
+    `/api/health/pipelines/${encodeURIComponent(pipelineId)}/legs/history${after === undefined ? "" : `?after=${after}`}`,
   );
 
 export const updateGeneralSettings = (name: string, publicHost: string) =>

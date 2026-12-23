@@ -26,9 +26,8 @@ function setup() {
   const logs: LogLine[] = [];
   const events: DiagnosticsEvent[] = [];
   const tracker = createLegTracker({
-    historyMaxSamples: 4,
-    pollIntervalMs: POLL,
-    healthWindowMs: 60_000,
+    historyMs: 3 * POLL,
+    healthWindowMs: 4 * POLL,
     appendPipelineLog: (pipelineId, event, message) =>
       logs.push({ pipelineId, event, message }),
     diagnostics: {
@@ -240,8 +239,7 @@ describe("leg changes in the pipeline log and diagnostics", () => {
 
   test("a failing pipeline log never breaks the poll", () => {
     const tracker = createLegTracker({
-      historyMaxSamples: 4,
-      pollIntervalMs: POLL,
+      historyMs: 3 * POLL,
       healthWindowMs: 60_000,
       appendPipelineLog: () => {
         throw new Error("database is locked");
@@ -376,6 +374,9 @@ describe("leg health", () => {
     assert.equal(obs.alerts[0].severity, "warning");
     assert.equal(health(obs, "10.0.0.1:4000").health, "warn");
     assert.equal(health(obs, "10.0.0.2:4000").health, "ok");
+    // The lossy leg misses a poll and is back: the minute before still counts.
+    tracker.observe(1, input([leg("10.0.0.2")]), true, 11_000);
+    assert.equal(health(at(1000, 50, 16_000), "10.0.0.1:4000").health, "warn");
   });
 });
 
@@ -504,7 +505,7 @@ describe("leg health in the pipeline log and diagnostics", () => {
     };
     poll(0);
     poll(50);
-    // Healthy for a few polls (the loss ages out of the four-sample history) ...
+    // Healthy for a few polls (the loss ages out of the health window) ...
     for (let i = 0; i < 5; i++) poll(0);
     // ... then degraded again before 30 s have passed.
     poll(50);
@@ -586,8 +587,7 @@ describe("leg health in the pipeline log and diagnostics", () => {
 
   test("a failing pipeline log never breaks the poll", () => {
     const tracker = createLegTracker({
-      historyMaxSamples: 4,
-      pollIntervalMs: POLL,
+      historyMs: 3 * POLL,
       healthWindowMs: 60_000,
       appendPipelineLog: () => {
         throw new Error("database is locked");
@@ -606,7 +606,7 @@ describe("leg health in the pipeline log and diagnostics", () => {
 });
 
 describe("leg history", () => {
-  test("keeps the newest samples up to the limit, with each interval as a percentage", () => {
+  test("keeps the samples of the window, with the totals the relay reports", () => {
     const { tracker } = setup();
     for (let i = 0; i < 6; i++) {
       tracker.observe(
@@ -623,19 +623,26 @@ describe("leg history", () => {
     }
     const [series] = tracker.history(1);
     assert.equal(series.ip, "10.0.0.1");
-    assert.equal(series.samples.length, 4);
     assert.deepEqual(
-      series.samples.map((s) => s.ts),
-      [2, 3, 4, 5].map((i) => 1000 + i * POLL),
+      series.samples,
+      [2, 3, 4, 5].map((i) => ({
+        ts: 1000 + i * POLL,
+        lossTotal: i,
+        dropTotal: 0,
+      })),
     );
-    assert.equal(series.samples.at(-1)?.receivedPackets, 100);
-    assert.equal(series.samples.at(-1)?.lossPct, 1);
   });
 
-  test("a leg that has been gone longer than the history covers is dropped", () => {
+  test("a leg that is gone loses its samples as they age, and is then dropped", () => {
     const { tracker } = setup();
+    tracker.observe(1, input([leg("10.0.0.1")]), true, 1000 - POLL);
     tracker.observe(1, input([leg("10.0.0.1")]), true, 1000);
     tracker.observe(1, input([leg("10.0.0.2")]), true, 1000 + POLL);
+    tracker.observe(1, input([leg("10.0.0.2")]), true, 1000 + 3 * POLL);
+    assert.deepEqual(
+      tracker.history(1)[0].samples.map((s) => s.ts),
+      [1000],
+    );
     assert.deepEqual(
       tracker
         .history(1)
@@ -643,7 +650,7 @@ describe("leg history", () => {
         .sort(),
       ["10.0.0.1", "10.0.0.2"],
     );
-    // 4 samples x 5 s of history: after more than that, the first leg's series goes.
+    // 15 s of history: after more than that, the first leg's series goes.
     tracker.observe(1, input([leg("10.0.0.2")]), true, 1000 + 5 * POLL);
     assert.deepEqual(
       tracker.history(1).map((s) => s.ip),

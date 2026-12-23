@@ -62,11 +62,11 @@ timestamp warnings are aggregated as described under
 [Input timestamp fault detection](4-reliability.md#input-timestamp-fault-detection)).
 Once per minute it also stores compact health snapshots containing SRT counters,
 leg rates/health, relay forwarding state, and FFmpeg output progress so an
-incident can be investigated after the live one-hour chart window has passed.
+incident can be investigated after the 24 hours the dashboard's charts cover, or after a restart, which clears them.
 The snapshots also record resource usage: per-output FFmpeg RSS/CPU and memory
 limit, CPU and RSS for the Node control plane
 (plus its V8 heap), SRS and the SRT relay (the same samples the dashboard
-shows, up to ~10 s old), host total/available memory and swap, host CPU pressure
+shows, up to ~10 s old), host total/available memory and swap, host CPU %, network rates and CPU pressure
 (`cpuPressure`: the share of the last 10 s and 60 s in which a runnable task waited for a CPU,
 from `/proc/pressure/cpu`, null where the kernel has none) and the kernel's UDP counters
 (`udp`: datagrams dropped host-wide for a full receive buffer, how many since the previous

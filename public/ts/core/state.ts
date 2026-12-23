@@ -7,6 +7,7 @@ import type {
   RejectedPublish,
   SystemMetrics,
 } from "../types.ts";
+import { type ChartView, LIVE_CHART_VIEW } from "./chart-view.ts";
 import type { OutputsFilter } from "./outputs-filter.ts";
 
 export type OverviewFilter = "all" | "active" | "issues";
@@ -20,7 +21,8 @@ export interface AppState {
   // Recent publish/play attempts SRS refused (from the on_publish/on_play hooks).
   rejectedPublishes: RejectedPublish[];
   rejectedOmitted: number;
-  chartOffsetMs: number;
+  // The range and position of the Overview charts. Reset on reload.
+  chartView: ChartView;
   // Overview table filter: 'active' keeps the active rows (see Active in GLOSSARY.md),
   // 'issues' keeps only rows with a warning, an error or advice, so a failing
   // input/output is findable at a glance at the 50-input / 500-output scale.
@@ -77,7 +79,7 @@ export const state: AppState = {
   metricsHistory: [],
   rejectedPublishes: [],
   rejectedOmitted: 0,
-  chartOffsetMs: 0,
+  chartView: LIVE_CHART_VIEW,
   overviewFilter: "all",
   inputSearch: "",
   outputSearch: "",

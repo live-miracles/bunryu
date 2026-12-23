@@ -1,18 +1,27 @@
 import * as api from "../core/api.ts";
 import {
-  createLegHistory,
-  type LegHistoryRequest,
-} from "../core/leg-history.ts";
+  applyChartAction,
+  type ChartPoint,
+  chartPoints,
+  chartWindow,
+  LIVE_CHART_VIEW,
+  shorterRange,
+} from "../core/chart-view.ts";
+import { createLegHistory } from "../core/leg-history.ts";
 import { legHealthLabel } from "../core/relay-status.ts";
 import { state } from "../core/state.ts";
 import { escapeHtml, fmtMbpsValue, fmtMs, NO_VALUE } from "../core/utils.ts";
-import type { LegHistoryData, LegHistorySample } from "../types.ts";
+import type { LegHistorySample } from "../types.ts";
+import {
+  chartControlsHtml,
+  chartNow,
+  drawTimeChart,
+  wireChartControls,
+} from "./time-charts.ts";
 
-const legHistory = createLegHistory({
-  fetch: api.getLegHistory,
-  now: () => Date.now(),
-  hidden: () => document.hidden,
-});
+const legHistory = createLegHistory({ fetch: api.getLegHistory });
+// The range and position of the charts; live again each time the modal opens.
+let chartView = LIVE_CHART_VIEW;
 
 const LEG_COLORS = [
   "#38bdf8",
@@ -22,15 +31,6 @@ const LEG_COLORS = [
   "#fb7185",
   "#f97316",
 ];
-
-function formatLegChartTimeTick(ts: number): string {
-  const date = new Date(ts);
-  const minutes = date.getMinutes();
-  if (minutes % 5 !== 0) return "";
-  const minuteLabel = minutes.toString().padStart(2, "0");
-  if (minutes % 10 !== 0) return minuteLabel;
-  return `${date.getHours().toString().padStart(2, "0")}:${minuteLabel}`;
-}
 
 // The value axis of a cumulative-counter chart. It spans what the window holds, not
 // zero up: after hours of accumulated drops the next step would be a hair on a scale
@@ -46,264 +46,124 @@ export function chartValueRange(values: number[]): {
   return { min, max: min + span };
 }
 
-// One leg's chart. Each leg has its own, with its own value axis: two legs with very
+// The charts of a leg. Each leg has its own, with its own value axis: two legs with very
 // different counts on one axis would flatten the quieter one.
-function legHistoryChart(
-  canvasId: string,
-  leg: LegHistoryData["legs"][number],
-  color: string,
-  // Every leg, so all the charts cover the same time range.
-  allLegs: LegHistoryData["legs"],
-  value: (sample: LegHistorySample) => number | null,
-  formatValue: (value: number) => string,
-): void {
-  const canvas = document.getElementById(canvasId) as HTMLCanvasElement | null;
-  if (!canvas) return;
-  const ctx = canvas.getContext("2d");
-  if (!ctx) return;
-  const width = canvas.clientWidth || 640;
-  const height = canvas.clientHeight || 96;
-  const dpr = window.devicePixelRatio || 1;
-  canvas.width = width * dpr;
-  canvas.height = height * dpr;
-  ctx.scale(dpr, dpr);
-  const textColor = getComputedStyle(canvas).color || "#9ca3af";
-  const grid = "rgba(156, 163, 175, 0.18)";
-  ctx.font = "10px sans-serif";
-  const timeSamples = allLegs.flatMap((leg) => leg.samples);
-  const { min: yMin, max: yMax } = chartValueRange(
-    leg.samples
-      .map(value)
-      .filter((current): current is number => current !== null),
-  );
-  const yLabels = [0, 1, 2].map((i) =>
-    formatValue(yMax - ((yMax - yMin) * i) / 2),
-  );
-  // Wide enough for the longest label, which grows with the counts.
-  const left = Math.max(
-    42,
-    ...yLabels.map((label) => ctx.measureText(label).width + 8),
-  );
-  const right = 8;
-  const top = 8;
-  const bottom = 22;
-  const plotW = Math.max(1, width - left - right);
-  const plotH = Math.max(1, height - top - bottom);
-  const minTs = Math.min(...timeSamples.map((sample) => sample.ts));
-  const maxTs = Math.max(...timeSamples.map((sample) => sample.ts));
-  const range = Math.max(1, maxTs - minTs);
-  ctx.clearRect(0, 0, width, height);
-  ctx.fillStyle = textColor;
-  ctx.globalAlpha = 0.65;
-  const tickMinutes = 1;
-  const tickIntervalMs = tickMinutes * 60_000;
-  const firstMinute = Math.ceil(minTs / tickIntervalMs) * tickIntervalMs;
-  ctx.textAlign = "center";
-  for (let tickTs = firstMinute; tickTs <= maxTs; tickTs += tickIntervalMs) {
-    const x = left + ((tickTs - minTs) / range) * plotW;
-    ctx.strokeStyle = grid;
-    ctx.beginPath();
-    ctx.moveTo(x, top);
-    ctx.lineTo(x, height - bottom);
-    ctx.stroke();
-    ctx.fillText(formatLegChartTimeTick(tickTs), x, height - 5);
-  }
-  ctx.textAlign = "start";
-  for (let i = 0; i <= 2; i++) {
-    const y = top + (plotH * i) / 2;
-    ctx.strokeStyle = grid;
-    ctx.beginPath();
-    ctx.moveTo(left, y);
-    ctx.lineTo(width - right, y);
-    ctx.stroke();
-    ctx.fillText(yLabels[i], 2, y + 3);
-  }
-  ctx.globalAlpha = 1;
-  const points = leg.samples
-    .map((sample) => {
-      const current = value(sample);
-      if (current === null) return null;
+const LEG_CHARTS: {
+  id: string;
+  title: string;
+  value: (sample: LegHistorySample) => number | null;
+}[] = [
+  { id: "loss", title: "Cumulative packet loss", value: (s) => s.lossTotal },
+  { id: "drop", title: "Cumulative packet drops", value: (s) => s.dropTotal },
+];
+
+const formatCount = (value: number): string => value.toLocaleString();
+
+const LEG_HISTORY_ERROR_HTML =
+  '<p class="text-sm text-error">Unable to load SRT input history. Please try again.</p>';
+
+// Draws what has been loaded, at the current range and position.
+function renderLegHistoryCharts(pipelineId: string): void {
+  const wrap = document.getElementById("srt-leg-history-content");
+  const controls = document.getElementById("srt-leg-history-controls");
+  const legs = legHistory.legs(pipelineId);
+  if (!wrap || !controls || !legs) return;
+
+  const stamps = (index: 0 | -1): number[] =>
+    legs.flatMap((leg) => leg.samples.at(index)?.ts ?? []);
+  const oldestTs = legs.length > 0 ? Math.min(...stamps(0)) : null;
+  const now = chartNow(Math.max(0, ...stamps(-1)));
+  const shown = chartWindow(chartView, now);
+  const move = (action: Parameters<typeof applyChartAction>[1]): void => {
+    chartView = applyChartAction(chartView, action, now, oldestTs);
+    renderLegHistoryCharts(pipelineId);
+  };
+  controls.innerHTML = chartControlsHtml(chartView, now, oldestTs);
+  wireChartControls(controls, move);
+
+  // A leg keeps its colour while others come and go. Only counters the relay reported in
+  // this stretch get a chart.
+  const shownLegs = legs
+    .map((leg, index) => {
+      const samples = leg.samples.filter(
+        (s) => s.ts >= shown.from && s.ts <= shown.to,
+      );
       return {
-        x: left + ((sample.ts - minTs) / range) * plotW,
-        y:
-          top +
-          (1 - Math.min(1, Math.max(0, (current - yMin) / (yMax - yMin)))) *
-            plotH,
+        ip: leg.ip,
+        samples,
+        color: LEG_COLORS[index % LEG_COLORS.length],
+        charts: LEG_CHARTS.filter(({ value }) =>
+          samples.some((s) => value(s) !== null),
+        ).map((chart) => ({
+          ...chart,
+          canvasId: `srt-leg-${chart.id}-chart-${index}`,
+        })),
       };
     })
-    .filter((point): point is { x: number; y: number } => point !== null);
-  if (points.length === 0) return;
-  ctx.strokeStyle = color;
-  ctx.lineWidth = 1.8;
-  ctx.beginPath();
-  points.forEach((point, index) => {
-    if (index === 0) ctx.moveTo(point.x, point.y);
-    else ctx.lineTo(point.x, point.y);
-  });
-  ctx.stroke();
-  if (points.length === 1) {
-    ctx.fillStyle = color;
-    ctx.beginPath();
-    ctx.arc(points[0].x, points[0].y, 2.5, 0, Math.PI * 2);
-    ctx.fill();
-  }
-}
-
-function renderLegHistoryCharts(
-  pipelineId: string,
-  data: LegHistoryData,
-): void {
-  const wrap = document.getElementById("srt-leg-history-content");
-  if (!wrap) return;
-  if (
-    data.legs.length === 0 ||
-    data.legs.every((leg) => leg.samples.length === 0)
-  ) {
-    wrap.innerHTML =
-      '<p class="text-sm text-muted">No SRT input history is available for this period.</p>';
-    delete wrap.dataset.chartMode;
-    return;
-  }
-  const fmt = (value: number) => value.toLocaleString();
-  const hasLossTotals = data.legs.some((leg) =>
-    leg.samples.some((sample) => sample.lossTotal != null),
-  );
-  const hasDropTotals = data.legs.some((leg) =>
-    leg.samples.some((sample) => sample.dropTotal != null),
-  );
-  if (!hasLossTotals && !hasDropTotals) {
+    .filter((leg) => leg.charts.length > 0);
+  if (shownLegs.length === 0) {
     wrap.innerHTML =
       '<p class="text-sm text-muted">No SRT packet loss/drop history is available for this period.</p>';
-    delete wrap.dataset.chartMode;
+    delete wrap.dataset.charts;
     return;
   }
+
   // The canvases are rebuilt only when the set of charts changes (a leg appears or a
   // counter starts being reported), not on every poll.
-  const chartMode = `${hasLossTotals ? "loss" : ""}${hasDropTotals ? "drop" : ""}:${data.legs.map((leg) => leg.ip).join(",")}`;
-  const kinds = [
-    ...(hasLossTotals
-      ? [
-          {
-            id: "loss",
-            title: "Cumulative packet loss",
-            value: (sample: LegHistorySample) => sample.lossTotal ?? null,
-          },
-        ]
-      : []),
-    ...(hasDropTotals
-      ? [
-          {
-            id: "drop",
-            title: "Cumulative packet drops",
-            value: (sample: LegHistorySample) => sample.dropTotal ?? null,
-          },
-        ]
-      : []),
-  ];
-  const colorOf = (index: number): string =>
-    LEG_COLORS[index % LEG_COLORS.length];
-  if (wrap.dataset.chartMode !== chartMode) {
-    wrap.innerHTML = data.legs
+  const charts = shownLegs
+    .flatMap((leg) => leg.charts.map((c) => `${c.canvasId}:${leg.ip}`))
+    .join(",");
+  if (wrap.dataset.charts !== charts) {
+    wrap.innerHTML = shownLegs
       .map(
-        (leg, index) => `<div class="mb-3">
-            <div class="mb-1 inline-flex items-center gap-1 text-xs font-semibold"><span class="inline-block h-2 w-2 rounded-full" style="background:${colorOf(index)}"></span>${escapeHtml(leg.ip)}</div>
-            <div class="grid grid-cols-1 gap-x-4 gap-y-2 @2xl:grid-cols-2">${kinds
+        (leg) => `<div class="mb-3">
+            <div class="mb-1 inline-flex items-center gap-1 text-xs font-semibold"><span class="inline-block h-2 w-2 rounded-full" style="background:${leg.color}"></span>${escapeHtml(leg.ip)}</div>
+            <div class="grid grid-cols-1 gap-x-4 gap-y-2 @2xl:grid-cols-2">${leg.charts
               .map(
-                (kind) =>
-                  `<div><div class="text-xs text-muted mb-1">${kind.title}</div><canvas id="srt-leg-${kind.id}-chart-${index}" class="w-full h-24 text-base-content"></canvas></div>`,
+                (chart) =>
+                  `<div><div class="text-xs text-muted mb-1">${chart.title}</div><canvas id="${chart.canvasId}" class="w-full h-24"></canvas></div>`,
               )
               .join("")}</div>
         </div>`,
       )
       .join("");
-    wrap.dataset.chartMode = chartMode;
+    wrap.dataset.charts = charts;
   }
-  data.legs.forEach((leg, index) => {
-    for (const kind of kinds) {
-      legHistoryChart(
-        `srt-leg-${kind.id}-chart-${index}`,
-        leg,
-        colorOf(index),
-        data.legs,
-        kind.value,
-        fmt,
-      );
-    }
-  });
+  for (const { samples, color, charts: legCharts } of shownLegs)
+    for (const { canvasId, value } of legCharts)
+      drawTimeChart(canvasId, {
+        window: shown,
+        points: (columns) => chartPoints(samples, value, shown, columns),
+        axis: (points: ChartPoint[]) => ({
+          ...chartValueRange(points.flatMap((p) => [p.min, p.max])),
+          steps: 2,
+        }),
+        color,
+        filled: false,
+        formatAxis: formatCount,
+        formatValue: formatCount,
+        onZoom:
+          shorterRange(chartView.rangeMs) === null
+            ? null
+            : (ts) => move({ type: "zoom", ts }),
+      });
 }
 
-const LEG_HISTORY_ERROR_HTML =
-  '<p class="text-sm text-error">Unable to load SRT input history. Please try again.</p>';
-
-async function loadLegHistory(
-  pipelineId: string,
-  request: LegHistoryRequest,
-): Promise<void> {
-  const load = legHistory.load(pipelineId, request);
-  if (!load) return;
-  const loading = document.getElementById("srt-leg-history-content");
-  if (loading && request !== "poll" && load.waiting) {
-    if (loading.dataset.chartMode) {
-      // Paging: keep the current charts on screen (dimmed) until the
-      // new window arrives, instead of blanking them behind a
-      // placeholder and flashing.
-      loading.classList.add("opacity-50");
-    } else {
-      loading.innerHTML =
-        '<p class="text-sm text-muted">Loading leg history…</p>';
-    }
+async function loadLegHistory(pipelineId: string): Promise<void> {
+  const outcome = await legHistory.refresh(pipelineId);
+  if (outcome === "superseded") return;
+  // A failed poll keeps the charts already loaded.
+  if (legHistory.legs(pipelineId)) {
+    renderLegHistoryCharts(pipelineId);
+    return;
   }
-  const outcome = await load.outcome;
-  // A newer request owns the screen, including the dimming.
-  if (outcome.status === "superseded") return;
   const content = document.getElementById("srt-leg-history-content");
-  try {
-    if (!content) return;
-    if (outcome.status === "failed") {
-      delete content.dataset.chartMode;
-      content.innerHTML = LEG_HISTORY_ERROR_HTML;
-      return;
-    }
-    const { view } = outcome;
-    const range = document.getElementById("srt-leg-history-range");
-    if (range) {
-      const fmt = (ts: number) =>
-        new Date(ts).toLocaleTimeString([], {
-          hour: "2-digit",
-          minute: "2-digit",
-        });
-      range.innerHTML = view.live
-        ? '<span class="badge badge-success badge-xs gap-1">LIVE</span>'
-        : `<span class="font-mono text-xs text-muted">${fmt(view.data.from)} – ${fmt(view.data.to)}</span>`;
-    }
-    const back = document.getElementById(
-      "srt-leg-history-back",
-    ) as HTMLButtonElement | null;
-    const forward = document.getElementById(
-      "srt-leg-history-forward",
-    ) as HTMLButtonElement | null;
-    if (back) back.disabled = !view.hasOlder;
-    if (forward) forward.disabled = !view.hasNewer;
-    renderLegHistoryCharts(pipelineId, view.data);
-  } catch {
-    if (content) {
-      delete content.dataset.chartMode;
-      content.innerHTML = LEG_HISTORY_ERROR_HTML;
-    }
-  } finally {
-    content?.classList.remove("opacity-50");
-  }
+  if (content) content.innerHTML = LEG_HISTORY_ERROR_HTML;
 }
 
 function renderLegHistorySection(): string {
-  return `<div id="srt-leg-history-section" class="mx-auto mt-1 w-full max-w-5xl">
-        <div class="mb-2 flex items-center justify-center gap-2 px-1">
-            <div class="flex items-center gap-1">
-                <button id="srt-leg-history-back" type="button" class="btn btn-xs btn-ghost">&#8592; 10 min</button>
-                <span id="srt-leg-history-range" class="inline-flex w-36 justify-center whitespace-nowrap"><span class="badge badge-success badge-xs gap-1">LIVE</span></span>
-                <button id="srt-leg-history-forward" type="button" class="btn btn-xs btn-ghost" disabled>10 min &#8594;</button>
-            </div>
-        </div>
+  return `<div id="srt-leg-history-section" class="font-sans mx-auto mt-1 w-full max-w-5xl">
+        <div id="srt-leg-history-controls"></div>
         <div id="srt-leg-history-content" class="@container"><p class="text-sm text-muted">Loading leg history…</p></div>
     </div>`;
 }
@@ -513,17 +373,9 @@ function renderSrtBondingDetailsContent(
   contentEl.innerHTML =
     renderLegHistorySection() +
     `<div class="font-sans" data-srt-stats-body>${renderSrtStatsSections(pipelineId)}</div>`;
-  document
-    .getElementById("srt-leg-history-back")
-    ?.addEventListener("click", () => {
-      void loadLegHistory(pipelineId, "older");
-    });
-  document
-    .getElementById("srt-leg-history-forward")
-    ?.addEventListener("click", () => {
-      void loadLegHistory(pipelineId, "newer");
-    });
-  void loadLegHistory(pipelineId, "open");
+  chartView = LIVE_CHART_VIEW;
+  renderLegHistoryCharts(pipelineId);
+  void loadLegHistory(pipelineId);
 }
 
 export function showSrtBondingDetails(pipelineId: string): void {
@@ -547,9 +399,7 @@ export function refreshSrtBondingDetailsModal(pipelineId: string): void {
   const statsBody = modal.querySelector("[data-srt-stats-body]");
   if (statsBody) statsBody.innerHTML = renderSrtStatsSections(pipelineId);
   fitSrtDetailsDialog(modal);
-  // Polls re-render the dashboard every five seconds; a paged window is left alone
-  // (see LegHistoryRequest), so a slow historical request is not superseded by each one.
-  void loadLegHistory(pipelineId, "poll");
+  void loadLegHistory(pipelineId);
 }
 
 function fitSrtDetailsDialog(modal: HTMLDialogElement): void {

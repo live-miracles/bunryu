@@ -5,6 +5,12 @@ import {
   updatePipelineGroups,
 } from "../core/api.ts";
 import { inputTabView, isOnBackup, shownInput } from "../core/backup-input.ts";
+import {
+  applyChartAction,
+  type ChartAction,
+  chartWindow,
+  shorterRange,
+} from "../core/chart-view.ts";
 import { audioSpecLines, videoSpec } from "../core/media-spec.ts";
 import {
   duplicateDestinations,
@@ -67,9 +73,7 @@ import {
   fmtMs,
   formatAgo,
   formatBitrate,
-  formatBitrateAxis,
   formatBytes,
-  formatClockTime,
   formatCpuPercent,
   formatLocalDateTime,
   formatUptime,
@@ -89,12 +93,6 @@ import type {
   SrtBondingLeg,
 } from "../types.ts";
 import { renderBackupHeader, renderSwitcherCard } from "./backup-tabs.ts";
-import {
-  CHART_SCROLL_STEP_MS,
-  CHART_WINDOW_MS,
-  chartCard,
-  drawChart,
-} from "./dashboard-charts.ts";
 import { renderInputStats } from "./input-stats-view.ts";
 import {
   renderMetrics as renderMetricsView,
@@ -123,6 +121,13 @@ import {
   splitDotGradient,
 } from "./status-tooltip.ts";
 import { renderStatusView } from "./status-view.ts";
+import {
+  chartCard,
+  chartControlsHtml,
+  chartNow,
+  drawHostCharts,
+  wireChartControls,
+} from "./time-charts.ts";
 
 declare global {
   interface Window {
@@ -930,34 +935,16 @@ function renderOverview(): void {
   const thead = (cols: string[]) =>
     `<thead><tr>${cols.map((c) => `<th>${c}</th>`).join("")}</tr></thead>`;
 
-  const offset = state.chartOffsetMs;
-  const windowEnd = Date.now() - offset;
-  const windowStart = windowEnd - CHART_WINDOW_MS;
-  const chartSamples = state.metricsHistory.filter(
-    (s) => s.ts >= windowStart && s.ts <= windowEnd,
-  );
-  const last = chartSamples[chartSamples.length - 1];
+  const oldestTs = state.metricsHistory[0]?.ts ?? null;
+  const now = chartNow(state.metricsHistory.at(-1)?.ts);
+  const shown = chartWindow(state.chartView, now);
+  const last = state.metricsHistory
+    .filter((s) => s.ts >= shown.from && s.ts <= shown.to)
+    .at(-1);
   const fmtBps = (bps: number) => formatBitrate((bps * 8) / 1000);
 
-  const oldest = state.metricsHistory[0];
-  const maxOffset = oldest
-    ? Math.max(0, Date.now() - oldest.ts - CHART_WINDOW_MS)
-    : 0;
-  const atLive = offset === 0;
-  const atStart = offset >= maxOffset && maxOffset > 0;
-
-  const rangeLabel = `<span class="inline-flex justify-center w-28">${
-    atLive
-      ? `<span class="badge badge-success badge-xs gap-1">LIVE</span>`
-      : `<span class="tabular-nums text-xs text-muted">${formatClockTime(windowStart)} – ${formatClockTime(windowEnd)}</span>`
-  }</span>`;
-
   const chartsHtml = `
-    <div class="mb-2 flex items-center justify-center gap-2 px-1">
-        <button id="chart-back" class="btn btn-xs btn-ghost" ${atStart || maxOffset === 0 ? "disabled" : ""}>&#8592; 10 min</button>
-        ${rangeLabel}
-        <button id="chart-fwd" class="btn btn-xs btn-ghost" ${atLive ? "disabled" : ""}>10 min &#8594;</button>
-    </div>
+    <div id="chart-controls">${chartControlsHtml(state.chartView, now, oldestTs)}</div>
     <div class="mb-6 grid grid-cols-[repeat(auto-fit,minmax(min(100%,22rem),1fr))] gap-4">
         ${chartCard("chart-cpu", "CPU", last ? `${last.cpu}%` : "—")}
         ${chartCard("chart-ram", "RAM", last ? `${Math.round((last.ramUsed / last.ramTotal) * 100)}%` : "—")}
@@ -1124,55 +1111,20 @@ function renderOverview(): void {
     }
   }
 
-  const fmtPct = (v: number) => `${Math.round(v)}%`;
-  drawChart(
-    "chart-cpu",
-    chartSamples,
-    (s) => s.cpu,
-    100,
-    "var(--chart-cpu)",
-    fmtPct,
-  );
-  drawChart(
-    "chart-ram",
-    chartSamples,
-    (s) => (s.ramUsed / s.ramTotal) * 100,
-    100,
-    "var(--chart-ram)",
-    fmtPct,
-  );
-  // kbps with a 10 kbps floor, so an idle host still gets distinct tick labels.
-  drawChart(
-    "chart-rx",
-    chartSamples,
-    (s) => (s.rxBps * 8) / 1000,
-    10,
-    "var(--chart-rx)",
-    formatBitrateAxis,
-  );
-  drawChart(
-    "chart-tx",
-    chartSamples,
-    (s) => (s.txBps * 8) / 1000,
-    10,
-    "var(--chart-tx)",
-    formatBitrateAxis,
-  );
-
-  document.getElementById("chart-back")?.addEventListener("click", () => {
-    state.chartOffsetMs = Math.min(
-      state.chartOffsetMs + CHART_SCROLL_STEP_MS,
-      maxOffset,
-    );
+  const moveCharts = (action: ChartAction): void => {
+    state.chartView = applyChartAction(state.chartView, action, now, oldestTs);
     renderOverview();
-  });
-  document.getElementById("chart-fwd")?.addEventListener("click", () => {
-    state.chartOffsetMs = Math.max(
-      0,
-      state.chartOffsetMs - CHART_SCROLL_STEP_MS,
-    );
-    renderOverview();
-  });
+  };
+  drawHostCharts(
+    "chart",
+    state.metricsHistory,
+    shown,
+    shorterRange(state.chartView.rangeMs) === null
+      ? null
+      : (ts) => moveCharts({ type: "zoom", ts }),
+  );
+  const chartControls = document.getElementById("chart-controls");
+  if (chartControls) wireChartControls(chartControls, moveCharts);
   document.getElementById("ov-filter-all")?.addEventListener("click", () => {
     state.overviewFilter = "all";
     renderOverview();

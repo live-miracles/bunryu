@@ -100,8 +100,7 @@ export { isProbeUsable };
 
 const POLL_INTERVAL_MS = 5000;
 const MAX_SRS_EVENTS = 200;
-const LEG_HISTORY_MAX_SAMPLES = (60 * 60 * 1000) / POLL_INTERVAL_MS;
-const LEG_HISTORY_MAX_WINDOW_MS = 30 * 60 * 1000;
+const LEG_HISTORY_MS = 24 * 60 * 60 * 1000;
 const LEG_HEALTH_WINDOW_MS = 60 * 1000;
 const DIAGNOSTICS_SNAPSHOT_INTERVAL_MS = 60 * 1000;
 // A verdict that cannot be worked out is asked for again by every dashboard every 5 s;
@@ -363,8 +362,7 @@ export function createHealthService(
   const relayStreamNames = pipelineMaps.map<string>();
   const srtAlertHolds = pipelineMaps.map<AlertHold>();
   const legTracker = createLegTracker({
-    historyMaxSamples: LEG_HISTORY_MAX_SAMPLES,
-    pollIntervalMs: POLL_INTERVAL_MS,
+    historyMs: LEG_HISTORY_MS,
     healthWindowMs: LEG_HEALTH_WINDOW_MS,
     appendPipelineLog: (pipelineId, event, message) =>
       db.appendPipelineLog(pipelineId, event, message),
@@ -1118,6 +1116,9 @@ export function createHealthService(
                 availableBytes: dataDisk.availableBytes,
               }
             : null,
+          cpuPercent: usage?.hostCpuPercent ?? null,
+          rxBytesPerSec: usage?.hostRxBytesPerSec ?? null,
+          txBytesPerSec: usage?.hostTxBytesPerSec ?? null,
           cpuPressure: readCpuPressure(),
           udp: { ...udp, rcvbufErrorsDelta },
         },
@@ -1225,39 +1226,18 @@ export function createHealthService(
         res.status(404).json({ error: "Pipeline not found" });
         return;
       }
-      const now = Date.now();
-      const requestedTo = Number(req.query.to);
-      const requestedFrom = Number(req.query.from);
-      const to = Number.isFinite(requestedTo)
-        ? Math.min(requestedTo, now)
-        : now;
-      const from = Number.isFinite(requestedFrom)
-        ? Math.max(requestedFrom, to - LEG_HISTORY_MAX_WINDOW_MS)
-        : to - LEG_HISTORY_MAX_WINDOW_MS;
-      const requestedAfter = Number(req.query.after);
-      const after = Number.isFinite(requestedAfter) ? requestedAfter : null;
-      const legSeries = legTracker.history(pipelineId);
-      const series = legSeries.map((leg) => ({
-        ...leg,
-        samples: leg.samples.filter(
-          (sample) =>
-            sample.ts >= from &&
-            sample.ts <= to &&
-            (after === null || sample.ts > after),
-        ),
-      }));
-      const allSamples = legSeries.flatMap((leg) => leg.samples);
-      const oldestTs =
-        allSamples.length > 0
-          ? Math.min(...allSamples.map((sample) => sample.ts))
-          : null;
+      // Like /api/metrics/history: the dashboard asks only for samples newer than its latest.
+      const after =
+        typeof req.query.after === "string" ? Number(req.query.after) : NaN;
+      const legs = legTracker.history(pipelineId);
       res.json({
         pipelineId,
-        from,
-        to,
-        oldestTs,
-        intervalMs: POLL_INTERVAL_MS,
-        legs: series,
+        legs: Number.isFinite(after)
+          ? legs.map((leg) => ({
+              ...leg,
+              samples: leg.samples.filter((sample) => sample.ts > after),
+            }))
+          : legs,
       });
     });
   }
@@ -1276,6 +1256,7 @@ export function createHealthService(
     shutdown,
     getSrsEvents: (): SrsEvent[] => [...srsEvents],
     getHealth,
+    getLegHistory: legTracker.history,
     getSnapshot: (): HealthSnapshot => snapshot,
     onSnapshot: (listener: (snapshot: HealthSnapshot) => void): void => {
       snapshotListeners.push(listener);

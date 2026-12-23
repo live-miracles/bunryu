@@ -16,9 +16,9 @@ import { writePipelineLog } from "../utils/pipelineLog.ts";
 import { createPipelineMaps } from "../utils/pipelineMaps.ts";
 import {
   type LegHealth,
+  type LinkGrowth,
   legQualityHealth,
   linkGrowth,
-  percentOfReceived,
   type RaisedAlert,
 } from "../utils/srtLinkAlerts.ts";
 import type { SrtRelayInputStatus, SrtRelayLegState } from "./srtRelay.ts";
@@ -28,23 +28,11 @@ import type { SrtRelayInputStatus, SrtRelayLegState } from "./srtRelay.ts";
 // it broken), which links stopped delivering packets, each link's health, and the
 // per-link history behind the SRT details chart. One `observe` per poll per pipeline.
 
+// Only what the charts draw: a day of it is kept for every link.
 export interface LegHistorySample {
   ts: number;
-  state: string;
-  health: "ok" | "warn" | "error";
-  recvRateMbps: number | null;
-  rttMs: number | null;
-  latencyMs: number | null;
-  lossPct: number | null;
-  dropPct: number | null;
-  retransmissionPct: number | null;
-  belated: number | null;
-  receivedPackets?: number | null;
-  lossPackets?: number | null;
-  dropPackets?: number | null;
-  lossTotal?: number | null;
-  dropTotal?: number | null;
-  retransmittedPackets?: number | null;
+  lossTotal: number | null;
+  dropTotal: number | null;
 }
 
 export interface LegHistorySeries {
@@ -73,9 +61,8 @@ interface LegSample {
 }
 
 export interface LegTrackerOptions {
-  // The length of the history kept per pipeline, in samples, and the poll spacing.
-  historyMaxSamples: number;
-  pollIntervalMs: number;
+  // How far back the history behind the charts goes.
+  historyMs: number;
   // The window the one-minute quality thresholds look at.
   healthWindowMs: number;
   appendPipelineLog: (
@@ -96,12 +83,15 @@ const NO_FLOW_ALERT_MS = 10_000;
 const GROUP_GROWTH_HOLD_MS = 15_000;
 
 export function createLegTracker(options: LegTrackerOptions) {
-  const { historyMaxSamples, pollIntervalMs, healthWindowMs, diagnostics } =
-    options;
+  const { historyMs, healthWindowMs, diagnostics } = options;
   // Every per-pipeline map comes from here, so keepOnly forgets a deleted pipeline in all.
   const pipelineMaps = createPipelineMaps();
   const samples = pipelineMaps.map<Map<string, LegSample>>();
   const history = pipelineMaps.map<Map<string, LegHistorySeries>>();
+  // Each link's packet growth over the health window, by IP like the history: a link that
+  // drops out for a few polls is still judged on the packets from before.
+  const recentGrowth =
+    pipelineMaps.map<Map<string, { ts: number; growth: LinkGrowth }[]>>();
   // The relay drops a failed leg from its legs[] instead of reporting it broken,
   // so a lost leg shows only as a smaller count than the group has had. Keyed by
   // pipeline; reset when the input goes away or the group has no legs left. `count` is the
@@ -331,6 +321,14 @@ export function createLegTracker(options: LegTrackerOptions) {
       >();
       const pipelineLegHistory =
         history.get(pipelineId) ?? new Map<string, LegHistorySeries>();
+      const currentGrowth = new Map(
+        [...(recentGrowth.get(pipelineId) ?? [])]
+          .map(
+            ([key, polls]) =>
+              [key, polls.filter((p) => p.ts >= now - healthWindowMs)] as const,
+          )
+          .filter(([, polls]) => polls.length > 0),
+      );
       for (const leg of input.legs) {
         const key = leg.ip;
         const transportKey = `${leg.ip}:${leg.port}`;
@@ -358,51 +356,27 @@ export function createLegTracker(options: LegTrackerOptions) {
           samples: [],
         };
         series.port = leg.port;
-        const sample: LegHistorySample = {
+        series.samples.push({
           ts: now,
-          state: leg.state,
-          health: legHealth.get(transportKey)?.health ?? "ok",
-          recvRateMbps: leg.recvRateMbps,
-          rttMs: leg.rttMs,
-          latencyMs: leg.latencyMs,
-          lossPct: percentOfReceived(growth.loss, growth.received),
-          dropPct: percentOfReceived(growth.drop, growth.received),
-          retransmissionPct: percentOfReceived(growth.retrans, growth.received),
-          belated: growth.belated,
-          receivedPackets: growth.received,
-          lossPackets: growth.loss,
-          dropPackets: growth.drop,
           lossTotal: leg.recvLossTotal,
           dropTotal: leg.recvDropTotal,
-          retransmittedPackets: growth.retrans,
-        };
-        series.samples.push(sample);
-        const windowSamples = series.samples.filter(
-          (historySample) => historySample.ts >= now - healthWindowMs,
-        );
-        const sum = (
-          field:
-            | "receivedPackets"
-            | "lossPackets"
-            | "dropPackets"
-            | "retransmittedPackets",
-        ): number =>
-          windowSamples.reduce(
-            (total, historySample) => total + (historySample[field] ?? 0),
-            0,
-          );
+        });
+        pipelineLegHistory.set(key, series);
+        const polls = [...(currentGrowth.get(key) ?? []), { ts: now, growth }];
+        currentGrowth.set(key, polls);
+        const sum = (field: keyof LinkGrowth): number =>
+          polls.reduce((total, poll) => total + (poll.growth[field] ?? 0), 0);
         const { health, reason } = legQualityHealth(
           {
-            receivedPackets: sum("receivedPackets"),
-            lossPackets: sum("lossPackets"),
-            dropPackets: sum("dropPackets"),
-            retransmittedPackets: sum("retransmittedPackets"),
+            receivedPackets: sum("received"),
+            lossPackets: sum("loss"),
+            dropPackets: sum("drop"),
+            retransmittedPackets: sum("retrans"),
           },
           leg.latencyMs,
           linkNoun,
           legHealth.get(transportKey) ?? { health: "ok", reason: null },
         );
-        sample.health = health;
         legHealth.set(transportKey, { health, reason });
         finalHealth.set(transportKey, {
           state: leg.state,
@@ -416,18 +390,15 @@ export function createLegTracker(options: LegTrackerOptions) {
             message: `${linkAlertPrefix(transportKey)}: ${reason}`,
           });
         }
-        if (series.samples.length > historyMaxSamples) series.samples.shift();
-        pipelineLegHistory.set(key, series);
       }
-      // Cellular legs change IP often; a leg that has been gone longer than
-      // the history covers would otherwise be kept for good.
-      for (const [key, series] of pipelineLegHistory) {
-        const lastTs = series.samples.at(-1)?.ts ?? 0;
-        if (now - lastTs > historyMaxSamples * pollIntervalMs) {
-          pipelineLegHistory.delete(key);
-        }
+      // Of every leg, connected or not. Cellular legs change IP often; one that has been
+      // gone longer than the history covers would otherwise be kept for good.
+      for (const [key, { samples: kept }] of pipelineLegHistory) {
+        while (kept.length > 0 && kept[0].ts < now - historyMs) kept.shift();
+        if (kept.length === 0) pipelineLegHistory.delete(key);
       }
       history.set(pipelineId, pipelineLegHistory);
+      recentGrowth.set(pipelineId, currentGrowth);
       noteLegHealthChanges(pipelineId, input.bonded, finalHealth, now);
       return { expectedLegs, legHealth, alerts };
     },

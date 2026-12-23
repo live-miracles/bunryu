@@ -81,15 +81,6 @@ export function linkGrowth(
   };
 }
 
-// A growth as a percentage of the packets received over the same span; null when nothing
-// was received or the growth is unknown.
-export function percentOfReceived(
-  part: number | null,
-  received: number | null,
-): number | null {
-  return received && part !== null ? (part / received) * 100 : null;
-}
-
 // Whether a counter went back down between two polls (the relay stream restarted), so a
 // total that spans both polls would be wrong. Counters that are null in either poll say
 // nothing.

@@ -232,6 +232,7 @@ const supportBundles = createSupportBundles({
   db,
   getHealth: healthService.getHealth,
   getMetricsHistory: () => resourceUsage.history(),
+  getLegHistory: healthService.getLegHistory,
   readVersions,
   diagnostics,
   diagnosticsDir,
