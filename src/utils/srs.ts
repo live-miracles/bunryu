@@ -1,5 +1,6 @@
 import { INPUT_TIMEOUT_US } from "./ffmpeg.ts";
 import { readSrsConfigValues } from "./srsConfig.ts";
+import { readSrtStreamId } from "./srtStreamId.ts";
 
 const SRS_CLIENT_FETCH_TIMEOUT_MS = 3000;
 const SRS_CLIENT_HEALTH_FETCH_TIMEOUT_MS = 1000;
@@ -252,28 +253,8 @@ export function srtPublishUrl(
   return `${url}&passphrase=${encodeURIComponent(passphrase)}&pbkeylen=16`;
 }
 
-// The `app/stream` an SRT stream id names, taken from a stream id or from the `streamid=` of
-// an SRT URL, as written or percent-encoded; null when there is none. Reads every form SRS
-// accepts, as destinations may be written with any: the plain stream name (app `live`),
-// `app/stream`, and `#!::r=app/stream,...`.
+// The `app/stream` an SRT stream id or SRT URL names, in any form SRS accepts, as
+// destinations may be written with any of them; null when there is none.
 export function extractStreamResource(value: string): string | null {
-  let id = /^srt:/i.test(value)
-    ? (/[?&]streamid=([^&]*)/.exec(value)?.[1] ?? "")
-    : value;
-  try {
-    id = decodeURIComponent(id);
-  } catch {
-    /* not percent-encoded: read it as written */
-  }
-
-  if (id.startsWith("#!::")) {
-    const r = /(?:::|[,&])r=([^,&#?]+)/.exec(id)?.[1];
-    return r ? r.replace(/^\/+/, "") : null;
-  }
-  if (!id) return null;
-  // As SRS does: without a slash the app is `live`, the first slash ends the app, and a "?"
-  // ends the stream name.
-  const path = id.includes("/") ? id : `live/${id}`;
-  const slash = path.indexOf("/") + 1;
-  return path.slice(0, slash) + path.slice(slash).split("?")[0];
+  return readSrtStreamId(value)?.resource ?? null;
 }

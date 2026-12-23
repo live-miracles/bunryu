@@ -111,7 +111,7 @@ and to explain their failures. This comes from reading Core's process supervisor
 **Core trade-off:** SRS is Bunryu's ingest, and its own forwarding is static.
 
 Bunryu runs on official SRS for RTMP and SRT ingest. For outputs it does not use
-SRS's `forward`: in 6.0 a destination cannot be added or removed on a live stream
+SRS's `forward`: a destination cannot be added or removed on a live stream
 without disconnecting the publisher, and a forward runs inside the SRS process, so a
 fault there can affect every stream. See
 [the design decision](../4-reference/3-design-decisions.md#dont-use-srss-built-in-forwarding-for-outputs).

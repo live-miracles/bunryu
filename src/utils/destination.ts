@@ -187,7 +187,9 @@ export async function ownIngestKey(url: string): Promise<string | null> {
       /^rtmps?:\/\/[^/?#]+(\/[^?#]*)/i.exec(url)?.[1]?.replace(/^\/+/, "") ??
       null;
   }
-  const m = /^live\/([^/?#,]+)/.exec(resource ?? "");
+  // An SRT resource is already the exact stream name; an RTMP path may go on with more.
+  const pattern = /^srt:/i.test(url) ? /^live\/([^/]+)$/ : /^live\/([^/?#,]+)/;
+  const m = pattern.exec(resource ?? "");
   if (!m) return null;
 
   const addresses = await resolveAddresses(dest.host);

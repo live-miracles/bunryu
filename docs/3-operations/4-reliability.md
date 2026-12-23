@@ -462,10 +462,10 @@ today.
 SRS can list a stream as publishing at its normal rate while sending nothing to
 anything that plays it (a [known issue](5-known-issues.md#a-stream-can-be-accepted-by-srs-and-still-deliver-nothing-to-readers)
 with a race in SRS as its cause). A new publisher session cures it, and readers already
-waiting on the stream are then served without a restart. The pinned SRS 7.0 fixes the race
-for RTMP, and for SRT only while the `on_publish` hook answers within 3 s. This check is
-also a safety net: it detects the symptom, so it covers any other cause that leaves a
-publisher and its players apart.
+waiting on the stream are then served without a restart. The pinned SRS has fixed the race
+[except for SRT under a slow publish hook](../4-reference/3-design-decisions.md#a-stream-srs-receives-but-does-not-serve-is-found-from-srss-byte-counts-and-its-publisher-reconnected).
+This check is also a safety net: it detects the symptom, so it covers any other cause that
+leaves a publisher and its players apart.
 
 The health poll checks every live input, every Switcher stream and every running shared encode's
 internal stream against SRS's clients list, which it already reads. It counts the **readers** that

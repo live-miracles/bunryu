@@ -42,10 +42,9 @@ outputs with it, so every output that reads one records "Shared encode … faile
 Broken pipe" and reconnects (measured: about 4 s after the input returned).
 Everything recovers on its own and other pipelines are unaffected. Outputs that
 read the input directly (plain copy, several tracks, or a recipe used by only one
-output) are not interrupted on an RTMP input. On an SRT input, SRS 7.0 also ends
-every pull 10 to 15 s after the publisher has gone, so those outputs reconnect too. See
-[Reliability](4-reliability.md#shared-encodes). Workaround: none needed; the
-history records are expected after an input outage.
+output) are not interrupted on an RTMP input; on an SRT input they reconnect too,
+because [SRS ends their pulls](4-reliability.md#shared-encodes). Workaround: none needed;
+the history records are expected after an input outage.
 
 ## A switch from an SRT input is cut mid-GOP
 
@@ -97,36 +96,16 @@ Disconnecting the stuck publisher cleared it within 5 s in a test, and readers w
 on the stream were then served without a restart. Workaround when that does not happen
 (an encoder that does not reconnect by itself, or 3 reconnects that did not help): restart the encoder, or the output that feeds the input; for a shared
 encode, stop every output of the pipeline, wait about 20 s until the encode stops, then
-start them again. The cause is a race in SRS (ossrs/srs#4449):
-a new stream's source can be removed from SRS's pool by its cleanup timer before
-its publisher has finished publishing, so the publisher and every later player end
-up on different sources. SRS 6.0 has it for RTMP and SRT, and the sightings above are
-from 6.0. The pinned SRS 7.0 fixes it for RTMP. For SRT it keeps a new source only 3 s,
-so an SRT stream is still hit when the `on_publish` hook takes longer than that; the hook
-normally answers in 1-2 ms. Only a publish that finds no source in SRS is at risk (after
-their publisher and players leave, SRS keeps an RTMP source about 2 minutes and an SRT
-one 3 s): every stream after an SRS restart, an encoder going live or coming back after a
-break, a shared encode starting. It is more likely when the `on_publish` hook is slow, as
-while the server starts.
-
-Measured on 2026-12-23 on a private SRS with the `on_publish` hook delayed, streams stuck
-out of 20 per run:
-
-| Hook delay | RTMP, 6.0-r3 | RTMP, 7.0-r0 | SRT, 6.0-r3 | SRT, 7.0-r0 |
-| ---------- | -----------: | -----------: | ----------: | ----------: |
-| 0 s        |            0 |            0 |           0 |           0 |
-| 1.5 s      |           11 |            0 |          12 |           0 |
-| 2.5 s      |           16 |            0 |          18 |           0 |
-| 4 s        |           20 |            0 |          20 |         6-8 |
-
-On 7.0-r0, RTMP also had none at 6 s, and SRT had none up to 2.9 s and 2 at 3.3 s.
+start them again. The cause is a race in SRS (ossrs/srs#4449), which the pinned SRS has
+fixed except for an SRT input while its publish hook is slow, as while the server starts
+([what is still at risk](../4-reference/3-design-decisions.md#a-stream-srs-receives-but-does-not-serve-is-found-from-srss-byte-counts-and-its-publisher-reconnected)).
 
 Details in
 [the 2026-11-30 report](../../fail-reports/2026-11-30-srs-accepts-publisher-but-serves-no-media.md)
 and
 [the 2026-10-25 one](../../fail-reports/2026-10-25-shared-encode-unreadable-youtube-outputs-failing.md),
 and in
-[the design decision](../4-reference/3-design-decisions.md#an-output-that-never-connected-is-reported-as-waiting-for-input-and-restarts-record-the-input-source).
+[the design decision](../4-reference/3-design-decisions.md#a-stream-srs-receives-but-does-not-serve-is-found-from-srss-byte-counts-and-its-publisher-reconnected).
 
 ## SRS `srt_to_rtmp` damages audio and video (avoided, not used)
 

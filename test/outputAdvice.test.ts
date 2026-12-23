@@ -313,6 +313,9 @@ describe("restreamLoops", () => {
       "srt://127.0.0.1:10080?streamid=kA",
       "srt://live.example.com:10080?streamid=live/kA",
       "srt://live.example.com:10080?streamid=#!::r=live/kA,m=publish",
+      "srt://127.0.0.1:10080?streamid=#!::h=live/kA,m=PUBLISH",
+      "srt://127.0.0.1:10080?streamid=#!::r=live/kA?x=y,m=publish",
+      "srt://127.0.0.1:10080?streamid=%23!::r=live%2FkA%2Cm%3Dpublish",
     ]) {
       const a = withKey(1, "A", "kA", [out("1-1", "Loop", url)]);
       const loops = restreamLoops([a]);
@@ -345,6 +348,7 @@ describe("restreamLoops", () => {
       "srt://127.0.0.1:10080?streamid=#!::r=live/kA,m=request",
       "srt://other.example.com:10080?streamid=kA",
       "srt://127.0.0.1:10080?streamid=internal/kA",
+      "srt://127.0.0.1:10080?streamid=kA?x=a/b",
     ]) {
       const a = withKey(1, "A", "kA", [out("1-1", "Out", url)]);
       assert.equal(restreamLoops([a]).size, 0, url);

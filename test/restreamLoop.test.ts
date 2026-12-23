@@ -80,13 +80,27 @@ describe("ownIngestKey", () => {
       ),
       "key01_abc",
     );
-    for (const id of ["key01_abc", "live/key01_abc"]) {
+    // Every form SRS takes as this stream (the parser's own table is in streamResource).
+    for (const id of [
+      "key01_abc",
+      "live/key01_abc",
+      "#!::h=live/key01_abc,m=publish",
+      "#!::h=vhost.example/live/key01_abc,m=publish",
+      "#!::m=publish;r=key01_abc",
+    ]) {
       assert.equal(
         await key(`srt://127.0.0.1:10080?streamid=${id}&latency=200`),
         "key01_abc",
         id,
       );
     }
+  });
+
+  test("an SRT stream name is taken whole, so a longer one is not the key", async () => {
+    assert.equal(
+      await key("srt://127.0.0.1:10080?streamid=key01_abc,x"),
+      "key01_abc,x",
+    );
   });
 
   test("a host name that resolves to one of this machine’s own addresses counts as this host", async () => {
@@ -113,6 +127,7 @@ describe("ownIngestKey", () => {
       "srt://127.0.0.1:10080",
       "srt://127.0.0.1:10080?streamid=#!::r=internal/x,m=publish",
       "srt://127.0.0.1:10080?streamid=internal/x",
+      "srt://127.0.0.1:10080?streamid=key01_abc?x=a/b",
       "rtmp://does-not-exist.invalid/live/key01_abc",
     ]) {
       assert.equal(await key(url), null, url);

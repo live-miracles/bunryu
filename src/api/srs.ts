@@ -18,6 +18,7 @@ import type { KickStream } from "../utils/boundedKick.ts";
 import type { DiagnosticsLogger } from "../utils/diagnostics.ts";
 import {
   allStreamNames,
+  INPUT_APP,
   matchStreamName,
   type StreamNameForm,
 } from "../utils/inputKeys.ts";
@@ -184,11 +185,11 @@ function ruleOnKey(
 
   // Pipelines are published, read and probed only under live/<key>. A valid key
   // on another app would be allowed here and then never show up as the input.
-  if (app !== "live") {
+  if (app !== INPUT_APP) {
     const named = app === undefined ? null : loggedName(app);
     return refuse(
       "assigned",
-      `app ${JSON.stringify(named)} is not live`,
+      `app ${JSON.stringify(named)} is not ${INPUT_APP}`,
       false,
     );
   }
@@ -452,12 +453,12 @@ export function registerSrsHooks(
     const streamId: unknown = req.body?.streamid;
     if (typeof streamId !== "string") return unreadable("no streamid string");
     const ip = safeIp(req.body.ip);
-    // Only the stream name alone, under `live`: any other form of SRT stream id (`#!::...`,
+    // Only the stream name alone, under the inputs' app: any other form of SRT stream id (`#!::...`,
     // `live/<key>`) is not a key, so it is refused like any unknown one.
     const { refusal, pipeline } = ruleOnKey(
       db.listPipelines(),
       streamId,
-      "live",
+      INPUT_APP,
       ip,
     );
     if (refusal) {
@@ -472,7 +473,7 @@ export function registerSrsHooks(
       recordRejection(streamId, refusal.keyState, refusal.why, {
         protocol: "srt",
         ip,
-        app: "live",
+        app: INPUT_APP,
         hook: "goryu-hook",
       });
       return res.status(403).json({ code: 403 });

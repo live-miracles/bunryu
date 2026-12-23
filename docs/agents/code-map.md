@@ -148,7 +148,7 @@ only: correct an entry when a change makes it stale, and add one only for a new 
 - `src/api/*` - REST routes (`utils/parseId.ts` reads the numeric ids in their paths); `errors.ts` is the JSON error handler (also on the hook app). `securityHeaders.ts` has the
   response headers on every dashboard answer and the refusal of cross-site writes. `events.ts`
   serves the Logs page's Events table, which `utils/activityFeed.ts` merges on request from the
-  pipeline log lines, each output's History and the Server events. `srs.ts` has the SRS `on_publish`/`on_play` hooks and Goryu's `publish_hook` endpoint, which share one set of stream key rules (`ruleOnKey`)
+  pipeline log lines, each output's History and the Server events. `srs.ts` has the SRS `on_publish`/`on_play` hooks and Goryu's `publish_hook` endpoint, which share one set of stream key rules (`ruleOnKey`). `utils/srtStreamId.ts` reads an SRT stream id as SRS does, with a copy in `public/ts/core/srt.ts`
   and journal log tails (with the connections `rtmp-limit.nft`, the native install's per-source RTMP cap, refused); `auth.ts` login/sessions. `src/setPassword.ts` is the set-password command
   (`scripts/server-set-password.sh`, and the installer on a fresh database).
 - `src/utils/destination.ts` is the output destination policy (blocked and loopback hosts,
