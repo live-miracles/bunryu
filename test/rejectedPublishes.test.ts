@@ -252,4 +252,32 @@ describe("rejected publishes suppressed-count flush", () => {
     store.list();
     assert.equal(lines.length, 1);
   });
+
+  test("counts each hook's held-back attempts under its own name", () => {
+    let t = 1_000_000;
+    const lines: string[] = [];
+    const store = createRejectedPublishes(
+      () => t,
+      (line) => lines.push(line),
+    );
+    const refuse = () =>
+      store.record(
+        key("a1a1"),
+        "unknown",
+        "srt",
+        null,
+        "publish",
+        "goryu-hook",
+      );
+    refuse();
+    assert.equal(
+      store.record(key("a1a1"), "unknown", "rtmp", null).shouldLog,
+      true,
+    );
+    refuse();
+    t += 61_000;
+    store.list();
+    assert.equal(lines.length, 1);
+    assert.match(lines[0], /^\[goryu-hook\] 1 more rejected publish attempts/);
+  });
 });

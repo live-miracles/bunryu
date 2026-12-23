@@ -1,11 +1,9 @@
-// Remembers recent publish attempts that on_publish rejected because the stream
-// name is not a pipeline's key, and play attempts that on_play
-// rejected from outside (an SRT stream id without "m=publish" is a play request
+// Remembers recent publish attempts that a publish hook (SRS's on_publish, or Goryu's for
+// SRT through the relay) rejected because the stream name is not a pipeline's key, and play
+// attempts rejected from outside (an SRT stream id without "m=publish" is a play request
 // to SRS, so an encoder with a typo'd id lands there), so the dashboard can show
-// them. An
-// encoder on a key that is no longer a pipeline's (regenerated or deleted) looks healthy on its side (SRT through
-// Goryu even connects and streams at full bitrate until SRS refuses the
-// downstream publish), and without this the only trace is a journal line.
+// them. An encoder on a key that is no longer a pipeline's (regenerated or deleted) is
+// otherwise only a journal line.
 //
 // Names shaped like a stream key (32 hex, optionally with "back_" or "swch_" in front) are
 // tracked one entry per label: the optional prefix and the key's first 4 hex characters
@@ -30,14 +28,16 @@ export type RejectedPublishReason =
 // key-shaped names).
 export type KeyState = "assigned" | "unknown" | "backup-off" | "switcher";
 export type RejectedKind = "publish" | "play";
+// Which endpoint refused, as the prefix of its log lines.
+export type RejectingHook = "srs-hook" | "goryu-hook";
 
 export interface RejectedPublish {
   // "3f9a…" or "back_3f9a…": the first 4 hex characters of the stream key, with its
   // name's prefix. Empty for the 'unrecognized' aggregate, which stands for every non-key
   // name.
   label: string;
-  // 'publish': on_publish refused it. 'play': on_play refused a non-loopback
-  // play request (a viewer, or an encoder whose SRT stream id lacks m=publish).
+  // 'publish': a publish hook refused it. 'play': a non-loopback play request was
+  // refused (a viewer, or an encoder whose SRT stream id lacks m=publish).
   kind: RejectedKind;
   // 'assigned': the key belongs to a pipeline (a play, or a publish to an app other than
   // live). 'unknown': a key-shaped name that matches no key (a stale key
@@ -100,6 +100,7 @@ export interface RejectedPublishes {
     protocol: "rtmp" | "srt",
     ip: string | null,
     kind?: RejectedKind,
+    hook?: RejectingHook,
   ): RecordResult;
   list(): RejectedPublish[];
 }
@@ -136,9 +137,9 @@ export function createRejectedPublishes(
     // Attempts that stopped inside a throttle window would otherwise never have
     // their count logged.
     for (const { key, suppressed } of logThrottle.flush(at)) {
-      const [kind, label] = key.split(":");
+      const [hook, kind, label] = key.split(":");
       log(
-        `[srs-hook] ${suppressed} more rejected ${kind} attempts for ${label || "non-key stream names"} were not logged`,
+        `[${hook}] ${suppressed} more rejected ${kind} attempts for ${label || "non-key stream names"} were not logged`,
       );
     }
   }
@@ -149,6 +150,7 @@ export function createRejectedPublishes(
     protocol: "rtmp" | "srt",
     ip: string | null,
     kind: RejectedKind = "publish",
+    hook: RejectingHook = "srs-hook",
   ): RecordResult {
     const at = now();
     const head = KEY_NAME_RE.exec(stream)?.[1];
@@ -188,8 +190,9 @@ export function createRejectedPublishes(
       });
     }
 
-    // Publish and play rejections of the same key are different incidents.
-    const result = logThrottle.note(`${kind}:${label}`, at);
+    // Publish and play rejections of the same key are different incidents, and so are the
+    // two hooks' refusals: each line names its hook.
+    const result = logThrottle.note(`${hook}:${kind}:${label}`, at);
     // After the throttle decision, so this attempt's own bucket reports its
     // suppressed count on the line it logs rather than in a flush.
     if (at - lastPruneAt >= PRUNE_INTERVAL_MS) {

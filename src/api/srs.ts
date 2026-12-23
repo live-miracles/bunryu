@@ -1,6 +1,6 @@
 import childProcess from "node:child_process";
 import net from "node:net";
-import type { Express } from "express";
+import type { Express, NextFunction, Request, Response } from "express";
 import type { SrsEvent } from "../services/health.ts";
 import type { InputProtocol, InputState } from "../services/inputState.ts";
 import type { PipelineInputs } from "../services/pipelineInputs.ts";
@@ -8,15 +8,22 @@ import {
   createRejectedPublishes,
   isKeyShaped,
   type KeyState,
+  type RejectedKind,
   type RejectedPublishes,
+  type RejectingHook,
 } from "../services/rejectedPublishes.ts";
 import type { SharedEncodes } from "../services/renditions.ts";
 import type { Db, Pipeline, PipelineInput } from "../types.ts";
 import type { KickStream } from "../utils/boundedKick.ts";
 import type { DiagnosticsLogger } from "../utils/diagnostics.ts";
-import { allStreamNames, matchStreamName } from "../utils/inputKeys.ts";
+import {
+  allStreamNames,
+  matchStreamName,
+  type StreamNameForm,
+} from "../utils/inputKeys.ts";
 import { createLogThrottle } from "../utils/logThrottle.ts";
 import { RENDITION_APP } from "../utils/renditions.ts";
+import { parseSrtStreamId } from "../utils/srtStreamId.ts";
 
 const MAX_LOG_READ_BYTES = 100 * 1024;
 const MAX_LOG_TAIL_LINES = 200;
@@ -127,6 +134,9 @@ const CROSS_PROTOCOL_LOG_INTERVAL_MS = 60_000;
 // line and a diagnostics event per publish. Log the first per pipeline per window
 // and count the rest; short enough that a real reconnect's time stays visible.
 const ALLOWED_PUBLISH_LOG_INTERVAL_MS = 10_000;
+// Goryu asks again on every reconnect, so a request the app cannot read (the two disagree
+// on the contract) repeats; log each kind of fault once per window and count the rest.
+const UNREADABLE_LOG_INTERVAL_MS = 60_000;
 
 // Hook bodies come from SRS, but the hook listener is the one place that parses
 // network-supplied text into our logs and dashboard state. A client IP is only
@@ -141,6 +151,59 @@ const MAX_LISTED_REJECTIONS = 25;
 // who is exempt from the play check. health.ts's isLoopbackIp is narrower on purpose.
 function isLoopbackIp(ip: string): boolean {
   return ip === "::1" || ip.startsWith("127.") || ip.startsWith("::ffff:127.");
+}
+
+type KeyRuling =
+  | { refusal: null; pipeline: Pipeline; form: StreamNameForm }
+  // `kick` is for SRS's hook: whether to also disconnect whoever holds the name.
+  | {
+      refusal: { keyState: KeyState; why: string; kick: boolean };
+      pipeline?: Pipeline;
+    };
+
+// The stream key rules of a publish, the same whoever asks: SRS's hook and Goryu's.
+// `ip` is the publisher's as the asker sees it (see safeIp).
+function ruleOnKey(
+  pipelines: readonly Pipeline[],
+  stream: string,
+  app: string | undefined,
+  ip: string,
+): KeyRuling {
+  // A pipeline's key, or its key with `back_` or `swch_` in front (see matchStreamName).
+  const match = matchStreamName(pipelines, stream);
+  if (!match) {
+    return {
+      refusal: { keyState: "unknown", why: "unknown stream key", kick: true },
+    };
+  }
+  const { pipeline, form } = match;
+  const refuse = (
+    keyState: KeyState,
+    why: string,
+    kick: boolean,
+  ): KeyRuling => ({ refusal: { keyState, why, kick }, pipeline });
+
+  // Pipelines are published, read and probed only under live/<key>. A valid key
+  // on another app would be allowed here and then never show up as the input.
+  if (app !== "live") {
+    const named = app === undefined ? null : loggedName(app);
+    return refuse(
+      "assigned",
+      `app ${JSON.stringify(named)} is not live`,
+      false,
+    );
+  }
+  // The Switcher stream takes only a publisher on this host, and only while the pipeline has
+  // a Switcher. From SRS's hook that cannot tell the Switcher from another local publisher
+  // (a restream output): see the security review. Kicking goes by stream name, so with
+  // backup on it would take down the pipeline's own Switcher and every output reading it.
+  if (form === "switcher" && !(pipeline.backup && isLoopbackIp(ip))) {
+    return refuse("switcher", "this name is the Switcher's", !pipeline.backup);
+  }
+  if (form === "backup" && !pipeline.backup) {
+    return refuse("backup-off", "backup is off for this pipeline", true);
+  }
+  return { refusal: null, pipeline, form };
 }
 
 export function registerSrsHooks(
@@ -194,7 +257,26 @@ export function registerSrsHooks(
   const allowedPublishLog = createLogThrottle({
     intervalMs: ALLOWED_PUBLISH_LOG_INTERVAL_MS,
   });
+  const unreadableLog = createLogThrottle({
+    intervalMs: UNREADABLE_LOG_INTERVAL_MS,
+  });
+  // `fault` is one of a few fixed texts, never anything from the request: the stream id
+  // holds the key.
+  const noteUnreadable = (fault: string, status: number): void => {
+    const { shouldLog, suppressed } = unreadableLog.note(fault, Date.now());
+    if (!shouldLog) return;
+    const held =
+      suppressed > 0 ? ` (${suppressed} more like it were not logged)` : "";
+    console.log(
+      `[goryu-hook] cannot use a request (${fault}), answered ${status}${held}`,
+    );
+  };
   setInterval(() => {
+    for (const { key, suppressed } of unreadableLog.flush(Date.now())) {
+      console.log(
+        `[goryu-hook] ${suppressed} more unusable requests (${key}) were not logged`,
+      );
+    }
     for (const { key, suppressed } of crossProtocolLog.flush(Date.now())) {
       const [pipelineId, why] = key.split("|");
       console.log(
@@ -208,6 +290,50 @@ export function registerSrsHooks(
     }
   }, LOG_FLUSH_INTERVAL_MS).unref();
 
+  // Records and logs a rejection by either publish hook. Repeats are throttled: a refused
+  // encoder retries every second. The IP goes before the attacker-controlled name, which
+  // is JSON-quoted, so logs stay easy to scan and cannot be made to look like a different
+  // client.
+  const recordRejection = (
+    name: string,
+    keyState: KeyState,
+    why: string,
+    from: {
+      protocol: "rtmp" | "srt";
+      ip: string;
+      app: string | undefined;
+      kind?: RejectedKind;
+      hook?: RejectingHook;
+    },
+  ): void => {
+    const { protocol, ip, kind, hook = "srs-hook" } = from;
+    const result = rejectedPublishes.record(
+      name,
+      keyState,
+      protocol,
+      ip === "unknown" ? null : ip,
+      kind,
+      hook,
+    );
+    if (!result.shouldLog) return;
+    const suppressed =
+      result.suppressed > 0
+        ? ` (${result.suppressed} similar attempts suppressed)`
+        : "";
+    console.log(
+      `[${hook}] rejected ${kind ?? "publish"} from ${ip}: ${JSON.stringify(loggedName(name))} (${protocol}, ${why})${suppressed}`,
+    );
+    diagnostics?.event("publish-rejected", {
+      stream: loggedName(name),
+      app: from.app === undefined ? null : loggedName(from.app),
+      protocol,
+      ip,
+      why,
+      suppressed: result.suppressed,
+      ...(hook === "goryu-hook" ? { hook } : {}),
+    });
+  };
+
   app.post("/api/srs/on_publish", (req, res) => {
     const stream = req.body?.stream as string | undefined;
     const hookApp = req.body?.app as string | undefined;
@@ -218,38 +344,12 @@ export function registerSrsHooks(
       ? "srt"
       : "rtmp";
 
-    // Records and logs a rejection. Repeats are throttled: the SRT relay
-    // retries a refused publish every second. The IP goes before the
-    // attacker-controlled name, which is JSON-quoted, so logs stay easy to
-    // scan and cannot be made to look like a different client.
     const noteRejection = (
       name: string,
       keyState: KeyState,
       why: string,
-    ): void => {
-      const result = rejectedPublishes.record(
-        name,
-        keyState,
-        protocol,
-        ip === "unknown" ? null : ip,
-      );
-      if (!result.shouldLog) return;
-      const suppressed =
-        result.suppressed > 0
-          ? ` (${result.suppressed} similar attempts suppressed)`
-          : "";
-      console.log(
-        `[srs-hook] rejected publish from ${ip}: ${JSON.stringify(loggedName(name))} (${protocol}, ${why})${suppressed}`,
-      );
-      diagnostics?.event("publish-rejected", {
-        stream: loggedName(name),
-        app: hookApp === undefined ? null : loggedName(hookApp),
-        protocol,
-        ip,
-        why,
-        suppressed: result.suppressed,
-      });
-    };
+    ): void =>
+      recordRejection(name, keyState, why, { protocol, ip, app: hookApp });
 
     if (!stream) {
       noteRejection("", "unknown", "missing stream name");
@@ -276,41 +376,14 @@ export function registerSrsHooks(
       return res.status(403).json({ code: 403 });
     }
 
-    // A pipeline's key, or its key with `back_` or `swch_` in front (see matchStreamName).
-    const match = matchStreamName(db.listPipelines(), stream);
-    if (!match) {
-      noteRejection(stream, "unknown", "unknown stream key");
-      if (hookApp) kickRejected(hookApp, stream);
+    const ruling = ruleOnKey(db.listPipelines(), stream, hookApp, ip);
+    if (ruling.refusal) {
+      const { keyState, why, kick } = ruling.refusal;
+      noteRejection(stream, keyState, why);
+      if (kick && hookApp) kickRejected(hookApp, stream);
       return res.status(403).json({ code: 403 });
     }
-    const { pipeline, form } = match;
-
-    // Pipelines are published, read and probed only under live/<key>. A valid key
-    // on another app would be allowed here and then never show up as the input.
-    if (hookApp !== "live") {
-      noteRejection(
-        stream,
-        "assigned",
-        `app ${JSON.stringify(hookApp === undefined ? null : loggedName(hookApp))} is not live`,
-      );
-      return res.status(403).json({ code: 403 });
-    }
-
-    // The Switcher stream takes only a publisher on this host, and only while the pipeline has
-    // a Switcher. That cannot tell the Switcher from another local publisher (the SRT relay,
-    // a restream output): see the security review.
-    if (form === "switcher" && !(pipeline.backup && isLoopbackIp(ip))) {
-      noteRejection(stream, "switcher", "this name is the Switcher's");
-      // Kicking goes by stream name, so with backup on it would take down the pipeline's own
-      // Switcher and every output reading it. The refusal alone keeps the publisher out.
-      if (!pipeline.backup) kickRejected(hookApp, stream);
-      return res.status(403).json({ code: 403 });
-    }
-    if (form === "backup" && !pipeline.backup) {
-      noteRejection(stream, "backup-off", "backup is off for this pipeline");
-      if (hookApp) kickRejected(hookApp, stream);
-      return res.status(403).json({ code: 403 });
-    }
+    const { pipeline, form } = ruling;
 
     // SRS lets a same-key publish on a different protocol take over the
     // underlying source, but its own stats layer keeps the *original*
@@ -366,6 +439,78 @@ export function registerSrsHooks(
     }
     return res.json({ code: 0 });
   });
+
+  // Goryu's publish_hook: asked before it accepts an SRT encoder, and again before it
+  // reconnects a running stream. It reads only the status. 403 refuses, and disconnects a
+  // running encoder, so it is only for a definite no: a request that cannot be read is 400
+  // and a failure inside is 500. It touches nothing in SRS (no kick, no protocol rule; the
+  // SRS hook above still applies both). `ip` is the encoder's own, which SRS never sees.
+  app.post("/api/goryu/on_publish", (req, res) => {
+    const unreadable = (fault: string) => {
+      noteUnreadable(fault, 400);
+      return res.status(400).json({ code: 400 });
+    };
+    const streamId: unknown = req.body?.streamid;
+    if (typeof streamId !== "string") return unreadable("no streamid string");
+    const ip = safeIp(req.body.ip);
+    const resource = parseSrtStreamId(streamId);
+    if (!resource?.publish) {
+      const name = resource?.stream ?? streamId;
+      recordRejection(
+        name,
+        keyStateOf(name),
+        "the SRT stream id does not ask to publish",
+        {
+          protocol: "srt",
+          ip,
+          app: resource?.app,
+          kind: "play",
+          hook: "goryu-hook",
+        },
+      );
+      return res.status(403).json({ code: 403 });
+    }
+    const { refusal, pipeline } = ruleOnKey(
+      db.listPipelines(),
+      resource.stream,
+      resource.app,
+      ip,
+    );
+    if (refusal) {
+      // With backup on, swch_ turns on where the encoder is. Not knowing is not a no.
+      if (
+        ip === "unknown" &&
+        refusal.keyState === "switcher" &&
+        pipeline?.backup
+      ) {
+        return unreadable("no usable ip");
+      }
+      recordRejection(resource.stream, refusal.keyState, refusal.why, {
+        protocol: "srt",
+        ip,
+        app: resource.app,
+        hook: "goryu-hook",
+      });
+      return res.status(403).json({ code: 403 });
+    }
+    return res.json({ code: 0 });
+  });
+  // A body the JSON parser refused never reaches the route. Its error quotes the body, so
+  // only the status is logged; the hook listener's handler still answers.
+  app.use(
+    "/api/goryu/on_publish",
+    (
+      err: { status?: number },
+      _req: Request,
+      _res: Response,
+      next: NextFunction,
+    ) => {
+      if (err.status && err.status < 500) {
+        noteUnreadable("unreadable body", err.status);
+      }
+      next(err);
+    },
+  );
 
   // Only the app's own ffmpeg/ffprobe (preview, outputs, health probes) ever
   // plays streams from SRS, and always over loopback. Rejecting every other

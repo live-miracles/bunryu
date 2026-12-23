@@ -75,6 +75,8 @@ describe("rejected attempt explanation", () => {
       entry({ kind: "play", protocol: "srt", reason: "unknown" }),
     );
     assert.match(why, /missing m=publish/);
+    // The relay's hook refuses these too, before SRS sees them.
+    assert.doesNotMatch(why, /SRS/);
     assert.match(why, /wrong secret/);
   });
 });

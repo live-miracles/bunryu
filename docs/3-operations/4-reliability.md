@@ -152,6 +152,13 @@ JSON (`srs.conf` only needs to exist) makes it print which file and exit with st
 so it is fixed or restored before the next start. Any other read error (an I/O error, say) is
 not treated that way: the process crashes and is restarted after 2 s like any crash.
 
+**SRT encoders while the app is down.** Goryu asks the app before it accepts an encoder
+([publish hook](1-security.md#srt-encoders-are-checked-at-the-relay)), so new ones are refused
+until the app answers again. Streams already live carry on while the app is not answering, or
+when its process alone is restarted (the Docker image does that after a crash). Under systemd,
+`srs.service` and `goryu.service` have `Requires=bunryu.service`, so a restart of
+`bunryu.service` (by `systemctl` or after a crash) restarts them too and drops every stream.
+
 **FFmpeg build check.** At startup the app runs the configured `ffmpeg` with
 `-protocols` and `-encoders`, and `ffprobe -version`, and checks for everything
 it uses: RTMP, RTMPS and SRT for both input and output, and the `aac` and

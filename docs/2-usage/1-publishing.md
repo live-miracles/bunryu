@@ -397,7 +397,9 @@ copied unchanged, and only the audio is re-encoded to AAC.
   [Security](../3-operations/1-security.md)).
 
 Publishes with an unknown stream key (a typo, or the old key of a regenerated or deleted
-pipeline), or to any app other than `live`, are rejected by SRS before any output starts. Recent rejected attempts are listed under the pipeline list ("Rejected
+pipeline), or to any app other than `live`, are rejected before any output starts: by SRS, and
+for SRT through the relay already [at the relay](../3-operations/1-security.md#srt-encoders-are-checked-at-the-relay),
+which disconnects the encoder. Recent rejected attempts are listed under the pipeline list ("Rejected
 publish attempts"), which helps when an encoder is configured with a stale key. The **Status** page,
 which hides that list, shows one red "Rejected publishers" card with their number; click it to open the Overview.
 An entry is forgotten five minutes after its last attempt;

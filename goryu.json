@@ -4,5 +4,6 @@
   "output_host": "127.0.0.1",
   "output_port": 10080,
   "status_port": 8081,
-  "passphrase": "bunryu-default-srt-passphrase"
+  "passphrase": "bunryu-default-srt-passphrase",
+  "publish_hook": "http://127.0.0.1:8082/api/goryu/on_publish"
 }

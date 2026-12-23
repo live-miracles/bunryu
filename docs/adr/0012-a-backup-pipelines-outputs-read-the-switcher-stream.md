@@ -12,7 +12,7 @@ Considered and rejected: no Switcher, with each shared encode (and one copy enco
 
 Consequences:
 
-- The publish hook accepts `swch_<key>` only from loopback and only while the pipeline has backup on. A connection through the Goryu relay reaches SRS from loopback, so a key holder could still publish it over SRT through the relay, and take it while no Switcher publishes it: the risk 0009 already accepted for the plain key. A key holder can already feed the pipeline.
+- SRS's publish hook accepts `swch_<key>` only from loopback and only while the pipeline has backup on. A connection through the Goryu relay reaches SRS from loopback, so Goryu's `publish_hook` asks the app too, with the encoder's own address, and an outside one is refused there. A publisher on this host can still take it while no Switcher publishes it (as can a key holder through a Goryu without `publish_hook` support): the risk 0009 already accepted for the plain key. A key holder can already feed the pipeline.
 - Outputs are not refused a Switcher stream. The restream loop check knows the `swch_` name, so an output into its own pipeline's Switcher stream is refused as a loop. An output into another pipeline's Switcher stream is allowed as a deliberate setup: it and that Switcher compete for the name, whichever connects first wins and the other retries with its back-off.
 - A failing Switcher no longer looks like a disconnected input. The input stays live and the pipeline has an error of its own.
 - A switch no longer makes the input lifecycle see a gap, so the 10 s hold of 0009 is not needed.
