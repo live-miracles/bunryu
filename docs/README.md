@@ -43,7 +43,7 @@ Short records of decisions that are hard to reverse and surprising without conte
 - [0009 Switch inputs by republishing onto the pipeline's own stream key; hold the input through the swap](adr/0009-switch-inputs-by-republishing-onto-the-pipelines-own-key.md)
 - [0010 One Job module runs every long-running FFmpeg; owners declare what they want](adr/0010-one-job-module-runs-every-long-running-ffmpeg.md)
 - [0011 Pipeline and output ids are never reused](adr/0011-pipeline-and-output-ids-are-never-reused.md)
-- [0012 A backup pipeline's outputs read an internal stream; the main input keeps the pipeline's own key](adr/0012-a-backup-pipelines-outputs-read-an-internal-stream.md)
+- [0012 A backup pipeline's outputs read the Switcher stream; the main input keeps the pipeline's own key](adr/0012-a-backup-pipelines-outputs-read-the-switcher-stream.md)
 
 ## For coding agents
 

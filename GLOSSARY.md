@@ -33,8 +33,12 @@ Whichever of the main input and the backup input is not the on-air one. It is ch
 _Avoid_: off-air input, inactive input
 
 **Switcher**:
-The process that copies a pipeline's on-air input onto an internal stream that its outputs read, so that they keep reading the same stream when the operator switches between main and backup. Only a pipeline with backup turned on has one.
+The process that copies a pipeline's on-air input onto its Switcher stream, so that its outputs keep reading the same stream when the operator switches between main and backup. Only a pipeline with backup turned on has one.
 _Avoid_: forwarder, program feed, shared encode (it encodes nothing)
+
+**Switcher stream**:
+The stream a pipeline's Switcher publishes and its outputs read while backup is on, named by its stream key with `swch_` in front.
+_Avoid_: program feed, internal stream, output stream
 
 **Direct SRT**:
 An SRT input sent straight to SRS. It has no link statistics.
