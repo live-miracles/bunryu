@@ -123,8 +123,9 @@ publishing and the other input is publishing with a passing probe (ffprobe has r
 works both ways, Main to Backup and Backup to Main, and uses the same switch as above, so
 outputs keep running. It is decided from the 5 s health poll: the on-air input is seen down at
 one poll and the switch is made at the next, **5 to 10 s after the drop**. An encoder that
-stays connected but sends nothing is cut by SRS after its 5 s publish timeout first. An encoder
-that reconnects within a poll or two is not switched away from.
+stays connected but sends nothing is cut by SRS after its publish timeout first (5 s over
+RTMP, 10 s over SRT). An encoder that reconnects within a poll or two is not switched away
+from.
 
 - It never switches only because the other input came back: an on-air input that is fine stays.
   When both inputs are down nothing is switched, and the input shows its usual "not

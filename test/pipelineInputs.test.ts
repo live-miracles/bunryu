@@ -33,7 +33,7 @@ function srsStream(
       publish: { active: true, cid: `cid-${name}` },
       kbps: { recv_30s: 0, send_30s: 0 },
       clients: 0,
-      frames: 0,
+      video_frames: 0,
       recv_bytes: 0,
       send_bytes: 0,
       ...over,

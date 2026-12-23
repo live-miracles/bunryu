@@ -791,7 +791,7 @@ describe("createHealthService poll orchestration", () => {
       publish: { active: true, cid: "cid-1" },
       kbps: { recv_30s: 100, send_30s: 100 },
       clients: 1,
-      frames: 0,
+      video_frames: 0,
       recv_bytes: 0,
       send_bytes: 0,
     };
@@ -853,7 +853,7 @@ describe("createHealthService poll orchestration", () => {
       publish: { active: true, cid: `cid-${name}` },
       kbps: { recv_30s: 0, send_30s: 0 },
       clients: 0,
-      frames: 0,
+      video_frames: 0,
       recv_bytes: 0,
       send_bytes: 0,
     });
@@ -904,7 +904,7 @@ describe("createHealthService poll orchestration", () => {
 
   // The fault of fail-reports/2026-11-30-srs-accepts-publisher-but-serves-no-media.md, with
   // its numbers: SRS receives the stream but sends its readers only the handshake. It
-  // cannot be reproduced on scripts/test-stack.sh (it needs SRS 6.0's cleanup race).
+  // cannot be reproduced on scripts/test-stack.sh (it needs SRS's cleanup race).
   describe("a stream SRS receives but does not serve", () => {
     const pipelines = [
       { id: 1, name: "Track 5", streamKey: "key11" },
@@ -920,7 +920,7 @@ describe("createHealthService poll orchestration", () => {
       publish: { active: true, cid },
       kbps: { recv_30s: 8100, send_30s: 0 },
       clients: 3,
-      frames: 0,
+      video_frames: 0,
       recv_bytes: 0,
       send_bytes: 0,
     });
@@ -1132,7 +1132,7 @@ describe("createHealthService poll orchestration", () => {
               publish: { active: true, cid: "cid-1" },
               kbps: { recv_30s: 0, send_30s: 0 },
               clients: 1,
-              frames: 0,
+              video_frames: 0,
               recv_bytes: 0,
               send_bytes: 0,
             },
@@ -1188,7 +1188,7 @@ describe("createHealthService poll orchestration", () => {
               publish: { active: true, cid: "cid-1" },
               kbps: { recv_30s: 0, send_30s: 0 },
               clients: 1,
-              frames: 0,
+              video_frames: 0,
               recv_bytes: 0,
               send_bytes: 0,
             },
@@ -1267,7 +1267,7 @@ describe("createHealthService poll orchestration", () => {
               publish: { active: true, cid: "cid-1" },
               kbps: { recv_30s: 0, send_30s: 0 },
               clients: 1,
-              frames: 0,
+              video_frames: 0,
               recv_bytes: 0,
               send_bytes: 0,
             },
@@ -1322,7 +1322,7 @@ describe("createHealthService poll orchestration", () => {
               publish: { active: true, cid },
               kbps: { recv_30s: 0, send_30s: 0 },
               clients: 1,
-              frames: 0,
+              video_frames: 0,
               recv_bytes: 0,
               send_bytes: 0,
             },
@@ -1420,7 +1420,7 @@ describe("createHealthService diagnostics and bonded-leg alerts", () => {
       publish: { active: true, cid: "cid-1" },
       kbps: { recv_30s: 1000, send_30s: 0 },
       clients: 1,
-      frames: 0,
+      video_frames: 0,
       recv_bytes: 0,
       send_bytes: 0,
       ...overrides,
@@ -1518,13 +1518,20 @@ describe("createHealthService diagnostics and bonded-leg alerts", () => {
       }: { polls?: number; changeCidAt?: number | null } = {},
     ) {
       let frames = 1024;
+      let audioFrames = 1024;
       let cid = "cid-1";
       t.mock.method(globalThis, "fetch", async (url: unknown) => {
         if (String(url).includes("/streams/"))
           return jsonResponse({
             code: 0,
             streams: [
-              streamFixture({ frames, publish: { active: true, cid } }),
+              // As SRS 7 reports it: `frames` adds the audio frames to the video ones.
+              streamFixture({
+                video_frames: frames,
+                audio_frames: audioFrames,
+                frames: frames + audioFrames,
+                publish: { active: true, cid },
+              }),
             ],
           });
         return jsonResponse({ code: 0, clients: [] });
@@ -1568,6 +1575,7 @@ describe("createHealthService diagnostics and bonded-leg alerts", () => {
       const history = [];
       for (let i = 1; i <= polls; i++) {
         frames += framesPerPoll(i);
+        audioFrames += 235; // 48 kHz AAC
         if (i === changeCidAt) cid = "cid-2";
         await tickPoll(t);
         history.push(
@@ -4133,7 +4141,7 @@ describe("shared encodes in the health snapshot", () => {
     publish: { active: true, cid: "cid-1" },
     kbps: { recv_30s: 1000, send_30s: 0 },
     clients: 1,
-    frames: 0,
+    video_frames: 0,
     recv_bytes: 0,
     send_bytes: 0,
     ...overrides,
@@ -4405,7 +4413,7 @@ describe("pipelines with a backup input: the Switcher stream carries the on-air 
     publish: { active: true, cid: "pub-11" },
     kbps: { recv_30s: 8100, send_30s: 0 },
     clients: 3,
-    frames: 0,
+    video_frames: 0,
     recv_bytes: 0,
     send_bytes: 0,
     ...over,

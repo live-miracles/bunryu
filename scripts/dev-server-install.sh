@@ -17,10 +17,10 @@ SRS_OUT="$REPO_DIR/objs/srs"
 FFMPEG_OUT="$REPO_DIR/objs/ffmpeg"
 FFPROBE_OUT="$REPO_DIR/objs/ffprobe"
 
-SRS_VERSION=6.0-r3
+SRS_VERSION=7.0-r0
 SRS_RELEASE_TAG="v${SRS_VERSION}"
 SRS_FILENAME="SRS-CentOS7-x86_64-${SRS_VERSION}.zip"
-SRS_SHA256="ecf2bbbbb759b2a77ce6f262854849fdd68f0e5c1b82de92d4283709dddbcc33"
+SRS_SHA256="df96d78eaaf125f10b6d25815b7893527703772dad664bad45608d468c327e12"
 SRS_URL="https://github.com/ossrs/srs/releases/download/${SRS_RELEASE_TAG}/${SRS_FILENAME}"
 
 # Same pinned FFmpeg build scripts/server-install.sh installs to

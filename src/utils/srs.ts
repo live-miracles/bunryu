@@ -53,10 +53,9 @@ export interface SrsStream {
   publish: { active: boolean; cid?: string };
   kbps: { recv_30s: number; send_30s: number };
   clients: number;
-  // Video frames, added in ~5 s batches (SRS 6.0). SRS 8.0 counts video + audio
-  // here and adds video_frames; the input frame-rate alert needs that field
-  // if SRS is upgraded.
-  frames: number;
+  // Video frames only: SRS 7's `frames` adds the audio frames. Added in batches, about
+  // every 5 s for RTMP.
+  video_frames: number;
   recv_bytes: number;
   send_bytes: number;
   video?: SrsStreamVideo;
@@ -222,7 +221,8 @@ export function rtmpPullUrl(streamKey: string): string {
 //
 // `timeout` (libsrt's own socket-I/O timeout, microseconds) bounds how long
 // ffmpeg will block on this pull when SRS holds the play session open but
-// stops sending payload (e.g. its publisher went away) — the generic
+// stops sending payload (SRS 7 itself ends the session about 10 s after the
+// publisher went away) — the generic
 // `-rw_timeout` CLI flag used elsewhere does NOT apply to the srt:// protocol
 // (confirmed against ffmpeg's own protocol option list; libsrt has its own
 // `-timeout`), so without this the pull can block indefinitely. Defaults to
