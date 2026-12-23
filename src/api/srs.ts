@@ -23,7 +23,6 @@ import {
 } from "../utils/inputKeys.ts";
 import { createLogThrottle } from "../utils/logThrottle.ts";
 import { RENDITION_APP } from "../utils/renditions.ts";
-import { parseSrtStreamId } from "../utils/srtStreamId.ts";
 
 const MAX_LOG_READ_BYTES = 100 * 1024;
 const MAX_LOG_TAIL_LINES = 200;
@@ -453,27 +452,12 @@ export function registerSrsHooks(
     const streamId: unknown = req.body?.streamid;
     if (typeof streamId !== "string") return unreadable("no streamid string");
     const ip = safeIp(req.body.ip);
-    const resource = parseSrtStreamId(streamId);
-    if (!resource?.publish) {
-      const name = resource?.stream ?? streamId;
-      recordRejection(
-        name,
-        keyStateOf(name),
-        "the SRT stream id does not ask to publish",
-        {
-          protocol: "srt",
-          ip,
-          app: resource?.app,
-          kind: "play",
-          hook: "goryu-hook",
-        },
-      );
-      return res.status(403).json({ code: 403 });
-    }
+    // Only the stream name alone, under `live`: any other form of SRT stream id (`#!::...`,
+    // `live/<key>`) is not a key, so it is refused like any unknown one.
     const { refusal, pipeline } = ruleOnKey(
       db.listPipelines(),
-      resource.stream,
-      resource.app,
+      streamId,
+      "live",
       ip,
     );
     if (refusal) {
@@ -485,10 +469,10 @@ export function registerSrsHooks(
       ) {
         return unreadable("no usable ip");
       }
-      recordRejection(resource.stream, refusal.keyState, refusal.why, {
+      recordRejection(streamId, refusal.keyState, refusal.why, {
         protocol: "srt",
         ip,
-        app: resource.app,
+        app: "live",
         hook: "goryu-hook",
       });
       return res.status(403).json({ code: 403 });
@@ -522,8 +506,8 @@ export function registerSrsHooks(
       safeIp(req.body?.ip) === "unknown" ? "" : (req.body.ip as string);
     const stream = (req.body?.stream as string | undefined) ?? "";
     if (!isLoopbackIp(ip)) {
-      // An SRT stream id without "m=publish" is a play request to SRS, so an
-      // encoder with an incomplete id is rejected here, not in on_publish.
+      // A "#!::" SRT stream id without "m=publish" is a play request to SRS, so an
+      // encoder sending one is rejected here, not in on_publish.
       // Record it like a refused publish so it is visible in the dashboard.
       const protocol = (req.body?.tcUrl as string | undefined)?.startsWith(
         "srt://",

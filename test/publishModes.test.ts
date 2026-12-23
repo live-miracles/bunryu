@@ -17,9 +17,9 @@ const ctx = {
   passphrase: "pass phrase+1",
   relayPort: 10081,
   relayUrl:
-    "srt://live.example.org:10081?mode=caller&streamid=#!::r=live/3f9a0c1d5e7b2a4c6d8e0f1a2b3c4d5e,m=publish&passphrase=pass%20phrase%2B1&pbkeylen=16",
+    "srt://live.example.org:10081?mode=caller&streamid=3f9a0c1d5e7b2a4c6d8e0f1a2b3c4d5e&passphrase=pass%20phrase%2B1&pbkeylen=16",
   relayBondedUrl:
-    "srt://live.example.org:10081?mode=caller&grouptype=broadcast&streamid=#!::r=live/3f9a0c1d5e7b2a4c6d8e0f1a2b3c4d5e,m=publish&passphrase=pass%20phrase%2B1&pbkeylen=16",
+    "srt://live.example.org:10081?mode=caller&grouptype=broadcast&streamid=3f9a0c1d5e7b2a4c6d8e0f1a2b3c4d5e&passphrase=pass%20phrase%2B1&pbkeylen=16",
 };
 
 // The row with this label; a missing one fails the test where it is looked up.
@@ -80,10 +80,10 @@ describe("maskSecrets", () => {
     );
     assert.equal(
       maskSecrets(
-        "srt://h?streamid=#!::r=live/back_3f9a0c1d5e7b2a4c6d8e0f1a2b3c4d5e,m=publish",
+        "srt://h?streamid=back_3f9a0c1d5e7b2a4c6d8e0f1a2b3c4d5e",
         secrets,
       ),
-      `srt://h?streamid=#!::r=live/back_${MASK},m=publish`,
+      `srt://h?streamid=back_${MASK}`,
     );
   });
 
@@ -116,13 +116,13 @@ describe("publishRows", () => {
       [
         ["Host", "live.example.org"],
         ["Port", "10081"],
-        ["Stream ID", "#!::r=live/3f9a0c1d5e7b2a4c6d8e0f1a2b3c4d5e,m=publish"],
+        ["Stream ID", "3f9a0c1d5e7b2a4c6d8e0f1a2b3c4d5e"],
         ["Passphrase", "pass phrase+1"],
         ["Single-link URL", ctx.relayUrl],
         ["Bonded URL", ctx.relayBondedUrl],
       ],
     );
-    assert.equal(rows[2].shown, `#!::r=live/${MASK},m=publish`);
+    assert.equal(rows[2].shown, `${MASK}`);
     assert.equal(rows[3].shown, MASK);
     const shown = rows.map((r) => r.shown).join("\n");
     assert.ok(!shown.includes("3f9a0c1d5e7b2a4c6d8e0f1a2b3c4d5e"));

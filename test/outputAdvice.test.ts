@@ -300,9 +300,9 @@ describe("restreamLoops", () => {
     ...pipeline(id, name, outs),
     streamKey: key,
     rtmpPublishUrl: `rtmp://live.example.com/live/${key}`,
-    srtPublishUrl: `srt://live.example.com:10080?streamid=#!::r=live/${key},m=publish`,
+    srtPublishUrl: `srt://live.example.com:10080?streamid=${key}`,
     rtmpPublishUrlLocal: `rtmp://127.0.0.1:1935/live/${key}`,
-    srtPublishUrlLocal: `srt://127.0.0.1:10080?streamid=#!::r=live/${key},m=publish`,
+    srtPublishUrlLocal: `srt://127.0.0.1:10080?streamid=${key}`,
   });
   const toKey = (key: string) => `rtmp://127.0.0.1:1935/live/${key}`;
 
@@ -310,7 +310,8 @@ describe("restreamLoops", () => {
     for (const url of [
       toKey("kA"),
       "rtmp://live.example.com/live/kA",
-      "srt://127.0.0.1:10080?streamid=#!::r=live/kA,m=publish",
+      "srt://127.0.0.1:10080?streamid=kA",
+      "srt://live.example.com:10080?streamid=live/kA",
       "srt://live.example.com:10080?streamid=#!::r=live/kA,m=publish",
     ]) {
       const a = withKey(1, "A", "kA", [out("1-1", "Loop", url)]);
@@ -328,8 +329,8 @@ describe("restreamLoops", () => {
       "rtmp://localhost:1935/live/kA",
       "rtmp://127.0.0.1:1935/live/kA",
       "rtmps://live.example.com/live/kA",
-      "srt://localhost:10080?streamid=#!::r=live/kA,m=publish&passphrase=x&pbkeylen=16",
-      "srt://127.0.0.1:10080?latency=200&streamid=#!::r=live/kA,m=publish",
+      "srt://localhost:10080?streamid=kA&passphrase=x&pbkeylen=16",
+      "srt://127.0.0.1:10080?latency=200&streamid=#!::m=publish,r=live/kA",
     ]) {
       const a = withKey(1, "A", "kA", [out("1-1", "Loop", url)]);
       assert.equal(restreamLoops([a]).size, 1, url);
@@ -342,7 +343,8 @@ describe("restreamLoops", () => {
       "rtmp://127.0.0.1:9999/live/kA",
       "rtmp://127.0.0.1:1935/live/not-a-pipeline-key",
       "srt://127.0.0.1:10080?streamid=#!::r=live/kA,m=request",
-      "srt://other.example.com:10080?streamid=#!::r=live/kA,m=publish",
+      "srt://other.example.com:10080?streamid=kA",
+      "srt://127.0.0.1:10080?streamid=internal/kA",
     ]) {
       const a = withKey(1, "A", "kA", [out("1-1", "Out", url)]);
       assert.equal(restreamLoops([a]).size, 0, url);
@@ -405,9 +407,9 @@ describe("switcherNameAdvice", () => {
       input: rtmpInput,
       backup,
       rtmpPublishUrl: `rtmp://live.example.com/live/${key}`,
-      srtPublishUrl: `srt://live.example.com:10080?streamid=#!::r=live/${key},m=publish`,
+      srtPublishUrl: `srt://live.example.com:10080?streamid=${key}`,
       rtmpPublishUrlLocal: `rtmp://127.0.0.1:1935/live/${key}`,
-      srtPublishUrlLocal: `srt://127.0.0.1:10080?streamid=#!::r=live/${key},m=publish`,
+      srtPublishUrlLocal: `srt://127.0.0.1:10080?streamid=${key}`,
     }) as PipelineView;
   const at = (key: string) => `rtmp://127.0.0.1:1935/live/${key}`;
 
@@ -415,11 +417,7 @@ describe("switcherNameAdvice", () => {
     const show = withKey(2, "Show", "kB", true, []);
     const feed = withKey(1, "Feed", "kA", false, [
       out("1-1", "Rtmp", at("swch_kB")),
-      out(
-        "1-2",
-        "Srt",
-        "srt://127.0.0.1:10080?streamid=#!::r=live/swch_kB,m=publish",
-      ),
+      out("1-2", "Srt", "srt://127.0.0.1:10080?streamid=swch_kB"),
     ]);
     const advice = switcherNameAdvice([feed, show]);
     assert.deepEqual([...advice.keys()], ["1-1", "1-2"]);

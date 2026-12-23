@@ -80,6 +80,13 @@ describe("ownIngestKey", () => {
       ),
       "key01_abc",
     );
+    for (const id of ["key01_abc", "live/key01_abc"]) {
+      assert.equal(
+        await key(`srt://127.0.0.1:10080?streamid=${id}&latency=200`),
+        "key01_abc",
+        id,
+      );
+    }
   });
 
   test("a host name that resolves to one of this machine’s own addresses counts as this host", async () => {
@@ -105,6 +112,7 @@ describe("ownIngestKey", () => {
       "srt://127.0.0.1:10080?mode=listener&streamid=#!::r=live/key01_abc,m=publish",
       "srt://127.0.0.1:10080",
       "srt://127.0.0.1:10080?streamid=#!::r=internal/x,m=publish",
+      "srt://127.0.0.1:10080?streamid=internal/x",
       "rtmp://does-not-exist.invalid/live/key01_abc",
     ]) {
       assert.equal(await key(url), null, url);

@@ -201,7 +201,8 @@ def srs_conf(port):
 
 
 def srt_url(mode):
-    # same options as srtPullUrl()/srtPublishUrl() in src/utils/srs.ts
+    # same options as srtPullUrl() in src/utils/srs.ts; publishes keep the explicit m=publish,
+    # so this SRS pair needs no default_mode
     base = 'srt://127.0.0.1:%d?streamid=#!::r=live/in,m=%s' % (SRT, mode)
     if mode == 'request':
         base += '&latency=200000&transtype=live&timeout=600000000'

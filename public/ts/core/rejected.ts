@@ -24,10 +24,15 @@ const KEY_WHY: Record<RejectedPublish["reason"], string> = {
     "swch_… is reserved for this server’s Switcher: publish to the pipeline’s normal key, or back_… for its backup input",
 };
 
+const SRT_ID_HINT =
+  "An encoder's SRT stream ID is the stream key alone, not #!::r=live/<key>,m=publish.";
+
 // Plain text (callers escape it): why the attempt was refused, by SRS or at the relay.
 export function rejectedWhy(r: RejectedPublish): string {
   const keyWhy = KEY_WHY[r.reason];
-  return r.kind === "play"
-    ? `This was taken as a play request, not a publish, and plays from outside are refused. If this is an encoder, its SRT stream id is probably missing m=publish (e.g. #!::r=live/<key>,m=publish). ${keyWhy}`
+  if (r.kind === "play")
+    return `This was taken as a play request, not a publish, and plays from outside are refused. ${SRT_ID_HINT} ${keyWhy}`;
+  return r.protocol === "srt" && r.reason === "unrecognized"
+    ? `${keyWhy}. ${SRT_ID_HINT}`
     : keyWhy;
 }

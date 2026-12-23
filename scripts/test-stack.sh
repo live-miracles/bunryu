@@ -40,7 +40,7 @@ publish() {
   local url="rtmp://127.0.0.1:$RTMP_PORT/live/$key"
   if [ "$proto" = srt ]; then
     fmt=mpegts
-    url="srt://127.0.0.1:$SRT_PORT?streamid=#!::r=live/$key,m=publish&passphrase=bunryu-default-srt-passphrase&pbkeylen=16"
+    url="srt://127.0.0.1:$SRT_PORT?streamid=$key&passphrase=bunryu-default-srt-passphrase&pbkeylen=16"
   fi
   bg "$WORK/$name.log" "$REPO/objs/ffmpeg" -re -f lavfi -i "$pattern=size=640x360:rate=25" -f lavfi -i sine=frequency=440 \
     -c:v libx264 -preset ultrafast -tune zerolatency -b:v 800k -g 50 -c:a aac -b:a 64k -f $fmt "$url"
