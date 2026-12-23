@@ -12,7 +12,7 @@ import {
   inputFormatOf,
 } from "../utils/inputShape.ts";
 import { createPipelineMaps } from "../utils/pipelineMaps.ts";
-import { type SrsStream, srtPublishStreamId } from "../utils/srs.ts";
+import type { SrsStream } from "../utils/srs.ts";
 import type { PollStaggers } from "./inputLifecycle.ts";
 import type { InputProtocol } from "./inputState.ts";
 import type { ProbeScheduler, ProbeStatus } from "./probeScheduler.ts";
@@ -209,7 +209,7 @@ export function createPipelineInputs({
         liveSinceMs: publisher?.sinceMs ?? null,
         probe: probes[input].status(pipeline.id),
         relay: relay.getStreamStatus(
-          srtPublishStreamId(inputStreamName(pipeline.streamKey, input)),
+          inputStreamName(pipeline.streamKey, input),
         ),
       };
     },

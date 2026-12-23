@@ -44,6 +44,7 @@ Short records of decisions that are hard to reverse and surprising without conte
 - [0010 One Job module runs every long-running FFmpeg; owners declare what they want](adr/0010-one-job-module-runs-every-long-running-ffmpeg.md)
 - [0011 Pipeline and output ids are never reused](adr/0011-pipeline-and-output-ids-are-never-reused.md)
 - [0012 A backup pipeline's outputs read the Switcher stream; the main input keeps the pipeline's own key](adr/0012-a-backup-pipelines-outputs-read-the-switcher-stream.md)
+- [0013 Encoders publish SRT with the stream key alone](adr/0013-encoders-publish-srt-with-the-stream-key-alone.md)
 
 ## For coding agents
 

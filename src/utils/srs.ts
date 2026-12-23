@@ -240,36 +240,40 @@ export function rtmpPublishUrl(streamKey: string, host: string): string {
   return `rtmp://${host}:${readSrsConfigValues().rtmpPort}/live/${streamKey}`;
 }
 
-// The SRT stream id an encoder publishes a stream key with, to SRS or to the relay.
-export function srtPublishStreamId(streamKey: string): string {
-  return `#!::r=live/${streamKey},m=publish`;
-}
-
+// An encoder's SRT stream id is the stream name alone, to SRS (srs.conf's `default_mode
+// publish`) and to the relay.
 export function srtPublishUrl(
   streamKey: string,
   host: string,
   passphrase?: string | null,
 ): string {
-  const url = `srt://${host}:${readSrsConfigValues().srtPort}?streamid=${srtPublishStreamId(streamKey)}`;
+  const url = `srt://${host}:${readSrsConfigValues().srtPort}?streamid=${streamKey}`;
   if (!passphrase) return url;
   return `${url}&passphrase=${encodeURIComponent(passphrase)}&pbkeylen=16`;
 }
 
-// The `r=` resource of an SRT stream id (`#!::r=live/<key>,m=publish`), as written or
-// percent-encoded; null when there is none.
+// The `app/stream` an SRT stream id names, taken from a stream id or from the `streamid=` of
+// an SRT URL, as written or percent-encoded; null when there is none. Reads every form SRS
+// accepts, as destinations may be written with any: the plain stream name (app `live`),
+// `app/stream`, and `#!::r=app/stream,...`.
 export function extractStreamResource(value: string): string | null {
-  const candidates = [value];
+  let id = /^srt:/i.test(value)
+    ? (/[?&]streamid=([^&]*)/.exec(value)?.[1] ?? "")
+    : value;
   try {
-    candidates.push(decodeURIComponent(value));
+    id = decodeURIComponent(id);
   } catch {
-    /* keep the raw candidate only */
+    /* not percent-encoded: read it as written */
   }
 
-  for (const candidate of candidates) {
-    const match = /(?:^|[?,&#]|::|,)r=([^,&#]+)/.exec(candidate);
-    if (!match?.[1]) continue;
-    return match[1].replace(/^\/+/, "");
+  if (id.startsWith("#!::")) {
+    const r = /(?:::|[,&])r=([^,&#?]+)/.exec(id)?.[1];
+    return r ? r.replace(/^\/+/, "") : null;
   }
-
-  return null;
+  if (!id) return null;
+  // As SRS does: without a slash the app is `live`, the first slash ends the app, and a "?"
+  // ends the stream name.
+  const path = id.includes("/") ? id : `live/${id}`;
+  const slash = path.indexOf("/") + 1;
+  return path.slice(0, slash) + path.slice(slash).split("?")[0];
 }

@@ -2824,7 +2824,7 @@ describe("createHealthService diagnostics and bonded-leg alerts", () => {
           desiredState: "running",
           videoEncoding: "copy",
           audioEncoding: "copy",
-          url: "srt://127.0.0.1:10080?streamid=#!::r=live/key01,m=publish",
+          url: "srt://127.0.0.1:10080?streamid=key01",
           lastError: null,
           hasErrorHistory: false,
           ...outputOverrides,
@@ -2883,7 +2883,7 @@ describe("createHealthService diagnostics and bonded-leg alerts", () => {
 
     test("does not when it points at another stream key", async (t) => {
       const other = await conflictSnapshot(t, {
-        url: "srt://127.0.0.1:10080?streamid=#!::r=live/key09,m=publish",
+        url: "srt://127.0.0.1:10080?streamid=key09",
       });
       assert.equal(other.localSrtPublisherConflict, false);
       assert.equal(other.publishConflict, false);
@@ -3080,7 +3080,7 @@ describe("createHealthService diagnostics and bonded-leg alerts", () => {
     describe("relay errors", () => {
       const CLOCK = 1_800_000_000_000;
       const publishError = (retryMs: number | null) =>
-        `Failed to publish to downstream output: srt_connect target=127.0.0.1:10080 streamid=#!::r=live/key01,m=publish: Connection setup failure; retrying in ${retryMs} ms`;
+        `Failed to publish to downstream output: srt_connect target=127.0.0.1:10080 streamid=key01: Connection setup failure; retrying in ${retryMs} ms`;
       const withError = (message: string | null, at: number | null) =>
         makeBondingStatus({
           inputActive: true,
@@ -4743,7 +4743,7 @@ describe("pipelines with a backup input: the Switcher stream carries the on-air 
         );
       },
     } as unknown as SrtRelayService;
-    const idOf = (name: string) => `#!::r=live/${name},m=publish`;
+    const idOf = (name: string) => name;
     statusByStream.set(
       idOf("key11"),
       makeBondingStatus({

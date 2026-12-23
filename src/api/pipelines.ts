@@ -16,7 +16,6 @@ import {
 } from "../utils/inputKeys.ts";
 import { parseName } from "../utils/inputLimits.ts";
 import { parseId } from "../utils/parseId.ts";
-import { srtPublishStreamId } from "../utils/srs.ts";
 
 interface BackupSettings {
   backup: boolean;
@@ -109,7 +108,7 @@ export function registerPipelineApi(
     if (id === null) return res.status(400).json({ error: "invalid id" });
     const pipeline = db.getPipeline(id);
     if (!pipeline) return res.status(404).json({ error: "Pipeline not found" });
-    const streamId = srtPublishStreamId(onAirStreamName(pipeline));
+    const streamId = onAirStreamName(pipeline);
     return res.json({
       ...pipeline,
       srtRelay: srtRelayService.getStats(),
