@@ -140,6 +140,10 @@ _Avoid_: idle (say "not active"), running (that is a status)
 The rotated, structured, timestamped event records kept for explaining a failure afterwards.
 _Avoid_: telemetry, metrics
 
+**Support bundle**:
+One archive an operator downloads and sends privately to the developers to explain a failure: the diagnostics, the services' logs, the Histories and pipeline logs, and a snapshot of the server. It is not redacted, so it is a secret.
+_Avoid_: report (that is a written fail report, or what is sent to Key Vault), log export
+
 ## Organising
 
 **Pipeline group**:
