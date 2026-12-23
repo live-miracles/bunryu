@@ -341,14 +341,18 @@ from it, and their Job waits for the encode's Job to be ready.
 - **While the input is down** the encode and its outputs are left running, as for
   direct outputs, and their watchdogs do not act: an output's watchdog also pauses
   while its shared encode is not ready, because a missing feed is then not that
-  output's fault. One consequence: SRS closes a publisher that sends nothing for 5 s
+  output's fault. An **SRT input** differs: by its source, SRS 7.0 ends an SRT pull about
+  10 s after the publisher has gone (not observed on Bunryu), so an encode or a direct
+  output reading such an input exits during a longer outage, records it, and waits for the
+  input on the normal retry path. One consequence: SRS closes an RTMP publisher that sends
+  nothing for 5 s
   (`rtmp: publish timeout 5000ms`), so an input outage longer than that makes SRS
   drop the shared encode's internal publish. The FFmpeg process stays up and fails
   with `Broken pipe` when data returns, which restarts it and its outputs (the
   "exits on its own" case above, so each output records "Shared encode … failed: …
   Broken pipe"). Measured with an RTMP input stopped for 40 s: nothing restarted
   during the outage, and the outputs were reading again 4 s after the input came back.
-  Direct outputs are not affected, since they only read.
+  Direct outputs on an RTMP input are not affected, since they only read.
 - **Idle stop with a 15 s grace.** The encode runs while at least one output that
   uses it is desired running and stops 15 s after the last one stops. The timer is
   in memory: after an app restart an encode with no running output stops 15 s later.
@@ -601,7 +605,9 @@ failures and NAT remapping were not covered) and **no deterministic signal exist
 - **A killed or crashed encoder looks like a network loss.** For SRT the server sees
   about 5 s of silence followed by `6002 SrtTimeout` in both cases. (Over RTMP a
   killed process still closes its TCP connection, so it looks like a clean stop, while
-  a network loss is only detected after about 18 s.)
+  a network loss is only detected after about 18 s.) By its source, SRS 7.0 waits 10 s
+  for a silent SRT publisher instead of 5 s; this and the other SRT times here were not
+  measured again.
 - **Behind Goryu SRS sees nothing useful.** The relay always closes its
   downstream side gracefully, so SRS logs the same `6001 SrtIo` for every end of a
   bonded stream. Only the relay's own data differs.

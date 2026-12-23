@@ -47,7 +47,7 @@ patched build still exists (`bunryu/6.0` in `live-miracles/srs`).
 from an SRT input gets it from FFmpeg, not from SRS's built-in bridge.
 
 **Why:** the bridge failed in several independent ways (tested on the official
-v6.0-r2):
+v6.0-r2, not again on 7.0):
 
 - **Video frames dropped.** A plain H.264 + AAC SRT stream came out at about
   13 fps instead of 25, with regular gaps over 200 ms. The same stream pulled

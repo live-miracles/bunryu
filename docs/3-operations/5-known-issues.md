@@ -34,7 +34,7 @@ messaging; re-enable after the event or reboot.
 
 ## An input outage over 5 s makes shared encodes restart when the input returns
 
-SRS closes any publisher that sends no data for 5 s. After an input drops for
+SRS closes an RTMP publisher, a shared encode among them, that sends no data for 5 s. After an input drops for
 longer than that, SRS closes the internal publish of each
 [shared encode](../2-usage/2-outputs.md#shared-encodes) on that pipeline. Each
 encode fails with `Broken pipe` when the input comes back, restarts, and takes its
@@ -42,7 +42,8 @@ outputs with it, so every output that reads one records "Shared encode … faile
 Broken pipe" and reconnects (measured: about 4 s after the input returned).
 Everything recovers on its own and other pipelines are unaffected. Outputs that
 read the input directly (plain copy, several tracks, or a recipe used by only one
-output) are not interrupted. See
+output) are not interrupted on an RTMP input. On an SRT input, SRS 7.0's source also ends
+every pull about 10 s after the publisher has gone (not observed on Bunryu). See
 [Reliability](4-reliability.md#shared-encodes). Workaround: none needed; the
 history records are expected after an input outage.
 
@@ -132,8 +133,8 @@ and in
 SRS's native `srt_to_rtmp` remuxes an SRT publish into the RTMP layer so it can
 be played back over RTMP. Testing on SRS 6.0-r2 found:
 
-- **48 kHz AAC gets wrong frame timestamps**, which breaks the audio (fix
-  submitted upstream, ossrs/srs#4765, not in a release yet).
+- **48 kHz AAC gets wrong frame timestamps**, which breaks the audio (SRS 7.0.192,
+  in the pinned release, lists a fix, ossrs/srs#4786; not tested).
 - **Video frames are dropped:** about 13 fps instead of 25 for a plain H.264
   stream.
 - **Several audio tracks are interleaved** into the one RTMP audio track, so the
@@ -141,6 +142,8 @@ be played back over RTMP. Testing on SRS 6.0-r2 found:
 - **Non-AAC audio** leaves the RTMP side silent, while SRS logs a warning for
   every audio PES packet (tested with MP2; AC-3 and Opus fail the same codec
   check).
+
+These were not tested again on the pinned SRS 7.0.
 
 **How it's avoided:** `srt_to_rtmp` is turned **off** in `srs.conf`.
 
@@ -170,6 +173,10 @@ non-timeout `read()` result (including a normal peer disconnect) as a hard error
 that propagates up to that log call. `check_error()` just stringifies whatever
 `srt_getsockstate()` reports at that instant, and libsrt sets a torn-down read-side
 socket to `SRTS_BROKEN` regardless of how gracefully the peer closed.
+
+By its source, SRS 7.0 logs this disconnect as a warning, `srt client disconnect peer.
+ret=6001`, instead of an error, and a pull it ends itself because the publisher has gone
+as `srt serve error code=6011(SrtSourceDisconnected)`. Neither was observed on Bunryu.
 
 **No client-side fix exists.** SRT socket options like `linger` only affect
 how the _closing side_ waits to flush unsent data — since ffprobe is a

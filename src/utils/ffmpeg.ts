@@ -125,8 +125,8 @@ export function ffmpegEnv(
 }
 
 // Abort the pull if no input data is read for this long (microseconds, ffmpeg's
-// -rw_timeout unit). SRS holds publisher-less pulls open indefinitely, so without
-// this an output whose input never returns (or sits on a stale half-open socket)
+// -rw_timeout unit). SRS holds publisher-less RTMP pulls open indefinitely (SRS 7 ends
+// an SRT one after about 10 s), so without this an output whose input never returns (or sits on a stale half-open socket)
 // would hang "running" forever. On timeout ffmpeg exits, the retry loop takes
 // over, and the output is restarted once the input is live again. Exported so
 // the preview's ffmpeg pull uses the same bound.

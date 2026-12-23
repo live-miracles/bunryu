@@ -221,7 +221,8 @@ export function rtmpPullUrl(streamKey: string): string {
 //
 // `timeout` (libsrt's own socket-I/O timeout, microseconds) bounds how long
 // ffmpeg will block on this pull when SRS holds the play session open but
-// stops sending payload (e.g. its publisher went away) — the generic
+// stops sending payload (SRS 7 itself ends the session about 10 s after the
+// publisher went away) — the generic
 // `-rw_timeout` CLI flag used elsewhere does NOT apply to the srt:// protocol
 // (confirmed against ffmpeg's own protocol option list; libsrt has its own
 // `-timeout`), so without this the pull can block indefinitely. Defaults to
