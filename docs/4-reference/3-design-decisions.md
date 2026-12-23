@@ -26,7 +26,7 @@ release binary (currently v7.0-r0) by SHA-256.
 
 **Why:**
 
-- These are SRS's core features: widely deployed, and stable in production here.
+- These are SRS's core features: widely deployed, and stable in production here on 6.0.
 - v7.0-r0 fixes, for RTMP, the race that leaves a stream publishing while its players
   get nothing (ossrs/srs#4449); see
   [the stuck-stream check](#a-stream-srs-receives-but-does-not-serve-is-found-from-srss-byte-counts-and-its-publisher-reconnected).
