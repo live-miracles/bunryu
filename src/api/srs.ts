@@ -52,20 +52,35 @@ interface LogTail {
   source: LogSource;
 }
 
-// SRS colors its own stdout with ANSI SGR codes, which journald stores
-// verbatim. Lines are passed through as-is; the dashboard's log viewer
-// renders those codes as color instead of stripping them.
-function readJournalTail(unit: string, maxLines: number): Promise<string[]> {
+// One bounded journalctl run: its non-blank output lines and how it ended.
+function runJournalctl(args: string[]): Promise<{
+  err: childProcess.ExecFileException | null;
+  lines: string[];
+  stderr: string;
+}> {
   return new Promise((resolve) => {
     childProcess.execFile(
       "journalctl",
-      ["-u", unit, "-n", String(maxLines), "--no-pager", "-o", "cat"],
+      args,
       { timeout: 5000, maxBuffer: MAX_LOG_READ_BYTES },
-      (err, stdout) => {
-        resolve(err ? [] : stdout.split("\n").filter((l) => l.trim()));
+      (err, stdout, stderr) => {
+        const lines = stdout.split("\n").filter((l) => l.trim());
+        resolve({ err, lines, stderr });
       },
     );
   });
+}
+
+// SRS colors its own stdout with ANSI SGR codes, which journald stores
+// verbatim. Lines are passed through as-is; the dashboard's log viewer
+// renders those codes as color instead of stripping them.
+async function readJournalTail(
+  unit: string,
+  maxLines: number,
+): Promise<string[]> {
+  const args = ["-u", unit, "-n", String(maxLines), "--no-pager", "-o", "cat"];
+  const { err, lines } = await runJournalctl(args);
+  return err ? [] : lines;
 }
 
 async function readJournalOnlyTail(
@@ -87,41 +102,25 @@ interface RefusedTail extends LogTail {
 // The nftables refusals of the RTMP per-source limit, from the kernel journal of this
 // boot, oldest first like the other tails. journalctl exits 1 with nothing on stderr when
 // no line matches; any other failure is reported, so it never reads as "none refused".
-function readRefusedConnections(maxLines: number): Promise<RefusedTail> {
-  return new Promise((resolve) => {
-    childProcess.execFile(
-      "journalctl",
-      [
-        "-k",
-        "--grep",
-        RTMP_LIMIT_LOG_PREFIX,
-        "-n",
-        String(maxLines),
-        "--reverse",
-        "--no-pager",
-        "-q",
-        // Unlike the service tails, these lines carry no timestamp of their own.
-        "-o",
-        "short-iso",
-      ],
-      { timeout: 5000, maxBuffer: MAX_LOG_READ_BYTES },
-      (err, stdout, stderr) => {
-        if (err && !(err.code === 1 && !stderr.trim())) {
-          resolve({
-            lines: [],
-            source: "none",
-            error: stderr.trim() || err.message,
-          });
-          return;
-        }
-        const lines = stdout
-          .split("\n")
-          .filter((l) => l.trim())
-          .reverse();
-        resolve({ lines, source: lines.length > 0 ? "journal" : "none" });
-      },
-    );
-  });
+async function readRefusedConnections(maxLines: number): Promise<RefusedTail> {
+  const { err, lines, stderr } = await runJournalctl([
+    "-k",
+    "--grep",
+    RTMP_LIMIT_LOG_PREFIX,
+    "-n",
+    String(maxLines),
+    "--reverse",
+    "--no-pager",
+    "-q",
+    // Unlike the service tails, these lines carry no timestamp of their own.
+    "-o",
+    "short-iso",
+  ]);
+  if (err && !(err.code === 1 && !stderr.trim())) {
+    return { lines: [], source: "none", error: stderr.trim() || err.message };
+  }
+  lines.reverse();
+  return { lines, source: lines.length > 0 ? "journal" : "none" };
 }
 
 // How often the throttled log lines that stopped repeating get their count logged.
@@ -452,6 +451,8 @@ export function registerSrsLogsApi(
   const refusedErrorLog = createLogThrottle({
     intervalMs: REFUSED_READ_ERROR_LOG_INTERVAL_MS,
   });
+  // Failed reads since an error line that no recovery line has answered yet.
+  let failedReads = 0;
   app.get("/api/srs-logs", async (_req, res) => {
     const [srs, dashboard, relay, refused] = await Promise.all([
       readJournalOnlyTail(SRS_SYSTEMD_UNIT, MAX_LOG_TAIL_LINES),
@@ -460,12 +461,23 @@ export function registerSrsLogsApi(
       readRefusedConnections(MAX_LOG_TAIL_LINES),
     ]);
     if (refused.error) {
-      const logged = refusedErrorLog.note("refused", Date.now());
-      if (logged.shouldLog) {
+      const { shouldLog, suppressed } = refusedErrorLog.note(
+        "refused",
+        Date.now(),
+      );
+      if (shouldLog || failedReads > 0) failedReads++;
+      if (shouldLog) {
+        const held =
+          suppressed > 0 ? ` (${suppressed} earlier failures not logged)` : "";
         console.error(
-          `[srs-logs] could not read refused RTMP connections from the kernel journal: ${refused.error} (${logged.suppressed} earlier failures not logged)`,
+          `[srs-logs] could not read refused RTMP connections from the kernel journal: ${refused.error}${held}`,
         );
       }
+    } else if (failedReads > 0) {
+      console.log(
+        `[srs-logs] reading refused RTMP connections recovered after ${failedReads} failed reads`,
+      );
+      failedReads = 0;
     }
     res.json({ events: getSrsEvents(), srs, dashboard, relay, refused });
   });

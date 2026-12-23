@@ -1484,6 +1484,7 @@ export async function showSrsLogs(): Promise<void> {
 
   // Not one of LOG_TERMINALS: an empty list is the normal state here, not a service
   // that has not started.
+  const REFUSED_TAIL_ID = "refused-log-tail";
   const renderRefused = ({ lines, error }: SrsLogsData["refused"]): string => {
     const head =
       '<p class="text-xs font-semibold uppercase text-muted mb-2">Refused RTMP connections (last 200 lines)</p>';
@@ -1493,7 +1494,7 @@ export async function showSrsLogs(): Promise<void> {
     if (lines.length === 0) {
       return `${head}<p class="text-sm text-muted mb-4">No refused connections logged since the server booted. In Docker there is no connection limit.</p>`;
     }
-    return head + terminalBox("refused-log-tail", lines);
+    return head + terminalBox(REFUSED_TAIL_ID, lines);
   };
 
   let html = eventsSectionHtml();
@@ -1504,10 +1505,7 @@ export async function showSrsLogs(): Promise<void> {
 
   contentEl.innerHTML = html;
   wireEventsSection(contentEl);
-  for (const elId of [
-    ...LOG_TERMINALS.map((t) => t.elId),
-    "refused-log-tail",
-  ]) {
+  for (const elId of [...LOG_TERMINALS.map((t) => t.elId), REFUSED_TAIL_ID]) {
     const tailEl = document.getElementById(elId);
     if (tailEl) tailEl.scrollTop = tailEl.scrollHeight;
   }

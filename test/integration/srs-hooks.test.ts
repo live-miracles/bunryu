@@ -1038,7 +1038,10 @@ describe("SRS logs API integration", () => {
       execError,
       execOutput = "",
       // What the kernel journal query (refused RTMP connections) gets instead.
-      kernel = { error: execError, stdout: execOutput, stderr: "" },
+      // By default no line matches when journalctl fails, so no error is printed.
+      kernel = execError
+        ? { error: Object.assign(new Error("exit 1"), { code: 1 }) }
+        : { stdout: execOutput },
     }: {
       execError?: Error;
       execOutput?: string;
@@ -1170,6 +1173,25 @@ describe("SRS logs API integration", () => {
     assert.match(
       String(errors.mock.calls[0]?.arguments[0]),
       /refused RTMP connections.*Permission denied/,
+    );
+  });
+
+  test("logs once when the kernel journal can be read again", async (t) => {
+    t.mock.method(console, "error", () => {});
+    const logs = t.mock.method(console, "log", () => {});
+    const kernel: { error?: Error } = { error: new Error("timed out") };
+    const harness = createLogsHarness(t, { kernel });
+
+    await harness.get();
+    await harness.get();
+    delete kernel.error;
+    await harness.get();
+    await harness.get();
+
+    assert.equal(logs.mock.callCount(), 1);
+    assert.match(
+      String(logs.mock.calls[0]?.arguments[0]),
+      /recovered after 2 failed reads/,
     );
   });
 });
