@@ -752,13 +752,13 @@ stuck again. SRS 6.0, pinned then, was not patched.
 **The fault:** SRS 6.0 creates a source with `stream_die_at_ = 0`, so its 3 s cleanup tick
 can remove a new source before the publisher reaches `on_publish`; the publisher keeps it,
 and every player gets an empty one. Fixed upstream in 7.0.127 (ossrs/srs#4449), never in
-6.0; for SRT the fix is partial (see **Since SRS 7.0** below). On the production VM about one of ten loopback inputs was stuck after each of 4 full
-restarts; on a private SRS the stuck share followed the hook delay (1 of 20 streams at
-0 ms, 20 of 20 at 4 s) and was 0 of 80 with the fix. Only a publish that finds no source
-is at risk (SRS keeps one about 132 s after its publisher and players leave), so it also
-happens at the start of an event, after an encoder's longer break and when a shared encode
-starts, not only after a restart
-([fail report](../../fail-reports/2026-11-30-srs-accepts-publisher-but-serves-no-media.md)).
+6.0; for SRT the fix is partial (see **Since SRS 7.0** below). On the production VM about
+one of ten loopback inputs was stuck after each of 4 full restarts; on a private SRS the
+stuck share followed the hook delay (1 of 20 streams at 0 ms, 20 of 20 at 4 s) and was 0 of
+80 with the fix. Only a publish that finds no source is at risk (SRS keeps one about 132 s
+after its publisher and players leave), so it also happens at the start of an event, after
+an encoder's longer break and when a shared encode starts, not only after a restart ([fail
+report](../../fail-reports/2026-11-30-srs-accepts-publisher-but-serves-no-media.md)).
 
 **Why SRS's byte counts and not ffprobe:** a probe timeout says only that ffprobe gave up,
 which a stream with data it cannot use also causes. SRS's `send_bytes` for each reader says
