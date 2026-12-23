@@ -231,6 +231,7 @@ const keyVaultReporter = createKeyVaultReporter({
 const supportBundles = createSupportBundles({
   db,
   getHealth: healthService.getHealth,
+  getMetricsHistory: () => resourceUsage.history(),
   readVersions,
   diagnostics,
   diagnosticsDir,

@@ -33,6 +33,15 @@ const DESTINATION = "rtmp://live.example.com/app/fake-destination-key";
 const TODAYS_FILE = "diagnostics-2026-12-23.jsonl";
 const OLDER_FILE = "diagnostics-2026-12-22.1.jsonl";
 
+const METRIC_SAMPLE = {
+  ts: 1,
+  cpu: 42,
+  ramUsed: 1,
+  ramTotal: 2,
+  rxBps: 3,
+  txBps: 4,
+};
+
 const REAL_TAR = execFileSync("sh", ["-c", "command -v tar"]).toString().trim();
 
 // What each host command prints. Like the real one, `journalctl -k` knows this boot only.
@@ -127,6 +136,7 @@ async function createHarness(
       pipelines: {},
       verdicts: { inputs: {}, outputs: {}, backupInputs: {} },
     }),
+    getMetricsHistory: () => [METRIC_SAMPLE],
     readVersions: () =>
       Promise.resolve({
         app: "3.3.0",
@@ -317,6 +327,7 @@ describe("support bundle", () => {
       "manifest.json",
       "state/health.json",
       "state/histories.json",
+      "state/metrics-history.json",
       "state/outputs.json",
       "state/pipeline-groups.json",
       "state/pipeline-logs.json",
@@ -355,6 +366,10 @@ describe("support bundle", () => {
       "Input online",
     );
     assert.equal(JSON.parse(files["state/health.json"]).srsReachable, true);
+
+    assert.deepEqual(JSON.parse(files["state/metrics-history.json"]), [
+      METRIC_SAMPLE,
+    ]);
 
     assert.deepEqual(manifest.versions, {
       bunryu: "3.3.0",

@@ -105,7 +105,7 @@ no server name when none is set). The archive has one folder of the same name:
 | `manifest.json` | `versions`, `createdAt`, `timeZone`, `collected` (`{ part, bytes, warning? }`, `warning` being what the command complained about) and `failed` (`{ part, reason, bytes? }`, with `bytes` when what was read before the failure is in the bundle) |
 | `diagnostics/`  | Every diagnostics file                                                                                                                                                                                                                           |
 | `journal/`      | Every line journald still has of SRS, Goryu and Bunryu, and of the kernel, earlier boots included, newest first (`<name>.log.gz`)                                                                                                                |
-| `state/`        | Pipelines, pipeline groups, outputs, Histories (by Job id: `output:<id>`, `switcher:<pipelineId>`, `encode:<encodeId>`), pipeline logs and the answer of `/api/health`                                                                           |
+| `state/`        | Pipelines, pipeline groups, outputs, Histories (by Job id: `output:<id>`, `switcher:<pipelineId>`, `encode:<encodeId>`), pipeline logs, the answer of `/api/health` and the last 2 hours of `/api/metrics/history`                               |
 | `system/`       | Uptime, processes with their command lines, memory, disk, service status, sockets, and the network interface and protocol counters                                                                                                               |
 
 It is not redacted: see [Security](../3-operations/1-security.md). The answer starts once every

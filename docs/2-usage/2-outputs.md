@@ -332,7 +332,8 @@ empty.
 
 **Download support bundle**, at the top of Server Logs, saves one `.tar.gz` for the developers to
 explain a failure: the diagnostics, the logs of the dashboard, SRS, the relay and the kernel, the
-pipelines and outputs with their Histories and pipeline logs, and a snapshot of the server
+pipelines and outputs with their Histories and pipeline logs, a snapshot of the server
+and its CPU, memory and network history of the last 2 hours
 ([full contents](../4-reference/1-api.md#support-bundle)). It can be downloaded while streams
 run ([how they are protected](../3-operations/4-reliability.md#support-bundle)).
 

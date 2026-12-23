@@ -10,6 +10,7 @@ import type { DiagnosticsLogger } from "../utils/diagnostics.ts";
 import type { HealthVerdicts } from "../utils/healthVerdicts.ts";
 import { encodeJobId, outputJobId, switcherJobId } from "../utils/jobId.ts";
 import type { HealthSnapshot } from "./health.ts";
+import type { MetricSample } from "./resourceUsage.ts";
 
 // The support bundle (GLOSSARY.md): one archive with everything on this server that explains
 // a failure, streamed to the browser. It is not redacted, so what goes in is a list of what to
@@ -56,6 +57,7 @@ export interface SupportBundleDeps {
     | "getPipelineLogs"
   >;
   getHealth: () => Health;
+  getMetricsHistory: () => MetricSample[];
   readVersions: () => Promise<
     Record<"app" | "commit" | "srs" | "srtRelay" | "ffmpeg" | "node", string>
   >;
@@ -174,7 +176,10 @@ const HOST_COMMANDS: HostCommand[] = [
 
 // The state files. Each names the fields it takes, so a column or a health field added later
 // is in a bundle only once somebody has decided that it may be.
-type StateDeps = Pick<SupportBundleDeps, "db" | "getHealth">;
+type StateDeps = Pick<
+  SupportBundleDeps,
+  "db" | "getHealth" | "getMetricsHistory"
+>;
 
 function pick<T, K extends keyof T>(value: T, keys: readonly K[]): Pick<T, K> {
   return Object.fromEntries(keys.map((key) => [key, value[key]])) as Pick<T, K>;
@@ -243,6 +248,14 @@ const STATE_FILES: { part: string; read: (deps: StateDeps) => unknown }[] = [
         "pipelines",
         "verdicts",
       ]),
+  },
+  {
+    // What the dashboard's charts show: finer than the once-a-minute diagnostics snapshot.
+    part: "state/metrics-history.json",
+    read: ({ getMetricsHistory }) =>
+      getMetricsHistory().map((s) =>
+        pick(s, ["ts", "cpu", "ramUsed", "ramTotal", "rxBps", "txBps"]),
+      ),
   },
 ];
 
