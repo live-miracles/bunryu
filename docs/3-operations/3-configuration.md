@@ -54,7 +54,8 @@ the Server Logs view shows no output for whichever service's journal it can't re
 The control plane also writes structured diagnostics to
 `/var/lib/bunryu/diagnostics/` in production. The rotated JSONL files keep
 output starts/exits/restarts, SRS and relay transitions, input and bonded-leg
-transitions, and FFmpeg timestamp/media-clock warnings for 30 days (the last
+transitions, and FFmpeg timestamp/media-clock warnings for 30 days, because problems are often
+reported a week or more later (the last
 ffmpeg stderr tail at exit is included on the exit event; raw stderr isn't
 streamed to diagnostics to keep incident volume from crowding out the window;
 timestamp warnings are aggregated as described under

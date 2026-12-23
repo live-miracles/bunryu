@@ -255,15 +255,17 @@ download: no log is held in the control plane's memory.
 - **A part that fails** or runs out of time (60 s for a journal, 10 s for any other command) is
   listed in the manifest with its reason, and the rest goes on. The parts are collected side by
   side, so the wait stays under the 100 s after which a Cloudflare Tunnel gives up on an answer.
-- **It ends early** when the browser disconnects, when the download passes on no data for 60 s,
+  A journal is read newest line first, so one that runs out of time lacks its oldest lines.
+- **It ends early** when the browser disconnects, when the download passes on no data for 60 s
+  (enough for a short network drop, without holding the only slot for long),
   or when the server shuts down (after the outputs were stopped, so it delays none of them). An
   archiving failure breaks the connection, so a truncated archive never looks complete. A
   diagnostics file that grows, or that retention deletes meanwhile, is not a failure.
 - **However it ends,** the child processes are killed and the folder is deleted. A folder left
   by a crash is deleted at the next start.
-- **Diagnostics events:** `support-bundle-started`, then `support-bundle-completed`
-  (duration, size, failed parts), `support-bundle-failed` (the error) or
-  `support-bundle-cancelled` (`reason`: `disconnected`, `stalled` or `shutdown`), and
+- **Diagnostics events:** `support-bundle-started`, then `support-bundle-completed` (size),
+  `support-bundle-failed` (the error) or `support-bundle-cancelled` (`reason`: `disconnected`,
+  `stalled` or `shutdown`), each with the duration and the failed parts with their reasons, and
   `support-bundle-cleanup-failed` if the folder could not be deleted.
 
 ## Falling behind realtime

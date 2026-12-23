@@ -38,7 +38,7 @@ const REAL_TAR = execFileSync("sh", ["-c", "command -v tar"]).toString().trim();
 // What each host command prints. Like the real one, `journalctl -k` knows this boot only.
 const HOST_COMMANDS: Record<string, string> = {
   journalctl: `case "$*" in
-  *srs.service*) echo "srs line" ;;
+  *--reverse*srs.service*) echo "srs newest"; echo "srs oldest" ;;
   *goryu.service*) echo "goryu line" ;;
   *bunryu.service*) echo "bunryu line" ;;
   *_TRANSPORT=kernel*) echo "out of memory, previous boot"; echo "this boot" ;;
@@ -63,11 +63,17 @@ interface Options {
   commands?: Record<string, string>;
   limits?: Partial<SupportBundleLimits>;
   serverName?: string | null;
+  ffmpegVersion?: string;
 }
 
 async function createHarness(
   t: TestContext,
-  { commands = {}, limits, serverName = "Main stage / 2" }: Options = {},
+  {
+    commands = {},
+    limits,
+    serverName = "Main stage / 2",
+    ffmpegVersion = "n7.1.4",
+  }: Options = {},
 ) {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), "bunryu-bundle-"));
   const bin = path.join(root, "bin");
@@ -127,7 +133,7 @@ async function createHarness(
         commit: "abc1234",
         srs: "6.0.1",
         srtRelay: "3.6.0",
-        ffmpeg: "n7.1.4",
+        ffmpeg: ffmpegVersion,
         node: "v26.0.0",
       }),
     diagnostics: {
@@ -326,7 +332,7 @@ describe("support bundle", () => {
     ]);
 
     assert.equal(files[`diagnostics/${TODAYS_FILE}`], '{"event":"a"}\n');
-    assert.equal(files["journal/srs.log.gz"], "srs line\n");
+    assert.equal(files["journal/srs.log.gz"], "srs newest\nsrs oldest\n");
     assert.equal(files["journal/goryu.log.gz"], "goryu line\n");
     assert.equal(files["journal/bunryu.log.gz"], "bunryu line\n");
     assert.match(files["journal/kernel.log.gz"], /previous boot/);
@@ -422,6 +428,7 @@ esac`,
         df: 'echo "/dev/sda1 1000"; echo "/mnt: denied" >&2; exit 1',
       },
       limits: { journalMs: 3000 },
+      ffmpegVersion: "unknown",
     });
 
     const { files, manifest } = await unpack(t, await harness.get());
@@ -438,6 +445,7 @@ esac`,
       /exit code 1.*no bus/,
     );
     assert.equal("system/services.txt" in files, false);
+    assert.match(failed.get("versions.ffmpeg") ?? "", /could not be read/);
     // What a failed command did print is kept.
     assert.match(failed.get("system/disk.txt") ?? "", /denied/);
     assert.match(files["system/disk.txt"], /sda1/);
@@ -452,7 +460,7 @@ esac`,
     assert.ok(files["state/outputs.json"]);
     assert.deepEqual(
       harness.events.at(-1)?.fields.failedParts,
-      manifest.failed.map((f: { part: string }) => f.part),
+      manifest.failed,
     );
   });
 

@@ -31,7 +31,8 @@ const DEFAULT_LIMITS: SupportBundleLimits = {
   // also the longest wait for it: under the 100 s a Cloudflare Tunnel waits for a first byte.
   journalMs: 60_000,
   commandMs: 10_000,
-  // How long a download may go without passing on a byte.
+  // How long a download may go without passing on a byte: long enough for a network drop the
+  // browser recovers from, short enough that a dead one soon frees the only slot.
   stallMs: 60_000,
 };
 
@@ -86,11 +87,13 @@ interface HostCommand {
 }
 
 // `--all`: without it journalctl cuts long lines and replaces those with colour codes (SRS) by
-// "blob data".
+// "blob data". `--reverse`: one that runs out of time then lacks its oldest lines, not the
+// incident.
 const JOURNALCTL = [
   "journalctl",
   "--no-pager",
   "--all",
+  "--reverse",
   "--output=short-iso-precise",
 ];
 
@@ -512,36 +515,52 @@ export function createSupportBundles(deps: SupportBundleDeps): SupportBundles {
     }
   }
 
-  async function readVersions(
+  // A version that could not be read comes as "unknown".
+  async function collectVersions(
     parts: Parts,
   ): Promise<Record<string, string> | null> {
     try {
       const { app, commit, srs, srtRelay, ffmpeg, node } =
         await deps.readVersions();
-      return { bunryu: app, commit, srs, goryu: srtRelay, ffmpeg, node };
+      const versions = {
+        bunryu: app,
+        commit,
+        srs,
+        goryu: srtRelay,
+        ffmpeg,
+        node,
+      };
+      for (const [name, version] of Object.entries(versions))
+        if (version === "unknown")
+          parts.failed.push({
+            part: `versions.${name}`,
+            reason: "the version could not be read",
+          });
+      return versions;
     } catch (err) {
       parts.failed.push({ part: "versions", reason: errorText(err) });
       return null;
     }
   }
 
-  // Fills the folder. A part that fails is noted and the others go on.
+  // Fills the folder, and `parts` with what became of each part. A part that fails is noted
+  // and the others go on.
   async function collect(
     folder: string,
     now: Date,
+    parts: Parts,
     signal: AbortSignal,
-  ): Promise<Parts> {
+  ): Promise<void> {
     removeWorkDir();
     // Not recursive: it must be a new folder, for this user only.
     await fsp.mkdir(workDir, { mode: 0o700 });
     for (const dir of ["", "diagnostics", "journal", "state", "system"])
       await fsp.mkdir(path.join(folder, dir), { mode: 0o700 });
 
-    const parts: Parts = { collected: [], failed: [] };
     await linkDiagnostics(folder, parts);
     signal.throwIfAborted();
     const [versions] = await Promise.all([
-      readVersions(parts),
+      collectVersions(parts),
       ...HOST_COMMANDS.map((c) => collectCommand(c, folder, parts, signal)),
       ...STATE_FILES.map((f) => collectState(f, folder, parts)),
     ]);
@@ -560,7 +579,6 @@ export function createSupportBundles(deps: SupportBundleDeps): SupportBundles {
       ),
       { mode: 0o600 },
     );
-    return parts;
   }
 
   // Streams the archive into the response, all but its end: only the caller, once tar has
@@ -609,6 +627,7 @@ export function createSupportBundles(deps: SupportBundleDeps): SupportBundles {
       if (active) return false;
       const now = new Date();
       const abort = new AbortController();
+      const parts: Parts = { collected: [], failed: [] };
       let stallTimer: NodeJS.Timeout | undefined;
       // A bundle has one ending, the first: the events after it are its consequences.
       let over = false;
@@ -621,6 +640,7 @@ export function createSupportBundles(deps: SupportBundleDeps): SupportBundles {
         clearTimeout(stallTimer);
         diagnostics.event(`support-bundle-${outcome}`, {
           durationMs: Date.now() - now.getTime(),
+          failedParts: parts.failed,
           ...fields,
         });
         return true;
@@ -640,7 +660,7 @@ export function createSupportBundles(deps: SupportBundleDeps): SupportBundles {
         const name = bundleName(deps.db.getSetting("serverName"), now);
         diagnostics.event("support-bundle-started", { name });
         const folder = path.join(workDir, name);
-        const { failed } = await collect(folder, now, abort.signal);
+        await collect(folder, now, parts, abort.signal);
         stallTimer = setTimeout(() => cancel("stalled"), limits.stallMs);
         const { bytes, warnings } = await archive(name, res, abort, () =>
           stallTimer?.refresh(),
@@ -650,7 +670,6 @@ export function createSupportBundles(deps: SupportBundleDeps): SupportBundles {
         await finished;
         end("completed", {
           bytes,
-          failedParts: failed.map(({ part }) => part),
           ...(warnings ? { warnings } : {}),
         });
       } catch (err) {

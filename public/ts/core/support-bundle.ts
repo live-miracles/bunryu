@@ -29,11 +29,15 @@ export function createSupportBundleDownload(deps: SupportBundleDownloadDeps): {
       answered = true;
       if (res.status === 401) return deps.toLogin();
       if (!res.ok) {
-        const body = (await res.json().catch(() => undefined)) as
-          | { error?: string }
-          | undefined;
+        const body: unknown = await res.json().catch(() => null);
+        const error =
+          typeof body === "object" && body !== null && "error" in body
+            ? body.error
+            : null;
         deps.showError(
-          body?.error || `Support bundle download failed: HTTP ${res.status}`,
+          typeof error === "string" && error
+            ? error
+            : `Support bundle download failed: HTTP ${res.status}`,
         );
         return;
       }
