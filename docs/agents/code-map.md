@@ -135,6 +135,9 @@ only: correct an entry when a change makes it stale, and add one only for a new 
   builds the payload (destination hash, message redaction, one entry per output and one per
   pipeline input); `utils/outputStatus.ts` and `utils/inputStatus.ts` are the status rules (see
   `healthVerdicts.ts` above) plus the state the report sends from them.
+- `src/services/supportBundle.ts` - the support bundle: the lists of what goes in (host commands,
+  state fields), collecting it into a private folder, streaming `tar`'s archive, and cleaning up
+  however it ends. `api/supportBundle.ts` only serves it.
 - `src/services/srtRelay.ts` (relay status; a plain SRT input is presented as one link), `preview.ts`
   (HLS previews with a keepalive TTL),
   `rejectedPublishes.ts`.
