@@ -30,7 +30,12 @@ import {
   registerSrsHooks,
   registerSrsLogsApi,
 } from "./api/srs.ts";
-import { readAppVersion, registerVersionApi } from "./api/version.ts";
+import { registerSupportBundleApi } from "./api/supportBundle.ts";
+import {
+  readAppVersion,
+  readVersions,
+  registerVersionApi,
+} from "./api/version.ts";
 import { createDb } from "./db/index.ts";
 import { DatabaseSchemaError } from "./db/schema.ts";
 import { enforceDestinationPolicy } from "./services/destinationPolicy.ts";
@@ -45,6 +50,7 @@ import { createRejectedPublishes } from "./services/rejectedPublishes.ts";
 import { createSharedEncodes } from "./services/renditions.ts";
 import { createResourceUsage } from "./services/resourceUsage.ts";
 import { createSrtRelayService } from "./services/srtRelay.ts";
+import { createSupportBundles } from "./services/supportBundle.ts";
 import {
   createSwitcher,
   killOrphanedSwitchers,
@@ -55,6 +61,7 @@ import { readAppConfig } from "./utils/appConfig.ts";
 import { createBoundedKicker } from "./utils/boundedKick.ts";
 import { EXIT_NEEDS_OPERATOR } from "./utils/configCheck.ts";
 import { createDiagnosticsLogger, runLogged } from "./utils/diagnostics.ts";
+import { ffmpegEnv } from "./utils/ffmpeg.ts";
 import { checkFfmpeg } from "./utils/ffmpegCheck.ts";
 import {
   KEY_VAULT_SETTING,
@@ -107,9 +114,9 @@ function openDatabase(): Db {
 }
 
 const db = openDatabase();
-const diagnostics = createDiagnosticsLogger(
-  path.join(path.dirname(readAppConfig().databasePath), "diagnostics"),
-);
+const dataDir = path.dirname(readAppConfig().databasePath);
+const diagnosticsDir = path.join(dataDir, "diagnostics");
+const diagnostics = createDiagnosticsLogger(diagnosticsDir);
 // Random per process start, so restarts are unambiguous in the diagnostics
 // trail even when the clock or pid repeats.
 const instanceId = crypto.randomBytes(4).toString("hex");
@@ -221,6 +228,17 @@ const keyVaultReporter = createKeyVaultReporter({
   diagnostics,
 });
 
+const supportBundles = createSupportBundles({
+  db,
+  getHealth: healthService.getHealth,
+  getMetricsHistory: () => resourceUsage.history(),
+  readVersions,
+  diagnostics,
+  diagnosticsDir,
+  workDir: path.join(dataDir, "support-bundle"),
+  env: ffmpegEnv(),
+});
+
 // SRS hooks are unauthenticated and trusted, so they live on their own
 // loopback-only listener (see main()) — never on the public dashboard port.
 const hookApp = express();
@@ -280,6 +298,7 @@ resourceUsage.start();
 registerMetricsApi(app, resourceUsage);
 healthService.registerRoutes(app);
 registerSrsLogsApi(app, healthService.getSrsEvents);
+registerSupportBundleApi(app, supportBundles);
 registerEventsApi(app, db, healthService.getSrsEvents);
 registerRejectedPublishesApi(app, rejectedPublishes);
 
@@ -433,6 +452,7 @@ function shutdown(signal: string): void {
   step("resourceUsage", () => resourceUsage.stop());
   step("relay", () => srtRelayService.shutdown());
   step("preview", () => previewService.shutdown());
+  step("support-bundle", () => supportBundles.shutdown());
   // The killed Jobs' exit handlers never run before process.exit, so this
   // one record stands in for their ffmpeg-exited events.
   diagnostics.event("server-shutdown", {

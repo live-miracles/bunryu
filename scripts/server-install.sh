@@ -463,7 +463,7 @@ echo "App config: $APP_CONFIG"
 echo "Data:   $DB_FILE"
 
 step "9/9 Systemd"
-# Keep the journal bounded and available for the same seven-day incident window
+# Keep the journal bounded and available for the same 30-day incident window
 # as the application's structured diagnostics. These limits are host-wide, but
 # are intentionally conservative for the streaming VM and prevent a noisy
 # service from consuming the disk.
@@ -475,7 +475,7 @@ Compress=yes
 SystemMaxUse=1G
 SystemKeepFree=2G
 RuntimeMaxUse=256M
-MaxRetentionSec=7day
+MaxRetentionSec=30day
 MaxFileSec=1day
 SystemMaxFileSize=100M
 EOF

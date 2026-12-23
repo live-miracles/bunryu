@@ -89,7 +89,9 @@ Add `-e BUNRYU_DASHBOARD_PASSWORD='choose-a-long-password'` to choose the passwo
 - **Public host**: set **Settings → Public Host** to the address encoders use,
   so the dashboard's publish URLs are correct.
 - **Limitations**: the dashboard's SRS/relay/app log viewers read journald, so
-  they are empty in Docker; use `docker compose logs`. The version panel
+  they are empty in Docker; use `docker compose logs`. A support bundle
+  lacks those logs too, and the system parts whose command the image does not have; its
+  manifest lists what is missing. The version panel
   shows the commit as `unknown`. The Goryu needs UDP port 10081
   published as above. The image can't raise the kernel's UDP buffer ceiling;
   see [UDP buffer ceiling](../3-operations/3-configuration.md#udp-buffer-ceiling).

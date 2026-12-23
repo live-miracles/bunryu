@@ -135,6 +135,9 @@ only: correct an entry when a change makes it stale, and add one only for a new 
   builds the payload (destination hash, message redaction, one entry per output and one per
   pipeline input); `utils/outputStatus.ts` and `utils/inputStatus.ts` are the status rules (see
   `healthVerdicts.ts` above) plus the state the report sends from them.
+- `src/services/supportBundle.ts` - the support bundle: the lists of what goes in (host commands,
+  state fields), collecting it into a private folder, streaming `tar`'s archive, and cleaning up
+  however it ends. `api/supportBundle.ts` only serves it.
 - `src/services/srtRelay.ts` (relay status; a plain SRT input is presented as one link), `preview.ts`
   (HLS previews with a keepalive TTL),
   `rejectedPublishes.ts`.
@@ -203,6 +206,9 @@ only: correct an entry when a change makes it stale, and add one only for a new 
   30-minute window to load, the live window's increments, the page cache and read-ahead, and
   dropping a response a newer request replaced; fetch, clock and tab visibility are injected,
   and `features/srt-bonding-details.ts` only draws);
+  `core/support-bundle.ts` is the Server Logs button's support bundle download (busy state,
+  refusal and broken-download messages, cancel; fetch and saving are injected, and
+  `features/support-bundle.ts` has the DOM half);
   `core/events.ts` is the Events table's display rules (first line of a long message, order,
   filter).
   `core/backup-input.ts` is the pure rules of a pipeline with backup on (the Main and Backup tabs and

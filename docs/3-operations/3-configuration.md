@@ -54,7 +54,8 @@ the Server Logs view shows no output for whichever service's journal it can't re
 The control plane also writes structured diagnostics to
 `/var/lib/bunryu/diagnostics/` in production. The rotated JSONL files keep
 output starts/exits/restarts, SRS and relay transitions, input and bonded-leg
-transitions, and FFmpeg timestamp/media-clock warnings for seven days (the last
+transitions, and FFmpeg timestamp/media-clock warnings for 30 days, because problems are often
+reported a week or more later (the last
 ffmpeg stderr tail at exit is included on the exit event; raw stderr isn't
 streamed to diagnostics to keep incident volume from crowding out the window;
 timestamp warnings are aggregated as described under
@@ -124,7 +125,7 @@ with the count and the error. A shutdown waits up to 2 s for the file to flush.
 Files are
 rotated daily or at 100 MB, whichever comes first, with a 5 GB total diagnostics
 cap that removes the oldest rotated files first. The installer configures
-persistent journald with a seven-day retention limit, 1 GB system journal cap,
+persistent journald with a 30-day retention limit, 1 GB system journal cap,
 256 MB runtime cap, and one-day journal file rotation.
 
 ### Key Vault status reporting

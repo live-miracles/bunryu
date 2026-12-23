@@ -1181,9 +1181,14 @@ export function createHealthService(
     }
   }
 
+  // What `/api/health` answers.
+  function getHealth(): HealthSnapshot & { verdicts: HealthVerdicts } {
+    return { ...snapshot, verdicts: currentVerdicts() };
+  }
+
   function registerRoutes(app: Express): void {
     app.get("/api/health", (_req, res) => {
-      res.json({ ...snapshot, verdicts: currentVerdicts() });
+      res.json(getHealth());
     });
     app.post("/api/pipelines/:pipelineId/reprobe", (req, res) => {
       const pipelineId = parseId(req.params.pipelineId);
@@ -1272,6 +1277,7 @@ export function createHealthService(
     registerRoutes,
     shutdown,
     getSrsEvents: (): SrsEvent[] => [...srsEvents],
+    getHealth,
     getSnapshot: (): HealthSnapshot => snapshot,
     onSnapshot: (listener: (snapshot: HealthSnapshot) => void): void => {
       snapshotListeners.push(listener);

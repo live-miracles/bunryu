@@ -254,24 +254,24 @@ describe("diagnostics logger retention", () => {
     );
   });
 
-  test("the documented seven-day default retention removes only files older than seven days", async () => {
+  test("the documented 30-day default retention removes only files older than 30 days", async () => {
     const dir = tempDiagnosticsDir();
     fs.mkdirSync(dir, { recursive: true });
-    const eightDaysOld = path.join(dir, "diagnostics-2020-02-01.jsonl");
-    const sixDaysOld = path.join(dir, "diagnostics-2020-02-08.jsonl");
-    fs.writeFileSync(eightDaysOld, '{"event":"old"}\n');
-    fs.writeFileSync(sixDaysOld, '{"event":"recent"}\n');
+    const thirtyOneDaysOld = path.join(dir, "diagnostics-2020-02-01.jsonl");
+    const twentyNineDaysOld = path.join(dir, "diagnostics-2020-02-08.jsonl");
+    fs.writeFileSync(thirtyOneDaysOld, '{"event":"old"}\n');
+    fs.writeFileSync(twentyNineDaysOld, '{"event":"recent"}\n');
 
     const now = Date.now() / 1000;
     const day = 24 * 60 * 60;
-    fs.utimesSync(eightDaysOld, now - 8 * day, now - 8 * day);
-    fs.utimesSync(sixDaysOld, now - 6 * day, now - 6 * day);
+    fs.utimesSync(thirtyOneDaysOld, now - 31 * day, now - 31 * day);
+    fs.utimesSync(twentyNineDaysOld, now - 29 * day, now - 29 * day);
 
     const logger = createDiagnosticsLogger(dir);
     await closeAndSettle(logger);
 
-    assert.equal(fs.existsSync(eightDaysOld), false);
-    assert.equal(fs.existsSync(sixDaysOld), true);
+    assert.equal(fs.existsSync(thirtyOneDaysOld), false);
+    assert.equal(fs.existsSync(twentyNineDaysOld), true);
   });
 
   test("ignores files that do not match the diagnostics naming pattern", async () => {

@@ -9,6 +9,7 @@ dist
 objs
 hls
 diagnostics
+support-bundle
 docs
 fail-reports
 test

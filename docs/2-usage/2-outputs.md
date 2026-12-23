@@ -328,6 +328,22 @@ turned away since the server booted, with the time and the source address (`SRC=
 a few lines a minute are written, so it shows who was refused, not how often. It should be
 empty.
 
+### Support bundle
+
+**Download support bundle**, at the top of Server Logs, saves one `.tar.gz` for the developers to
+explain a failure: the diagnostics, the logs of the dashboard, SRS, the relay and the kernel, the
+pipelines and outputs with their Histories and pipeline logs, a snapshot of the server
+and its CPU, memory and network history of the last 2 hours
+([full contents](../4-reference/1-api.md#support-bundle)). It can be downloaded while streams
+run ([how they are protected](../3-operations/4-reliability.md#support-bundle)).
+
+**It is not redacted: it holds stream keys and passwords. Send it privately to the developers,
+never post it publicly** or attach it to an issue ([Security](../3-operations/1-security.md)).
+
+The button stays disabled while the bundle is prepared (up to about a minute) and downloaded;
+closing or reloading the page cancels it. Only one bundle is prepared at a time. A download that
+breaks off saves nothing: press the button again.
+
 ### Alert sound
 
 The dashboard beeps for 5 s when something goes wrong that needs attention: an output

@@ -251,6 +251,30 @@ thresholds are not yet proven on production. The alerts are reporting only: noth
 stopped or restarted for them. Why these thresholds:
 [Host resource alerts](../4-reference/3-design-decisions.md#host-resource-alerts-cpu-memory-and-disk).
 
+## Support bundle
+
+Preparing a [support bundle](../4-reference/1-api.md#support-bundle) during a live event must not
+affect the streams, so its work is done by child processes at the lowest CPU priority, one
+bundle at a time. The journals go compressed to a private folder, `support-bundle/` beside the
+database, and `tar` archives that folder and the diagnostics files straight into the
+download: no log is held in the control plane's memory.
+
+- **A part that fails** or runs out of time (60 s for a journal, 10 s for any other command) is
+  listed in the manifest with its reason, and the rest goes on. The parts are collected side by
+  side, so the wait stays under the 100 s after which a Cloudflare Tunnel gives up on an answer.
+  A journal is read newest line first, so one that runs out of time lacks its oldest lines.
+- **It ends early** when the browser disconnects, when the download passes on no data for 60 s
+  (enough for a short network drop, without holding the only slot for long),
+  or when the server shuts down (after the outputs were stopped, so it delays none of them). An
+  archiving failure breaks the connection, so a truncated archive never looks complete. A
+  diagnostics file that grows, or that retention deletes meanwhile, is not a failure.
+- **However it ends,** the child processes are killed and the folder is deleted. A folder left
+  by a crash is deleted at the next start.
+- **Diagnostics events:** `support-bundle-started`, then `support-bundle-completed` (size),
+  `support-bundle-failed` (the error) or `support-bundle-cancelled` (`reason`: `disconnected`,
+  `stalled` or `shutdown`), each with the duration and the failed parts with their reasons, and
+  `support-bundle-cleanup-failed` if the folder could not be deleted.
+
 ## Falling behind realtime
 
 An output that processes media slower than realtime falls further behind live every

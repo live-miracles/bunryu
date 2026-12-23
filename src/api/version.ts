@@ -107,45 +107,48 @@ function withLiveFields(result: VersionResult): VersionResponse {
   return { ...result, ...readUdpBufferCeilings() };
 }
 
+export async function readVersions(): Promise<VersionResult> {
+  if (cached) return cached;
+
+  const [commitLine, commitDate, srs, srtRelay, ffmpegOut] = await Promise.all([
+    exec("git", ["log", "-1", "--format=%h %s"], undefined, ffmpegEnv()),
+    // Format in the server's local timezone, matching journald/log output.
+    exec(
+      "git",
+      ["log", "-1", "--date=format-local:%Y-%m-%d %H:%M", "--format=%cd"],
+      undefined,
+      ffmpegEnv(),
+    ),
+    fetchSrsVersion(),
+    getSrtRelayVersion(),
+    exec(readAppConfig().ffmpegPath, ["-version"], undefined, ffmpegEnv()),
+  ]);
+
+  const ffmpegLine = ffmpegOut.split("\n")[0] ?? "";
+  const ffmpeg =
+    ffmpegLine.replace(/^ffmpeg version /, "").split(" ")[0] || "unknown";
+
+  const result: VersionResult = {
+    app: readAppVersion(),
+    commit: commitDate
+      ? `${commitDate} ${commitLine}`
+      : commitLine || "unknown",
+    srs: srs ?? "unknown",
+    srtRelay,
+    ffmpeg,
+    node: process.version,
+    os: readOsRelease(),
+    kernel: os.release(),
+    cpuModel: readCpuModel(),
+  };
+  // SRS starts after this server is ready, so an early request can find it down:
+  // ask again next time instead of showing "unknown" until a restart.
+  if (srs !== null) cached = result;
+  return result;
+}
+
 export function registerVersionApi(app: Express): void {
   app.get("/api/version", async (_req, res) => {
-    if (cached) return res.json(withLiveFields(cached));
-
-    const [commitLine, commitDate, srs, srtRelay, ffmpegOut] =
-      await Promise.all([
-        exec("git", ["log", "-1", "--format=%h %s"], undefined, ffmpegEnv()),
-        // Format in the server's local timezone, matching journald/log output.
-        exec(
-          "git",
-          ["log", "-1", "--date=format-local:%Y-%m-%d %H:%M", "--format=%cd"],
-          undefined,
-          ffmpegEnv(),
-        ),
-        fetchSrsVersion(),
-        getSrtRelayVersion(),
-        exec(readAppConfig().ffmpegPath, ["-version"], undefined, ffmpegEnv()),
-      ]);
-
-    const ffmpegLine = ffmpegOut.split("\n")[0] ?? "";
-    const ffmpeg =
-      ffmpegLine.replace(/^ffmpeg version /, "").split(" ")[0] || "unknown";
-
-    const result: VersionResult = {
-      app: readAppVersion(),
-      commit: commitDate
-        ? `${commitDate} ${commitLine}`
-        : commitLine || "unknown",
-      srs: srs ?? "unknown",
-      srtRelay,
-      ffmpeg,
-      node: process.version,
-      os: readOsRelease(),
-      kernel: os.release(),
-      cpuModel: readCpuModel(),
-    };
-    // SRS starts after this server is ready, so an early request can find it down:
-    // ask again next time instead of showing "unknown" until a restart.
-    if (srs !== null) cached = result;
-    return res.json(withLiveFields(result));
+    res.json(withLiveFields(await readVersions()));
   });
 }

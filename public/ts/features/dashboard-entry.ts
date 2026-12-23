@@ -37,6 +37,7 @@ import {
 } from "./pipeline-groups.ts";
 import { setOutputsListFilter } from "./render.ts";
 import { initSoundAlerts } from "./sound-alerts.ts";
+import { downloadSupportBundle } from "./support-bundle.ts";
 import { initTheme } from "./theme.ts";
 
 declare global {
@@ -197,6 +198,7 @@ const CLICK: Record<string, Handler> = {
   "open-settings": () => openSettingsView(),
   "open-logs": () => window.openSrsLogsBtn(),
   "refresh-logs": () => showSrsLogs(),
+  "download-support-bundle": () => downloadSupportBundle(),
   "add-pipeline": () => openAddPipeline(),
   "pipeline-form": (el) => submitPipelineForm(button(el)),
   "regenerate-pipeline-key": (el) => regeneratePipelineKeyBtn(button(el)),
