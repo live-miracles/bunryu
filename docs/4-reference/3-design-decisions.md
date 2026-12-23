@@ -2736,8 +2736,9 @@ The dashboard and FFmpeg stay as `bunryu`.
   world-readable `/proc` files and the rest from their local HTTP APIs.
 
 **Evidence:** a systemd container on Ubuntu 24.04 with the installer's units, the pinned
-SRS 6.0-r3 and Goryu: RTMP, direct SRT and SRT through Goryu publish and go live, SRS's
-summaries and Goryu's status still answer, and `bunryu-media` cannot read the database,
+SRS 6.0-r3 and Goryu, and again with SRS 7.0-r0 and Goryu 3.8.0: RTMP, direct SRT and
+plain and bonded SRT through Goryu publish and go live, and all of it comes back after a
+restart of the three services and after SRS is killed. On the 6.0 run, SRS's summaries and Goryu's status still answer, and `bunryu-media` cannot read the database,
 `bunryu.json` or the dashboard's `/proc/<pid>/root`, nor see its process.
 
 **Not adopted:**
@@ -2750,7 +2751,7 @@ summaries and Goryu's status still answer, and `bunryu-media` cannot read the da
 binary marks its stack executable, so every thread stack it starts needs writable and
 executable memory: with the setting SRS kept running but SRT failed to listen. The 7.0-r0
 binary does not (`readelf -lW` shows `GNU_STACK` as `RW`), and RTMP and SRT publish and
-play worked with the setting on.
+play worked under the real unit with the setting on.
 
 **At every SRS upgrade,** check SRT publish and play under the real unit: a build that asks
 for an executable stack again leaves SRS running with SRT dead, so neither systemd nor

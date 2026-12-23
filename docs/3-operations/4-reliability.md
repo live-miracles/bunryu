@@ -341,10 +341,11 @@ from it, and their Job waits for the encode's Job to be ready.
 - **While the input is down** the encode and its outputs are left running, as for
   direct outputs, and their watchdogs do not act: an output's watchdog also pauses
   while its shared encode is not ready, because a missing feed is then not that
-  output's fault. An **SRT input** differs: by its source, SRS 7.0 ends an SRT pull about
-  10 s after the publisher has gone (not observed on Bunryu), so an encode or a direct
-  output reading such an input exits during a longer outage, records it, and waits for the
-  input on the normal retry path. One consequence: SRS closes an RTMP publisher that sends
+  output's fault. An **SRT input** differs: SRS 7.0 ends an SRT pull 10 to 15 s after the publisher
+  has gone (6.0 kept it open and resumed it), so an encode or a direct output reading such
+  an input exits during a longer outage, records it as a failure, and waits for the input
+  on the normal retry path (measured: an SRT copy output ran again within 5 s of the
+  encoder's return after a 30 s outage). One consequence: SRS closes an RTMP publisher that sends
   nothing for 5 s
   (`rtmp: publish timeout 5000ms`), so an input outage longer than that makes SRS
   drop the shared encode's internal publish. The FFmpeg process stays up and fails
