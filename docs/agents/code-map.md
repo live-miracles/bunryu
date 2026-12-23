@@ -206,6 +206,9 @@ only: correct an entry when a change makes it stale, and add one only for a new 
   30-minute window to load, the live window's increments, the page cache and read-ahead, and
   dropping a response a newer request replaced; fetch, clock and tab visibility are injected,
   and `features/srt-bonding-details.ts` only draws);
+  `core/support-bundle.ts` is the Server Logs button's support bundle download (busy state,
+  refusal and broken-download messages, cancel; fetch and saving are injected, and
+  `features/support-bundle.ts` has the DOM half);
   `core/events.ts` is the Events table's display rules (first line of a long message, order,
   filter).
   `core/backup-input.ts` is the pure rules of a pipeline with backup on (the Main and Backup tabs and
