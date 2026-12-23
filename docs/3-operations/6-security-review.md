@@ -129,7 +129,7 @@ accepts publishes only from the encoders' IPs ([Denial of service](#denial-of-se
 
 ### A publisher chooses the protocol it is labelled with
 
-The publish hook tells SRT from RTMP by the client's `tcUrl`, which an RTMP client sets
+SRS's publish hook tells SRT from RTMP by the client's `tcUrl`, which an RTMP client sets
 itself. A wrong label changes only the protocol shown in the logs and the rejected
 publishers list, and whether a second publish on a pipeline that is already live is refused
 as a change of protocol, which is a reliability guard: that publisher already holds the key.
@@ -214,12 +214,12 @@ can be read through it.
 
 With backup on, the process that copies the on-air input (the Switcher, an FFmpeg of the
 dashboard's user) publishes it over loopback as `swch_<key>`, and the pipeline's outputs read that
-stream. The publish hook accepts the name only from this host and only while the pipeline has backup
+stream. SRS's publish hook accepts the name only from this host and only while the pipeline has backup
 on. SRS gives the hook the connection's address and nothing else, so it cannot tell the Switcher
 from any other publisher on this host. An outside encoder coming through the Goryu relay reaches
-SRS from loopback too, so the relay's own [publish hook](1-security.md#srt-encoders-are-checked-at-the-relay),
+SRS from loopback too, so Goryu's own [publish hook](1-security.md#srt-encoders-are-checked-at-the-relay),
 which sees the encoder's address, refuses it. What remains is a publisher on this host, such as an
-output that restreams into this server on `localhost`; with a Goryu that does not ask the hook, also
+output that restreams into this server on `localhost`; with a Goryu that does not ask its publish hook, also
 anyone holding the stream key and the SRT passphrase, through the relay. Such a publisher can take
 the name while no Switcher is publishing it. This limitation is accepted.
 

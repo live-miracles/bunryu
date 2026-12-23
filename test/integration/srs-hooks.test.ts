@@ -888,9 +888,32 @@ describe("Goryu publish hook", () => {
       `#!::r=${GOOD},m=publish`,
       `#!::h=live/${GOOD},m=publish`,
       `#!::h=encoder.example/live/${GOOD},m=publish`,
+      // A slash in another parameter matters only when the resource has none, and
+      // `h` is not one of those parameters; the last value of a repeated one wins.
+      `#!::r=live/${GOOD},m=publish,u=a/b`,
+      `#!::r=${GOOD},m=publish,u=bridge`,
+      `#!::r=${GOOD},m=publish,h=encoder.example/live`,
+      `#!::r=${GOOD},m=publish,u=a/b,u=c`,
     ]) {
       assert.equal((await harness.goryu(ask(id))).status, 200, id);
     }
+  });
+
+  // SRS appends the other parameters to the resource before it splits off the app.
+  test("refuses a key without an app when another parameter has a slash, as SRS does", async () => {
+    const harness = createHarness([GOOD]);
+
+    for (const id of [
+      `#!::r=${GOOD},m=publish,u=a/b`,
+      `#!::u=a/b,m=publish,r=${GOOD}`,
+      `#!::r=${GOOD},m=publish,a/b=1`,
+      `#!::r=${GOOD}?token=a/b,m=publish`,
+    ]) {
+      assert.equal((await harness.goryu(ask(id))).status, 403, id);
+    }
+    assert.match(harness.events[0].why ?? "", /is not live/);
+    const [entry] = (await harness.rejected()).body.rejected;
+    assert.deepEqual([entry.label, entry.kind], ["a1a1…", "publish"]);
   });
 
   test("refuses what SRS takes as a play request, listing it as one", async () => {
@@ -963,12 +986,45 @@ describe("Goryu publish hook", () => {
     const on = createHarness([GOOD], [], [GOOD]);
     assert.equal((await on.goryu(ask(id, "127.0.0.1"))).status, 200);
     assert.equal((await on.goryu(ask(id, "203.0.113.5"))).status, 403);
-    assert.equal((await on.goryu({ streamid: id })).status, 403, "no ip");
 
     const off = createHarness([GOOD]);
+    assert.equal((await off.goryu({ streamid: id })).status, 403, "no ip");
     assert.equal((await off.goryu(ask(id, "127.0.0.1"))).status, 403);
     await settleKicks();
     assert.deepEqual(off.kicks, []);
+  });
+
+  // Without the address the rule cannot be applied, and 403 would end a running session.
+  test("answers swch_ without a usable ip with 400 while backup is on", async (t) => {
+    t.mock.method(console, "log", () => {});
+    const id = publishId(`swch_${GOOD}`);
+    const harness = createHarness([GOOD], [], [GOOD]);
+
+    for (const body of [{ streamid: id }, { streamid: id, ip: "relay" }]) {
+      assert.equal((await harness.goryu(body)).status, 400);
+    }
+    // No other name needs the address.
+    const res = await harness.goryu({ streamid: publishId(GOOD) });
+    assert.equal(res.status, 200);
+  });
+
+  test("names itself in the log line of a refusal", async (t) => {
+    const lines: string[] = [];
+    t.mock.method(console, "log", (line: unknown) => lines.push(String(line)));
+    const harness = createHarness([]);
+
+    await harness.goryu(ask(publishId(UNKNOWN)));
+    await harness.goryu(ask(`#!::r=live/${OTHER}`));
+    await harness.publish({ app: "live", stream: OLD });
+
+    assert.deepEqual(
+      lines.map((line) => line.split(" from ")[0]),
+      [
+        "[goryu-hook] rejected publish",
+        "[goryu-hook] rejected play",
+        "[srs-hook] rejected publish",
+      ],
+    );
   });
 
   test("leaves the cross-protocol rule to SRS's hook", async () => {
@@ -993,9 +1049,16 @@ describe("Goryu publish hook", () => {
 
   // Anything but 403: Goryu refuses a new publisher, and keeps a running one.
   test("answers a body it cannot use with 400, never 403", async (t) => {
-    t.mock.method(console, "log", () => {});
-    const harness = createHarness([GOOD]);
-    for (const body of [{}, { streamid: 5 }, { ip: "127.0.0.1" }]) {
+    const lines: string[] = [];
+    t.mock.method(console, "log", (line: unknown) => lines.push(String(line)));
+    const harness = createHarness([GOOD], [], [GOOD]);
+    for (const body of [
+      {},
+      { streamid: 5 },
+      { ip: "127.0.0.1" },
+      { streamid: publishId(`swch_${GOOD}`) },
+      { streamid: publishId(`swch_${GOOD}`) },
+    ]) {
       assert.equal((await harness.goryu(body)).status, 400);
     }
 
@@ -1006,9 +1069,14 @@ describe("Goryu publish hook", () => {
     const res = await fetch(`http://127.0.0.1:${port}/api/goryu/on_publish`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: "{not json",
+      body: `{"streamid": "${publishId(GOOD)}`,
     });
     assert.equal(res.status, 400);
+
+    // One line per kind of fault however often it repeats, and never the key.
+    assert.equal(lines.length, 3, lines.join("\n"));
+    assert.ok(lines.every((l) => l.startsWith("[goryu-hook]")));
+    assert.ok(lines.every((l) => !l.includes(GOOD)));
   });
 
   test("answers an internal error with 500, never 403", async (t) => {

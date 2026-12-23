@@ -267,6 +267,8 @@ Its `publish_hook` (default `http://127.0.0.1:8082/api/goryu/on_publish`) is whe
 [SRT encoder may publish](1-security.md#srt-encoders-are-checked-at-the-relay); change its port together
 with `hook_port`. The app treats a missing or empty value as the default. The installer and the Docker
 entrypoint replace `goryu.json` with the repository's on every update, keeping only the passphrase.
+With a custom `hook_port`, `publish_hook` therefore goes back to port 8082 on update, and new SRT
+encoders are refused until it is set again and Goryu restarted.
 
 Installer/development overrides:
 

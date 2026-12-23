@@ -143,14 +143,18 @@ SRS sees every stream from Goryu only after the relay has accepted the encoder, 
 coming from this host. So `goryu.json` sets `publish_hook`, and Goryu asks the app
 (`POST /api/goryu/on_publish`) with the encoder's stream id and address. The app applies
 the key rules of SRS's `on_publish` and also refuses an outside encoder on `swch_<key>`. A
-refused encoder is disconnected and listed under "Rejected publish attempts". There is no
-setting to turn the check off.
+refused encoder is disconnected and listed under "Rejected publish attempts".
+
+No Bunryu setting turns the check off, and a passphrase change or an update writes
+`publish_hook` back into `goryu.json`. Goryu reads that file itself, though: with the value
+emptied by hand, the check is off until one of those has restored it and Goryu has restarted.
 
 - Goryu asks before it accepts an encoder, and again before it reconnects a stream to SRS.
 - After a key is regenerated or a pipeline deleted, the app disconnects the stream from
   SRS; Goryu asks before reconnecting and disconnects the encoder.
 - While the app is down, new SRT encoders are refused at the relay (SRS would refuse them
-  too, as its own hook fails). Streams already live carry on.
+  too, as its own hook fails). Streams already live carry on as long as Goryu and SRS keep
+  running; [a restart of `bunryu.service`](4-reliability.md) restarts them too.
 - A Goryu without `publish_hook` support ignores the key with a warning at startup. Such an
   encoder then connects and can look healthy on its own side while SRS refuses the stream.
 

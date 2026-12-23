@@ -34,11 +34,22 @@ export function parseSrtStreamId(streamId: string): SrtResource | null {
   if (!resource) return null;
   const publish = query.get("m")?.toLowerCase() === "publish";
   const slash = resource.indexOf("/");
-  return slash === -1
-    ? { app: DEFAULT_APP, stream: resource, publish }
-    : {
-        app: resource.slice(0, slash),
-        stream: resource.slice(slash + 1),
-        publish,
-      };
+  if (slash !== -1) {
+    return {
+      app: resource.slice(0, slash),
+      stream: resource.slice(slash + 1),
+      publish,
+    };
+  }
+  // SRS appends the other parameters to the resource (after a "?") before it looks for that
+  // slash, so one in any of them makes everything before it the app, which is never `live`.
+  const slashInParameters = [...query].some(
+    ([key, value]) =>
+      !["r", "h", "m"].includes(key) && `${key}${value}`.includes("/"),
+  );
+  return {
+    app: slashInParameters ? `${resource}?` : DEFAULT_APP,
+    stream: resource,
+    publish,
+  };
 }

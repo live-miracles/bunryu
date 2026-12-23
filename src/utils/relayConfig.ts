@@ -52,7 +52,9 @@ export function normalizeRelayConfig(raw: unknown): SrtBondingRelayConfig {
     output_port: asPort(value.output_port, DEFAULT_RELAY_CONFIG.output_port),
     status_port: asPort(value.status_port, DEFAULT_RELAY_CONFIG.status_port),
     passphrase: asString(value.passphrase, DEFAULT_RELAY_CONFIG.passphrase),
-    // Always on: an empty value would turn the check off, so it takes the default too.
+    // No Bunryu setting turns the check off: an empty value takes the default, and a
+    // passphrase change or an update writes it back. Goryu reads the file itself, though,
+    // so a value emptied by hand is off there until one of those.
     publish_hook:
       asString(value.publish_hook, "") || DEFAULT_RELAY_CONFIG.publish_hook,
   };

@@ -1,6 +1,6 @@
 import childProcess from "node:child_process";
 import net from "node:net";
-import type { Express } from "express";
+import type { Express, NextFunction, Request, Response } from "express";
 import type { SrsEvent } from "../services/health.ts";
 import type { InputProtocol, InputState } from "../services/inputState.ts";
 import type { PipelineInputs } from "../services/pipelineInputs.ts";
@@ -10,6 +10,7 @@ import {
   type KeyState,
   type RejectedKind,
   type RejectedPublishes,
+  type RejectingHook,
 } from "../services/rejectedPublishes.ts";
 import type { SharedEncodes } from "../services/renditions.ts";
 import type { Db, Pipeline, PipelineInput } from "../types.ts";
@@ -133,6 +134,9 @@ const CROSS_PROTOCOL_LOG_INTERVAL_MS = 60_000;
 // line and a diagnostics event per publish. Log the first per pipeline per window
 // and count the rest; short enough that a real reconnect's time stays visible.
 const ALLOWED_PUBLISH_LOG_INTERVAL_MS = 10_000;
+// Goryu asks again on every reconnect, so a request the app cannot read (the two disagree
+// on the contract) repeats; log each kind of fault once per window and count the rest.
+const UNREADABLE_LOG_INTERVAL_MS = 60_000;
 
 // Hook bodies come from SRS, but the hook listener is the one place that parses
 // network-supplied text into our logs and dashboard state. A client IP is only
@@ -253,7 +257,26 @@ export function registerSrsHooks(
   const allowedPublishLog = createLogThrottle({
     intervalMs: ALLOWED_PUBLISH_LOG_INTERVAL_MS,
   });
+  const unreadableLog = createLogThrottle({
+    intervalMs: UNREADABLE_LOG_INTERVAL_MS,
+  });
+  // `fault` is one of a few fixed texts, never anything from the request: the stream id
+  // holds the key.
+  const noteUnreadable = (fault: string, status: number): void => {
+    const { shouldLog, suppressed } = unreadableLog.note(fault, Date.now());
+    if (!shouldLog) return;
+    const held =
+      suppressed > 0 ? ` (${suppressed} more like it were not logged)` : "";
+    console.log(
+      `[goryu-hook] cannot use a request (${fault}), answered ${status}${held}`,
+    );
+  };
   setInterval(() => {
+    for (const { key, suppressed } of unreadableLog.flush(Date.now())) {
+      console.log(
+        `[goryu-hook] ${suppressed} more unusable requests (${key}) were not logged`,
+      );
+    }
     for (const { key, suppressed } of crossProtocolLog.flush(Date.now())) {
       const [pipelineId, why] = key.split("|");
       console.log(
@@ -280,15 +303,17 @@ export function registerSrsHooks(
       ip: string;
       app: string | undefined;
       kind?: RejectedKind;
+      hook?: RejectingHook;
     },
   ): void => {
-    const { protocol, ip, kind } = from;
+    const { protocol, ip, kind, hook = "srs-hook" } = from;
     const result = rejectedPublishes.record(
       name,
       keyState,
       protocol,
       ip === "unknown" ? null : ip,
       kind,
+      hook,
     );
     if (!result.shouldLog) return;
     const suppressed =
@@ -296,7 +321,7 @@ export function registerSrsHooks(
         ? ` (${result.suppressed} similar attempts suppressed)`
         : "";
     console.log(
-      `[srs-hook] rejected ${kind ?? "publish"} from ${ip}: ${JSON.stringify(loggedName(name))} (${protocol}, ${why})${suppressed}`,
+      `[${hook}] rejected ${kind ?? "publish"} from ${ip}: ${JSON.stringify(loggedName(name))} (${protocol}, ${why})${suppressed}`,
     );
     diagnostics?.event("publish-rejected", {
       stream: loggedName(name),
@@ -305,6 +330,7 @@ export function registerSrsHooks(
       ip,
       why,
       suppressed: result.suppressed,
+      ...(hook === "goryu-hook" ? { hook } : {}),
     });
   };
 
@@ -420,10 +446,12 @@ export function registerSrsHooks(
   // and a failure inside is 500. It touches nothing in SRS (no kick, no protocol rule; the
   // SRS hook above still applies both). `ip` is the encoder's own, which SRS never sees.
   app.post("/api/goryu/on_publish", (req, res) => {
-    const streamId: unknown = req.body?.streamid;
-    if (typeof streamId !== "string") {
+    const unreadable = (fault: string) => {
+      noteUnreadable(fault, 400);
       return res.status(400).json({ code: 400 });
-    }
+    };
+    const streamId: unknown = req.body?.streamid;
+    if (typeof streamId !== "string") return unreadable("no streamid string");
     const ip = safeIp(req.body.ip);
     const resource = parseSrtStreamId(streamId);
     if (!resource?.publish) {
@@ -432,26 +460,57 @@ export function registerSrsHooks(
         name,
         keyStateOf(name),
         "the SRT stream id does not ask to publish",
-        { protocol: "srt", ip, app: resource?.app, kind: "play" },
+        {
+          protocol: "srt",
+          ip,
+          app: resource?.app,
+          kind: "play",
+          hook: "goryu-hook",
+        },
       );
       return res.status(403).json({ code: 403 });
     }
-    const { refusal } = ruleOnKey(
+    const { refusal, pipeline } = ruleOnKey(
       db.listPipelines(),
       resource.stream,
       resource.app,
       ip,
     );
     if (refusal) {
+      // With backup on, swch_ turns on where the encoder is. Not knowing is not a no.
+      if (
+        ip === "unknown" &&
+        refusal.keyState === "switcher" &&
+        pipeline?.backup
+      ) {
+        return unreadable("no usable ip");
+      }
       recordRejection(resource.stream, refusal.keyState, refusal.why, {
         protocol: "srt",
         ip,
         app: resource.app,
+        hook: "goryu-hook",
       });
       return res.status(403).json({ code: 403 });
     }
     return res.json({ code: 0 });
   });
+  // A body the JSON parser refused never reaches the route. Its error quotes the body, so
+  // only the status is logged; the hook listener's handler still answers.
+  app.use(
+    "/api/goryu/on_publish",
+    (
+      err: { status?: number },
+      _req: Request,
+      _res: Response,
+      next: NextFunction,
+    ) => {
+      if (err.status && err.status < 500) {
+        noteUnreadable("unreadable body", err.status);
+      }
+      next(err);
+    },
+  );
 
   // Only the app's own ffmpeg/ffprobe (preview, outputs, health probes) ever
   // plays streams from SRS, and always over loopback. Rejecting every other

@@ -28,6 +28,8 @@ export type RejectedPublishReason =
 // key-shaped names).
 export type KeyState = "assigned" | "unknown" | "backup-off" | "switcher";
 export type RejectedKind = "publish" | "play";
+// Which endpoint refused, as the prefix of its log lines.
+export type RejectingHook = "srs-hook" | "goryu-hook";
 
 export interface RejectedPublish {
   // "3f9a…" or "back_3f9a…": the first 4 hex characters of the stream key, with its
@@ -98,6 +100,7 @@ export interface RejectedPublishes {
     protocol: "rtmp" | "srt",
     ip: string | null,
     kind?: RejectedKind,
+    hook?: RejectingHook,
   ): RecordResult;
   list(): RejectedPublish[];
 }
@@ -134,9 +137,9 @@ export function createRejectedPublishes(
     // Attempts that stopped inside a throttle window would otherwise never have
     // their count logged.
     for (const { key, suppressed } of logThrottle.flush(at)) {
-      const [kind, label] = key.split(":");
+      const [hook, kind, label] = key.split(":");
       log(
-        `[srs-hook] ${suppressed} more rejected ${kind} attempts for ${label || "non-key stream names"} were not logged`,
+        `[${hook}] ${suppressed} more rejected ${kind} attempts for ${label || "non-key stream names"} were not logged`,
       );
     }
   }
@@ -147,6 +150,7 @@ export function createRejectedPublishes(
     protocol: "rtmp" | "srt",
     ip: string | null,
     kind: RejectedKind = "publish",
+    hook: RejectingHook = "srs-hook",
   ): RecordResult {
     const at = now();
     const head = KEY_NAME_RE.exec(stream)?.[1];
@@ -186,8 +190,9 @@ export function createRejectedPublishes(
       });
     }
 
-    // Publish and play rejections of the same key are different incidents.
-    const result = logThrottle.note(`${kind}:${label}`, at);
+    // Publish and play rejections of the same key are different incidents, and so are the
+    // two hooks' refusals: each line names its hook.
+    const result = logThrottle.note(`${hook}:${kind}:${label}`, at);
     // After the throttle decision, so this attempt's own bucket reports its
     // suppressed count on the line it logs rather than in a flush.
     if (at - lastPruneAt >= PRUNE_INTERVAL_MS) {
