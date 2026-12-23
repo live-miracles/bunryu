@@ -37,7 +37,7 @@ function stream(over: Partial<SrsStream> = {}): SrsStream {
     publish: { active: true, cid: "cid-1" },
     kbps: { recv_30s: 0, send_30s: 0 },
     clients: 0,
-    frames: 0,
+    video_frames: 0,
     recv_bytes: 0,
     send_bytes: 0,
     ...over,
@@ -369,7 +369,7 @@ describe("input lifecycle: alerts", () => {
     const { alerts, tick } = setup(t);
     const nominalFps = 50;
     const at = (frames: number) =>
-      alerts({ fpsStream: stream({ frames }), nominalFps });
+      alerts({ fpsStream: stream({ video_frames: frames }), nominalFps });
     assert.deepEqual(at(1000), []); // window not full yet
     tick(60 * SEC);
     assert.deepEqual(at(1000 + 60 * 25), []);
@@ -392,11 +392,11 @@ describe("input lifecycle: alerts", () => {
 
   test("a frame rate within tolerance, or no stream to measure, does not alert", (t) => {
     const { alerts, tick } = setup(t);
-    alerts({ fpsStream: stream({ frames: 1000 }), nominalFps: 50 });
+    alerts({ fpsStream: stream({ video_frames: 1000 }), nominalFps: 50 });
     tick(120 * SEC);
     assert.deepEqual(
       alerts({
-        fpsStream: stream({ frames: 1000 + 120 * 52 }),
+        fpsStream: stream({ video_frames: 1000 + 120 * 52 }),
         nominalFps: 50,
       }),
       [],

@@ -31,7 +31,7 @@ import type { Switcher } from "./switcher.ts";
 
 // How long the on-air input must have been seen down. A little under the 5 s health poll, so
 // the switch is made at the second poll that sees it down: 5 to 10 s after the drop, or after
-// SRS's 5 s publish timeout for an encoder that stays connected but sends nothing. The wait
+// SRS's publish timeout (5 s RTMP, 10 s SRT) for a connected encoder that sends nothing. The wait
 // is what lets an encoder reconnect (a few seconds for RTMP) without a switch. Under 5 s on
 // purpose: a poll's own jitter must not push the switch to the third poll.
 export const AUTO_SWITCH_DOWN_MS = 4_000;

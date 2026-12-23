@@ -646,7 +646,7 @@ describe("output watchdog", () => {
     publish: { active: true },
     kbps: { recv_30s: 2638, send_30s: 5259 },
     clients: 3,
-    frames: 292442,
+    video_frames: 292442,
     recv_bytes: 0,
     send_bytes: 0,
     video: {

@@ -123,8 +123,9 @@ publishing and the other input is publishing with a passing probe (ffprobe has r
 works both ways, Main to Backup and Backup to Main, and uses the same switch as above, so
 outputs keep running. It is decided from the 5 s health poll: the on-air input is seen down at
 one poll and the switch is made at the next, **5 to 10 s after the drop**. An encoder that
-stays connected but sends nothing is cut by SRS after its 5 s publish timeout first. An encoder
-that reconnects within a poll or two is not switched away from.
+stays connected but sends nothing is cut by SRS after its publish timeout first (5 s over
+RTMP, 10 s over SRT). An encoder that reconnects within a poll or two is not switched away
+from.
 
 - It never switches only because the other input came back: an on-air input that is fine stays.
   When both inputs are down nothing is switched, and the input shows its usual "not
@@ -150,11 +151,15 @@ is not detected ([why](../4-reference/3-design-decisions.md#automatic-switch-fro
 
 ## Publish URLs
 
-| Protocol          | Port      | URL shape                                                                                                                                  |
-| ----------------- | --------- | ------------------------------------------------------------------------------------------------------------------------------------------ |
-| RTMP              | 21935/tcp | `rtmp://<public-host>:21935/live/<stream-key>`                                                                                             |
-| SRT (single link) | 10081/udp | `srt://<public-host>:10081?mode=caller&streamid=#!::r=live/<stream-key>,m=publish&passphrase=<passphrase>&pbkeylen=16`                     |
-| SRT (bonded)      | 10081/udp | `srt://<public-host>:10081?mode=caller&grouptype=broadcast&streamid=#!::r=live/<stream-key>,m=publish&passphrase=<passphrase>&pbkeylen=16` |
+| Protocol          | Port      | URL shape                                                                                                             |
+| ----------------- | --------- | --------------------------------------------------------------------------------------------------------------------- |
+| RTMP              | 21935/tcp | `rtmp://<public-host>:21935/live/<stream-key>`                                                                        |
+| SRT (single link) | 10081/udp | `srt://<public-host>:10081?mode=caller&streamid=<stream-key>&passphrase=<passphrase>&pbkeylen=16`                     |
+| SRT (bonded)      | 10081/udp | `srt://<public-host>:10081?mode=caller&grouptype=broadcast&streamid=<stream-key>&passphrase=<passphrase>&pbkeylen=16` |
+
+The SRT stream ID is the stream key alone (`back_<stream-key>` for the backup input), the
+same name as the RTMP key. The relay refuses any other form, `#!::r=live/…` and
+`live/<stream-key>` included.
 
 `<public-host>` is the **Public Host** set in Settings. It is empty on a new install:
 the dashboard shows a banner asking for it, and the publish URLs use `localhost` until
@@ -330,7 +335,7 @@ SRT, single link, through the relay (if the passphrase check is disabled, drop
 ffmpeg -re -stream_loop -1 -i video.mp4 \
   -c:v libx264 -preset veryfast -b:v 2500k -x264-params "repeat-headers=1" \
   -c:a aac -b:a 128k \
-  -f mpegts 'srt://localhost:10081?mode=caller&streamid=#!::r=live/<stream-key>,m=publish&passphrase=<passphrase>&pbkeylen=16'
+  -f mpegts 'srt://localhost:10081?mode=caller&streamid=<stream-key>&passphrase=<passphrase>&pbkeylen=16'
 ```
 
 SRT with multiple audio tracks (for example one per language):
@@ -342,7 +347,7 @@ ffmpeg -re -stream_loop -1 -i video.mp4 \
   -x264-params "repeat-headers=1" \
   -force_key_frames 'expr:gte(t,n_forced*2)' -g 60 -keyint_min 60 -sc_threshold 0 \
   -c:a aac -b:a 128k \
-  -f mpegts 'srt://localhost:10081?mode=caller&streamid=#!::r=live/<stream-key>,m=publish&passphrase=<passphrase>&pbkeylen=16'
+  -f mpegts 'srt://localhost:10081?mode=caller&streamid=<stream-key>&passphrase=<passphrase>&pbkeylen=16'
 ```
 
 ## Checking the input

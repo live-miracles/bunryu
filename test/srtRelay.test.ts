@@ -454,7 +454,7 @@ describe("SRT relay service", () => {
     service.start();
 
     await waitFor(() => service.getStats().status === "running");
-    assert.deepEqual(service.getStreamStatus("#!::r=live/key01,m=publish"), {
+    assert.deepEqual(service.getStreamStatus("key01"), {
       inputActive: true,
       outputConnected: true,
       retryFailures: 0,

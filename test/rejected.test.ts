@@ -70,13 +70,23 @@ describe("rejected attempt explanation", () => {
     );
   });
 
-  test("a play request points at the missing m=publish and keeps the key reason", () => {
-    const why = rejectedWhy(
+  test("an SRT attempt that sent no stream key says what an encoder should send", () => {
+    const hint = /SRT stream ID is the stream key alone/;
+    const play = rejectedWhy(
       entry({ kind: "play", protocol: "srt", reason: "unknown" }),
     );
-    assert.match(why, /missing m=publish/);
-    // The relay's hook refuses these too, before SRS sees them.
-    assert.doesNotMatch(why, /SRS/);
-    assert.match(why, /wrong secret/);
+    assert.match(play, hint);
+    // The relay's hook refuses too, before SRS sees anything.
+    assert.doesNotMatch(play, /SRS/);
+    assert.match(play, /wrong secret/);
+    // What the relay refuses for its form is listed as unrecognized.
+    assert.match(
+      rejectedWhy(entry({ protocol: "srt", reason: "unrecognized" })),
+      hint,
+    );
+    assert.doesNotMatch(
+      rejectedWhy(entry({ protocol: "rtmp", reason: "unrecognized" })),
+      hint,
+    );
   });
 });

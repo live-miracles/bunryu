@@ -296,7 +296,7 @@ export function createPreviewService(
       readyPlaylist = path.join(outDir, "index.m3u8");
     }
 
-    // -rw_timeout mirrors the output pull: SRS holds publisher-less pulls
+    // -rw_timeout mirrors the output pull: SRS holds publisher-less RTMP pulls
     // open indefinitely, so a preview whose input never returns would sit
     // blocked on read forever instead of exiting.
     const proc = childProcess.spawn(

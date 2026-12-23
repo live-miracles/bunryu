@@ -112,7 +112,7 @@ const encoders = new Set();
 // pattern, size and protocol, so two of them match unless a test says otherwise.
 function encoder(name, { size = "640x360", pattern = "testsrc", srt = false }) {
   const target = srt
-    ? `${SRT}?streamid=#!::r=live/${name},m=publish&passphrase=${PASSPHRASE}&pbkeylen=16`
+    ? `${SRT}?streamid=${name}&passphrase=${PASSPHRASE}&pbkeylen=16`
     : `${RTMP}/live/${name}`;
   const proc = spawn(
     FFMPEG,

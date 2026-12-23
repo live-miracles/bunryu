@@ -119,7 +119,7 @@ describe("redactMessage", () => {
 
   test("removes streamid, passphrase and key values, quoted or not", () => {
     const out = redactMessage(
-      'bad streamid=#!::r=live/key01_AbCd,m=publish passphrase=hunter2hunter2 key=s3cr3t stream_key="two words" x-token=q',
+      'bad streamid=back_AbCd passphrase=hunter2hunter2 key=s3cr3t stream_key="two words" x-token=q',
     );
     assert.doesNotMatch(out, /key01_|hunter2|s3cr3t|two words|=q\b/);
     assert.match(out, /streamid=<redacted>/);
@@ -307,7 +307,7 @@ describe("buildPayload", () => {
               "2": healthEntry({
                 status: "failed",
                 failures: 3,
-                lastError: `${T - 2000}\nstreamid=#!::r=live/key01_x,m=publish refused`,
+                lastError: `${T - 2000}\nstreamid=key01_x refused`,
               }),
             },
           },

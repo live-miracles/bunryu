@@ -33,7 +33,7 @@ function srsStream(
       publish: { active: true, cid: `cid-${name}` },
       kbps: { recv_30s: 0, send_30s: 0 },
       clients: 0,
-      frames: 0,
+      video_frames: 0,
       recv_bytes: 0,
       send_bytes: 0,
       ...over,
@@ -190,7 +190,7 @@ describe("pipeline inputs (main and backup)", () => {
     assert.equal(status.protocol, "srt");
     assert.equal(status.probe, probe);
     assert.equal(status.relay.inputActive, true);
-    assert.deepEqual(relayAsked, ["#!::r=live/key01_aaaa,m=publish"]);
+    assert.deepEqual(relayAsked, ["key01_aaaa"]);
     const idle = inputs.status(PIPELINE, "backup");
     assert.equal(idle.live, false);
     assert.equal(idle.probe, null);

@@ -1,5 +1,8 @@
 import type { PipelineInput } from "../types.ts";
 
+// The SRS app inputs are published, read and probed under.
+export const INPUT_APP = "live";
+
 export const PIPELINE_INPUTS: readonly PipelineInput[] = ["main", "backup"];
 
 // The input's name in the dashboard and in the sentences the server writes.

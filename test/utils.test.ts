@@ -497,14 +497,14 @@ describe("URL builders", () => {
   test("srtPublishUrl", () => {
     assert.equal(
       srtPublishUrl("mykey", "myhost"),
-      "srt://myhost:10080?streamid=#!::r=live/mykey,m=publish",
+      "srt://myhost:10080?streamid=mykey",
     );
   });
 
   test("srtPublishUrl includes passphrase settings when configured", () => {
     assert.equal(
       srtPublishUrl("mykey", "myhost", "secret value"),
-      "srt://myhost:10080?streamid=#!::r=live/mykey,m=publish&passphrase=secret%20value&pbkeylen=16",
+      "srt://myhost:10080?streamid=mykey&passphrase=secret%20value&pbkeylen=16",
     );
   });
 
@@ -528,7 +528,7 @@ describe("URL builders", () => {
     );
     assert.equal(
       configuredSrtPublishUrl("mykey", "myhost"),
-      "srt://myhost:12080?streamid=#!::r=live/mykey,m=publish",
+      "srt://myhost:12080?streamid=mykey",
     );
   });
 

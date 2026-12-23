@@ -1,11 +1,15 @@
 import type { SrsClient, SrsStream } from "./srs.ts";
 
 // A stream SRS receives from its publisher but sends nothing to anyone who plays it.
-// SRS 6.0 does this when its cleanup tick removes a new stream's source before the
-// publisher reaches on_publish (fixed upstream in 7.0.127, ossrs/srs#4449): the publisher
-// keeps a source nobody else finds, and every player gets an empty one. A new publisher
-// session cures it, and readers already waiting are then served without a restart. See
+// SRS does this when its cleanup tick removes a new stream's source before the publisher
+// reaches on_publish (ossrs/srs#4449): the publisher keeps a source nobody else finds, and
+// every player gets an empty one. A new publisher session cures it, and readers already
+// waiting are then served without a restart. See
 // fail-reports/2026-11-30-srs-accepts-publisher-but-serves-no-media.md.
+//
+// The pinned SRS 7.0 fixes this for RTMP. An SRT source is still removed after 3 s, so an
+// SRT stream can be hit when the on_publish hook takes longer than that. This check is also
+// a safety net: it detects the symptom, whatever leaves a publisher and its players apart.
 //
 // The evidence is what SRS itself says it sent each reader (any client playing the stream:
 // an output, a shared encode, the input probe, a preview), not ffprobe's outcome. A stuck

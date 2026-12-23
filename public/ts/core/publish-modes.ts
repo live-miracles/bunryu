@@ -122,15 +122,10 @@ export function publishRows(
       row("Full URL", ctx.rtmpUrl, secrets, { primary: true }),
     ];
   }
-  const streamId = srtPublishStreamId(ctx.streamKey);
-  const maskedStreamId = {
-    value: streamId,
-    masked: maskSecrets(streamId, secrets),
-  };
   const rows = [
     row("Host", srtHost(ctx.relayUrl), secrets),
     row("Port", String(ctx.relayPort), secrets),
-    row("Stream ID", streamId, secrets, { secret: maskedStreamId }),
+    row("Stream ID", ctx.streamKey, secrets, { secret: key }),
   ];
   if (ctx.passphrase)
     rows.push(
@@ -141,9 +136,4 @@ export function publishRows(
     row("Bonded URL", ctx.relayBondedUrl, secrets, { primary: true }),
   );
   return rows;
-}
-
-// The SRT stream id an encoder publishes a stream key with, to SRS or to the relay.
-export function srtPublishStreamId(streamKey: string): string {
-  return `#!::r=live/${streamKey},m=publish`;
 }

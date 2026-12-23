@@ -22,12 +22,17 @@ instead). The diagram is in the
 
 **Decision:** SRS handles RTMP ingest, plain SRT ingest, the publish/play hooks,
 the stream API and the local fan-out to outputs. The installer pins the official
-release binary (currently v6.0-r3) by SHA-256.
+release binary (currently v7.0-r0) by SHA-256.
 
 **Why:**
 
-- These are SRS's core features: widely deployed, and stable in production here.
-- v6.0-r3 bundles libsrt 1.5.6 (as r2 did), which fixes CVE-2026-55868/55869.
+- These are SRS's core features: widely deployed, and stable in production here on 6.0.
+- v7.0-r0 fixes, for RTMP, the race that leaves a stream publishing while its players
+  get nothing (ossrs/srs#4449); see
+  [the stuck-stream check](#a-stream-srs-receives-but-does-not-serve-is-found-from-srss-byte-counts-and-its-publisher-reconnected).
+- It bundles libsrt 1.5.6, which fixes CVE-2026-55868/55869.
+- In its stats API `frames` counts video and audio; Bunryu reads `video_frames`, which
+  6.0 does not have, so going back to 6.0 means changing that too.
 - A custom build was tried (a 6.0 branch with one patch, built by CI). It was
   dropped once its only patch turned out to be in a feature Bunryu doesn't use
   (`srt_to_rtmp`, below).
@@ -42,7 +47,7 @@ patched build still exists (`bunryu/6.0` in `live-miracles/srs`).
 from an SRT input gets it from FFmpeg, not from SRS's built-in bridge.
 
 **Why:** the bridge failed in several independent ways (tested on the official
-v6.0-r2):
+v6.0-r2, not again on 7.0):
 
 - **Video frames dropped.** A plain H.264 + AAC SRT stream came out at about
   13 fps instead of 25, with regular gaps over 200 ms. The same stream pulled
@@ -78,7 +83,7 @@ frame count, two audio tracks, MP2/AC-3, HEVC, timestamp wrap.
 
 **Why:**
 
-- SRS 6.0 can't add or remove a forward destination on a live stream without
+- SRS can't add or remove a forward destination on a live stream without
   kicking the publisher, which cuts every other destination. A runtime API was
   proposed upstream (ossrs/srs#4760) and declined.
 - A forward runs inside the SRS process, so a bug there affects every stream.
@@ -232,7 +237,7 @@ would make the direct port as visible as the relay.
 
 **Decision:** not implemented. A direct SRT input (port 10080) has no loss, retransmit
 or drop stats or alerts, and its card says to use the SRT mode of the Publish card for them. The
-only source in SRS 6.0 is its log, which would need `srs_log_level trace`, and that
+only source in SRS (6.0 and 7.0) is its log, which would need `srs_log_level trace`, and that
 is too risky for the journal.
 
 **What was tried:** SRS logs `<- SRT_CPB Transport Stats # pktRecv, pktRcvLoss,
@@ -742,18 +747,35 @@ sent under 64 KB is starved. Two different starved readers, none fed, and a publ
 sending at least 100 kbps make the stream not served: an input gets a `stream-not-served`
 error alert, and the publisher (RTMP or SRT) is disconnected through SRS's API so that it
 publishes again. At most one reconnect per stream per 10 minutes, at most 3 in a row for sessions
-stuck again. SRS 6.0 is not patched.
+stuck again.
 
-**The fault:** SRS 6.0 creates a source with `stream_die_at_ = 0`, so its 3 s cleanup tick
-can remove a new source before the publisher reaches `on_publish`; the publisher keeps it,
-and every player gets an empty one. Fixed upstream in 7.0.127 (ossrs/srs#4449), never in
-6.0. On the production VM about one of ten loopback inputs was stuck after each of 4 full
-restarts; on a private SRS the stuck share followed the hook delay (1 of 20 streams at
-0 ms, 20 of 20 at 4 s) and was 0 of 80 with the fix. Only a publish that finds no source
-is at risk (SRS keeps one about 132 s after its publisher and players leave), so it also
-happens at the start of an event, after an encoder's longer break and when a shared encode
-starts, not only after a restart
-([fail report](../../fail-reports/2026-11-30-srs-accepts-publisher-but-serves-no-media.md)).
+**The fault:** SRS creates a source with `stream_die_at_ = 0`, so its 3 s cleanup tick can
+remove a new source before the publisher reaches `on_publish`; the publisher keeps it, and
+every player gets an empty one. Fixed for RTMP in SRS 7.0.127 (ossrs/srs#4449), never in
+6.0. The fix is partial for SRT: 7.0-r0 gives a new RTMP source the same delayed cleanup as
+an idle one, but still removes a new SRT source after 3 s (`SRS_SRT_SOURCE_CLEANUP`), so an
+SRT publish whose `on_publish` hook takes longer than that still loses the race. The hook
+normally answers in 1-2 ms. Only a publish that finds no source is at risk (after their
+publisher and players leave, SRS keeps an RTMP source about 132 s and an SRT one 3 s): every
+stream after an SRS restart, an encoder going live or coming back after a break, a shared
+encode starting. On the production VM, on 6.0, about one of ten loopback inputs was stuck
+after each of 4 full restarts ([fail
+report](../../fail-reports/2026-11-30-srs-accepts-publisher-but-serves-no-media.md)).
+
+**Measured on 2026-12-23** on a private SRS with the `on_publish` hook delayed, streams stuck
+out of 20 per run:
+
+| Hook delay | RTMP, 6.0-r3 | RTMP, 7.0-r0 | SRT, 6.0-r3 | SRT, 7.0-r0 |
+| ---------- | -----------: | -----------: | ----------: | ----------: |
+| 0 s        |            0 |            0 |           0 |           0 |
+| 1.5 s      |           11 |            0 |          12 |           0 |
+| 2.5 s      |           16 |            0 |          18 |           0 |
+| 4 s        |           20 |            0 |          20 |         6-8 |
+
+On 7.0-r0, RTMP also had none at 6 s, and SRT had none up to 2.9 s and 2 at 3.3 s.
+
+An earlier run on a private SRS 6.0 (2026-11-30) stuck 1 of 20 streams at 0 ms and 20 of 20
+at 4 s, and 0 of 80 with the fix.
 
 **Why SRS's byte counts and not ffprobe:** a probe timeout says only that ffprobe gave up,
 which a stream with data it cannot use also causes. SRS's `send_bytes` for each reader says
@@ -790,14 +812,16 @@ a hook that stays slow is not the case this covers. Without any delay, 8 further
 restarts (hook round trip 1-2 ms, 15 ms at most) stuck nothing, so the SRT case is the same
 race and only the window differs. No separate rule for SRT.
 
-**Why not patch SRS:** a fork release to carry a three-line fix, against an upgrade that
-brings it. The check is generic (any SRS fault where a publisher and its players end up
-apart looks the same), reads data the poll already fetches, and stays silent once SRS is
-fixed.
+**Why not patch SRS:** carrying the fix means a fork release instead of the official one.
+The check is generic (any SRS fault where a publisher and its players end up apart looks
+the same), reads data the poll already fetches, and stays silent while SRS serves every
+stream.
 
-**Revisit when:** SRS is upgraded to 7.0.127 or later (keep it if it never fires and costs
-nothing, remove it if it gets in the way); or it reconnects a stream that was being served
-(raise the age or the byte threshold).
+**Why keep the check with the 7.0 fix:** it still covers SRT under a slow hook, and it is a
+safety net for any other fault with the same symptom.
+
+**Revisit when:** it reconnects a stream that was being served (raise the age or the byte
+threshold), or it gets in the way.
 
 ### A repeated crash is one History record, and recovery is a field on it
 
@@ -930,7 +954,7 @@ the output's FFmpeg, and nothing outside it can read them.
   drop counter counts only control packets the kernel discarded on receive, which stays at
   0 even on a lossy link. Showing it would read as a health figure that always says fine.
 - **SRS** is not on the path: an output reads from SRS on loopback and connects to the
-  destination itself. SRS 6 has no per-client SRT stats (ossrs/srs#4769), which would in
+  destination itself. SRS has no per-client SRT stats (ossrs/srs#4769), which would in
   any case cover the loopback read, and its own forwarding is RTMP only.
 - **The relay** forwards only to its one configured downstream (SRS), not to destinations.
 
@@ -2296,8 +2320,9 @@ found streams with no codec parameters; a manual ffprobe pull returned nothing i
 **Evidence:** on a test pipeline through the SRT relay, the minutes before and after the
 source was removed were identical at the SRT level: 51.76k to 51.77k packets per minute
 before, 51.76k after, 1316 bytes each, a 9.3 Mbps receive rate, leg health `ok`. So
-neither the input bitrate, SRS's counters (`frames` and the codecs are always 0 or null for SRT)
-nor the relay's statistics (SRT counters only; it does not read the TS) can tell. The
+neither the input bitrate nor the relay's statistics (SRT counters only; it does not read
+the TS) can tell. SRS's stats are no better founded: 7.0 reports frames and codecs for an SRT
+input from the packets, without decoding them (not tried against this fault). The
 three outputs of that pipeline were killed by the watchdogs, two for no input data and one
 for a progress stall, within a minute of each other. Unit tests cover which kills count,
 that a fault is taken once and dropped after 30 s, the 5 minute limit, a probe that
@@ -2559,9 +2584,10 @@ dashboard's **Server Logs**.
 
 **Why:**
 
-- SRS 6.0.195 counts idle connections that never publish against `max_connections` (1000,
+- SRS counts idle connections that never publish against `max_connections` (1000,
   shared with the app's own FFmpeg processes on loopback) and closes one only after 30 s,
-  so one host could fill the pool and keep encoders and outputs from reconnecting.
+  so one host could fill the pool and keep encoders and outputs from reconnecting (read on
+  SRS 6.0.195).
 - 200, because all 50 inputs can publish from one address.
 - RTMP only and IPv4 only, as SRS's listener is. Loopback is exempt.
 - nftables acts before SRS sees the connection and needs no log parsing and no process of
@@ -2723,21 +2749,27 @@ The dashboard and FFmpeg stay as `bunryu`.
   world-readable `/proc` files and the rest from their local HTTP APIs.
 
 **Evidence:** a systemd container on Ubuntu 24.04 with the installer's units, the pinned
-SRS 6.0-r3 and Goryu: RTMP, direct SRT and SRT through Goryu publish and go live, SRS's
-summaries and Goryu's status still answer, and `bunryu-media` cannot read the database,
+SRS 6.0-r3 and Goryu, and again with SRS 7.0-r0 and Goryu 3.8.0: RTMP, direct SRT and plain
+and bonded SRT through Goryu publish and go live, and all of it comes back after a restart of
+the three services and after SRS is killed. With 6.0-r3 it was also checked that SRS's
+summaries and Goryu's status still answer, and that `bunryu-media` cannot read the database,
 `bunryu.json` or the dashboard's `/proc/<pid>/root`, nor see its process.
 
 **Not adopted:**
 
-- **`MemoryDenyWriteExecute` for SRS:** the official SRS build marks its stack executable,
-  so every thread stack it starts needs writable and executable memory and SRT fails to
-  listen. Goryu has it.
 - **`ProcSubset=pid`:** SRS reads `/proc/stat` and `/proc/meminfo` for the summaries.
 - **A separate user for each of SRS and Goryu:** they read the same SRT passphrase, so
   splitting them would protect nothing more.
 
-**Revisit** when SRS is upgraded: check that the new build still starts and accepts SRT under
-these units, and whether its stack is still executable.
+**`MemoryDenyWriteExecute`:** on for both units. The 7.0-r0 binary does not mark its stack
+executable (`readelf -lW` shows `GNU_STACK` as `RW`), and RTMP and SRT publish and play
+worked under the real unit with the setting on. A 6.0 binary does mark it, so every thread
+stack it starts needs writable and executable memory: with the setting SRS kept running but
+SRT failed to listen.
+
+**At every SRS upgrade,** check SRT publish and play under the real unit: a build that asks
+for an executable stack again leaves SRS running with SRT dead, so neither systemd nor
+RTMP shows the fault.
 
 ### The SRT passphrase is reset from Settings by rewriting both files; the app does not restart SRS or Goryu
 

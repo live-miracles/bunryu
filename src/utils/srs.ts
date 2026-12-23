@@ -1,5 +1,6 @@
 import { INPUT_TIMEOUT_US } from "./ffmpeg.ts";
 import { readSrsConfigValues } from "./srsConfig.ts";
+import { readSrtStreamId } from "./srtStreamId.ts";
 
 const SRS_CLIENT_FETCH_TIMEOUT_MS = 3000;
 const SRS_CLIENT_HEALTH_FETCH_TIMEOUT_MS = 1000;
@@ -53,10 +54,9 @@ export interface SrsStream {
   publish: { active: boolean; cid?: string };
   kbps: { recv_30s: number; send_30s: number };
   clients: number;
-  // Video frames, added in ~5 s batches (SRS 6.0). SRS 8.0 counts video + audio
-  // here and adds video_frames; the input frame-rate alert needs that field
-  // if SRS is upgraded.
-  frames: number;
+  // Video frames only: SRS 7's `frames` adds the audio frames. Added in batches, about
+  // every 5 s for RTMP.
+  video_frames: number;
   recv_bytes: number;
   send_bytes: number;
   video?: SrsStreamVideo;
@@ -222,7 +222,8 @@ export function rtmpPullUrl(streamKey: string): string {
 //
 // `timeout` (libsrt's own socket-I/O timeout, microseconds) bounds how long
 // ffmpeg will block on this pull when SRS holds the play session open but
-// stops sending payload (e.g. its publisher went away) — the generic
+// stops sending payload (SRS 7 itself ends the session about 10 s after the
+// publisher went away) — the generic
 // `-rw_timeout` CLI flag used elsewhere does NOT apply to the srt:// protocol
 // (confirmed against ffmpeg's own protocol option list; libsrt has its own
 // `-timeout`), so without this the pull can block indefinitely. Defaults to
@@ -240,36 +241,20 @@ export function rtmpPublishUrl(streamKey: string, host: string): string {
   return `rtmp://${host}:${readSrsConfigValues().rtmpPort}/live/${streamKey}`;
 }
 
-// The SRT stream id an encoder publishes a stream key with, to SRS or to the relay.
-export function srtPublishStreamId(streamKey: string): string {
-  return `#!::r=live/${streamKey},m=publish`;
-}
-
+// An encoder's SRT stream id is the stream name alone, to SRS (srs.conf's `default_mode
+// publish`) and to the relay.
 export function srtPublishUrl(
   streamKey: string,
   host: string,
   passphrase?: string | null,
 ): string {
-  const url = `srt://${host}:${readSrsConfigValues().srtPort}?streamid=${srtPublishStreamId(streamKey)}`;
+  const url = `srt://${host}:${readSrsConfigValues().srtPort}?streamid=${streamKey}`;
   if (!passphrase) return url;
   return `${url}&passphrase=${encodeURIComponent(passphrase)}&pbkeylen=16`;
 }
 
-// The `r=` resource of an SRT stream id (`#!::r=live/<key>,m=publish`), as written or
-// percent-encoded; null when there is none.
+// The `app/stream` an SRT stream id or SRT URL names, in any form SRS accepts, as
+// destinations may be written with any of them; null when there is none.
 export function extractStreamResource(value: string): string | null {
-  const candidates = [value];
-  try {
-    candidates.push(decodeURIComponent(value));
-  } catch {
-    /* keep the raw candidate only */
-  }
-
-  for (const candidate of candidates) {
-    const match = /(?:^|[?,&#]|::|,)r=([^,&#]+)/.exec(candidate);
-    if (!match?.[1]) continue;
-    return match[1].replace(/^\/+/, "");
-  }
-
-  return null;
+  return readSrtStreamId(value)?.resource ?? null;
 }

@@ -1477,12 +1477,12 @@ export function createJobRunner(deps: {
           clients: s.clients,
           recvKbps: s.kbps.recv_30s,
           sendKbps: s.kbps.send_30s,
-          frames: s.frames,
+          frames: s.video_frames,
           video,
           audio,
         };
         lines.push(
-          `srs_stream: publish=${s.publish.active ? "active" : "none"} clients=${s.clients} recv_30s=${s.kbps.recv_30s}kbps send_30s=${s.kbps.send_30s}kbps frames=${s.frames} video=${video ?? "none"} audio=${audio ?? "none"}`,
+          `srs_stream: publish=${s.publish.active ? "active" : "none"} clients=${s.clients} recv_30s=${s.kbps.recv_30s}kbps send_30s=${s.kbps.send_30s}kbps frames=${s.video_frames} video=${video ?? "none"} audio=${audio ?? "none"}`,
         );
       }
     }

@@ -58,7 +58,6 @@ import {
   type SrsStream,
   type SrsStreamAudio,
   type SrsStreamVideo,
-  srtPublishStreamId,
 } from "../utils/srs.ts";
 import { readSrsConfigValues } from "../utils/srsConfig.ts";
 import {
@@ -853,13 +852,12 @@ export function createHealthService(
         displayConnected ? (displayVideo?.height ?? null) : null,
       );
       // The relay forwards the encoder's own stream: with backup on, the on-air input's.
-      const bondingStreamId = srtPublishStreamId(inputName);
-      const rawBondingStatus = srtRelayService.getStreamStatus(bondingStreamId);
+      const rawBondingStatus = srtRelayService.getStreamStatus(inputName);
       const now = Date.now();
       // A switch makes another relay stream the pipeline's: its counters are not comparable
       // with the old one's, so the interval alerts start again from a new baseline.
-      if (relayStreamNames.get(pipeline.id) !== bondingStreamId) {
-        relayStreamNames.set(pipeline.id, bondingStreamId);
+      if (relayStreamNames.get(pipeline.id) !== inputName) {
+        relayStreamNames.set(pipeline.id, inputName);
         relayInputSamples.delete(pipeline.id);
         srtAlertHolds.get(pipeline.id)?.clear();
       }
