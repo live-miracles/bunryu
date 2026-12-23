@@ -285,6 +285,7 @@ describe("INPUT_ALERT_CODES", () => {
       "input-keyframe-interval",
       "input-low-framerate",
       "stream-not-served",
+      "switcher-failing",
     ]);
   });
 });
