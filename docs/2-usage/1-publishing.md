@@ -173,7 +173,9 @@ instead of a bonded group. SRS's own SRT port (10080) is not offered in the
 dashboard, because SRS does not expose packet loss, retransmit or drop counters for an SRT
 publisher: a stream sent straight to it has no link statistics or loss alerts (its input
 card says so and points to the SRT mode), while through the relay you get them. An
-encoder already publishing to 10080 keeps working. The relay adds about 200 ms and a
+encoder already publishing to 10080 keeps working, and 10080 is the fallback if the relay
+is down: change only the port in the single-link URL (no bonding and no link statistics
+there). If the firewall allows only your encoders' IPs, keep 10080 open to them too. The relay adds about 200 ms and a
 second process that SRT inputs depend on; see
 [SRT ingest](../4-reference/3-design-decisions.md#srt-ingest).
 While an encoder is publishing through the relay, the pipeline shows the SRT Relay card

@@ -199,7 +199,9 @@ SRT is the relay's port (`10081`) with a single-link and a bonded URL. The direc
 SRT port of SRS (`10080`) is no longer offered in the dashboard. It is still open
 and accepts publishers (an encoder already pointed at it keeps working, and its input
 card says it has no link statistics and which mode to use for them); nothing in SRS's
-or the control plane's configuration changed. Before this, the card offered three modes
+or the control plane's configuration changed. It stays open because it is the fallback
+when Goryu is down: it takes the same passphrase and stream ID, as a single link. Closing
+it would protect nothing, since both ports check the same passphrase. Before this, the card offered three modes
 and direct SRT was the default.
 
 The relay's listener accepts a plain single-link SRT caller as well as a bonded
@@ -2554,47 +2556,46 @@ real stack.
 
 ### Don't ban abusive ingest clients with fail2ban
 
-**Decision:** the repo does not install or manage fail2ban. The app logs rejected
-`on_publish` and `on_play` attempts (publish rejections throttled per key), and
-that is where the built-in protection stops.
+**Decision (reconfirmed December 2026):** the repo does not install or manage fail2ban,
+with or without a whitelist. The app logs rejected `on_publish` and `on_play` attempts
+(publish rejections throttled per key). The one host-level protection planned is a
+per-source connection cap on the RTMP port
+([issue #35](https://github.com/live-miracles/bunryu/issues/35); see
+[Denial of service](../3-operations/6-security-review.md#denial-of-service)).
 
 **Why:**
 
 - **It was tried and removed.** Earlier versions used fail2ban as a narrow
   RTMP/app-hook protection. It added root-owned config, sudo helper scripts, a
-  dashboard whitelist/status UI and extra test surface, and still left the most
-  important gap, SRT, uncovered.
-- **Neither SRT listener logs a bad-passphrase rejection in a form fail2ban could
-  act on:**
-  - SRS's SRT server (port `10080`) rejects a handshake that fails its
-    `passphrase` check, either because the peer declares no encryption or because
-    `SRTO_ENFORCEDENCRYPTION` fails the key exchange. The rejection happens
-    inside the SRT handshake, before `srt_accept()` returns, so SRS's own log
-    (`ERROR:UNSECURE` / "Password required or unexpected") never records the
-    peer's IP.
-  - `goryu`'s listener (port `10081`) used to log a matchable
-    `[srt-relay] rejected connection (bad passphrase) from <HOST>` line from its
-    own `srt_accept()` KMSTATE check, and a dedicated jail watched it. As of
-    `goryu` v2.1.0 that line is no longer logged, so a jail would have nothing to
-    match.
-- **The part that can be matched is only a partial defense.** The logged
-  rejected-publish lines would be enough for a jail on repeated bad RTMP
-  stream-key attempts from one IP. That does not cover SRT bad passphrases, does
-  little against distributed attackers, and is no substitute for an edge or
-  firewall deployment at a high-risk event.
-- **Brute force is not a practical risk.** The passphrase is a long random
-  string and each guess needs a live SRT handshake round trip, so online guessing
-  is computationally infeasible whether or not anyone is banned. The real effect
-  is log and CPU noise from a misconfigured device or scanner that retries
-  forever.
+  dashboard whitelist/status UI and extra test surface.
+- **There is little to ban.** Stream keys are 32 random hex characters and the SRT
+  passphrase is a long random string, so guessing either is infeasible whether or not
+  anyone is banned. What a jail would stop is log noise from a misconfigured device or a
+  scanner that retries forever.
+- **It can cut off our own encoders.** Up to 50 inputs can publish from one address, so
+  banning a venue encoder with a mistyped key would also cut off the inputs with correct
+  keys. A whitelist only helps while it is current: a new venue, a backup line or a
+  cellular bonding leg (whose IP changes) can still be banned during an event. Where the
+  encoders' addresses can be listed, the cloud firewall allowlist
+  ([Firewall ports](../1-getting-started/3-install.md#firewall-ports)) does the same job
+  better, keeping everyone else off the ports.
+- **It does not cover the real risk.** A host that holds idle connections to the RTMP port
+  never reaches the `on_publish` hook, so nothing is logged for a jail to match until SRS's
+  connection cap is already full. The per-source cap stops this without reading logs.
+- **The log lines are an awkward interface.** Rejected publishes are logged once a minute
+  per key, so a jail would count far fewer attempts than happen. SRS's SRT server (port
+  `10080`) rejects a bad passphrase inside the SRT handshake and never logs the peer's IP.
+  Goryu (port `10081`) logs one, as `Rejected handshake peer=<ip>:<port> reason=…`, from
+  v3.7.0, but a filter depends on that exact format and on how journald prefixes it. A
+  jail's own nftables rules would also be wiped by a `flush ruleset` in
+  `/etc/nftables.conf`.
 
 **What to do instead:** for small events rely on strong stream keys, a strong SRT
 passphrase and the non-default RTMP port (`21935`). For larger or higher-risk
-events keep the origin private and put a media-aware ingest edge or a provider
-firewall/DDoS layer in front of it.
+events allow only the encoders' IPs in the cloud firewall, or keep the origin private and
+put a media-aware ingest edge or a provider firewall/DDoS layer in front of it.
 
-**Revisit when:** SRS or `goryu` logs a rejected SRT peer's IP in a matchable
-form, or an incident shows repeated bad-key or bad-passphrase attempts causing
+**Revisit when:** an incident shows repeated bad-key or bad-passphrase attempts causing
 real load.
 
 ## Install and secrets
