@@ -311,6 +311,21 @@ the logs with fail2ban is not used; see
 [the design decision](../4-reference/3-design-decisions.md#dont-ban-abusive-ingest-clients-with-fail2ban). For a large
 or high-risk event, put a provider DDoS layer or an ingest edge in front of the origin.
 
+The limit is not a ban: an address is refused only while it holds 200 open connections, and
+is accepted again as soon as some close, so there is nothing to unban. If an encoder seems to
+be refused by it, the **Refused RTMP connections** section of Server Logs names the address,
+and on the host:
+
+```bash
+sudo ss -tn state established '( sport = :21935 )'   # who holds RTMP connections
+sudo nft list set inet bunryu rtmp_sources           # addresses the limit is counting
+sudo nft delete table inet bunryu                    # lift the limit now
+```
+
+Deleting the table does not interrupt streams. The limit comes back the next time SRS starts
+(a reboot, an update, or `sudo nft -f /opt/bunryu/rtmp-limit.nft` to load it without
+restarting SRS, which would drop every stream).
+
 The other unauthenticated surfaces are bounded. A flood of refused publishes is counted
 in a fixed-size structure and logged once a minute per key, with the stream name cut to
 128 characters; allowed publishes are logged once every 10 seconds per pipeline, so a
