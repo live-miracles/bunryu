@@ -21,9 +21,10 @@ const download = createSupportBundleDownload({
     const button = document.getElementById(
       "support-bundle-btn",
     ) as HTMLButtonElement | null;
-    if (!button) return;
+    const label = document.getElementById("support-bundle-label");
+    if (!button || !label) return;
     button.disabled = busy;
-    button.textContent = busy
+    label.textContent = busy
       ? "Preparing support bundle…"
       : "Download support bundle";
   },
