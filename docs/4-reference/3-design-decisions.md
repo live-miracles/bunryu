@@ -2554,14 +2554,40 @@ real stack.
 
 ## Ingest protection
 
+### Limit RTMP connections per source address with nftables
+
+**Decision (December 2026):** the native install allows one source address at most **200
+connections** to the RTMP port (`21935`); more are refused with a TCP reset. The rule is
+[`rtmp-limit.nft`](../../rtmp-limit.nft), loaded from `/opt/bunryu` by `srs.service` just
+before SRS starts. There is no setting. Refusals are logged by the kernel and shown in the
+dashboard's **Server Logs**.
+
+**Why:**
+
+- SRS 6.0.195 counts idle connections that never publish against `max_connections` (1000,
+  shared with the app's own FFmpeg processes on loopback) and closes one only after 30 s,
+  so one host could fill the pool and keep encoders and outputs from reconnecting.
+- 200, because all 50 inputs can publish from one address.
+- RTMP only and IPv4 only, as SRS's listener is. Loopback is exempt.
+- nftables acts before SRS sees the connection and needs no log parsing and no process of
+  its own. It adds one small standard package.
+- The file is in the root-owned application tree, not `/etc/bunryu`, which the service user
+  can write: root loads it.
+- A rule that cannot be loaded does not stop SRS (`ExecStartPre=-`): ingest without the
+  limit is better than no ingest. The error is in `journalctl -u srs.service`.
+
+**Limits:** Docker has no such rule. The log line is rate limited (1 a minute, bursts of 5,
+across all sources). A `flush ruleset` (a reload of `/etc/nftables.conf`) removes the table
+until `srs.service` restarts. It does not stop many source addresses; see
+[Denial of service](../3-operations/6-security-review.md#denial-of-service).
+
 ### Don't ban abusive ingest clients with fail2ban
 
 **Decision (reconfirmed December 2026):** the repo does not install or manage fail2ban,
 with or without a whitelist. The app logs rejected `on_publish` and `on_play` attempts
-(publish rejections throttled per key). The one host-level protection planned is a
-per-source connection cap on the RTMP port
-([issue #35](https://github.com/live-miracles/bunryu/issues/35); see
-[Denial of service](../3-operations/6-security-review.md#denial-of-service)).
+(publish rejections throttled per key). The one host-level protection is the
+[per-source connection cap](#limit-rtmp-connections-per-source-address-with-nftables) on the
+RTMP port.
 
 **Why:**
 

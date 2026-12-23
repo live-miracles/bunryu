@@ -56,6 +56,7 @@ import type {
   PipelineInput,
   PipelineView,
   ServerLogTail,
+  SrsLogsData,
 } from "../types.ts";
 import { noteSwitcherRestart } from "./backup-tabs.ts";
 import { refreshAfterMutation } from "./dashboard.ts";
@@ -1471,21 +1472,42 @@ export async function showSrsLogs(): Promise<void> {
           : `${label} log output is empty — no log output yet.`;
       section += `<p class="text-sm text-muted mb-4">${msg}</p>`;
     } else {
-      section += `<div id="${elId}" class="h-72 overflow-y-auto rounded-xl border border-white/10 bg-black p-2 sm:p-3">
-                <pre class="text-gray-300 whitespace-pre-wrap break-all">${tail.lines.map((l) => ansiLineToHtml(l)).join("\n")}</pre>
-            </div>`;
+      section += terminalBox(elId, tail.lines);
     }
     return section;
+  };
+
+  const terminalBox = (elId: string, lines: string[]): string =>
+    `<div id="${elId}" class="h-72 overflow-y-auto rounded-xl border border-white/10 bg-black p-2 sm:p-3">
+                <pre class="text-gray-300 whitespace-pre-wrap break-all">${lines.map((l) => ansiLineToHtml(l)).join("\n")}</pre>
+            </div>`;
+
+  // Not one of LOG_TERMINALS: an empty list is the normal state here, not a service
+  // that has not started.
+  const renderRefused = ({ lines, error }: SrsLogsData["refused"]): string => {
+    const head =
+      '<p class="text-xs font-semibold uppercase text-muted mb-2">Refused RTMP connections (last 200 lines)</p>';
+    if (error) {
+      return `${head}<p class="text-sm text-muted mb-4">Could not read the kernel journal: ${escapeHtml(error)}. In Docker there is no connection limit and no journal.</p>`;
+    }
+    if (lines.length === 0) {
+      return `${head}<p class="text-sm text-muted mb-4">No refused connections logged since the server booted. In Docker there is no connection limit.</p>`;
+    }
+    return head + terminalBox("refused-log-tail", lines);
   };
 
   let html = eventsSectionHtml();
   for (const { label, elId, key } of LOG_TERMINALS) {
     html += renderTerminal(label, elId, data[key]);
   }
+  html += renderRefused(data.refused);
 
   contentEl.innerHTML = html;
   wireEventsSection(contentEl);
-  for (const { elId } of LOG_TERMINALS) {
+  for (const elId of [
+    ...LOG_TERMINALS.map((t) => t.elId),
+    "refused-log-tail",
+  ]) {
     const tailEl = document.getElementById(elId);
     if (tailEl) tailEl.scrollTop = tailEl.scrollHeight;
   }

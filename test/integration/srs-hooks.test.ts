@@ -1037,27 +1037,42 @@ describe("SRS logs API integration", () => {
     {
       execError,
       execOutput = "",
-    }: { execError?: Error; execOutput?: string } = {},
+      // What the kernel journal query (refused RTMP connections) gets instead.
+      kernel = { error: execError, stdout: execOutput, stderr: "" },
+    }: {
+      execError?: Error;
+      execOutput?: string;
+      kernel?: { error?: Error; stdout?: string; stderr?: string };
+    } = {},
   ) {
     const app = express();
     const events: SrsEvent[] = [
       { source: "srs", type: "recovered", message: "test event", ts: 1 },
     ];
+    const kernelArgs: string[][] = [];
     t.mock.method(
       childProcess,
       "execFile",
       (
         _cmd: string,
-        _args: string[],
+        args: string[],
         _opts: unknown,
         cb: (error: Error | null, stdout: string, stderr: string) => void,
       ) => {
-        queueMicrotask(() => cb(execError ?? null, execOutput, ""));
+        if (!args.includes("-k")) {
+          queueMicrotask(() => cb(execError ?? null, execOutput, ""));
+          return;
+        }
+        kernelArgs.push(args);
+        queueMicrotask(() =>
+          cb(kernel.error ?? null, kernel.stdout ?? "", kernel.stderr ?? ""),
+        );
       },
     );
     registerSrsLogsApi(app, () => events);
     return {
       events,
+      kernelArgs,
       get: () => dispatch(app, "GET", "/api/srs-logs"),
     };
   }
@@ -1100,5 +1115,61 @@ describe("SRS logs API integration", () => {
     const res = await harness.get();
 
     assert.deepEqual(res.body.srs, { lines: [], source: "none" });
+  });
+
+  test("lists refused RTMP connections from the kernel journal, oldest first", async (t) => {
+    const harness = createLogsHarness(t, {
+      kernel: { stdout: "newest refusal\nolder refusal\n" },
+    });
+
+    const res = await harness.get();
+
+    assert.deepEqual(res.body.refused, {
+      lines: ["older refusal", "newest refusal"],
+      source: "journal",
+    });
+    const [args = []] = harness.kernelArgs;
+    assert.equal(
+      args[args.indexOf("--grep") + 1],
+      "bunryu rtmp connection limit",
+    );
+    assert.equal(args[args.indexOf("-n") + 1], "200");
+    assert.ok(args.includes("--reverse"));
+  });
+
+  test("no refused connection is not an error, though journalctl exits 1", async (t) => {
+    const errors = t.mock.method(console, "error", () => {});
+    const harness = createLogsHarness(t, {
+      kernel: { error: Object.assign(new Error("exit 1"), { code: 1 }) },
+    });
+
+    const res = await harness.get();
+
+    assert.deepEqual(res.body.refused, { lines: [], source: "none" });
+    assert.equal(errors.mock.callCount(), 0);
+  });
+
+  test("reports a kernel journal that cannot be read, and logs it once a minute", async (t) => {
+    const errors = t.mock.method(console, "error", () => {});
+    const harness = createLogsHarness(t, {
+      kernel: {
+        error: Object.assign(new Error("Command failed"), { code: 1 }),
+        stderr: "Failed to open journal: Permission denied\n",
+      },
+    });
+
+    const res = await harness.get();
+    await harness.get();
+
+    assert.deepEqual(res.body.refused, {
+      lines: [],
+      source: "none",
+      error: "Failed to open journal: Permission denied",
+    });
+    assert.equal(errors.mock.callCount(), 1);
+    assert.match(
+      String(errors.mock.calls[0]?.arguments[0]),
+      /refused RTMP connections.*Permission denied/,
+    );
   });
 });

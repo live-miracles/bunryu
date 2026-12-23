@@ -76,6 +76,54 @@ async function readJournalOnlyTail(
   return { lines, source: lines.length > 0 ? "journal" : "none" };
 }
 
+// The prefix of the kernel log line that rtmp-limit.nft writes for a refused connection.
+const RTMP_LIMIT_LOG_PREFIX = "bunryu rtmp connection limit";
+const REFUSED_READ_ERROR_LOG_INTERVAL_MS = 60_000;
+
+interface RefusedTail extends LogTail {
+  error?: string;
+}
+
+// The nftables refusals of the RTMP per-source limit, from the kernel journal of this
+// boot, oldest first like the other tails. journalctl exits 1 with nothing on stderr when
+// no line matches; any other failure is reported, so it never reads as "none refused".
+function readRefusedConnections(maxLines: number): Promise<RefusedTail> {
+  return new Promise((resolve) => {
+    childProcess.execFile(
+      "journalctl",
+      [
+        "-k",
+        "--grep",
+        RTMP_LIMIT_LOG_PREFIX,
+        "-n",
+        String(maxLines),
+        "--reverse",
+        "--no-pager",
+        "-q",
+        // Unlike the service tails, these lines carry no timestamp of their own.
+        "-o",
+        "short-iso",
+      ],
+      { timeout: 5000, maxBuffer: MAX_LOG_READ_BYTES },
+      (err, stdout, stderr) => {
+        if (err && !(err.code === 1 && !stderr.trim())) {
+          resolve({
+            lines: [],
+            source: "none",
+            error: stderr.trim() || err.message,
+          });
+          return;
+        }
+        const lines = stdout
+          .split("\n")
+          .filter((l) => l.trim())
+          .reverse();
+        resolve({ lines, source: lines.length > 0 ? "journal" : "none" });
+      },
+    );
+  });
+}
+
 // How often the throttled log lines that stopped repeating get their count logged.
 const LOG_FLUSH_INTERVAL_MS = 5000;
 // A refused cross-protocol publish is retried every second by the relay; log it
@@ -401,12 +449,24 @@ export function registerSrsLogsApi(
   app: Express,
   getSrsEvents: () => SrsEvent[],
 ): void {
+  const refusedErrorLog = createLogThrottle({
+    intervalMs: REFUSED_READ_ERROR_LOG_INTERVAL_MS,
+  });
   app.get("/api/srs-logs", async (_req, res) => {
-    const [srs, dashboard, relay] = await Promise.all([
+    const [srs, dashboard, relay, refused] = await Promise.all([
       readJournalOnlyTail(SRS_SYSTEMD_UNIT, MAX_LOG_TAIL_LINES),
       readJournalOnlyTail(APP_SYSTEMD_UNIT, MAX_LOG_TAIL_LINES),
       readJournalOnlyTail(RELAY_SYSTEMD_UNIT, MAX_LOG_TAIL_LINES),
+      readRefusedConnections(MAX_LOG_TAIL_LINES),
     ]);
-    res.json({ events: getSrsEvents(), srs, dashboard, relay });
+    if (refused.error) {
+      const logged = refusedErrorLog.note("refused", Date.now());
+      if (logged.shouldLog) {
+        console.error(
+          `[srs-logs] could not read refused RTMP connections from the kernel journal: ${refused.error} (${logged.suppressed} earlier failures not logged)`,
+        );
+      }
+    }
+    res.json({ events: getSrsEvents(), srs, dashboard, relay, refused });
   });
 }

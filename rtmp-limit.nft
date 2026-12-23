@@ -1,0 +1,18 @@
+# Per-source connection limit on the RTMP ingest port (native install: loaded by
+# srs.service before SRS starts). One address holds at most 200 connections, so it cannot
+# fill SRS's connection cap; loopback (the app's own FFmpeg) is exempt. The first two
+# lines make the file safe to load again. See docs/4-reference/3-design-decisions.md.
+table inet bunryu
+delete table inet bunryu
+table inet bunryu {
+  set rtmp_sources { type ipv4_addr; size 65535; flags dynamic; }
+  chain input {
+    type filter hook input priority filter; policy accept;
+    iifname "lo" accept
+    tcp dport 21935 ct state new add @rtmp_sources { ip saddr ct count over 200 } jump over_limit
+  }
+  chain over_limit {
+    limit rate 1/minute burst 5 packets log prefix "bunryu rtmp connection limit: "
+    counter reject with tcp reset
+  }
+}

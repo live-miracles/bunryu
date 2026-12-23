@@ -114,8 +114,11 @@ that 1985 and 8082 listen only on `127.0.0.1`.
 ports (21935, 10080, 10081) only to the public IPs your encoders publish from, in the
 provider's firewall (on GCP, a VPC firewall rule with those source ranges). This is
 the recommended production setup: SRS's connection limit is shared by every client,
-including the server's own FFmpeg processes, and one host that holds enough
-connections open could block encoders from reconnecting. The allowlist keeps
+including the server's own FFmpeg processes, and hosts that hold enough
+connections open could block encoders from reconnecting. The installer limits each source
+address to 200 connections on the RTMP port
+([why](../4-reference/3-design-decisions.md#limit-rtmp-connections-per-source-address-with-nftables)),
+which stops a single host but not many. The allowlist keeps
 everyone else off the ingest ports. Before you turn it on:
 
 - Add every network an encoder publishes from: the venue's line, a backup line and

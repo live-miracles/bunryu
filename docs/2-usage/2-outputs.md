@@ -321,6 +321,13 @@ the server, and a pipeline's name opens that pipeline. It shows the latest 50 ev
 server still has (an output keeps its last 10 History records and a pipeline its last 100
 lines), loads when you open the page or press Refresh, and does not update itself.
 
+Below the events are the log tails of the dashboard, SRS and the relay, and **Refused RTMP
+connections**: what the
+[per-source connection limit](../4-reference/3-design-decisions.md#limit-rtmp-connections-per-source-address-with-nftables)
+turned away since the server booted, with the time and the source address (`SRC=`). At most
+a few lines a minute are written, so it shows who was refused, not how often. It should be
+empty.
+
 ### Alert sound
 
 The dashboard beeps for 5 s when something goes wrong that needs attention: an output

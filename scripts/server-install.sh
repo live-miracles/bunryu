@@ -123,7 +123,7 @@ as_service() {
 
 step "1/9 System packages"
 apt-get update -q
-apt-get install -y -q curl tar xz-utils unzip git ca-certificates build-essential
+apt-get install -y -q curl tar xz-utils unzip git ca-certificates build-essential nftables
 
 # Update the source first, before any step reads the pinned versions or writes
 # config: this script is itself part of the update, so a run that pulled newer
@@ -536,6 +536,9 @@ Group=$SERVICE_USER
 RuntimeDirectory=bunryu-srs bunryu-srs/objs
 WorkingDirectory=/run/bunryu-srs
 ExecStartPre=/bin/sh -c 'for i in \$(seq 1 60); do curl -fsS http://127.0.0.1:8080/api/ready >/dev/null && exit 0; sleep 1; done; echo "bunryu readiness check timed out" >&2; exit 1'
+# The per-source connection limit on the RTMP port. "+" runs it as root outside the sandbox;
+# "-" still starts SRS, without the limit, if it cannot load (the error is in this journal).
+ExecStartPre=-+/usr/sbin/nft -f $APP_DIR/rtmp-limit.nft
 ExecStart=/usr/local/bin/srs -c $CONF_DIR/srs.conf
 Restart=always
 RestartSec=2

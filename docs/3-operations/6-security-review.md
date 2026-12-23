@@ -298,15 +298,15 @@ would have to be stored on the same machine.
 ### Denial of service
 
 SRS's connection cap (1000) on the ingest ports is shared by every
-client, including the server's own FFmpeg processes on loopback, and has no per-source
-limit. Idle connections that never publish count against it (SRS closes one after about
-30 s, and the host can open it again), so one host holding enough of them could stop
-encoders and outputs from reconnecting. The control for this is the deployment: the recommended production setup
-opens the ingest ports only to the encoders' IPs in the cloud firewall
-([Install](../1-getting-started/3-install.md#firewall-ports)). A server whose encoders
-have no fixed IPs has this exposure on the RTMP port; a per-source limit on the host (200
-connections per address, room for 50 inputs behind one) is tracked in
-[issue #35](https://github.com/live-miracles/bunryu/issues/35). Banning addresses from
+client, including the server's own FFmpeg processes on loopback. Idle connections that never
+publish count against it (SRS closes one after about 30 s, and the host can open it again).
+So that one host cannot fill it and stop encoders and outputs from reconnecting, the native
+install limits each source address to 200 connections on the RTMP port
+([the design decision](../4-reference/3-design-decisions.md#limit-rtmp-connections-per-source-address-with-nftables)).
+This does not stop an attack from many addresses, does not cover the SRT ports, and is absent
+in Docker. The recommended production setup still opens the ingest ports only to the encoders'
+IPs in the cloud firewall
+([Install](../1-getting-started/3-install.md#firewall-ports)). Banning addresses from
 the logs with fail2ban is not used; see
 [the design decision](../4-reference/3-design-decisions.md#dont-ban-abusive-ingest-clients-with-fail2ban). For a large
 or high-risk event, put a provider DDoS layer or an ingest edge in front of the origin.

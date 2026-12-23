@@ -278,6 +278,8 @@ export interface SrsLogsData {
   srs: ServerLogTail;
   dashboard: ServerLogTail;
   relay: ServerLogTail;
+  // Connections the RTMP per-source limit refused; `error` says why they could not be read.
+  refused: ServerLogTail & { error?: string };
 }
 
 export interface PipelineLog {
