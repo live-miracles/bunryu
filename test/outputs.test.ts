@@ -3383,6 +3383,9 @@ describe("shared renditions", async () => {
     };
   }
 
+  // Short, but long enough that a shared encode which wrote a moment ago still counts as ready
+  // (a third of it, SOURCE_QUIET_MS in jobs.ts) on a busy CI machine.
+  const FLEET_STALL_MS = 300;
   const flush = () => new Promise<void>((resolve) => setImmediate(resolve));
   const markReady = (proc: FakeFfmpeg) =>
     proc.stdout.write("total_size=4096\nout_time_ms=1000000\n");
@@ -3815,7 +3818,7 @@ describe("shared renditions", async () => {
     });
 
     test("a watchdog-killed rendition explains the watchdog reason to its dependents", async (t) => {
-      const fleet = await makeFleet(t, { progressStallMs: 20 });
+      const fleet = await makeFleet(t, { progressStallMs: FLEET_STALL_MS });
       const db = makeFleetDb();
       const service = fleet.createOutputService(db, makeReadyInputState());
       await service.jobs.start(ENCODE_JOB);
@@ -3831,7 +3834,7 @@ describe("shared renditions", async () => {
       );
       t.after(() => clearInterval(keepAlive));
 
-      await sleep(120);
+      await sleep(4 * FLEET_STALL_MS);
 
       assert.deepEqual(fleet.procFor(RENDITION_URL).killSignals, ["SIGTERM"]);
       const records = crashRecords(db, 2);
@@ -3846,7 +3849,7 @@ describe("shared renditions", async () => {
 
   describe("watchdog and limits", () => {
     test("the watchdog skips a shared output while its rendition is not ready", async (t) => {
-      const fleet = await makeFleet(t, { progressStallMs: 20 });
+      const fleet = await makeFleet(t, { progressStallMs: FLEET_STALL_MS });
       const db = makeFleetDb();
       const service = fleet.createOutputService(db, makeReadyInputState());
       await service.jobs.start(ENCODE_JOB);
@@ -3857,11 +3860,11 @@ describe("shared renditions", async () => {
       // Rendition goes away deliberately: not ready from now on.
       await service.jobs.stopAndWait(ENCODE_JOB);
 
-      await sleep(120);
+      await sleep(4 * FLEET_STALL_MS);
 
       assert.equal(service.encodes.getStats(ENCODE).ready, false);
       // The reader stays wanted, so the encode is started again and (with this
-      // 20 ms stall limit) stalls itself; the reader is then restarted for the
+      // short stall limit) stalls itself; the reader is then restarted for the
       // encode's failure, never for a stall of its own.
       assert.deepEqual(
         db
@@ -3876,7 +3879,7 @@ describe("shared renditions", async () => {
     });
 
     test("control: the same stall with a ready rendition does kill the shared output", async (t) => {
-      const fleet = await makeFleet(t, { progressStallMs: 20 });
+      const fleet = await makeFleet(t, { progressStallMs: FLEET_STALL_MS });
       const db = makeFleetDb();
       const service = fleet.createOutputService(db, makeReadyInputState());
       await service.jobs.start(ENCODE_JOB);
@@ -3893,14 +3896,14 @@ describe("shared renditions", async () => {
       await service.start(2);
       fleet.procFor(YOUTUBE).stdout.write("total_size=10\n");
 
-      await sleep(120);
+      await sleep(4 * FLEET_STALL_MS);
 
       assert.deepEqual(fleet.procFor(YOUTUBE).killSignals, ["SIGTERM"]);
       service.shutdown();
     });
 
     test("the watchdog still skips a shared output while the input is down", async (t) => {
-      const fleet = await makeFleet(t, { progressStallMs: 20 });
+      const fleet = await makeFleet(t, { progressStallMs: FLEET_STALL_MS });
       let ready = true;
       const service = fleet.createOutputService(makeFleetDb(), {
         ...makeReadyInputState(),
@@ -3921,7 +3924,7 @@ describe("shared renditions", async () => {
       fleet.procFor(YOUTUBE).stdout.write("total_size=10\n");
       ready = false;
 
-      await sleep(120);
+      await sleep(4 * FLEET_STALL_MS);
 
       assert.deepEqual(fleet.procFor(YOUTUBE).killSignals, []);
       service.shutdown();
@@ -4180,7 +4183,7 @@ describe("shared renditions", async () => {
     });
 
     test("an output reading a shared encode names it in its events; the encode has its own key", async (t) => {
-      const fleet = await makeFleet(t, { progressStallMs: 20 });
+      const fleet = await makeFleet(t, { progressStallMs: FLEET_STALL_MS });
       const db = makeFleetDb();
       const diagnostics = makeDiagnosticsSpy();
       const service = fleet.createOutputService(
@@ -4202,7 +4205,7 @@ describe("shared renditions", async () => {
       t.after(() => clearInterval(keepAlive));
       fleet.procFor(YOUTUBE).stdout.write("total_size=10\n");
 
-      await sleep(120);
+      await sleep(4 * FLEET_STALL_MS);
 
       const started = diagnostics.events.filter(
         (e) => e.event === "ffmpeg-started",
@@ -4586,7 +4589,7 @@ describe("recovery from a crash", () => {
     assert.deepEqual(db.recovered, [], "not yet a minute");
 
     now += 31_000;
-    await sleep(40);
+    for (let i = 0; i < 50 && db.recovered.length === 0; i++) await sleep(40);
     assert.deepEqual(db.recovered, ["1"]);
     assert.equal(service.getStats(1).failures, 0);
     const event = diagnostics.events.find((e) => e.event === "job-recovered");
