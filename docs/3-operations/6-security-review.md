@@ -23,7 +23,7 @@ defaults, such as publishing the dashboard port on every interface, are not find
 | RTMP ingest, `21935/tcp`                | Reachable by encoders; the recommended setup allows only their IPs in the cloud firewall                           | Per-pipeline stream key checked by SRS's `on_publish` hook; playback refused |
 | SRT ingest, `10080/udp` and `10081/udp` | Reachable by encoders; allowlisted like RTMP where the encoders' IPs are fixed                                     | Passphrase checked at the handshake, then the same stream key check          |
 | SRS HTTP API, `1985/tcp`                | Loopback only                                                                                                      | Bound to `127.0.0.1` in `srs.conf`                                           |
-| SRS hooks, `8082/tcp`                   | Loopback only                                                                                                      | Bound to `127.0.0.1`; a separate listener from the dashboard                 |
+| SRS and Goryu hooks, `8082/tcp`         | Loopback only                                                                                                      | Bound to `127.0.0.1`; a separate listener from the dashboard                 |
 | Relay status, `8081/tcp`                | Loopback only                                                                                                      | Goryu binds it to `127.0.0.1`; read by the app only                          |
 
 Outbound connections: one FFmpeg per output to the destinations the operator configures,
@@ -215,11 +215,13 @@ can be read through it.
 With backup on, the process that copies the on-air input (the Switcher, an FFmpeg of the
 dashboard's user) publishes it over loopback as `swch_<key>`, and the pipeline's outputs read that
 stream. The publish hook accepts the name only from this host and only while the pipeline has backup
-on. It sees the connection's address and nothing else, so it cannot tell the Switcher from any other
-publisher on this host: a connection that arrives through the Goryu relay comes from loopback too,
-and so does an output that restreams into this server on `localhost`. Someone who holds the stream
-key and the SRT passphrase can therefore publish `swch_<key>` through the relay, and take it while
-no Switcher is publishing it. This limitation is accepted.
+on. SRS gives the hook the connection's address and nothing else, so it cannot tell the Switcher
+from any other publisher on this host. An outside encoder coming through the Goryu relay reaches
+SRS from loopback too, so the relay's own [publish hook](1-security.md#srt-encoders-are-checked-at-the-relay),
+which sees the encoder's address, refuses it. What remains is a publisher on this host, such as an
+output that restreams into this server on `localhost`; with a Goryu that does not ask the hook, also
+anyone holding the stream key and the SRT passphrase, through the relay. Such a publisher can take
+the name while no Switcher is publishing it. This limitation is accepted.
 
 What such a publisher can do is what the holder of any stream key can do: feed that one pipeline.
 The key is shown only in the dashboard behind its login, and the relay requires the passphrase.

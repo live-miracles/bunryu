@@ -2388,7 +2388,9 @@ check, no pipeline log, only for pipelines with backup on, so the poll's ffprobe
 for pipelines without it).
 
 **Known limit:** loopback is not an identity: the relay's forwards and a local restream also
-arrive from loopback, so the hook cannot tell the Switcher from them on `swch_<key>`. The
+arrive from loopback, so SRS's hook cannot tell the Switcher from them on `swch_<key>`. The
+relay's forwards are covered by Goryu's `publish_hook`, which gives the app the encoder's own
+address; a publisher on this host is not. The
 [security review](../3-operations/6-security-review.md#with-backup-on-the-switcher-stream-is-accepted-from-loopback-not-from-the-switcher-alone)
 has the reasoning; a credential of the Switcher's own is the way out if that is ever not enough.
 

@@ -9,6 +9,8 @@ export interface SrtBondingRelayConfig {
   output_port: number;
   status_port: number;
   passphrase: string;
+  // Goryu asks it whether an encoder may publish a stream id (src/api/srs.ts).
+  publish_hook: string;
 }
 
 export const DEFAULT_RELAY_CONFIG: SrtBondingRelayConfig = {
@@ -18,6 +20,8 @@ export const DEFAULT_RELAY_CONFIG: SrtBondingRelayConfig = {
   output_port: 10080,
   status_port: 8081,
   passphrase: "",
+  // bunryu.json's default hook_port; a changed one has to be written here too, as in srs.conf.
+  publish_hook: "http://127.0.0.1:8082/api/goryu/on_publish",
 };
 
 function asString(value: unknown, fallback: string): string {
@@ -48,6 +52,9 @@ export function normalizeRelayConfig(raw: unknown): SrtBondingRelayConfig {
     output_port: asPort(value.output_port, DEFAULT_RELAY_CONFIG.output_port),
     status_port: asPort(value.status_port, DEFAULT_RELAY_CONFIG.status_port),
     passphrase: asString(value.passphrase, DEFAULT_RELAY_CONFIG.passphrase),
+    // Always on: an empty value would turn the check off, so it takes the default too.
+    publish_hook:
+      asString(value.publish_hook, "") || DEFAULT_RELAY_CONFIG.publish_hook,
   };
 }
 

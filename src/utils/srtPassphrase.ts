@@ -4,6 +4,7 @@ import path from "node:path";
 import { readAppConfig } from "./appConfig.ts";
 import {
   getRelayConfigPath,
+  normalizeRelayConfig,
   readRelayConfig,
   readRelayPassphraseOnDisk,
 } from "./relayConfig.ts";
@@ -55,7 +56,13 @@ export function replaceRelayPassphrase(
   if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
     throw new Error("goryu.json is not a JSON object");
   }
-  return JSON.stringify({ ...parsed, passphrase }, null, 4).concat("\n");
+  // The other keys stay as written. A file from before publish_hook gets it here.
+  const { publish_hook } = normalizeRelayConfig(parsed);
+  return JSON.stringify(
+    { ...parsed, passphrase, publish_hook },
+    null,
+    4,
+  ).concat("\n");
 }
 
 // Temp file in the same directory, then rename: a reader (SRS, Goryu starting at the

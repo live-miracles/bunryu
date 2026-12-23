@@ -1,11 +1,9 @@
-// Remembers recent publish attempts that on_publish rejected because the stream
-// name is not a pipeline's key, and play attempts that on_play
-// rejected from outside (an SRT stream id without "m=publish" is a play request
+// Remembers recent publish attempts that a publish hook (SRS's on_publish, or Goryu's for
+// SRT through the relay) rejected because the stream name is not a pipeline's key, and play
+// attempts rejected from outside (an SRT stream id without "m=publish" is a play request
 // to SRS, so an encoder with a typo'd id lands there), so the dashboard can show
-// them. An
-// encoder on a key that is no longer a pipeline's (regenerated or deleted) looks healthy on its side (SRT through
-// Goryu even connects and streams at full bitrate until SRS refuses the
-// downstream publish), and without this the only trace is a journal line.
+// them. An encoder on a key that is no longer a pipeline's (regenerated or deleted) is
+// otherwise only a journal line.
 //
 // Names shaped like a stream key (32 hex, optionally with "back_" or "swch_" in front) are
 // tracked one entry per label: the optional prefix and the key's first 4 hex characters
@@ -36,8 +34,8 @@ export interface RejectedPublish {
   // name's prefix. Empty for the 'unrecognized' aggregate, which stands for every non-key
   // name.
   label: string;
-  // 'publish': on_publish refused it. 'play': on_play refused a non-loopback
-  // play request (a viewer, or an encoder whose SRT stream id lacks m=publish).
+  // 'publish': a publish hook refused it. 'play': a non-loopback play request was
+  // refused (a viewer, or an encoder whose SRT stream id lacks m=publish).
   kind: RejectedKind;
   // 'assigned': the key belongs to a pipeline (a play, or a publish to an app other than
   // live). 'unknown': a key-shaped name that matches no key (a stale key

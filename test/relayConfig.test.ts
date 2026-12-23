@@ -51,6 +51,7 @@ describe("normalizeRelayConfig", () => {
       output_port: 54321,
       status_port: 9999,
       passphrase: "secret",
+      publish_hook: "http://127.0.0.1:9999/api/goryu/on_publish",
     };
     assert.deepEqual(normalizeRelayConfig(input), input);
   });
@@ -97,6 +98,22 @@ describe("normalizeRelayConfig", () => {
     assert.equal(result.passphrase, "only-this");
     assert.equal(result.input_host, DEFAULT_RELAY_CONFIG.input_host);
     assert.equal(result.output_port, DEFAULT_RELAY_CONFIG.output_port);
+  });
+
+  // The hook is always on: there is no setting that turns it off.
+  test("fills the default publish_hook when it is missing, empty or not a string", () => {
+    const hook = "http://127.0.0.1:8082/api/goryu/on_publish";
+    for (const raw of [{}, { publish_hook: "" }, { publish_hook: 5 }]) {
+      assert.equal(normalizeRelayConfig(raw).publish_hook, hook);
+    }
+  });
+
+  test("keeps a custom publish_hook", () => {
+    const custom = "http://127.0.0.1:9000/api/goryu/on_publish";
+    assert.equal(
+      normalizeRelayConfig({ publish_hook: custom }).publish_hook,
+      custom,
+    );
   });
 
   test("port boundary values 1 and 65535 are both accepted", () => {

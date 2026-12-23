@@ -109,7 +109,18 @@ describe("replaceRelayPassphrase", () => {
     assert.deepEqual(out, {
       input_port: 10081,
       passphrase: "NewPassphrase1234",
+      publish_hook: "http://127.0.0.1:8082/api/goryu/on_publish",
     });
+  });
+
+  test("keeps a custom publish_hook, and fills an empty one", () => {
+    const custom = "http://127.0.0.1:9000/hook";
+    const written = (hook: string) =>
+      JSON.parse(
+        replaceRelayPassphrase(JSON.stringify({ publish_hook: hook }), "p"),
+      ).publish_hook;
+    assert.equal(written(custom), custom);
+    assert.equal(written(""), "http://127.0.0.1:8082/api/goryu/on_publish");
   });
 
   test("throws for invalid JSON or a non-object", () => {
