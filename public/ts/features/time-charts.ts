@@ -260,8 +260,9 @@ if (typeof document !== "undefined") {
     if (canvas) setHover({ id: canvas.id, x: e.offsetX });
     else if (hover) setHover(null);
   });
-  document.documentElement.addEventListener("pointerleave", () => {
-    if (hover) setHover(null);
+  // Without a related target the pointer has left the page.
+  document.addEventListener("pointerout", (e) => {
+    if (hover && !e.relatedTarget) setHover(null);
   });
   document.addEventListener("click", (e) => {
     const entry = painted.get(chartUnder(e.target)?.id ?? "");
