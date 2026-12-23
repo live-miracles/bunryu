@@ -73,6 +73,7 @@ describe("the Add Pipeline form", () => {
       "pipe-backup-input": fakeElement(),
       "pipe-auto-switch-input": fakeElement(),
       "pipe-backup-hint": fakeElement(),
+      "pipe-backup-fieldset": fakeElement(),
       "error-msg": fakeElement(),
       "error-alert": fakeElement(),
     };
@@ -303,6 +304,29 @@ describe("the Add Pipeline form", () => {
       assert.equal(elements["pipe-auto-switch-input"].checked, true);
       assert.equal(elements["pipe-backup-input"].disabled, false);
       assert.equal(elements["pipe-auto-switch-input"].disabled, false);
+    });
+
+    test("with the option off in Settings, only a pipeline with backup on shows the section", () => {
+      const { state } =
+        require("../public/ts/core/state.ts") as typeof import("../public/ts/core/state.ts");
+      const before = state.config;
+      state.config = { ...before, backupInputOption: false };
+      const hidden = () =>
+        elements["pipe-backup-fieldset"].classList.contains("hidden");
+
+      editor().openAddPipeline();
+      assert.equal(hidden(), true);
+      hall({ backup: true, autoSwitch: false });
+      editor().openEditPipeline("7");
+      assert.equal(hidden(), false);
+      hall({ backup: false, autoSwitch: false });
+      editor().openEditPipeline("7");
+      assert.equal(hidden(), true);
+
+      state.config = { ...before, backupInputOption: true };
+      editor().openEditPipeline("7");
+      assert.equal(hidden(), false);
+      state.config = before;
     });
 
     test("both boxes are disabled, with the reason, while an output is in use", () => {

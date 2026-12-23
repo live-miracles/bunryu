@@ -508,6 +508,8 @@ export interface ConfigData {
   // A passphrase reset is waiting for the server or container to restart.
   srtPassphrasePending: boolean;
   publicHost: string;
+  // Temporary: whether the pipeline form offers Backup input.
+  backupInputOption: boolean;
   // The Key Vault link without its secret; null while it is off.
   keyVault: { url: string; secretSet: boolean } | null;
   layoutOrder: LayoutOrderEntry[];
