@@ -2742,15 +2742,19 @@ summaries and Goryu's status still answer, and `bunryu-media` cannot read the da
 
 **Not adopted:**
 
-- **`MemoryDenyWriteExecute` for SRS:** the official SRS build marks its stack executable,
-  so every thread stack it starts needs writable and executable memory and SRT fails to
-  listen. Goryu has it.
 - **`ProcSubset=pid`:** SRS reads `/proc/stat` and `/proc/meminfo` for the summaries.
 - **A separate user for each of SRS and Goryu:** they read the same SRT passphrase, so
   splitting them would protect nothing more.
 
-**Revisit** when SRS is upgraded: check that the new build still starts and accepts SRT under
-these units, and whether its stack is still executable.
+**`MemoryDenyWriteExecute`:** on for both units since SRS 7.0 (December 2026). The 6.0
+binary marks its stack executable, so every thread stack it starts needs writable and
+executable memory: with the setting SRS kept running but SRT failed to listen. The 7.0-r0
+binary does not (`readelf -lW` shows `GNU_STACK` as `RW`), and RTMP and SRT publish and
+play worked with the setting on.
+
+**At every SRS upgrade,** check SRT publish and play under the real unit: a build that asks
+for an executable stack again leaves SRS running with SRT dead, so neither systemd nor
+RTMP shows the fault.
 
 ### The SRT passphrase is reset from Settings by rewriting both files; the app does not restart SRS or Goryu
 

@@ -254,17 +254,16 @@ the hook checks).
 
 ### The dashboard and FFmpeg share one user
 
-SRS and Goryu parse traffic from the internet before any stream key is checked, so they run
-as their own user, `bunryu-media`, which can read only their two configuration files. Their
-units hide the data directory, drop every capability, allow only ordinary system calls and
-make the rest of the system read-only; Goryu is also refused memory that is both writable
-and executable, which the official SRS build needs for its thread stacks. The dashboard and
-the FFmpeg processes it starts run as `bunryu`, which owns the database. FFmpeg parses the
-media a publisher sends, but only after SRS has accepted its stream key. The dashboard's
-unit has `NoNewPrivileges`, `ProtectSystem=full`, `PrivateTmp` and write access limited to
-the data and configuration directories; restricting it further would need testing with
-every FFmpeg path. The service user can also read the system journal, which is how the
-dashboard shows the three services' logs.
+SRS and Goryu parse traffic from the internet before any stream key is checked, so they
+run as their own user, `bunryu-media`, which can read only their two configuration files.
+Their units hide the data directory, drop every capability, allow only ordinary system
+calls, refuse memory that is both writable and executable and make the rest of the system
+read-only. The dashboard and the FFmpeg processes it starts run as `bunryu`, which owns
+the database. FFmpeg parses the media a publisher sends, but only after SRS has accepted
+its stream key. The dashboard's unit has `NoNewPrivileges`, `ProtectSystem=full`,
+`PrivateTmp` and write access limited to the data and configuration directories;
+restricting it further would need testing with every FFmpeg path. The service user can
+also read the system journal, which is how the dashboard shows the three services' logs.
 
 ### The installer runs as root and trusts what it fetches
 

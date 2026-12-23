@@ -495,8 +495,9 @@ sysctl -q -p /etc/sysctl.d/90-bunryu.conf || echo "WARNING: could not apply /etc
 # through /etc; the data directory, with the database and diagnostics, is hidden. They
 # need no capabilities (every port is above 1024) and only ordinary system calls; netlink
 # is for reading the host's addresses. ProcSubset is not set: SRS reads /proc/stat for the
-# summaries the dashboard shows. MemoryDenyWriteExecute is for Goryu only: the official SRS
-# build asks for an executable stack, so every SRT thread SRS starts would be refused.
+# summaries the dashboard shows. MemoryDenyWriteExecute needs binaries that do not ask for
+# an executable stack: with one (SRS 6.0) SRS keeps running while SRT is dead. At every SRS
+# upgrade, check SRT publish and play under the real unit.
 MEDIA_SANDBOX="NoNewPrivileges=true
 PrivateTmp=true
 PrivateDevices=true
@@ -514,6 +515,7 @@ RestrictNamespaces=true
 RestrictRealtime=true
 RestrictSUIDSGID=true
 LockPersonality=true
+MemoryDenyWriteExecute=true
 CapabilityBoundingSet=
 RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX AF_NETLINK
 SystemCallArchitectures=native
@@ -568,7 +570,6 @@ Restart=always
 RestartSec=2
 LimitNOFILE=1048576
 $MEDIA_SANDBOX
-MemoryDenyWriteExecute=true
 
 [Install]
 WantedBy=multi-user.target
