@@ -1,14 +1,15 @@
 ---
 name: benchmark-sizing
-description: Re-measure the CPU and RAM cost of Bunryu outputs (copy, audio re-encode, 720p/1080p/vertical encodes, concurrent encodes) for RTMP or SRT inputs, to refresh docs/1-getting-started/4-sizing.md. Use when FFmpeg, x264 or an encoding profile changes, when sizing a new machine family, or when the sizing numbers look wrong. Runs a private loopback SRS pair; never touches the Bunryu services.
+description: Re-measure the CPU and RAM cost of Bunryu outputs (copy, audio re-encode, 720p/1080p/vertical encodes, concurrent encodes) for RTMP or SRT inputs, to refresh docs/1-getting-started/4-sizing.md. Use when FFmpeg, x264 or an encoding profile changes, when sizing a new machine family, or when the sizing numbers look wrong. Runs private loopback servers; never touches the Bunryu services.
 ---
 
 # Benchmark sizing
 
 `sizing-benchmark.py` (next to this file) produced the numbers in
-`docs/1-getting-started/4-sizing.md`. It runs a private pair of SRS servers on
-loopback ports 29350 to 29352 under `--workdir`, feeds one a generated 1080p30
-stream and measures FFmpeg commands built like `buildFfmpegArgs()` in
+`docs/1-getting-started/4-sizing.md`. It runs private servers on loopback ports
+29350 to 29354 under `--workdir` (the outputs pull from SRS for an RTMP origin and
+from Goryu in serve mode for an SRT one, and push to a second SRS), feeds the first
+a generated 1080p30 stream and measures FFmpeg commands built like `buildFfmpegArgs()` in
 `src/utils/ffmpeg.ts`. It does not use the Bunryu app, database or services.
 
 ## Before you run it
@@ -20,8 +21,9 @@ stream and measures FFmpeg commands built like `buildFfmpegArgs()` in
 - **Production only as a last resort, and only after the user says nothing is
   live.** Unlike `investigate-prod`, this skill writes files and starts CPU-heavy
   processes on the VM. Keep the guard on (the default): it aborts and kills
-  everything if a production `ffmpeg` is running or the SRS API on
-  `127.0.0.1:1985` shows a live publisher or cannot be read. The benchmark
+  everything if a production `ffmpeg` is running, or the SRS API on
+  `127.0.0.1:1985` or Goryu's status on `127.0.0.1:8081` shows a live publisher or
+  cannot be read. The benchmark
   processes run at `nice 19`.
 - **Check the script still matches the app.** Compare `V` (the encoding profiles)
   and `out_cmd()` with `ENCODINGS` and `buildFfmpegArgs()` in `src/utils/ffmpeg.ts`,
@@ -30,8 +32,9 @@ stream and measures FFmpeg commands built like `buildFfmpegArgs()` in
 - Needs Linux, Python 3, `nice`, `pgrep`, FFmpeg with libx264, and the real SRS
   binary (`--ffmpeg` and `--srs` if not on `PATH`). On a dev machine `srs` on
   `PATH` may be a service wrapper that only prints usage; pass `--srs objs/srs`
-  from a repo build instead. If SRS exits at startup the script prints the tail of
-  its log.
+  from a repo build instead. An SRT origin also needs Goryu (`--goryu`, and
+  `--goryu-lib` for its libsrt: `/usr/local/lib/bunryu-srt` as installed, `objs/lib` in a
+  repo). If a server exits at startup the script prints the tail of its log.
 
 ## Run
 
@@ -55,10 +58,10 @@ and prints a `RESULT {json}` line:
 | --------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------ |
 | `cpu_per_proc_cores`, `cpu_total_cores` | vCPUs used per output FFmpeg and by all of them (1.0 is one vCPU fully busy)                                                         |
 | `rss_mb_avg`, `hwm_mb_max`              | output FFmpeg memory, average and peak                                                                                               |
-| `hub_srs_cores`, `sink_srs_cores`       | the SRS the outputs pull from and the one they push to                                                                               |
+| `hub_cores`, `sink_srs_cores`           | the server the outputs pull from (SRS, or Goryu for an SRT origin) and the SRS they push to                                          |
 | `host_util_pct`                         | whole-host CPU during the window                                                                                                     |
 | `min_speed`                             | slowest output's FFmpeg speed; below about 0.97 it fell behind real time                                                             |
-| `udp_rcvbuf_errors`, `hub_srt_drops`    | UDP datagrams the kernel dropped during the window, host-wide and on the hub's SRT socket; `null` if `/proc/net/snmp` was unreadable |
+| `udp_rcvbuf_errors`, `hub_srt_drops`    | UDP datagrams the kernel dropped during the window, host-wide and on Goryu's encoder socket; `null` if `/proc/net/snmp` was unreadable |
 
 A `min_speed` of `null` means no progress data arrived: discard that case. A nonzero
 `udp_rcvbuf_errors` or `hub_srt_drops` means the host lost datagrams during the window,
