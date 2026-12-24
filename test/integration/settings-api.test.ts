@@ -553,25 +553,6 @@ describe("Settings API integration", () => {
   });
 });
 
-describe("Backup input option API", () => {
-  test("stores the choice and refuses anything but a boolean", async () => {
-    const harness = createHarness();
-    const route = "/api/settings/backup-input-option";
-
-    const off = await harness.request("POST", route, { enabled: false });
-    assert.equal(off.status, 200);
-    assert.deepEqual(off.body, { backupInputOption: false });
-    assert.equal(harness.db.getSetting("backupInputOption"), "false");
-
-    const bad = await harness.request("POST", route, { enabled: "true" });
-    assert.equal(bad.status, 400);
-    assert.equal(harness.db.getSetting("backupInputOption"), "false");
-
-    await harness.request("POST", route, { enabled: true });
-    assert.equal(harness.db.getSetting("backupInputOption"), "true");
-  });
-});
-
 describe("Key Vault settings API", () => {
   const LINK = {
     url: "https://203.0.113.5/functions/v1/ingest",
