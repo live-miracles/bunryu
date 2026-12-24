@@ -94,7 +94,8 @@ api GET /api/health | jq '.pipelines | map_values({connected: .input.connected, 
 
 Output fields: `videoEncoding` is `copy` (default, almost always right) or one of
 the encodings in `/api/config` `.encodings`; `audioEncoding` is `copy`, a track
-number such as `1`, or a list such as `0,1` (SRT destinations only). For an RTMP
+number such as `1`, one channel of a track sent on both sides such as `0c1`, or a list such
+as `0,1` (SRT destinations only); all count from 0. For an RTMP
 destination fed by an SRT input, pick a track instead of `copy`. See
 [Outputs](../../docs/2-usage/2-outputs.md).
 

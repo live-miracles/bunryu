@@ -1,3 +1,4 @@
+import { audioEncodingLabel } from "../core/audio-encoding.ts";
 import { restreamLabel } from "../core/destination.ts";
 import { errorHint } from "../core/hints.ts";
 import {
@@ -108,10 +109,7 @@ export function renderOutputCard(
     );
   }
   if (output.audioEncoding !== "copy") {
-    const label = output.audioEncoding
-      .split(",")
-      .map((track) => `T${parseInt(track, 10) + 1}`)
-      .join("+");
+    const label = audioEncodingLabel(output.audioEncoding);
     badges.push(
       `<span class="badge badge-xs badge-accent badge-soft whitespace-nowrap">${label}</span>`,
     );

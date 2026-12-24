@@ -5,7 +5,10 @@ All routes below sit behind the session-cookie auth middleware except
 session cookie. SRS's `on_publish`/`on_play` hooks are not on this port at all —
 they are served on the loopback-only hook port. An output pushes to a
 single destination: `url` and `audioEncoding`, plus `videoEncoding`, and an optional
-`watchUrl` (an `http(s)` link shown on the card, `""` for none; any other scheme is a `400`). The input is
+`watchUrl` (an `http(s)` link shown on the card, `""` for none; any other scheme is a `400`).
+`audioEncoding` is `copy`, a track (`0`), one audio channel of a track sent on both sides (`0c1` is
+track 0, channel 1), or a track list for an SRT destination (`0,1`); tracks and channels count from 0
+to 49, and a list takes no channel. The input is
 pulled back over whatever protocol it was published with (SRT input → SRT pull,
 RTMP input → RTMP pull), so there is no pull-method setting. An error is always
 JSON, `{ "error": "…" }`; an unexpected failure is a 500 with a generic message
@@ -119,7 +122,7 @@ answer. Before that, a failure is a `500`.
 ## Shared encodes
 
 Outputs of one pipeline that need the same encode (the same `videoEncoding` plus
-the same single audio track, and not plain copy or multi-track)
+the same single audio track and channel, and not plain copy or multi-track)
 share one upstream FFmpeg, a _shared encode_. It is not an output: it has no row
 in the database and no entry in `outputs`. The server derives it from the outputs
 that want it:
@@ -127,7 +130,8 @@ that want it:
 - **It appears in `/api/health`** under `pipelines[<id>].sharedEncodes`, keyed by
   encode id (`<pipelineId>:<recipe key>`, e.g. `1:720p_a1`). Each entry has `name`
   (`Shared encode <video> · T<n>`, leaving out a copied video or source audio:
-  `Shared encode 720p · T1`, `Shared encode T2`; T1 is audio track 0),
+  `Shared encode 720p · T1`, `Shared encode T2`, `Shared encode T1 Ch2` for one channel; T1 is
+  audio track 0),
   `videoEncoding`, `audioEncoding`, `wanted`, `ready` (running and already writing
   data) and `readers` (outputs currently pulling it), plus the usual process
   stats (status, uptime, bitrate, CPU, RAM).

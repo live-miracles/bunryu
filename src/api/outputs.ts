@@ -38,7 +38,10 @@ function parseDestination(
   }
   const audioEncoding = validateAudioEncoding(b?.audioEncoding);
   if (audioEncoding === null) {
-    return { error: "invalid audioEncoding" };
+    return {
+      error:
+        'invalid audioEncoding (use "copy", a track such as "0", one channel of a track such as "0c1", or a track list such as "0,1")',
+    };
   }
   if (!url.startsWith("srt://") && audioEncoding.includes(",")) {
     return { error: "multiple audio tracks require an SRT destination" };

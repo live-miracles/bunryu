@@ -4,6 +4,7 @@ import type {
   PipelineInput,
   PipelineView,
 } from "../types.ts";
+import { parseSingleTrack } from "./audio-encoding.ts";
 import { inputStreamName } from "./backup-input.ts";
 import { readSrtStreamId } from "./srt.ts";
 import { lastErrorLine } from "./status.ts";
@@ -57,17 +58,20 @@ function encodingAdvice(output: OutputView, input: InputHealth): string[] {
   if (!output.url || !input.connected) return [];
   const advice: string[] = [];
   const outIsSrt = output.url.startsWith("srt://");
+  const single = parseSingleTrack(output.audioEncoding);
 
-  if (
-    !input.isSrt &&
-    output.audioEncoding !== "copy" &&
-    output.audioEncoding !== "0"
-  ) {
+  if (!input.isSrt && output.audioEncoding !== "copy" && single?.track !== 0) {
     advice.push(
       "RTMP input only has one audio track — use copy or Track 1, not a different track selection.",
     );
   }
-  if (!input.isSrt && !outIsSrt && output.audioEncoding === "0") {
+  // One channel of the track needs the re-encode, so only the plain track is advised against.
+  if (
+    !input.isSrt &&
+    !outIsSrt &&
+    single?.track === 0 &&
+    single.channel === null
+  ) {
     advice.push(
       "Track 1 re-encodes the audio, which costs extra CPU — use copy unless the audio must be re-encoded.",
     );
@@ -78,7 +82,7 @@ function encodingAdvice(output: OutputView, input: InputHealth): string[] {
     );
   }
   if (input.isSrt && input.audioTracks.length > 0) {
-    const outOfRange = output.audioEncoding
+    const outOfRange = (single ? String(single.track) : output.audioEncoding)
       .split(",")
       .map((value) => value.trim())
       .filter((value) => /^\d+$/.test(value))
@@ -89,6 +93,16 @@ function encodingAdvice(output: OutputView, input: InputHealth): string[] {
       const count = input.audioTracks.length;
       advice.push(
         `Output selects track ${trackLabel}, but the input only has ${count} audio track${count === 1 ? "" : "s"}.`,
+      );
+    }
+  }
+  // FFmpeg sends silence for a channel the track doesn't have, without an error. A track
+  // whose channel count is not known (0) gets no line.
+  if (single && single.channel !== null) {
+    const count = input.audioTracks[single.track]?.channels;
+    if (count && single.channel >= count) {
+      advice.push(
+        `Output selects channel ${single.channel + 1}, but Track ${single.track + 1} only has ${count} channel${count === 1 ? "" : "s"}, so its audio is silent.`,
       );
     }
   }

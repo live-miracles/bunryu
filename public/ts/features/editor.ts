@@ -1,6 +1,11 @@
 import { ansiLineToHtml } from "../core/ansi.ts";
 import * as api from "../core/api.ts";
 import {
+  joinAudioEncoding,
+  splitAudioEncoding,
+  takesChannel,
+} from "../core/audio-encoding.ts";
+import {
   backupFormState,
   restartConfirmation,
   switchConfirmation,
@@ -71,6 +76,8 @@ export { showSrtBondingDetails } from "./srt-bonding-details.ts";
 // the pipeline's input has ever connected (so nothing has been probed yet), so
 // the track list is a static range rather than derived from live probe data.
 const MAX_AUDIO_TRACKS = 50;
+// The same for the audio channels of a track; the server refuses a higher one too.
+const MAX_AUDIO_CHANNELS = 50;
 // ── Settings ──────────────────────────────────────────
 
 export function openSettings(): void {
@@ -744,13 +751,51 @@ function sinkRowHtmlForServer(server: ServerId, key = ""): string {
   return `<div class="js-sink-row flex flex-wrap items-end gap-2 rounded-box bg-base-200 px-2 py-2">${serverField}${sinkKeyFieldHtml(server, key)}</div>`;
 }
 
-function refreshSinkAudioMode(selected: string): void {
-  const sel = document.getElementById(
-    "out-audio-encoding-input",
-  ) as HTMLSelectElement | null;
-  if (!sel) return;
-  sel.innerHTML = audioOptionsHtml(currentSinkTracks, selected);
-  sel.disabled = false;
+// "" keeps the track's own stereo; a channel is sent on both sides. In a stereo or surround
+// track the first two channels are the left and right.
+function audioChannelOptionsHtml(selected: string): string {
+  const options = [`<option value="">Stereo (as is)</option>`];
+  for (let i = 0; i < MAX_AUDIO_CHANNELS; i++) {
+    const side = ["L", "R"][i];
+    options.push(
+      `<option value="${i}"${String(i) === selected ? " selected" : ""}>Ch ${i + 1}${side ? ` (${side})` : ""} to both</option>`,
+    );
+  }
+  return options.join("");
+}
+
+function audioSelects(): {
+  track: HTMLSelectElement;
+  channel: HTMLSelectElement;
+} {
+  return {
+    track: document.getElementById(
+      "out-audio-encoding-input",
+    ) as HTMLSelectElement,
+    channel: document.getElementById(
+      "out-audio-channel-input",
+    ) as HTMLSelectElement,
+  };
+}
+
+function fillAudioSelects(audioEncoding: string): void {
+  const selects = audioSelects();
+  const { track, channel } = splitAudioEncoding(audioEncoding);
+  selects.track.innerHTML = audioOptionsHtml(currentSinkTracks, track);
+  selects.channel.innerHTML = audioChannelOptionsHtml(channel);
+  onOutAudioChange();
+}
+
+function readAudioEncoding(): string {
+  const { track, channel } = audioSelects();
+  return joinAudioEncoding(track.value, channel.value);
+}
+
+// Copied audio can't be changed, so the channel is only a choice for a re-encoded track.
+export function onOutAudioChange(): void {
+  const { track, channel } = audioSelects();
+  channel.disabled = !takesChannel(track.value);
+  if (channel.disabled) channel.value = "";
 }
 
 function populateDestinationDetected(
@@ -763,7 +808,7 @@ function populateDestinationDetected(
   const container = document.getElementById("out-sinks-container");
   if (container) container.innerHTML = sinkRowHtmlForServer(server, key);
   syncSrtHostVisibility();
-  refreshSinkAudioMode(audioEncoding);
+  fillAudioSelects(audioEncoding);
 }
 
 function populateDestination(
@@ -931,9 +976,7 @@ function readOutputFormValues(): OutputFormValues {
     videoEncoding: (
       document.getElementById("out-video-encoding-input") as HTMLSelectElement
     ).value,
-    audioEncoding: (
-      document.getElementById("out-audio-encoding-input") as HTMLSelectElement
-    ).value,
+    audioEncoding: readAudioEncoding(),
     server,
     destination: row
       ? {
@@ -1602,14 +1645,7 @@ export async function pasteOutputIntoForm(): Promise<void> {
       document.getElementById("out-video-encoding-input") as HTMLSelectElement
     ).innerHTML = outVideoEncodingOptions(payload.videoEncoding);
   }
-  const audioEncoding =
-    payload.audioEncoding ??
-    (
-      document.getElementById(
-        "out-audio-encoding-input",
-      ) as HTMLSelectElement | null
-    )?.value ??
-    "copy";
+  const audioEncoding = payload.audioEncoding ?? readAudioEncoding();
   populateDestination(pipelineTracks(pipelineId), {
     url: payload.url,
     audioEncoding,

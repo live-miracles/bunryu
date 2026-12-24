@@ -10,6 +10,7 @@ import {
   copyOutputs,
   logoutUser,
   onBackupToggle,
+  onOutAudioChange,
   onOutServerChange,
   onSinkKeyPaste,
   openAddOutput,
@@ -269,6 +270,7 @@ const CHANGE: Record<string, Handler> = {
   "pipeline-backup": () => onBackupToggle(),
   "settings-backup-input-option": (el) =>
     saveBackupInputOption(el as HTMLInputElement),
+  "out-audio": () => onOutAudioChange(),
   "out-server": (el) => onOutServerChange(el as HTMLSelectElement),
 };
 const PASTE: Record<string, Handler> = {

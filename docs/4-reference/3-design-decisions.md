@@ -523,7 +523,7 @@ FFmpeg.
 ### Outputs with the same encode share one FFmpeg (shared encodes)
 
 **Decision:** outputs on the same pipeline that need the same encode, meaning the
-same video preset and the same single audio track, share one upstream FFmpeg, a
+same video preset and the same single audio track and channel, share one upstream FFmpeg, a
 _shared encode_ (called a rendition in some code and event fields). It encodes once and
 publishes into SRS as an internal RTMP stream on loopback
 (`rtmp://127.0.0.1:<port>/internal/r<pipelineId>_<video>_a<audio>`); the sharing
@@ -607,6 +607,32 @@ encoder settings as before and joiners start at SRS's cached GOP).
 
 **Revisit when:** a shared encode's blast radius becomes a problem in practice
 (then split by destination group), or multi-track outputs need sharing.
+
+### One audio channel can be sent on both sides, chosen by number
+
+**Decision:** an output can send one audio channel of a track on both its left and right
+(`0c1`), for an input with a silent or faulty side. It is FFmpeg's `pan` filter
+(`pan=stereo|c0=c1|c1=c1`) after the SRT timestamp fix, and part of the shared-encode recipe.
+
+**Why this shape:**
+
+- **Numbers, not left and right,** because a track can carry more than two channels. Tested with
+  a different tone per channel (FFmpeg 7.1.4, MPEG-TS): AAC 2, 4, 5.1 and 7.1 and AC-3 5.1 all
+  come out in the order FFmpeg was given them. A hardware encoder was not tested.
+- **No mono output:** the same sound on both sides is the same to a viewer, and every re-encode
+  stays AAC stereo 48 kHz.
+- **One track per output.** Taking each side from a different track needs both decoded and
+  merged in step, so one bad track could disturb the whole output.
+- **The operator chooses.** Switching away from a silent channel by itself would trip on a quiet
+  passage.
+
+**Cost:** a channel the input doesn't have is silence and FFmpeg says nothing (tested), so the
+dashboard compares it with the probed channel count and shows an advice line. Converting to
+stereo first would avoid the silence on a mono input, but mixes channels 3 and up into the
+first two.
+
+**Revisit when:** an input carries stereo pairs inside one track (then left and right each
+need a choice), or a destination requires real mono.
 
 ### Preview copies the video; only audio is encoded
 

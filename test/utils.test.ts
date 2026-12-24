@@ -303,6 +303,27 @@ describe("buildFfmpegArgs", () => {
     assert.deepEqual(maps, ["0:v:0?", "0:a:1"]);
   });
 
+  test("one channel of a track is sent on both sides, after the SRT timestamp fix", () => {
+    const argsFor = (input: string, url: string) => {
+      const args = buildFfmpegArgs(input, url, "1c2");
+      return {
+        audioMap: args.filter((a, i) => args[i - 1] === "-map").at(-1),
+        filter: args[args.indexOf("-af") + 1],
+        channels: args[args.indexOf("-ac") + 1],
+      };
+    };
+    assert.deepEqual(argsFor("rtmp://in", "rtmp://out"), {
+      audioMap: "0:a:1",
+      filter: "pan=stereo|c0=c2|c1=c2",
+      channels: "2",
+    });
+    assert.deepEqual(argsFor("srt://in", "srt://out:9000"), {
+      audioMap: "0:a:1",
+      filter: "aresample=async=1:first_pts=0,pan=stereo|c0=c2|c1=c2",
+      channels: "2",
+    });
+  });
+
   test("SRT destination URL parameters are passed through unchanged", () => {
     const url = "srt://host:10080?mode=caller&latency=240000&streamid=x";
     const args = buildFfmpegArgs("rtmp://in", url, "copy");
@@ -326,7 +347,7 @@ describe("isOutputFfmpegArgs", () => {
       "rtmps://a.example/live/key",
       "srt://b.example:9000",
     ];
-    const audio = ["copy", "0", "1", "0,1"];
+    const audio = ["copy", "0", "1", "1c0", "0,1"];
     let checked = 0;
     for (const input of inputs) {
       for (const url of destinations) {
@@ -442,6 +463,16 @@ describe("validateAudioEncoding", () => {
   test("accepts single and comma track lists", () => {
     assert.equal(validateAudioEncoding("0"), "0");
     assert.equal(validateAudioEncoding("0, 1 ,2"), "0,1,2");
+  });
+  test("accepts one channel of one track, up to the limits", () => {
+    assert.equal(validateAudioEncoding(" 0c1 "), "0c1");
+    assert.equal(validateAudioEncoding("49c49"), "49c49");
+    for (const bad of ["0c50", "50c0", "0c", "c1", "0c-1", "0c1c2", "copyc1"])
+      assert.equal(validateAudioEncoding(bad), null, bad);
+  });
+  test("rejects a channel in a track list", () => {
+    assert.equal(validateAudioEncoding("0c1,1"), null);
+    assert.equal(validateAudioEncoding("0,1c0"), null);
   });
   test("rejects non-numeric values", () => {
     assert.equal(validateAudioEncoding("a"), null);

@@ -1,9 +1,9 @@
 import type { Output } from "../types.ts";
-import { isKnownEncoding } from "./ffmpeg.ts";
+import { isKnownEncoding, parseSingleTrack } from "./ffmpeg.ts";
 import { readSrsConfigValues } from "./srsConfig.ts";
 
 // Shared encodes (renditions): outputs of one pipeline that need the same encode (the
-// same video preset plus the same single audio track) share one upstream FFmpeg. It
+// same video preset plus the same single audio track and channel) share one upstream FFmpeg. It
 // publishes an RTMP stream in SRS's reserved "internal" app on loopback; the sharing
 // outputs pull that stream in copy mode. It is no output row: services/renditions.ts
 // derives it from the outputs that want it.
@@ -39,7 +39,7 @@ export function encodeRecipe(output: RecipeFields): Recipe | null {
   const { videoEncoding, audioEncoding } = output;
   // An unknown preset is built as copy by buildFfmpegArgs, so it is not an encode.
   if (!isKnownEncoding(videoEncoding)) return null;
-  if (audioEncoding !== "copy" && !/^\d+$/.test(audioEncoding)) return null;
+  if (audioEncoding !== "copy" && !parseSingleTrack(audioEncoding)) return null;
   if (videoEncoding === "copy" && audioEncoding === "copy") return null;
   return makeRecipe(videoEncoding, audioEncoding);
 }
@@ -99,12 +99,16 @@ export function renditionUrl(pipelineId: number, recipe: Recipe): string {
 }
 
 // Short, like the dashboard's output cards: only what is encoded. Video is left out
-// when it is copied, audio is T<n> (T1 = track 0, as on the cards) and left out when
-// it is the source audio. A recipe always has at least one of the two.
+// when it is copied, audio is T<n> (T1 = track 0, as on the cards), with Ch<n> when one
+// channel is sent on both sides, and left out when it is the source audio. A recipe always has at least one of the two.
 export function renditionName(recipe: Recipe): string {
   const parts: string[] = [];
   if (recipe.videoEncoding !== "copy") parts.push(recipe.videoEncoding);
-  if (recipe.audioEncoding !== "copy")
-    parts.push(`T${Number(recipe.audioEncoding) + 1}`);
+  const audio = parseSingleTrack(recipe.audioEncoding);
+  if (audio) {
+    const channel =
+      audio.channel === null ? "" : ` Ch${Number(audio.channel) + 1}`;
+    parts.push(`T${Number(audio.track) + 1}${channel}`);
+  }
   return `Shared encode ${parts.join(" · ")}`;
 }

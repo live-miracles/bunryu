@@ -65,15 +65,29 @@ measured on a GCP `n2` and depend on the content; see
 | ---------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------- |
 | `copy`                       | Forwards the input's default audio track unchanged                                                                                       |
 | Track number (`0`, `1`, ...) | Forwards that track, re-encoded to AAC 128 kbps stereo 48 kHz. Outputs on the same track (and video encoding) share the encode           |
+| One channel (`0c1`)          | Forwards that audio channel of the track (here Track 1, Ch 2) on both the left and the right, re-encoded the same way                    |
 | Several tracks (`0,1`)       | Forwards each listed track; SRT destinations only, since RTMP carries a single audio track. Never shared: each output encodes on its own |
 
 When an SRT input is forwarded to an RTMP destination, select a track instead of
 `copy`: re-encoding absorbs the timestamp jitter that SRT inputs can carry, and
 the dashboard warns on outputs that don't.
 
-For an RTMP input forwarded to an RTMP destination, keep `copy`: selecting Track 1
-only adds the AAC re-encode (extra CPU) with no timing benefit, and the dashboard
-warns on outputs that do it.
+**Audio Channels** in the output form is for an input with a silent or faulty side: pick the
+good channel and viewers hear it on both sides. In a stereo track Ch 1 is the left and Ch 2
+the right; a track can carry more (Ch 1 to Ch 6 for 5.1). It needs a track selected, not `copy`,
+and a single one. The output's card shows it as `T1 Ch2`. The numbers in the API count from 0,
+so that is `0c1`.
+
+- The output stays stereo, with the same sound on both sides.
+- An input that sends one channel (mono) needs none of this: selecting its track already plays
+  it on both sides.
+- A channel the input doesn't have is **silent**, and FFmpeg reports no error. The card
+  shows a yellow line while such an input is connected.
+- Nothing switches channels by itself: if the chosen one goes silent, so does the output.
+
+For an RTMP input forwarded to an RTMP destination, keep `copy` unless you need
+one channel: selecting Track 1 as it is only adds the AAC re-encode (extra CPU) with no
+timing benefit, and the dashboard warns on outputs that do it.
 
 ## Shared encodes
 
@@ -91,7 +105,7 @@ pipeline input ──► shared encode "720p · T2" (encodes once)
 ```
 
 **What is shared.** Outputs share when their _recipe_ is identical (the same
-video encoding and the same single audio selection) **and at least two outputs of
+video encoding and the same single audio track and channel) **and at least two outputs of
 the pipeline are configured with it**, whether they are running or not.
 
 | Output                                                                                 | Shared?                                                              |
@@ -120,7 +134,7 @@ Relay's (the left half is the encode's FFmpeg, the right half the pipeline's SRS
 wrong on either side is listed under the row, and the dot is grey, with a note, while no output uses the encode), a restart button
 (after a confirmation; its outputs reconnect), the encoding as badges (the video
 encoding unless it is `copy`, and the audio track as `T1`, `T2`, …, where `T1` is
-track 0), its uptime, how many outputs use it and how many are reading it now ("2 outs · 1
+track 0, with `Ch1`, `Ch2`, … when one channel is sent), its uptime, how many outputs use it and how many are reading it now ("2 outs · 1
 read"), its bitrate, CPU and memory (the bitrate only when it is unusual, as on an output
 card), the failure count and **History**, followed by the last error. Like an output card, it
 shows a figure (bitrate, memory, speed) only when it is off, one badge each, but always its CPU, since an encode is
@@ -198,7 +212,7 @@ A card can also carry **advice** about how the output is set up, separate from w
 happening to the stream: the same destination as another output, a destination that
 publishes back into this pipeline's own input (a loop; it cannot work), a destination on another pipeline's Switcher stream (it competes with that pipeline's Switcher for the name; use its Main or Backup input unless that is deliberate), a track selection the
 input cannot supply (an RTMP input has one audio track; an SRT input may have fewer than you
-chose), Track 1 re-encoding the audio (costs CPU), SRT to RTMP with copy audio (can
+chose), an audio channel the selected track does not have (the output is silent), Track 1 re-encoding the audio (costs CPU), SRT to RTMP with copy audio (can
 jitter), and an output that was stopped after repeated failed attempts (the one line such an output shows: after how many attempts, to check the link and stream key, update the output and start it again, then its last error; it has no red error line and no time, which are in its History). Each is one yellow line on the card. The output's dot on its card and on the **Status** view, and its status
 on the **Overview**, get a yellow outline (a stopped output is a grey dot with the outline
 instead of the dash), and the lines are listed in the dot's hover text and in the Overview's

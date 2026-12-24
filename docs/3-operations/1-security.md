@@ -81,7 +81,7 @@ Hardening that is on by default:
   stopped.
 - **Input bounds:** names are at most 80 characters with no control characters;
   destination URLs are at most 2048 characters with no whitespace or `< > "`;
-  audio track counts/indexes are 0–49 (preview `audioTrackCount` 1–50); `publicHost`
+  audio track and channel indexes are 0–49 (preview `audioTrackCount` 1–50); `publicHost`
   must be a hostname or IP. The dashboard escapes everything it renders on top of
   this. Existing longer names are kept but must comply when edited.
 - **Installer ownership:** `/opt/bunryu` is root-owned and read-only to the

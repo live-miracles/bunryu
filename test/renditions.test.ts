@@ -206,6 +206,7 @@ describe("rendition naming", () => {
       "Shared encode vertical_rotate · T3",
     );
     assert.equal(name("copy", "11"), "Shared encode T12");
+    assert.equal(name("720p", "0c1"), "Shared encode 720p · T1 Ch2");
   });
 });
 
@@ -219,6 +220,17 @@ describe("shared encode id", () => {
       renditionUrl(12, recipe),
       "rtmp://127.0.0.1:21935/internal/r12_720p_a1",
     );
+  });
+
+  test("one channel of a track is its own encode, with an id that parses back", () => {
+    const recipe = recipeOf("copy", "0c1");
+    assert.equal(sharedRecipe(recipe, [recipe, recipeOf("copy", "0")]), null);
+    assert.equal(sharedRecipe(recipe, [recipe, recipe])?.key, "copy_a0c1");
+    assert.equal(renditionStreamName(3, recipe), "r3_copy_a0c1");
+    assert.deepEqual(parseSharedEncodeId("3:copy_a0c1"), {
+      pipelineId: 3,
+      recipe,
+    });
   });
 
   test("an id that names no encode parses to null", () => {
@@ -244,7 +256,7 @@ describe("shared encode id", () => {
 describe("frontend sharedRecipeKey twin", () => {
   test("agrees with the backend encodeRecipe on every combination", () => {
     const videos = [...Object.keys(ENCODINGS), "bogus"];
-    const audios = ["copy", "0", "1", "12", "0,1", "", "x"];
+    const audios = ["copy", "0", "1", "12", "0c1", "0,1", "0c1,1", "", "x"];
     for (const videoEncoding of videos) {
       for (const audioEncoding of audios) {
         const o = { videoEncoding, audioEncoding };

@@ -253,6 +253,7 @@ only: correct an entry when a change makes it stale, and add one only for a new 
   `core/output-media.ts` works out what a running output or shared encode sends (video from its
   encoding, audio copied or re-encoded to AAC stereo 48 kHz, as `src/utils/ffmpeg.ts` does) for
   the Overview's stream specification.
+  `core/audio-encoding.ts` reads and labels an output's `audioEncoding` (track, audio channel).
   `core/audio-meter.ts` has the preview meter's level maths (peak dBFS, release
   fall-off), ported from live-gallery.
   `core/output-advice.ts` is the advice about how an output or pipeline is configured (a

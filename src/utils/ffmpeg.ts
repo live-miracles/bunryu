@@ -1,4 +1,8 @@
-import { isCleanUrlText, MAX_AUDIO_TRACKS } from "./inputLimits.ts";
+import {
+  isCleanUrlText,
+  MAX_AUDIO_CHANNELS,
+  MAX_AUDIO_TRACKS,
+} from "./inputLimits.ts";
 
 interface VideoEncodingPreset {
   args: string[];
@@ -44,6 +48,16 @@ export const ENCODINGS: Record<string, VideoEncodingPreset> = {
   },
 };
 
+// One audio track, and optionally the one audio channel of it to send on both sides: "1" is
+// track 1, "1c0" its channel 0 (both counted from 0). Null for copy and for a track list,
+// which takes no channel.
+export function parseSingleTrack(
+  audioEncoding: string,
+): { track: string; channel: string | null } | null {
+  const m = /^(\d+)(?:c(\d+))?$/.exec(audioEncoding);
+  return m ? { track: m[1]!, channel: m[2] ?? null } : null;
+}
+
 // Any non-'copy' audioEncoding (an explicit track selection) forces a real
 // transcode. On an SRT origin this also fixes timestamp jitter (raw MPEG-TS
 // PCR rounding / packet-loss gaps): aresample=async=1 tracks the real clock by
@@ -52,12 +66,19 @@ export const ENCODINGS: Record<string, VideoEncodingPreset> = {
 // (srt_to_rtmp is disabled — see srs.conf — so RTMP-origin pulls never pass
 // through its jittery remux), so a transcode from an RTMP origin just
 // normalizes the codec/format with no filter.
-function encodeAudioArgs(isSrtOrigin: boolean): string[] {
-  const filterArgs = isSrtOrigin
-    ? ["-af", "aresample=async=1:first_pts=0"]
-    : [];
+// `channel` sends that one channel of the track on both sides (null keeps the track's own
+// sound, downmixed to stereo). A channel the track doesn't have is silence, not an error:
+// the dashboard's advice line is what reports it.
+function encodeAudioArgs(
+  isSrtOrigin: boolean,
+  channel: string | null,
+): string[] {
+  const filters: string[] = [];
+  if (isSrtOrigin) filters.push("aresample=async=1:first_pts=0");
+  if (channel !== null)
+    filters.push(`pan=stereo|c0=c${channel}|c1=c${channel}`);
   return [
-    ...filterArgs,
+    ...(filters.length > 0 ? ["-af", filters.join(",")] : []),
     "-c:a",
     "aac",
     "-b:a",
@@ -329,14 +350,18 @@ export function buildFfmpegArgs(
   if (isSrtOrigin && isRtmpDestination) args.push("-readrate", "1");
   args.push("-i", inputUrl, "-progress", "pipe:1");
 
-  const mapArgs = buildSinkMapArgs(audioEncoding, isSrtDestination);
+  const single = parseSingleTrack(audioEncoding);
+  const mapArgs = buildSinkMapArgs(
+    single?.track ?? audioEncoding,
+    isSrtDestination,
+  );
   // 'copy' always means a literal stream copy, regardless of origin/destination
   // protocol. Anything else (an explicit track index/list) forces a real
   // transcode — see encodeAudioArgs for when that adds a filter.
   const audioArgs =
     audioEncoding === "copy"
       ? (["-c:a", "copy"] as const)
-      : encodeAudioArgs(isSrtOrigin);
+      : encodeAudioArgs(isSrtOrigin, single?.channel ?? null);
   const fmt = isSrtDestination ? ["-f", "mpegts"] : ["-f", "flv"];
   args.push(
     ...mapArgs,
@@ -366,6 +391,13 @@ export function validateAudioEncoding(value: unknown): string | null {
   if (value === undefined || value === null || value === "" || value === "copy")
     return "copy";
   if (typeof value !== "string") return null;
+  const single = parseSingleTrack(value.trim());
+  if (single && single.channel !== null) {
+    return Number(single.track) < MAX_AUDIO_TRACKS &&
+      Number(single.channel) < MAX_AUDIO_CHANNELS
+      ? value.trim()
+      : null;
+  }
   const parts = value.split(",").map((s) => s.trim());
   if (parts.length > MAX_AUDIO_TRACKS) return null;
   if (!parts.every((p) => /^\d+$/.test(p) && Number(p) < MAX_AUDIO_TRACKS))

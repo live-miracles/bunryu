@@ -1,3 +1,5 @@
+import { audioEncodingLabel, parseSingleTrack } from "./audio-encoding.ts";
+
 // Twins of the helpers in src/utils/renditions.ts (the dashboard cannot import
 // backend code). test/renditions.test.ts runs both on the same inputs and asserts
 // they agree, so change them together.
@@ -11,7 +13,7 @@ export function sharedRecipeKey(
 ): string | null {
   const { videoEncoding, audioEncoding } = output;
   if (!encodings.includes(videoEncoding)) return null;
-  if (audioEncoding !== "copy" && !/^\d+$/.test(audioEncoding)) return null;
+  if (audioEncoding !== "copy" && !parseSingleTrack(audioEncoding)) return null;
   if (videoEncoding === "copy" && audioEncoding === "copy") return null;
   return `${videoEncoding}_a${audioEncoding}`;
 }
@@ -24,7 +26,8 @@ export function renditionKey(rendition: {
 }
 
 // The dashboard's own, with no backend twin: the encode as the Overview names it,
-// "720p · T2", the video unless it is copy and the audio track as T<n> (T1 is track 0).
+// "720p · T2", the video unless it is copy and the audio track as T<n> (T1 is track 0),
+// with Ch<n> when one channel is sent on both sides.
 export function sharedEncodeLabel(rendition: {
   videoEncoding: string;
   audioEncoding: string;
@@ -32,6 +35,6 @@ export function sharedEncodeLabel(rendition: {
   const parts: string[] = [];
   if (rendition.videoEncoding !== "copy") parts.push(rendition.videoEncoding);
   if (rendition.audioEncoding !== "copy")
-    parts.push(`T${parseInt(rendition.audioEncoding, 10) + 1}`);
+    parts.push(audioEncodingLabel(rendition.audioEncoding));
   return parts.join(" · ");
 }

@@ -464,6 +464,7 @@ describe("sharedEncodeLabel and sharedEncodeUsage", () => {
   test("names the video unless it is copy and the audio track as T<n>", () => {
     assert.equal(sharedEncodeLabel(r("720p", "1")), "720p · T2");
     assert.equal(sharedEncodeLabel(r("copy", "0")), "T1");
+    assert.equal(sharedEncodeLabel(r("copy", "0c1")), "T1 Ch2");
     assert.equal(sharedEncodeLabel(r("1080p", "copy")), "1080p");
   });
 

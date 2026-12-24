@@ -184,6 +184,34 @@ describe("outputAdvice", () => {
     ]);
   });
 
+  test("a channel the selected track does not have, on either input protocol", () => {
+    const withChannels = (isSrt: boolean, ...channels: number[]) =>
+      ({
+        connected: true,
+        isSrt,
+        audioTracks: channels.map((n) => ({ channels: n })),
+      }) as InputHealth;
+    const advice = (audioEncoding: string, input: InputHealth) =>
+      outputAdvice(
+        out("1-1", "YT", "rtmp://a/x", { audioEncoding }),
+        input,
+        none,
+      );
+    assert.deepEqual(advice("0c1", withChannels(false, 1)), [
+      "Output selects channel 2, but Track 1 only has 1 channel, so its audio is silent.",
+    ]);
+    assert.deepEqual(advice("1c2", withChannels(true, 6, 2)), [
+      "Output selects channel 3, but Track 2 only has 2 channels, so its audio is silent.",
+    ]);
+    // One it has needs the re-encode, so there is no advice to use copy either.
+    assert.deepEqual(advice("0c1", withChannels(false, 2)), []);
+    // Unknown channel count.
+    assert.deepEqual(advice("0c1", withChannels(false, 0)), []);
+    assert.deepEqual(advice("2c0", withChannels(true, 2, 2)), [
+      "Output selects track 3, but the input only has 2 audio tracks.",
+    ]);
+  });
+
   test("nothing about the audio until an input is connected, or for an output with no URL", () => {
     const off = {
       connected: false,

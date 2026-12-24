@@ -1,3 +1,4 @@
+import { audioEncodingLabel } from "../core/audio-encoding.ts";
 import { healthNowMs } from "../core/state.ts";
 import type { StatusIssue } from "../core/status.ts";
 import { lastErrorLine, statusColor } from "../core/status.ts";
@@ -115,7 +116,7 @@ function renderRow(
   }
   if (rendition.audioEncoding !== "copy") {
     encoding.push(
-      `<span class="badge badge-xs badge-accent badge-soft whitespace-nowrap">T${parseInt(rendition.audioEncoding, 10) + 1}</span>`,
+      `<span class="badge badge-xs badge-accent badge-soft whitespace-nowrap">${audioEncodingLabel(rendition.audioEncoding)}</span>`,
     );
   }
   const uptime =

@@ -76,6 +76,10 @@ An output whose destination is another pipeline on the same server.
 What an output does to the input: video copy or one of the video profiles, and which audio is kept or re-encoded. Copy is the common case.
 _Avoid_: profile (for the whole choice), transcode (for copy)
 
+**Audio channel**:
+One of the numbered sound signals inside an audio track. In a stereo track, channel 1 is left and channel 2 is right.
+_Avoid_: track (a whole audio stream, such as one language)
+
 **Shared encode**:
 One FFmpeg process that encodes once for the outputs of a pipeline that need the same encoding, which then forward the result in copy mode. It is a Job the server derives from the saved outputs: it has no row and is not an output.
 _Avoid_: rendition (its name in some code and diagnostics fields)
