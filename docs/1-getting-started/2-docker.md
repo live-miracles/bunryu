@@ -22,7 +22,7 @@ yourself, start with `BUNRYU_DASHBOARD_PASSWORD='choose-a-long-password' docker 
 (see [Secrets](#details)).
 
 No camera or local FFmpeg? Run the image's own FFmpeg as a test source
-(`<stream-key>` is from the pipeline panel; stop it with Ctrl+C):
+(create the pipeline with the input type **RTMP**; `<stream-key>` is from its panel; stop it with Ctrl+C):
 
 ```bash
 docker exec bunryu ffmpeg -re -f lavfi -i testsrc2=size=1280x720:rate=30 \

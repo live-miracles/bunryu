@@ -232,8 +232,7 @@ Switcher is publishing it. This limitation is accepted.
 What such a publisher can do is what the holder of any stream key can do: feed that one pipeline.
 The key is shown only in the dashboard behind its login, and outside encoders need the passphrase.
 While another publisher holds the name, the Switcher fails and the pipeline shows a
-`switcher-failing` error. The hook's rule against a second protocol on a live stream does not apply
-to the Switcher stream, because the Switcher republishes it in the other protocol at a switch.
+`switcher-failing` error.
 Restream loop detection treats `back_<key>` and `swch_<key>` as the pipeline's own, so an output
 cannot be pointed at them from the same pipeline; an output of another pipeline may be, and competes
 with the Switcher for the name. The Switcher's command line has the stream key in it, as every

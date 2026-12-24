@@ -1,6 +1,6 @@
 # The input type decides which stream is read
 
-Status: accepted, not implemented yet, 2026-12-24 ([#68](https://github.com/live-miracles/bunryu/issues/68)). Replaces the 10 s key hold of [ADR 0014](0014-goryu-is-the-only-srt-server.md).
+Status: accepted and implemented, 2026-12-24 ([#68](https://github.com/live-miracles/bunryu/issues/68)). Replaces the 10 s key hold of [ADR 0014](0014-goryu-is-the-only-srt-server.md).
 
 Each input, main and backup, has an **input type**, SRT or RTMP, that the operator sets. It alone decides which server the app asks about the input and which stream its readers pull. An encoder with a valid key is accepted over either protocol; one on the other protocol is an ignored publisher, which the dashboard shows and nothing reads.
 

@@ -220,18 +220,15 @@ readers share one libsrt sending thread
 ([ceiling](../1-getting-started/4-sizing.md#srt-readers-have-a-ceiling)). The control
 plane follows streams on two servers, by these rules:
 
-- Each protocol's own server decides whether an input is live and who reads it: SRS for
-  RTMP, Goryu for SRT. A shared encode of an SRT input needs both, since it publishes its
+- The input's type, a setting, decides which server is asked whether it is live and who reads
+  it: SRS for RTMP, Goryu for SRT ([ADR 0015](../adr/0015-the-input-type-decides-which-stream-is-read.md),
+  which replaced working it out from the live encoder). A shared encode of an SRT input needs both, since it publishes its
   result to SRS.
 - A server whose status cannot be read changes nothing: the last known state stands and
   nothing is restarted.
-- After 10 s unreadable it no longer holds its keys, so an encoder can move to the other
-  protocol with the same key. Shorter, and one failed status read would let a stray second
-  encoder take the air. With nothing live on the other server, the last known state stands
-  however long it lasts. When the first server returns, the protocol on air stays.
 
 **Not adopted:** SRS's SRT port as a fallback while Goryu is down (a second path to keep
-working, without statistics; RTMP is the fallback), and a setting to choose the old path.
+working, without statistics; a backup input of type RTMP covers it), and a setting to choose the old path.
 
 **Revisit when:** the SRT readers reach the sending thread's ceiling, or Goryu being the
 one SRT server causes an incident.
@@ -2365,7 +2362,8 @@ through shows up in practice.
 ### The backup input settings and the two input names (the main input and the backup input)
 
 **Decision (December 2026):** a pipeline stores `backup`, `auto_switch` and `on_air` as
-columns (schema version 7). The main encoder publishes to the plain `<key>` with backup on or off;
+columns, and since schema version 11 `main_type` and `backup_type`
+([ADR 0015](../adr/0015-the-input-type-decides-which-stream-is-read.md)). The main encoder publishes to the plain `<key>` with backup on or off;
 with it on the hook also takes `back_<key>`, and `swch_<key>` from loopback. The setting alone
 decides, so what the hook does never depends on which input is live. The settings change only while
 no output is in use (the rule behind regenerating a key), because the stream the outputs read and

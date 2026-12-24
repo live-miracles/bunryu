@@ -177,7 +177,8 @@ carries the SRT inputs. Each poll reads both, each on its own: it waits at most 
 that has not answered by then counts as it last answered, so a slow one does not delay the other's
 inputs. The rules, the same for both servers (`services/liveStreams.ts`):
 
-- **An input is judged only by the server that carries it.** While that server cannot be read, the
+- **An input is judged only by the server of its [type](../2-usage/1-publishing.md#input-type).** What the
+  other server says never changes what is read or restarts an output. While that server cannot be read, the
   input keeps its last known state: no disconnect line, no restart, no automatic switch. The
   dashboard shows it as not connected, and nothing that reads it is started; what runs is left to
   its watchdogs, which pause. A bonded input's lost legs stay counted too, until Goryu can be
@@ -193,12 +194,12 @@ inputs. The rules, the same for both servers (`services/liveStreams.ts`):
 - **When the app starts** while a server cannot be read, its inputs have no known state and wait
   for the first answer. Goryu starts after the app, so it is reported as unreachable (Server
   events, log, `relay-transition`) once it has not answered for 30 s.
-- **An encoder can move to the other protocol while its server is down.** A server that has
-  been unreadable for 10 s no longer holds its keys: the other server's hook accepts a publish
-  on them, and that stream becomes the input. When the first server returns, the key stays
-  with the protocol now on air and the other is refused.
-- **A key live over both protocols** keeps the one that was on air first (RTMP if both appear at
-  once) and is shown as a conflict.
+- **There is no fallback to the other protocol.** An encoder that publishes over it is an
+  [ignored publisher](../2-usage/1-publishing.md#input-type), shown as an error while the input has no
+  publisher of its own and as a warning otherwise. Its start and its end are each one pipeline log
+  line and one diagnostics event (`ignored-publisher-started`, `ignored-publisher-ended`). To move the
+  input, stop its outputs and change its type; to be ready for losing a server, have a backup input of
+  the other type.
 
 ## Key Vault status reporting
 

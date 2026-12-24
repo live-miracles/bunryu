@@ -33,6 +33,9 @@ another pipeline's `swch_` [Switcher stream](1-publishing.md#backup-input) is al
 deliberate: the output and that Switcher compete for the name, whichever connects first wins and the
 other retries with its back-off. The output's card says so.
 
+The card also says when the destination is a pipeline here whose input has the other
+[input type](1-publishing.md#input-type): it accepts the stream but does not read it.
+
 ## Watch link
 
 An output can carry an optional **watch link**: the page where viewers watch what it
