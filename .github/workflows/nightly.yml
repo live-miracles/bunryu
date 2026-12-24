@@ -32,8 +32,8 @@ jobs:
   faults:
     name: Fault scenarios
     runs-on: ubuntu-22.04
-    # About 30 minutes of scenarios plus the downloads and the stack start-ups.
-    timeout-minutes: 60
+    # About 40 minutes of scenarios plus the downloads and the stack start-ups.
+    timeout-minutes: 75
     env:
       # scripts/test-stack.sh keeps its config, database and logs here (outside the repo).
       WORK: /tmp/bunryu-ui
@@ -44,7 +44,8 @@ jobs:
           node-version: "26"
           cache: npm
       - run: npm ci
-      # The pinned objs/srs, objs/ffmpeg and objs/ffprobe the isolated test stack runs.
+      # The objs/ binaries the isolated test stack runs: the pinned SRS and FFmpeg, and Goryu
+      # built from its repository. The image of that build also makes the bonded test encoder.
       - run: bash scripts/dev-server-install.sh
       # The 20 s / 15 s watchdog windows keep the scenarios to minutes.
       - run: FAST_WATCHDOG=1 bash scripts/test-stack.sh start
@@ -61,7 +62,8 @@ jobs:
             fi
             echo "::endgroup::"
           }
-          for scenario in freeze blackhole refused churn publisher-drop srs-crash srt; do
+          for scenario in freeze blackhole refused churn publisher-drop srs-crash \
+            goryu-crash protocol-move passphrase-reset full-restart srt; do
             run_scenario "$scenario"
           done
           # `contention` only means something with the production watchdog windows (a 15 s
@@ -80,7 +82,7 @@ jobs:
         if: always()
         run: bash scripts/test-stack.sh stop
       # Logs only (no bunryu.json or cookie jar). Everything in them is synthetic:
-      # a fresh database, generated stream keys and loopback destinations.
+      # a fresh database, generated stream keys and passphrases and loopback destinations.
       - name: Upload the stack logs
         if: failure()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2

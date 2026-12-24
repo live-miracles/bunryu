@@ -23,6 +23,20 @@
 //              2 s and after 40 s, the way systemd's Restart=always would restart it
 //              (the encoder reconnects too): the control plane stays up, notices and
 //              logs it, and every output recovers by itself without a restart storm
+//   goryu-crash
+//              Goryu is killed (SIGKILL) and comes back after 2 s and after 40 s, with a
+//              plain and a bonded SRT input next to 10 healthy outputs of the RTMP input:
+//              those are untouched, the SRT inputs' outputs recover by themselves, one FFmpeg
+//              each, without a restart storm
+//   protocol-move
+//              Goryu stays dead and the encoder moves its key to RTMP: refused for the
+//              first 10 s, accepted after; Goryu's return does not give the key back
+//   passphrase-reset
+//              the SRT passphrase is reset: refused while anything runs; after Goryu's
+//              restart only the new one gets in, and the app log never has either
+//   full-restart
+//              app, SRS and Goryu all go away and the app is back first: every output
+//              runs again by itself, and one that publishes into its own input is stopped
 //   srt        10 healthy outputs + three SRT outputs: a destination that never
 //              answers, an SRT listener that freezes mid-stream, and a receiver that
 //              stays connected but stops reading (libsrt ends the first two within
@@ -47,12 +61,11 @@ import fs from "node:fs";
 import net from "node:net";
 import os from "node:os";
 import path from "node:path";
+import { DEST_PORT_BASE, PORTS, srtPassphrase, WORK } from "./stack-env.ts";
 
-const WORK =
-  process.env.WORK ?? path.join(process.env.TMPDIR ?? "/tmp", "bunryu-ui");
 const REPO = path.resolve(import.meta.dirname, "..");
-const APP = "http://127.0.0.1:18080";
-const APP_PORT = 18080;
+const { APP_PORT, RTMP_PORT, SRT_PORT, GORYU_STATUS_PORT } = PORTS;
+const APP = `http://127.0.0.1:${APP_PORT}`;
 const SHIM = path.join(WORK, "ffmpeg-shim.sh");
 // Destination numbers are the last octet of 192.0.2.<N> in the output URL, which
 // the stack's ffmpeg shim maps to $WORK/dest-<N>.port.
@@ -63,21 +76,24 @@ const DEST_REFUSED = 4;
 const DEST_SRT_SILENT = 5;
 const DEST_SRT_FROZEN = 6;
 const DEST_SRT_NOTREAD = 7;
-const PORT_BASE = 31950;
 const HEALTHY_OUTPUTS = 50;
 const SMALL_HEALTHY_OUTPUTS = 10;
 const PIPELINE = 1;
-// The stack's own SRS (scripts/test-stack.sh).
-const SRS_RTMP_PORT = 31935;
 
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 const results = [];
+let skipped = 0;
 
 function check(name, ok, detail = "") {
   results.push(ok);
   console.log(
     `${ok ? "PASS" : "FAIL"}  ${name}${detail ? `  (${detail})` : ""}`,
   );
+}
+
+function skip(what, reason) {
+  skipped++;
+  console.log(`SKIP  ${what}  (${reason})`);
 }
 
 async function waitFor(what, fn, timeoutMs, everyMs = 2000) {
@@ -167,7 +183,7 @@ const mb = (kb) => Math.round(kb / 1024);
 function sample(destPids) {
   const table = processTable();
   const appPid = listenerPid(APP_PORT);
-  const srsPid = listenerPid(31935);
+  const srsPid = listenerPid(RTMP_PORT);
   const rss = (pid) => table.find((p) => p.pid === pid)?.rssKb ?? 0;
   const ffmpegs = table.filter(
     (p) => p.ppid === appPid && p.args.startsWith(SHIM),
@@ -212,7 +228,7 @@ function diagnosticsEvents(event, outputId, sinceMs = 0) {
 const cleanups = [];
 
 function destPort(n) {
-  return PORT_BASE + n;
+  return DEST_PORT_BASE + n;
 }
 
 function startDestSrs(n) {
@@ -265,7 +281,7 @@ function startDestSrsSrt(n) {
   const conf = path.join(WORK, `dest-${n}.conf`);
   fs.writeFileSync(
     conf,
-    `pid ${path.join(WORK, `dest-${n}.pid`)};\nlisten ${PORT_BASE + 100 + n};\nmax_connections 100;\n` +
+    `pid ${path.join(WORK, `dest-${n}.pid`)};\nlisten ${DEST_PORT_BASE + 100 + n};\nmax_connections 100;\n` +
       `daemon off;\nsrs_log_tank console;\nsrs_log_level warn;\n` +
       `srt_server {\n    enabled on;\n    listen ${destPort(n)};\n    connect_timeout 4000;\n` +
       `    peerlatency 300;\n    recvlatency 300;\n    latency 300;\n    default_mode publish;\n}\n` +
@@ -347,6 +363,7 @@ async function setup({
   if (!listenerPid(APP_PORT))
     throw new Error("the test stack is not running (test-stack.sh start)");
   await login();
+  await removeSrtPipelines();
   const destPids = [startDestSrs(DEST_HEALTHY)];
   if (frozen) destPids.push(startDestSrs(DEST_FROZEN));
   if (blackhole) startBlackhole(DEST_BLACKHOLE);
@@ -821,37 +838,23 @@ async function churn(ctx) {
   );
 }
 
-// The publisher the stack starts (scripts/test-stack.sh): same stream, same encode.
+// The encode of the stack's own publisher (scripts/test-stack.sh).
+const ENCODE_ARGS = (
+  "-nostdin -nostats -loglevel warning -re -f lavfi -i testsrc=size=640x360:rate=25 -f lavfi -i sine=frequency=440 " +
+  "-c:v libx264 -preset ultrafast -tune zerolatency -b:v 800k -g 50 -c:a aac -b:a 64k"
+).split(" ");
+
+const rtmpTarget = (key) => [
+  "-f",
+  "flv",
+  `rtmp://127.0.0.1:${RTMP_PORT}/live/${key}`,
+];
+
 function publisherArgs() {
   const key = JSON.parse(
     fs.readFileSync(path.join(WORK, "pipe.json"), "utf8"),
   ).streamKey;
-  return [
-    ...["-re", "-f", "lavfi", "-i", "testsrc=size=640x360:rate=25"],
-    ...[
-      "-f",
-      "lavfi",
-      "-i",
-      "sine=frequency=440",
-      "-c:v",
-      "libx264",
-      "-preset",
-      "ultrafast",
-    ],
-    ...[
-      "-tune",
-      "zerolatency",
-      "-b:v",
-      "800k",
-      "-g",
-      "50",
-      "-c:a",
-      "aac",
-      "-b:a",
-      "64k",
-    ],
-    ...["-f", "flv", `rtmp://127.0.0.1:31935/live/${key}`],
-  ];
+  return [...ENCODE_ARGS, ...rtmpTarget(key)];
 }
 
 function startPublisher() {
@@ -875,7 +878,7 @@ async function publisherDrop(ctx) {
   // The harness must leave the stack's publisher running whatever happens.
   cleanups.push(() => {
     try {
-      if (!listenerPid(31935) || !isPublisherAlive()) startPublisher();
+      if (!listenerPid(RTMP_PORT) || !isPublisherAlive()) startPublisher();
     } catch {
       /* best effort */
     }
@@ -956,21 +959,10 @@ function isPublisherAlive() {
   }
 }
 
-// The stack's SRS, started the way scripts/test-stack.sh starts it. The stack has no
-// supervisor, so the scenario plays systemd's Restart=always.
-function startStackSrs() {
-  const log = fs.openSync(path.join(WORK, "srs.out"), "a");
-  const child = spawn(
-    path.join(REPO, "objs/srs"),
-    ["-c", path.join(WORK, "srs.conf")],
-    {
-      cwd: WORK,
-      stdio: ["ignore", log, log],
-      detached: true,
-    },
-  );
-  child.unref();
-  return child.pid;
+// Starts one of the stack's servers again. The stack has no supervisor, so a scenario plays
+// systemd's Restart=always.
+function serve(server) {
+  execFileSync(path.join(REPO, "scripts/test-stack.sh"), ["serve", server]);
 }
 
 async function srsCrash(ctx) {
@@ -978,8 +970,8 @@ async function srsCrash(ctx) {
   // The harness must leave the stack's SRS and publisher running whatever happens.
   cleanups.push(() => {
     try {
-      if (!listenerPid(SRS_RTMP_PORT)) {
-        startStackSrs();
+      if (!listenerPid(RTMP_PORT)) {
+        serve("srs");
         execFileSync("sleep", ["3"]);
       }
       if (!isPublisherAlive()) startPublisher();
@@ -1004,7 +996,7 @@ async function srsCrash(ctx) {
     const before = sample([]);
     const since = Date.now();
     console.log(`SRS is killed (SIGKILL) and restarted after ${downSeconds} s`);
-    process.kill(listenerPid(SRS_RTMP_PORT), "SIGKILL");
+    process.kill(listenerPid(RTMP_PORT), "SIGKILL");
 
     // The control plane has to keep answering while SRS is gone.
     let healthErrors = 0;
@@ -1018,13 +1010,8 @@ async function srsCrash(ctx) {
       }
       await sleep(1000);
     }
-    startStackSrs();
-    await waitFor(
-      "SRS listening",
-      () => listenerPid(SRS_RTMP_PORT),
-      30_000,
-      500,
-    );
+    serve("srs");
+    await waitFor("SRS listening", () => listenerPid(RTMP_PORT), 30_000, 500);
     // The encoder reconnects: the stack's publisher exits with its connection.
     if (isPublisherAlive()) stopPublisher("SIGKILL");
     startPublisher();
@@ -1085,6 +1072,566 @@ async function srsCrash(ctx) {
       `RSS ${before.appRssMb} -> ${after.appRssMb} MB, fds ${before.appFds} -> ${after.appFds}`,
     );
   }
+}
+
+// ── SRT inputs ──────────────────────────────────────────────────────────────
+
+const FAULT_PIPELINE = "Fault_";
+const encoders = new Set();
+cleanups.push(() => {
+  for (const encoder of encoders) encoder.stop();
+});
+
+// Why there is no bonded caller, or null. FFmpeg cannot send a bonded input.
+function bondedCallerProblem() {
+  try {
+    execFileSync(path.join(REPO, "scripts/build-bonded-caller.sh"), {
+      encoding: "utf8",
+      stdio: "pipe",
+    });
+    return null;
+  } catch (err) {
+    return String(err.stderr || err.message).trim();
+  }
+}
+
+// One connection of a test encoder, "rtmp", "srt" or "bonded" (two legs). `ended` turns true
+// when the server refuses or drops it.
+function startEncoder(kind, key, passphrase = srtPassphrase()) {
+  const log = fs.openSync(path.join(WORK, `enc-${kind}.log`), "a");
+  const ffmpeg = path.join(REPO, "objs/ffmpeg");
+  const encoder = {
+    ended: false,
+    stop() {
+      encoders.delete(encoder);
+      for (const proc of procs) proc.kill("SIGKILL");
+    },
+  };
+  let procs;
+  if (kind === "bonded") {
+    const source = spawn(ffmpeg, [...ENCODE_ARGS, "-f", "mpegts", "-"], {
+      stdio: ["ignore", "pipe", log],
+    });
+    const caller = spawn(
+      path.join(REPO, "objs/bonded-caller"),
+      [
+        ...["--port", String(SRT_PORT), "--streamid", key],
+        ...["--passphrase", passphrase, "--locals", "127.0.0.1,127.0.0.2"],
+      ],
+      {
+        stdio: ["pipe", log, log],
+        env: { ...process.env, LD_LIBRARY_PATH: path.join(REPO, "objs/lib") },
+      },
+    );
+    caller.stdin.on("error", () => {}); // it ended: its exit says so
+    source.stdout.pipe(caller.stdin);
+    procs = [caller, source];
+  } else {
+    const target =
+      kind === "rtmp"
+        ? rtmpTarget(key)
+        : [
+            "-f",
+            "mpegts",
+            `srt://127.0.0.1:${SRT_PORT}?streamid=${key}&passphrase=${passphrase}&pbkeylen=16`,
+          ];
+    procs = [
+      spawn(ffmpeg, [...ENCODE_ARGS, ...target], {
+        stdio: ["ignore", log, log],
+      }),
+    ];
+  }
+  fs.closeSync(log);
+  procs[0].on("exit", () => {
+    encoder.ended = true;
+    encoder.stop();
+  });
+  encoders.add(encoder);
+  return encoder;
+}
+
+// An encoder that connects again about a second after its connection ended, as real ones do.
+function keepPublishing(kind, key) {
+  let current = startEncoder(kind, key);
+  let endedAt = null;
+  const timer = setInterval(() => {
+    if (!current.ended) return;
+    endedAt ??= Date.now();
+    if (Date.now() - endedAt < 1000) return;
+    endedAt = null;
+    current = startEncoder(kind, key);
+  }, 250);
+  const encoder = {
+    stop() {
+      clearInterval(timer);
+      encoders.delete(encoder);
+      current.stop();
+    },
+  };
+  encoders.add(encoder);
+  return encoder;
+}
+
+const inputOf = async (id) =>
+  (await api("GET", "/api/health")).pipelines[id]?.input;
+
+// A pipeline with a plain SRT input and one with a bonded one, each with a copy output and two
+// that share a 720p encode (which publishes to SRS, so an SRT input's encode needs both servers).
+async function setupSrtPipelines() {
+  const kinds = ["srt"];
+  const problem = bondedCallerProblem();
+  if (problem) skip("the bonded SRT input", problem);
+  else kinds.push("bonded");
+  const pipelines = [];
+  for (const kind of kinds) {
+    const { id, streamKey } = await api("POST", "/api/pipelines");
+    await api("POST", `/api/pipelines/${id}`, {
+      name: `${FAULT_PIPELINE}${kind}`,
+    });
+    await api("POST", `/api/pipelines/${id}/outputs/bulk`, {
+      outputs: ["copy", "720p", "720p"].map((videoEncoding, i) => ({
+        name: `${kind}${i + 1}`,
+        url: `rtmp://192.0.2.${DEST_HEALTHY}/live/${kind}${i + 1}`,
+        videoEncoding,
+        audioEncoding: "0",
+      })),
+    });
+    const encoder = keepPublishing(kind, streamKey);
+    pipelines.push({ id, key: streamKey, kind, encoder });
+  }
+  const live = await waitFor(
+    "SRT inputs live",
+    async () => {
+      const { pipelines: health } = await api("GET", "/api/health");
+      return pipelines.every(({ id, kind }) => {
+        const p = health[id];
+        const legs = p?.srtBonding.input.legs.length;
+        return p?.input.connected && (kind !== "bonded" || legs === 2);
+      });
+    },
+    30_000,
+    1000,
+  );
+  check(`${kinds.join(" and ")} inputs are live`, !!live);
+  for (const { id } of pipelines)
+    await api("POST", `/api/pipelines/${id}/outputs/start-all`);
+  const flowing = await waitForData(pipelines, 90_000);
+  check("their outputs carry data", flowing.ok, flowing.detail);
+  if (!live || !flowing.ok) throw new Error("the SRT pipelines did not start");
+  return pipelines;
+}
+
+// Deletes what setupSrtPipelines made, also after a scenario that was aborted.
+async function removeSrtPipelines() {
+  for (const encoder of encoders) encoder.stop();
+  const { pipelines } = await api("GET", "/api/config");
+  for (const { id, name } of pipelines) {
+    if (!name.startsWith(FAULT_PIPELINE)) continue;
+    await api("POST", `/api/pipelines/${id}/outputs/stop-all`);
+    // Refused with 409 until the FFmpeg processes and the shared encode have stopped.
+    let refusal = null;
+    const removed = await waitFor(
+      "pipeline removed",
+      () =>
+        api("DELETE", `/api/pipelines/${id}`).catch((err) => {
+          refusal = err;
+          return null;
+        }),
+      60_000,
+      1000,
+    );
+    if (!removed) throw refusal;
+  }
+}
+
+// Every output and shared encode of these pipelines, from the last health poll.
+async function jobsOf(pipelines) {
+  const health = await api("GET", "/api/health");
+  return pipelines.flatMap(({ id }) => {
+    const { outputs = {}, sharedEncodes = {} } = health.pipelines[id] ?? {};
+    return Object.entries({ ...outputs, ...sharedEncodes }).map(([job, o]) => ({
+      ...o,
+      name: `${id}/${job}`, // a shared encode's own name is not unique
+    }));
+  });
+}
+
+// Waits until each Job's own FFmpeg moves its media on from one health poll (5 s) to the next.
+// The status alone would do for an FFmpeg that runs and gets nothing.
+async function waitForData(pipelines, timeoutMs) {
+  const t0 = Date.now();
+  let stuck = [];
+  const ok = await waitFor(
+    "media moving on",
+    async () => {
+      const before = await jobsOf(pipelines);
+      await sleep(5600);
+      const after = await jobsOf(pipelines);
+      stuck = after.filter((job) => {
+        const was = before.find((b) => b.name === job.name);
+        return !(
+          job.status === "running" &&
+          job.pid === was?.pid &&
+          job.lastOutTimeUs > was.lastOutTimeUs
+        );
+      });
+      return after.length > 0 && stuck.length === 0;
+    },
+    timeoutMs,
+    500,
+  );
+  return {
+    ok: !!ok,
+    detail: ok
+      ? `after ${Math.round((Date.now() - t0) / 1000)} s`
+      : `not moving: ${stuck.map((job) => `${job.name} ${job.status}`).join(", ")}`,
+  };
+}
+
+// The app's FFmpeg processes are exactly those health names, one per output and shared encode.
+async function checkOneFfmpegEach(when, pipelines) {
+  let detail = "";
+  const ok = await waitFor(
+    "processes match health",
+    async () => {
+      const jobs = await jobsOf([{ id: PIPELINE }, ...pipelines]);
+      const appPid = listenerPid(APP_PORT);
+      const running = processTable()
+        .filter((p) => p.ppid === appPid && p.args.startsWith(SHIM))
+        .map((p) => p.pid);
+      detail = `${running.length} processes, ${jobs.length} outputs and shared encodes`;
+      return (
+        running.length === jobs.length &&
+        jobs.every((job) => running.includes(job.pid))
+      );
+    },
+    15_000,
+    700,
+  );
+  check(`exactly one FFmpeg per output ${when}`, !!ok, detail);
+}
+
+async function checkUntouched(when, baseline) {
+  const restarted = restartedHealthy(await outputsHealth(), baseline);
+  check(
+    `the RTMP input's outputs were not touched ${when}`,
+    restarted === 0,
+    `${restarted} of ${baseline.size} restarted`,
+  );
+}
+
+function killServer(port) {
+  const pid = listenerPid(port);
+  if (!pid) throw new Error(`nothing listens on port ${port} to kill`);
+  process.kill(pid, "SIGKILL");
+}
+
+const goryuUp = () =>
+  waitFor("Goryu up", () => listenerPid(GORYU_STATUS_PORT), 15_000, 250);
+
+// The harness must leave the stack with its three servers and its publisher whatever happens.
+function restoreStackAfterwards() {
+  cleanups.push(() => {
+    try {
+      if (!listenerPid(APP_PORT)) serve("app");
+      if (!listenerPid(GORYU_STATUS_PORT)) serve("goryu");
+      if (!listenerPid(RTMP_PORT)) {
+        serve("srs");
+        execFileSync("sleep", ["3"]);
+      }
+      if (!isPublisherAlive()) startPublisher();
+    } catch {
+      /* best effort */
+    }
+  });
+}
+
+const appLog = () => fs.readFileSync(path.join(WORK, "app.log"), "utf8");
+
+async function goryuCrash({ healthyIds }) {
+  restoreStackAfterwards();
+  const pipelines = await setupSrtPipelines();
+  for (const { downSeconds, longOutage } of [
+    { downSeconds: 2, longOutage: false },
+    { downSeconds: 40, longOutage: true },
+  ]) {
+    const label = `${downSeconds} s Goryu outage`;
+    const baseline = await baselineOf(healthyIds);
+    const appPid = listenerPid(APP_PORT);
+    const since = Date.now();
+    console.log(
+      `Goryu is killed (SIGKILL) and restarted after ${downSeconds} s`,
+    );
+    killServer(GORYU_STATUS_PORT);
+    let healthErrors = 0;
+    let sawDown = false;
+    while (Date.now() < since + downSeconds * 1000) {
+      try {
+        const { srtRelay } = await api("GET", "/api/health");
+        if (srtRelay.status === "failed") sawDown = true;
+      } catch {
+        healthErrors++;
+      }
+      await sleep(1000);
+    }
+    serve("goryu");
+
+    const flowing = await waitForData(pipelines, 120_000);
+    await sleep(10_000);
+    check(
+      `the control plane keeps answering during a ${label}`,
+      listenerPid(APP_PORT) === appPid && healthErrors === 0,
+      `${healthErrors} failed health requests`,
+    );
+    if (longOutage) {
+      const to = diagnosticsEvents("relay-transition", undefined, since).map(
+        (e) => e.to,
+      );
+      check(
+        "Goryu going down and coming back is noticed and logged",
+        sawDown && to.includes("failed") && to.includes("running"),
+        `health saw it down: ${sawDown}, relay-transition: ${to.join(", ") || "none"}`,
+      );
+    }
+    check(
+      `the SRT inputs' outputs carry data again after a ${label}`,
+      flowing.ok,
+      flowing.detail,
+    );
+    await checkUntouched(`by a ${label}`, baseline);
+    await checkOneFfmpegEach(`after a ${label}`, pipelines);
+    // Measured: about one start per output and shared encode, at both lengths.
+    const jobs = (await jobsOf(pipelines)).length;
+    const starts = diagnosticsEvents("ffmpeg-started", undefined, since).length;
+    check(
+      `recovery from a ${label} starts at most 3 FFmpeg per output`,
+      starts <= jobs * 3,
+      `${starts} starts for ${jobs} outputs and shared encodes`,
+    );
+  }
+}
+
+// How long a server that cannot be read keeps its keys (KEY_HOLD_MS in src/services/liveStreams.ts).
+const KEY_HOLD_MS = 10_000;
+
+async function protocolMove({ healthyIds }) {
+  restoreStackAfterwards();
+  const pipelines = await setupSrtPipelines();
+  const baseline = await baselineOf(healthyIds);
+  const [moving] = pipelines;
+
+  console.log("Goryu is killed; the plain SRT encoder moves to RTMP");
+  killServer(GORYU_STATUS_PORT);
+  const t0 = Date.now();
+  moving.encoder.stop();
+  let refusals = 0;
+  let acceptedAfterMs = null;
+  while (acceptedAfterMs === null && Date.now() - t0 < 45_000) {
+    const startedAfterMs = Date.now() - t0;
+    const encoder = startEncoder("rtmp", moving.key);
+    // SRS closes a refused publish at once.
+    if (await waitFor("refusal", () => encoder.ended, 3000, 100)) {
+      refusals++;
+      await sleep(1000);
+    } else acceptedAfterMs = startedAfterMs;
+  }
+  check(
+    "the key is refused over RTMP for the first 10 s without Goryu",
+    refusals > 0 &&
+      (acceptedAfterMs === null || acceptedAfterMs >= KEY_HOLD_MS),
+    `${refusals} refusals`,
+  );
+  check(
+    "it is accepted after that",
+    acceptedAfterMs !== null,
+    acceptedAfterMs === null
+      ? "never in 45 s"
+      : `${(acceptedAfterMs / 1000).toFixed(1)} s after the crash`,
+  );
+  const overRtmp = async () => {
+    const input = await inputOf(moving.id);
+    return input.connected && !input.isSrt;
+  };
+  check(
+    "the pipeline is live over RTMP",
+    !!(await waitFor("live over RTMP", overRtmp, 20_000, 1000)),
+  );
+  const moved = await waitForData([moving], 90_000);
+  check("its outputs carry the RTMP input", moved.ok, moved.detail);
+
+  console.log("Goryu is back, and so is the old SRT encoder");
+  const logged = appLog().length;
+  serve("goryu");
+  await goryuUp();
+  await sleep(6000); // one health poll reads it again
+  const old = startEncoder("srt", moving.key);
+  check(
+    "the old SRT encoder is refused: the key stays with RTMP",
+    !!(await waitFor("refusal", () => old.ended, 10_000, 100)) &&
+      /already live via rtmp/.test(appLog().slice(logged)),
+  );
+  const flowing = await waitForData(pipelines, 90_000);
+  check("every output carries data", flowing.ok, flowing.detail);
+  check("the pipeline is still live over RTMP", await overRtmp());
+  await checkOneFfmpegEach("after the move", pipelines);
+  await checkUntouched("by the move", baseline);
+}
+
+async function passphraseReset() {
+  restoreStackAfterwards();
+  const pipelines = await setupSrtPipelines();
+  const old = srtPassphrase();
+  const reset = () =>
+    api("POST", "/api/settings/reset-srt-passphrase").then(
+      () => "accepted",
+      (err) => err.message,
+    );
+  const whileLive = await reset();
+  check(
+    "the reset is refused while inputs are live",
+    whileLive.includes("-> 409") && srtPassphrase() === old,
+    whileLive,
+  );
+
+  console.log("everything is stopped");
+  for (const { id } of [{ id: PIPELINE }, ...pipelines])
+    await api("POST", `/api/pipelines/${id}/outputs/stop-all`);
+  for (const { encoder } of pipelines) encoder.stop();
+  stopPublisher("SIGTERM");
+  let answer = "";
+  await waitFor(
+    "reset accepted",
+    async () => (answer = await reset()) === "accepted",
+    60_000,
+    1000,
+  );
+  const renewed = srtPassphrase();
+  check(
+    "it is accepted once nothing runs, and Goryu's config has a new passphrase",
+    answer === "accepted" && renewed !== old && renewed.length >= 10,
+    answer,
+  );
+
+  console.log("Goryu restarts");
+  killServer(GORYU_STATUS_PORT);
+  await sleep(1000);
+  serve("goryu");
+  await goryuUp();
+  await sleep(1000);
+  for (const { kind, key } of pipelines) {
+    const refused = startEncoder(kind, key, old);
+    check(
+      `the old passphrase is refused (${kind})`,
+      !!(await waitFor("refusal", () => refused.ended, 10_000, 100)),
+    );
+    refused.stop();
+  }
+  for (const { kind, key } of pipelines) keepPublishing(kind, key);
+  const live = await waitFor(
+    "live with the new passphrase",
+    async () => {
+      const inputs = await Promise.all(pipelines.map((p) => inputOf(p.id)));
+      return inputs.every((input) => input.connected && input.isSrt);
+    },
+    30_000,
+    1000,
+  );
+  check("the new one is accepted", !!live);
+  startPublisher();
+  for (const { id } of [{ id: PIPELINE }, ...pipelines])
+    await api("POST", `/api/pipelines/${id}/outputs/start-all`);
+  const flowing = await waitForData([{ id: PIPELINE }, ...pipelines], 90_000);
+  check("every output carries data again", flowing.ok, flowing.detail);
+  await checkOneFfmpegEach("after the reset", pipelines);
+  const log = appLog();
+  check(
+    "neither passphrase is in the app log",
+    !log.includes(old) && !log.includes(renewed),
+  );
+}
+
+async function fullRestart() {
+  restoreStackAfterwards();
+  const pipelines = await setupSrtPipelines();
+  // An output into its own pipeline's input: the API saves it and the dashboard marks it, and
+  // the destination policy stops it when the app starts.
+  const [{ id: loopPipeline, key }] = pipelines;
+  const loop = await api("POST", `/api/pipelines/${loopPipeline}/outputs`, {
+    name: "loop",
+    url: `srt://localhost:${SRT_PORT}?streamid=${key}&passphrase=${srtPassphrase()}&pbkeylen=16`,
+  });
+  await api("POST", `/api/pipelines/${loopPipeline}/outputs/${loop.id}/start`);
+  const wanted = async () =>
+    (await api("GET", "/api/config")).outputs.find((o) => o.id === loop.id)
+      .desiredState;
+  check(
+    "an output into its own input is wanted running",
+    (await wanted()) === "running",
+  );
+
+  console.log("the app, SRS and Goryu stop; the app comes back first");
+  const since = Date.now();
+  process.kill(listenerPid(APP_PORT), "SIGTERM");
+  killServer(RTMP_PORT);
+  killServer(GORYU_STATUS_PORT);
+  const gone = await waitFor(
+    "everything gone",
+    () =>
+      !listenerPid(APP_PORT) &&
+      !processTable().some((p) => p.args.startsWith(SHIM)),
+    30_000,
+    500,
+  );
+  check("the app takes its FFmpeg processes with it", !!gone);
+  serve("app");
+  const ready = await waitFor(
+    "app ready",
+    async () => {
+      try {
+        return (await fetch(`${APP}/api/ready`)).ok;
+      } catch {
+        return false;
+      }
+    },
+    30_000,
+    500,
+  );
+  check(
+    "the app is ready with both media servers down",
+    !!ready && !listenerPid(RTMP_PORT) && !listenerPid(GORYU_STATUS_PORT),
+  );
+  await login();
+  await sleep(6000); // one health poll with neither server up
+  serve("srs");
+  serve("goryu");
+  await waitFor("SRS listening", () => listenerPid(RTMP_PORT), 30_000, 500);
+  if (isPublisherAlive()) stopPublisher("SIGKILL");
+  startPublisher();
+
+  check(
+    "the output into its own input is stopped at startup, and says why",
+    (await wanted()) === "stopped" &&
+      JSON.stringify(
+        await api(
+          "GET",
+          `/api/pipelines/${loopPipeline}/outputs/${loop.id}/errors`,
+        ),
+      ).includes("Output stopped: destination publishes into"),
+    await wanted(),
+  );
+  await api("DELETE", `/api/pipelines/${loopPipeline}/outputs/${loop.id}`);
+  await sleep(6000); // one health poll without it
+  const all = [{ id: PIPELINE }, ...pipelines];
+  const flowing = await waitForData(all, 120_000);
+  check("every output runs again by itself", flowing.ok, flowing.detail);
+  await checkOneFfmpegEach("after the restart", pipelines);
+  const jobs = (await jobsOf(all)).length;
+  const starts = diagnosticsEvents("ffmpeg-started", undefined, since).length;
+  check(
+    "the restart starts at most 3 FFmpeg per output",
+    starts <= jobs * 3,
+    `${starts} starts for ${jobs} outputs and shared encodes`,
+  );
 }
 
 async function contention(ctx, burnSeconds) {
@@ -1381,9 +1928,14 @@ const SCENARIOS = [
   "churn",
   "publisher-drop",
   "srs-crash",
+  "goryu-crash",
+  "protocol-move",
+  "passphrase-reset",
+  "full-restart",
   "srt",
   "contention",
 ];
+const FIFTY_OUTPUTS = ["freeze", "blackhole", "soak", "contention"];
 if (!SCENARIOS.includes(scenario) || !(minutes > 0) || !(burnSeconds > 0)) {
   console.error(
     `usage: node scripts/test-faults.mjs ${SCENARIOS.join("|")} [--minutes N] [--burn-seconds N]`,
@@ -1404,15 +1956,9 @@ try {
     blackhole: ["blackhole", "soak"].includes(scenario),
     refused: scenario === "refused",
     srt: scenario === "srt",
-    healthy: [
-      "refused",
-      "churn",
-      "publisher-drop",
-      "srs-crash",
-      "srt",
-    ].includes(scenario)
-      ? SMALL_HEALTHY_OUTPUTS
-      : HEALTHY_OUTPUTS,
+    healthy: FIFTY_OUTPUTS.includes(scenario)
+      ? HEALTHY_OUTPUTS
+      : SMALL_HEALTHY_OUTPUTS,
   });
   if (scenario === "freeze") await freeze(ctx);
   else if (scenario === "blackhole") await blackhole(ctx);
@@ -1421,6 +1967,10 @@ try {
   else if (scenario === "churn") await churn(ctx);
   else if (scenario === "publisher-drop") await publisherDrop(ctx);
   else if (scenario === "srs-crash") await srsCrash(ctx);
+  else if (scenario === "goryu-crash") await goryuCrash(ctx);
+  else if (scenario === "protocol-move") await protocolMove(ctx);
+  else if (scenario === "passphrase-reset") await passphraseReset();
+  else if (scenario === "full-restart") await fullRestart();
   else if (scenario === "srt") await srtFaults(ctx);
   else await contention(ctx, burnSeconds);
 } catch (err) {
@@ -1431,6 +1981,14 @@ try {
 } finally {
   cleanup();
 }
+try {
+  if (cookie) await removeSrtPipelines();
+} catch (err) {
+  console.error(`the scenario's pipelines were not removed: ${err.message}`);
+  results.push(false);
+}
 const failed = results.filter((ok) => !ok).length;
-console.log(`${results.length - failed}/${results.length} checks passed`);
+console.log(
+  `${results.length - failed}/${results.length} checks passed${skipped > 0 ? `, ${skipped} skipped` : ""}`,
+);
 process.exit(failed === 0 ? 0 : 1);

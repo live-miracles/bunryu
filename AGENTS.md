@@ -77,23 +77,9 @@ In particular:
   restarts, and reconnects. Do not leave stale running state in the database
   or dashboard.
 
-**Design for robustness first, performance second.** This holds most for the
-output FFmpeg management (the Job module `src/services/jobs.ts` and its owner
-`src/services/outputs.ts`): keep it simple and plain so
-there is less to break. It must never reach an invalid state:
-
-- an output's FFmpeg started more than once (two processes for one output);
-- an output that should be running but was never started, or is not being retried;
-- an output shown as stopped (database or dashboard) while its process still runs,
-  or shown as running when it is not.
-
-Unless there is a very good reason, written down in
-`docs/4-reference/3-design-decisions.md` or an ADR (see
-[ADR 0001](docs/adr/0001-robustness-before-performance-in-output-management.md)), pick the plain implementation with fewer
-states, fewer moving parts and fewer places to break over a faster or cleverer
-one. Change the start/stop/restart/retire paths in small steps, each covered by a
-test of the ordering it relies on. The dashboard is less critical: a UI bug is
-cheaper than a wrong output state, so ordinary refactoring judgment applies there.
+**Design for robustness first, performance second.** Before changing the output FFmpeg
+management or a start, stop, restart or retire path, read
+[CODING_STANDARDS.md](CODING_STANDARDS.md#output-management-stays-plain).
 
 ## Diagnostics and logging
 
@@ -123,15 +109,16 @@ configuration, or diagnostics are high-risk and should be tested for:
 `scripts/test-stack.sh` starts an isolated local stack (own SRS, control plane
 and fresh database, with a fake output ffmpeg that can emit an FFmpeg
 timestamp-discontinuity flood) that does not touch a developer's own
-`npm run dev`; use it to exercise these paths and the dashboard end to end.
+`npm run dev` (`PORT_OFFSET` runs several side by side); use it to exercise these paths and the dashboard end to end.
 `scripts/test-faults.mjs` runs fault scenarios on it with real destinations (a frozen
 one, one that never reads, one that refuses connections, output churn, a publisher
-outage, an SRS crash, SRT destinations that fail, a CPU-saturated host, and a soak with 50 healthy outputs).
+outage, an SRS or Goryu crash, a full restart, SRT destinations that fail, a CPU-saturated host, and a soak with 50 healthy outputs).
 `skills/run-bunryu/SKILL.md` documents both.
 
 Prefer small, reversible changes. For parallel or long work, take your own branch and
 checkout with `scripts/worktree.sh add <name>` (it links `node_modules` and `objs`;
-`remove <name>` cleans up), never the main checkout another session may be using.
+`--goryu <tag>` tries another Goryu release; `remove <name>` cleans up), never the main
+checkout another session may be using.
 
 **Documentation is part of every change.** When you add a feature or change behaviour,
 architecture, capacity, protocols or operational guarantees, update every doc page that describes
@@ -153,7 +140,7 @@ Read it before searching for where something lives.
 ## Coding standards
 
 [`CODING_STANDARDS.md`](CODING_STANDARDS.md) holds the judgement rules a review checks: plain
-output management, failure evidence, TypeScript types, design, tests, docs. Review a diff
+output management, failure evidence, TypeScript types, design, schema changes, tests, docs. Review a diff
 against it before committing.
 
 ## Repo skills
@@ -193,14 +180,8 @@ Single-context: `GLOSSARY.md` at the repo root. Decisions are recorded in `docs/
 
 ## Data model and compatibility
 
-This project does not require database migrations or legacy schema support.
-When the schema or persisted data model changes, prefer wiping the old SQLite
-database and creating it fresh rather than adding migration machinery or
-maintaining compatibility with obsolete formats. Preserve only the data that
-is explicitly required by the current application and deployment workflow.
-When you change a table or column, bump `SCHEMA_VERSION` in `src/db/schema.ts`: a
-database of another version is refused at startup (exit 78, which the systemd unit
-does not restart) instead of failing later.
+No database migrations or legacy schema support. Before changing a table, a column or persisted
+data, read [CODING_STANDARDS.md](CODING_STANDARDS.md#schema-changes-wipe-the-database).
 
 ## Pre-commit checks
 
@@ -228,34 +209,32 @@ for understanding an incident). If a real secret is committed and pushed
 anyway, treat it as compromised: rotate it, and don't rely on a history
 rewrite alone to undo the exposure.
 
-Keep local checks fast: GitHub CI runs the full test suite on every push, so do not
-run `npm test` before committing, and never the long or expensive tests (the real-FFmpeg
-ones, `scripts/test-faults.mjs`) unless the change is a major migration (a runtime, an
-FFmpeg or SRS version, the schema). Test effort should be proportional to the change:
+GitHub CI runs every test on each push. Before committing, test in proportion to the change:
 
 - Documentation, comments or cosmetic styling: only the checks that apply (the format
   check, the docs link checker for docs, lint for code).
-- Any other change: the format check, `npm run lint`, `npm run typecheck`, and just the
-  test files for the code you changed
-  (`node --test test/<name>.test.ts`; add the neighbours that use it).
-  Check their results to ensure existing behavior has not been broken.
+- Any other change: the format check, `npm run lint`, `npm run typecheck`,
+  `npm run test:unit` (the whole unit suite, about a minute) and the integration test files of
+  the API you touched (`node --test test/integration/<name>.test.ts`).
+
+The long runs (`scripts/test-faults.mjs`, the soak, the sizing benchmark) are only for a major
+migration (a runtime, an FFmpeg or SRS version, the schema). The unit suite's one real-FFmpeg
+test, `test/outputTimeout.test.ts`, takes seconds and runs with it.
 
 If CI then fails, fix it in a follow-up commit.
 
 ## Development expectations
 
 The backend uses Node.js 26+ and TypeScript. Before completing a change,
-run the narrowest relevant tests and type/build checks (see Pre-commit checks); CI
-runs the rest. For changes that affect process management, media handling,
-persistence, or the API, add the tests of every module that touches the same state. New features should be covered by meaningful tests that exercise
+run the Pre-commit checks; for changes that affect process management, media handling,
+persistence, or the API, include the integration test files of every module that touches the
+same state. New features should be covered by meaningful tests that exercise
 their important behavior, failure cases, and relevant integration points. A
 strict test-driven-development workflow is not required, but the test suite
 should remain comprehensive enough to catch regressions and give confidence in
-production behavior. For a bug fix, write a regression test first and
-run it to confirm it fails for the intended reason before fixing the code.
-Preserve existing behavior unless the change explicitly
+production behavior. Preserve existing behavior unless the change explicitly
 requires a behavioral adjustment, and document any known limitation or
 operational tradeoff.
 
-Keep the test suite lean as behaviour changes: update existing tests rather than adding ones
-that prove something is gone (see [CODING_STANDARDS.md](CODING_STANDARDS.md#tests)).
+What a test checks, how a bug fix is tested and keeping the suite lean:
+[CODING_STANDARDS.md](CODING_STANDARDS.md#tests).

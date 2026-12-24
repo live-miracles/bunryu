@@ -44,6 +44,9 @@ A few states are captured on the **real** stack with no proxy (`real-*` entries,
 waiting and failing (kill the encode by pid, see `run-bunryu`). Retake them by hand with
 `APP_PORT=18080 node capture.mts real-flood` and so on; they are not part of `capture-all.sh`.
 
+The ports here are the default stack's. With `PORT_OFFSET` set for every command (see `run-bunryu`),
+the stack, Chrome and the proxy all move by it and `WORK` has another default.
+
 ## Steps
 
 ```bash

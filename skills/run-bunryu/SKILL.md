@@ -9,7 +9,8 @@ Paths are relative to the repo root. `scripts/test-stack.sh` (a tool-agnostic
 repo script; this skill is just its man page) starts a **separate** stack on
 its own ports (app 18080, hooks 18082, SRS RTMP 31935 / API 31985, Goryu SRT 31080 / readers 31008 / status 31088, Chrome 9333)
 with a **fresh database** in `$WORK` (default `${TMPDIR:-/tmp}/bunryu-ui`),
-so it never collides with a developer's own instance on 8080/1985. The
+so it never collides with a developer's own instance on 8080/1985.
+`PORT_OFFSET` runs [several stacks at once](#two-stacks-at-once). The
 control plane is the real code, and the test publisher, HLS preview and ffprobe
 use the real pinned `objs/` binaries; only the _output_ ffmpeg is a shim that
 reports healthy progress and can emit an FFmpeg timestamp-discontinuity flood
@@ -49,6 +50,7 @@ MOVE=46,194 $H shot $WORK/hover.png "history.replaceState({},'','/?p=1')" 1500
 VIEWPORT=390x844 $H shot $WORK/phone.png "window.selectPipeline('1')" 2500   # phone-sized screen
 CLIP='#outputs-toolbar' $H shot $WORK/bar.png "window.selectPipeline('1')" 2500 # one element only
 $H eval "document.querySelector('#outputs-toolbar').offsetHeight"           # prints, no PNG
+$H serve goryu    # start one server (app, srs, goryu) again after you killed it
 $H stop           # kills app, SRS, Chrome, every publisher; prints "all test ports closed"
 ```
 
@@ -80,6 +82,21 @@ each output's warning ("FFmpeg reported: … timestamp discontinuity") and no pi
 alert, by design ([Reliability](../../docs/3-operations/4-reliability.md#input-timestamp-fault-detection));
 `flood off`, wait ~35 s, `status` is clean again. Events are in
 `$WORK/diagnostics/*.jsonl`.
+
+### Two stacks at once
+
+Give each stack its own `PORT_OFFSET`, a multiple of 1000 up to 12000, on **every** command:
+
+```bash
+export PORT_OFFSET=2000             # app 20080, RTMP 33935, ...; WORK defaults to /tmp/bunryu-ui-2000
+$H start && node scripts/test-faults.mjs srt && $H stop
+```
+
+It moves every port of the stack, of the scenario scripts' destinations and of the headless Chrome,
+and names another default `WORK`; if you set `WORK` yourself, give each stack its own (`start` refuses
+one that a running stack uses). `scripts/stack-env.ts` is the one place with the ports, and
+`node scripts/stack-env.ts` prints them. `stop` ends only processes that run in its own `WORK`. The
+port numbers in this page are those of offset 0.
 
 ### Backup input switching (`scripts/test-switch.mjs`)
 
@@ -119,6 +136,10 @@ node scripts/test-faults.mjs refused    # 10 healthy + two outputs whose destina
 node scripts/test-faults.mjs churn      # 10 healthy while 45 outputs are added, started, stopped, deleted
 node scripts/test-faults.mjs publisher-drop  # 10 healthy while the publisher disappears for 3 s and 25 s
 node scripts/test-faults.mjs srs-crash  # 10 healthy while SRS is SIGKILLed and restarted after 2 s and after 40 s
+node scripts/test-faults.mjs goryu-crash # Goryu SIGKILLed for 2 s and 40 s, with a plain and a bonded SRT input
+node scripts/test-faults.mjs protocol-move     # Goryu stays dead and the encoder moves its key to RTMP
+node scripts/test-faults.mjs passphrase-reset  # the SRT passphrase is reset and Goryu restarted
+node scripts/test-faults.mjs full-restart      # app, SRS and Goryu all stop; the app is back before the servers
 node scripts/test-faults.mjs srt         # 10 healthy + three SRT outputs: silent, frozen and non-reading destinations
 node scripts/test-faults.mjs soak --minutes 60   # freeze and blackhole, thawing and freezing every 2.5 min
 $H stop
@@ -127,8 +148,8 @@ node scripts/test-faults.mjs contention [--burn-seconds 90]   # 50 healthy while
 $H stop
 ```
 
-Each prints PASS/FAIL per check and exits 1 on any failure (about 5, 4, 3, 2, 3, 4, 2, N+3 and 3
-minutes). The nightly workflow (`.github/workflows/nightly.yml`) runs every scenario but `soak`
+Each prints PASS/FAIL per check, or SKIP for one it could not run, and exits 1 on any failure
+(`contention` takes about 3 minutes, `soak` N+3, the others 2 to 5). The nightly workflow (`.github/workflows/nightly.yml`) runs every scenario but `soak`
 on a GitHub runner (`contention` last, on a stack restarted without `FAST_WATCHDOG`) and
 uploads the stack logs when one fails; `.github/workflows/soak.yml` runs `soak` weekly (and
 on demand with a chosen length) and always uploads `soak.csv`. The 50-output scenarios replace the stack's four default outputs with 50
@@ -153,7 +174,25 @@ They start extra SRS instances as the destinations and remove them when they end
   up, that every output carries data again by itself, that FFmpeg starts stay under 3
   per output (measured: about 2 per output after 2 s, 1 after 40 s, because an output
   that loses SRS waits for the input to be ready) and that the process count, memory
-  and file handles return to normal. This scenario does not crash Goryu.
+  and file handles return to normal.
+- `goryu-crash`, `protocol-move`, `passphrase-reset` and `full-restart` add two pipelines, one with a plain
+  SRT input and one with a bonded one (two legs), each with a copy output and two that share a 720p
+  encode, next to the 10 outputs of the RTMP input, and delete them at the end. "Carries data" there
+  means that the same FFmpeg moved its media on between two health polls, and "one FFmpeg per output"
+  compares the process table with the pids in `/api/health`.
+- The bonded input needs `objs/bonded-caller`, which `scripts/build-bonded-caller.sh` builds once from
+  Goryu's own test tool with the `goryu-dev` Docker image that `npm run dev-install` leaves behind.
+  Without Docker or that image its part is printed as SKIP and counted in the last line; the plain
+  SRT input is still tested.
+- `goryu-crash` expects the RTMP input's outputs to keep their FFmpeg, and at most 3 starts per output
+  of the SRT inputs (measured: 1 per output, data again about 30 s after Goryu returns).
+- `protocol-move` expects the RTMP publish to be refused for the 10 s in which Goryu still holds the key
+  ([ADR 0014](../../docs/adr/0014-goryu-is-the-only-srt-server.md)), and the old SRT encoder
+  to be refused when Goryu returns.
+- `passphrase-reset` leaves the stack with the new passphrase; `test-stack.sh publish` and
+  `test-switch.mjs` read it from `$WORK/goryu.json`.
+- `full-restart` also saves an output into its own pipeline's input, which the API accepts and
+  the destination policy stops at the next app start.
 - `srt` runs three SRT outputs (the shim redirects `srt://192.0.2.<N>:<port>?...` like it
   does RTMP ones): a destination that never answers and a frozen SRS listener must end by
   themselves through libsrt's own timeouts (about 4 s and 6 s), and a receiver that stays
@@ -196,7 +235,7 @@ Run the repo's own tests separately with `npm test` (not part of this harness).
 
 - **Never use `pkill -f` with a broad pattern** in agent commands — it matched
   its own command line and killed the shell. `stop` kills by listening port and
-  a pid file instead.
+  its `WORK`, and by pid file.
 - **Detached launches must redirect stdin/stdout/stderr** (`bg()` in
   `scripts/test-stack.sh`). The first version used `( cd … && cmd & )`, which left a
   subshell holding the caller's pipe open, so `scripts/test-stack.sh start | tail`
@@ -241,7 +280,7 @@ Run the repo's own tests separately with `npm test` (not part of this harness).
 ## Troubleshooting
 
 - `port N already in use - run 'stop' first` → a previous run is still up:
-  `$H stop`.
+  `$H stop`. `… by something else` → another stack or program has it: use another `PORT_OFFSET`.
 - `only NNNMB available` → free memory, or `FORCE=1 $H start`.
 - `$H shot` prints a login page / blank frame → the app isn't up (`$H status`
   fails); check `$WORK/app.log`.

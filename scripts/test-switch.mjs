@@ -38,17 +38,15 @@
 import { spawn } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
+import { PORTS, srtPassphrase, WORK } from "./stack-env.ts";
 
-const WORK =
-  process.env.WORK ?? path.join(process.env.TMPDIR ?? "/tmp", "bunryu-ui");
 const REPO = path.resolve(import.meta.dirname, "..");
 const FFMPEG = path.join(REPO, "objs/ffmpeg");
-const APP = "http://127.0.0.1:18080";
-const SRS_API = "http://127.0.0.1:31985";
-const RTMP = "rtmp://127.0.0.1:31935";
-const SRT = "srt://127.0.0.1:31080";
-const GORYU_STATUS = "http://127.0.0.1:31088/status";
-const PASSPHRASE = "bunryu-default-srt-passphrase";
+const APP = `http://127.0.0.1:${PORTS.APP_PORT}`;
+const SRS_API = `http://127.0.0.1:${PORTS.API_PORT}`;
+const RTMP = `rtmp://127.0.0.1:${PORTS.RTMP_PORT}`;
+const SRT = `srt://127.0.0.1:${PORTS.SRT_PORT}`;
+const GORYU_STATUS = `http://127.0.0.1:${PORTS.GORYU_STATUS_PORT}/status`;
 const POLL_WAIT_MS = 6000;
 
 const args = process.argv.slice(2);
@@ -119,7 +117,7 @@ const encoders = new Set();
 // pattern, size and protocol, so two of them match unless a test says otherwise.
 function encoder(name, { size = "640x360", pattern = "testsrc", srt = false }) {
   const target = srt
-    ? `${SRT}?streamid=${name}&passphrase=${PASSPHRASE}&pbkeylen=16`
+    ? `${SRT}?streamid=${name}&passphrase=${srtPassphrase()}&pbkeylen=16`
     : `${RTMP}/live/${name}`;
   const proc = spawn(
     FFMPEG,

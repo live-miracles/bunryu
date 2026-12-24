@@ -1,9 +1,10 @@
 // The test stack's `shot` and `eval` (see skills/run-bunryu/SKILL.md for the options).
 // node scripts/test-stack-cdp.ts <out.png | -> [js-to-eval] [waitMs]
 import { connectPage, login, type Rect, screenshot, sleep } from "./cdp.ts";
+import { PORTS } from "./stack-env.ts";
 
 const [out, pre = "", waitMs = "3000"] = process.argv.slice(2);
-const APP = `http://127.0.0.1:${process.env.APP_PORT ?? 18080}`;
+const APP = `http://127.0.0.1:${PORTS.APP_PORT}`;
 const page = await connectPage();
 // VIEWPORT=WxH (e.g. 390x844) emulates a phone-sized screen.
 const [vw, vh] = (process.env.VIEWPORT ?? "1500x1000").split("x").map(Number);
