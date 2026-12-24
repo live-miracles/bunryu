@@ -12,13 +12,23 @@ the steps of a change (docs, checks, redaction).
 
 ## Output management stays plain
 
-The Job module (`src/services/jobs.ts`), its owners (`outputs.ts`) and the paths that start, stop, restart and retire an output pick the
-implementation with fewer states, fewer moving parts and fewer places to break over a faster or
-cleverer one ([ADR 0001](docs/adr/0001-robustness-before-performance-in-output-management.md)).
+Design for robustness first, performance second. This holds most for output FFmpeg management:
+the Job module (`src/services/jobs.ts`), its owners (`outputs.ts`) and the paths that start,
+stop, restart and retire an output. Keep it simple and plain so there is less to break: unless
+there is a very good reason, written down in
+[design decisions](docs/4-reference/3-design-decisions.md) or an ADR, pick the implementation
+with fewer states, fewer moving parts and fewer places to break over a faster or cleverer one
+([ADR 0001](docs/adr/0001-robustness-before-performance-in-output-management.md)).
 A change there is a small step, with a test of the ordering it relies on. Send back one that
-could leave an output with two FFmpeg processes, wanted running but never started or retried,
-or shown in a state its process is not in. The dashboard is less critical: ordinary refactoring
-judgement applies there.
+could reach an invalid state:
+
+- an output's FFmpeg started more than once (two processes for one output);
+- an output that should be running but was never started, or is not being retried;
+- an output shown as stopped (database or dashboard) while its process still runs, or shown as
+  running when it is not.
+
+The dashboard is less critical: a UI bug is cheaper than a wrong output state, so ordinary
+refactoring judgement applies there.
 
 ## Failures leave evidence
 
@@ -76,8 +86,7 @@ Enforced by oxlint (`no-floating-promises`, `no-misused-promises`, `await-thenab
 ## Design
 
 - **Plain over clever.** Simple code and clear behaviour over abstractions, compatibility
-  layers and speculative flexibility. A schema change wipes the database and bumps
-  `SCHEMA_VERSION`; it adds no migration.
+  layers and speculative flexibility.
 - **Derive, don't store.** A value worked out from one already held is computed, not kept in a
   second field that must agree with the first.
 - **Rules are pure, effects stay at the edge.** A decision (a verdict, an alert, a Problem, a
@@ -88,6 +97,15 @@ Enforced by oxlint (`no-floating-promises`, `no-misused-promises`, `await-thenab
 - **Deep modules.** A small interface over a deep implementation; a module that only passes
   calls through is a candidate to fold into its caller.
 - **One name for one thing**, from [GLOSSARY.md](GLOSSARY.md), the same in code, UI and docs.
+
+## Schema changes wipe the database
+
+The project needs no database migrations or legacy schema support. When the schema or the
+persisted data model changes, wipe the old SQLite database and create it fresh, rather than add
+migration machinery or stay compatible with an obsolete format; preserve only the data the
+current application and deployment workflow explicitly require. A changed table or column bumps
+`SCHEMA_VERSION` in `src/db/schema.ts`: a database of another version is then refused at startup
+(exit 78, which the systemd unit does not restart) instead of failing later.
 
 ## Tests
 
