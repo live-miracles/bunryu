@@ -78,7 +78,9 @@ the right; a track can carry more (Ch 1 to Ch 6 for 5.1). It needs a track selec
 and a single one. The output's card shows it as `T1 Ch2`. The numbers in the API count from 0,
 so that is `0c1`.
 
-- The output stays stereo, with the same sound on both sides.
+- **All channels**, the default, keeps the whole track: re-encoding plays mono on both sides and
+  mixes 5.1 down to stereo.
+- With one channel chosen, the output is still stereo, with the same sound on both sides.
 - An input that sends one channel (mono) needs none of this: selecting its track already plays
   it on both sides.
 - A channel the input doesn't have is **silent**, and FFmpeg reports no error. The card

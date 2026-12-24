@@ -751,10 +751,10 @@ function sinkRowHtmlForServer(server: ServerId, key = ""): string {
   return `<div class="js-sink-row flex flex-wrap items-end gap-2 rounded-box bg-base-200 px-2 py-2">${serverField}${sinkKeyFieldHtml(server, key)}</div>`;
 }
 
-// "" keeps the track's own stereo; a channel is sent on both sides. In a stereo or surround
+// "" keeps every channel (mixed to stereo by the re-encode); a channel is sent on both sides. In a stereo or surround
 // track the first two channels are the left and right.
 function audioChannelOptionsHtml(selected: string): string {
-  const options = [`<option value="">Stereo (as is)</option>`];
+  const options = [`<option value="">All channels</option>`];
   for (let i = 0; i < MAX_AUDIO_CHANNELS; i++) {
     const side = ["L", "R"][i];
     options.push(
