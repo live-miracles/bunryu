@@ -176,8 +176,6 @@ function isRelayActive(p: PipelineView): boolean {
   const b = p.srtBonding;
   return (
     b.inputActive ||
-    b.outputConnected ||
-    b.forwardedPackets > 0 ||
     (b.input.recvPacketsTotal ?? 0) > 0 ||
     b.input.recvUniquePacketsTotal > 0 ||
     (b.input.retransTotal ?? 0) > 0 ||
@@ -240,8 +238,8 @@ export function buildOverviewModel(input: OverviewModelInput): OverviewModel {
       .map(
         ({ pipeline, relay: health }): Candidate<RelayRow> => ({
           row: { pipeline, relay: health },
-          issue: isProblem(health.input) || isProblem(health.output),
-          active: !isOffline(health.input) || !isOffline(health.output),
+          issue: isProblem(health.status),
+          active: !isOffline(health.status),
           matches: true,
         }),
       ),

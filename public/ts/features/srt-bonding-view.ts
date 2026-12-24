@@ -27,25 +27,20 @@ type Counts = {
 
 // The relay keeps a stream's last error across reconnects, so it can be days old.
 // Like an output's, it is shown as a problem only while it is unresolved: the stream
-// is up and has not forwarded a packet since the error. After that it is history,
+// is up and no packet has arrived since the error. After that it is history,
 // still open from the history button.
 export function hasCurrentRelayError(
   status: Pick<
     SrtBondingStatus,
-    | "lastError"
-    | "lastErrorAt"
-    | "inputActive"
-    | "outputConnected"
-    | "lastPacketAt"
+    "lastError" | "lastErrorAt" | "inputActive" | "lastInputPacketAt"
   >,
 ): boolean {
-  if (!status.lastError || !(status.inputActive || status.outputConnected))
-    return false;
-  const { lastErrorAt, lastPacketAt } = status;
+  if (!status.lastError || !status.inputActive) return false;
+  const { lastErrorAt, lastInputPacketAt } = status;
   return !(
     lastErrorAt !== null &&
-    lastPacketAt !== null &&
-    lastPacketAt > lastErrorAt
+    lastInputPacketAt !== null &&
+    lastInputPacketAt > lastErrorAt
   );
 }
 
@@ -114,7 +109,6 @@ export function recentFigure(
 const INPUT_MEANING = "Loss / Rexmit / Drop on the input connection.";
 const BONDED_MEANING =
   "Packets still missing after the bonded legs backed each other up.";
-const OUTPUT_MEANING = "Loss / Rexmit / Drop on the output connection.";
 const LEG_MEANING =
   "Loss / Rexmit / Drop on this link. Another leg may have delivered a dropped packet.";
 
@@ -133,11 +127,7 @@ export function renderBondingStats(
   const hasSessionStats =
     relayProcessRunning &&
     (status.inputActive || rxPkts > 0 || (status.input.retransTotal ?? 0) > 0);
-  const hasOutputStats =
-    relayProcessRunning &&
-    (status.outputConnected || status.output.sentPacketsTotal > 0);
   const inputFigure = recentFigure(status.input.recent, inputStatsAreDropOnly);
-  const outputFigure = recentFigure(status.output.recent, false);
   const labelFor = (base: string, recent: SrtRecent | null): string =>
     recent ? `${base} ${recentSpanLabel(recent.spanMs)}` : base;
   const inputItem = {
@@ -147,26 +137,14 @@ export function renderBondingStats(
     valueTitle: inputFigure.title,
     valueClass: figureClass(inputFigure, true),
   };
-  const outputItem = {
-    label: labelFor("Out L / R / D", status.output.recent),
-    labelTitle: OUTPUT_MEANING,
-    value: outputFigure.text,
-    valueTitle: outputFigure.title,
-    valueClass: figureClass(outputFigure, true),
-  };
   const latencyItem = {
     label: "Latency",
     labelTitle:
       "Negotiated SRT buffering latency for the input. For a bonded group this is the max latency negotiated across legs.",
     value: fmtMs(status.input.latencyMs),
   };
-  const items = [
-    ...(hasSessionStats ? [inputItem] : []),
-    ...(hasOutputStats ? [outputItem] : []),
-    ...(hasSessionStats ? [latencyItem] : []),
-  ];
-  return items.length > 0
-    ? renderCompactMetaRow(items, "input-meta-row-sm")
+  return hasSessionStats
+    ? renderCompactMetaRow([inputItem, latencyItem], "input-meta-row-sm")
     : "";
 }
 

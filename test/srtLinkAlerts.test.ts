@@ -21,10 +21,9 @@ const sample = (over: Partial<RelayInputSample> = {}): RelayInputSample => ({
   belatedTotal: 0,
   latencyMs: 200,
   recvBitrateKbps: 6000,
-  forwardedPackets: 10_000,
   ...over,
 });
-// One interval: 1000 packets received and forwarded, unless the test says otherwise.
+// One interval: 1000 packets received, unless the test says otherwise.
 const interval = (
   current: Partial<RelayInputSample> = {},
   previous: Partial<RelayInputSample> = {},
@@ -33,7 +32,6 @@ const interval = (
     sample(previous),
     sample({
       recvUniquePacketsTotal: 11_000,
-      forwardedPackets: 11_000,
       ...current,
     }),
   );
@@ -202,16 +200,6 @@ describe("srtIntervalAlerts", () => {
     assert.deepEqual(interval({ recvBitrateKbps: null }), []);
   });
 
-  test("a relay that receives but forwards nothing is stalled", () => {
-    const alerts = interval({ forwardedPackets: 10_000 });
-    assert.deepEqual(codes(alerts), ["relay-forwarding-stalled"]);
-    // Nothing received either: the input is just quiet, not a stalled relay.
-    assert.deepEqual(
-      interval({ recvUniquePacketsTotal: 10_000, forwardedPackets: 10_000 }),
-      [],
-    );
-  });
-
   test("counters that restarted are read as growth from zero, not a negative interval", () => {
     const alerts = interval(
       { recvDropTotal: 4, recvUniquePacketsTotal: 500 },
@@ -235,27 +223,10 @@ describe("srtIntervalAlerts after the relay stream restarted", () => {
       sample(),
       sample({
         recvUniquePacketsTotal: 1_000,
-        forwardedPackets: 1_000,
         recvLossTotal: 20,
       }),
     );
     assert.deepEqual(codes(alerts), ["srt-packet-loss"]);
-  });
-
-  test("does not read the restart as a relay that forwards nothing", () => {
-    const alerts = srtIntervalAlerts(
-      sample(),
-      sample({ recvUniquePacketsTotal: 1_000, forwardedPackets: 1_000 }),
-    );
-    assert.deepEqual(alerts, []);
-  });
-
-  test("still reports a relay that receives after the restart but forwards nothing", () => {
-    const alerts = srtIntervalAlerts(
-      sample({ forwardedPackets: 500 }),
-      sample({ recvUniquePacketsTotal: 1_000, forwardedPackets: 500 }),
-    );
-    assert.deepEqual(codes(alerts), ["relay-forwarding-stalled"]);
   });
 
   test("does not read the restart as a belated-packet burst", () => {
@@ -264,7 +235,6 @@ describe("srtIntervalAlerts after the relay stream restarted", () => {
       sample({
         belatedTotal: 3,
         recvUniquePacketsTotal: 1_000,
-        forwardedPackets: 1_000,
       }),
     );
     assert.deepEqual(alerts, []);
@@ -407,8 +377,7 @@ describe("srtIntervalAlerts severity", () => {
     const alerts = interval({
       retransTotal: 100,
       belatedTotal: 500,
-      latencyMs: 4000,
-      forwardedPackets: 10_000,
+      latencyMs: 6000,
     });
     assert.deepEqual(
       alerts.map((a) => a.severity),

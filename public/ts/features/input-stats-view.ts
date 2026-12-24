@@ -14,12 +14,6 @@ import { ICON_RESTART } from "./output-badges.ts";
 import { issueLinesHtml } from "./status-tooltip.ts";
 
 type InputStatsOptions = {
-  // Overrides the publisher IP when SRS only sees the relay (loopback).
-  sourceIp?: string | null;
-  // Plain SRT sent straight to SRS (not through the relay): SRS exposes no
-  // loss/retransmit counters for it, so the card says so and where to get them.
-  directSrt?: boolean;
-  relayPort?: number;
   // A probe was asked for and its result has not landed yet: the button is disabled
   // and spins, so the click is seen and a second one cannot land.
   reprobing?: boolean;
@@ -70,11 +64,6 @@ function renderMediaProbeNotice(
   return `<div class="mt-2 flex items-start justify-between gap-2"><p class="text-xs ${toneClass}">${escapeHtml(message)}${since}${probeStatus ? ` <span class="text-muted">${escapeHtml(probeStatus)}</span>` : ""}</p>${reprobeButton(reprobing, canReprobe)}</div>`;
 }
 
-function renderDirectSrtNotice(relayPort: number | undefined): string {
-  const port = relayPort ? ` (port ${relayPort})` : "";
-  return `<p class="text-xs text-muted mt-2">Sent straight to SRS: no packet loss or retransmit stats or alerts. Publish with the SRT mode of the Publish card${port} to get them.</p>`;
-}
-
 export function renderInputStats(
   input: PipelineView["input"],
   options: InputStatsOptions,
@@ -94,7 +83,7 @@ export function renderInputStats(
   const audioLines = audioSpecLines(input.audioTracks, input.audio);
   const bitrateKbps = displayInputBitrateKbps(input);
   const lowBitrate = bitrateKbps !== null && bitrateKbps < LOW_BITRATE_KBPS;
-  const ip = options.sourceIp ?? input.publisherIp;
+  const ip = input.publisherIp;
   const source = [
     ip ? escapeHtml(ip) : null,
     `<span class="${lowBitrate ? "text-warning" : ""}"${lowBitrate ? ` title="Below ${LOW_BITRATE_KBPS} kbps"` : ""}>${formatBitrate(bitrateKbps)}</span>`,
@@ -131,7 +120,6 @@ export function renderInputStats(
         </div>
         ${issuesHtml}
         ${v ? "" : renderMediaProbeNotice(input, !options.noReprobe)}
-        ${options.directSrt ? renderDirectSrtNotice(options.relayPort) : ""}
     `;
 }
 

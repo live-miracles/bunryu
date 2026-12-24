@@ -75,14 +75,12 @@ class CounterWindow {
 
 export interface SrtRecentStats {
   input: SrtRecent | null;
-  output: SrtRecent | null;
   // Keyed by leg IP: a leg's port changes when its sender reconnects.
   legs: Map<string, SrtRecent | null>;
 }
 
 interface PipelineWindows {
   input: CounterWindow;
-  output: CounterWindow;
   legs: Map<string, CounterWindow>;
 }
 
@@ -101,12 +99,11 @@ export function createSrtRecentTracker() {
     if (!windows) {
       windows = {
         input: new CounterWindow(),
-        output: new CounterWindow(),
         legs: new Map(),
       };
       pipelines.set(pipelineId, windows);
     }
-    const { input, output } = status;
+    const { input } = status;
     if (status.inputActive) {
       windows.input.push(now, [
         input.recvUniquePacketsTotal,
@@ -116,16 +113,6 @@ export function createSrtRecentTracker() {
       ]);
     } else {
       windows.input = new CounterWindow();
-    }
-    if (status.outputConnected) {
-      windows.output.push(now, [
-        output.sentPacketsTotal,
-        output.sendLossTotal,
-        output.retransTotal,
-        output.sendDropTotal,
-      ]);
-    } else {
-      windows.output = new CounterWindow();
     }
     const legs = new Map<string, SrtRecent | null>();
     for (const leg of input.legs) {
@@ -149,7 +136,6 @@ export function createSrtRecentTracker() {
     }
     return {
       input: windows.input.recent(),
-      output: windows.output.recent(),
       legs,
     };
   }

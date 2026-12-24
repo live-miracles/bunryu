@@ -9,7 +9,6 @@ import type {
 import type {
   SrtRelayInputStatus,
   SrtRelayLegStatus,
-  SrtRelayOutputStatus,
   SrtRelayStreamStatus,
 } from "../src/services/srtRelay.ts";
 import type { Output } from "../src/types.ts";
@@ -186,21 +185,14 @@ describe("buildPipelineHealth", () => {
     over: Partial<SrtRelayStreamStatus> = {},
   ): SrtRelayStreamStatus => ({
     inputActive: false,
-    outputConnected: false,
-    retryFailures: 0,
-    forwardedPackets: 0,
-    forwardedBytes: 0,
-    lastPacketAt: null,
     lastInputPacketAt: null,
     lastError: null,
     lastErrorAt: null,
     input: fake<SrtRelayInputStatus>({ bonded: false, peer: null, legs: [] }),
-    output: fake<SrtRelayOutputStatus>({}),
     ...over,
   });
   const recent = (over: Partial<SrtRecentStats> = {}): SrtRecentStats => ({
     input: null,
-    output: null,
     legs: new Map(),
     ...over,
   });
@@ -309,12 +301,11 @@ describe("buildPipelineHealth", () => {
     assert.equal(input.mediaError, "x");
   });
 
-  test("the relay block says whether it is the pipeline's input, and who publishes the key to SRS", () => {
+  test("the relay block says when the key is live over both protocols, and who publishes it to SRS", () => {
     const srt = buildPipelineHealth(
       readings({ connected: true, protocol: "srt" }),
     );
     assert.equal(srt.input.isSrt, true);
-    assert.equal(srt.srtBonding.acceptedBySrs, true);
     assert.equal(srt.srtBonding.publishConflict, false);
     assert.equal(srt.srtBonding.srsPublisher, null);
     const idle = buildPipelineHealth(
@@ -332,7 +323,6 @@ describe("buildPipelineHealth", () => {
         localSrtPublisherConflict: true,
       }),
     );
-    assert.equal(conflict.srtBonding.acceptedBySrs, false);
     assert.equal(conflict.srtBonding.publishConflict, true);
     assert.equal(conflict.srtBonding.localSrtPublisherConflict, true);
     assert.deepEqual(conflict.srtBonding.srsPublisher, srsPublisher);

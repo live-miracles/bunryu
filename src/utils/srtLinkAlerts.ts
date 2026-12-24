@@ -20,7 +20,6 @@ export interface RelayInputSample {
   belatedTotal: number | null;
   latencyMs: number | null;
   recvBitrateKbps: number | null;
-  forwardedPackets: number;
 }
 
 // The latency the relay reports is the one negotiated for the connection: the encoder's
@@ -113,9 +112,9 @@ function formatKbps(kbps: number): string {
 }
 
 // The alerts for what an SRT input did between two health polls: packets dropped
-// or lost, retransmissions, belated packets, a latency spike, a collapsing bitrate,
-// and a relay that receives but forwards nothing. Pure, so every threshold can be
-// tested with two samples. Call it only while the input is active.
+// or lost, retransmissions, belated packets, a latency spike and a collapsing bitrate.
+// Pure, so every threshold can be tested with two samples. Call it only while the input
+// is active.
 export function srtIntervalAlerts(
   previous: RelayInputSample,
   current: RelayInputSample,
@@ -140,8 +139,6 @@ export function srtIntervalAlerts(
   const { drop: dropped, loss: lost, retrans: retransmitted } = growth;
   const received = growth.received ?? 0;
   const lossRatio = received > 0 && lost !== null ? lost / received : 0;
-  const forwarded =
-    counterDelta(current.forwardedPackets, previous.forwardedPackets) ?? 0;
   if (dropped !== null && dropped > 0) {
     alerts.push({
       // The same line as a leg's one-minute error: 5 % or 1000 packets of media gone.
@@ -211,14 +208,6 @@ export function srtIntervalAlerts(
           : "warning",
       code: "input-bitrate-collapse",
       message: `Input bitrate dropped from ${formatKbps(previous.recvBitrateKbps)} to ${formatKbps(current.recvBitrateKbps)}.`,
-    });
-  }
-  if (received > 0 && forwarded === 0) {
-    alerts.push({
-      severity: "warning",
-      code: "relay-forwarding-stalled",
-      message:
-        "Relay is receiving SRT packets but forwarding no packets to SRS.",
     });
   }
   return alerts;

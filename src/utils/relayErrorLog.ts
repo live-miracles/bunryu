@@ -2,11 +2,10 @@
 // holds only the latest one and drops it when the session ends, so without this it is
 // gone by the time anyone looks.
 //
-// A stream that cannot publish downstream (say SRS rejects its key) retries forever
-// on a 1-16 s backoff and sets the error again each time, with a different "retrying
-// in N ms" and, for input errors, a different peer port. Those would fill the log
-// (100 entries per pipeline), so a repeat of the same error within
-// RELAY_ERROR_MERGE_WINDOW_MS of its last occurrence updates one line with a count.
+// An encoder on a bad link reconnects again and again and sets the error each time, with
+// a different peer port. Those would fill the log (100 entries per pipeline), so a repeat
+// of the same error within RELAY_ERROR_MERGE_WINDOW_MS of its last occurrence updates one
+// line with a count.
 
 export const RELAY_ERROR_MERGE_WINDOW_MS = 10 * 60 * 1000;
 // An error already held when the dashboard first looks was most likely logged before
@@ -15,10 +14,9 @@ export const RELAY_ERROR_FRESH_MS = 30 * 1000;
 // Diagnostics get the first occurrence and then at most one repeat a minute.
 export const RELAY_ERROR_DIAGNOSTICS_INTERVAL_MS = 60 * 1000;
 
-/** The error as shown: without the changing retry delay and the stream id, which holds the key. */
+/** The error as shown: without the stream id, which holds the key. */
 export function relayErrorText(message: string): string {
   return message
-    .replace(/;?\s*retrying in \d+ ms/g, "")
     .replace(/\s+streamid=\S+?:(?=\s)/g, ":")
     .replace(/\s+/g, " ")
     .trim();

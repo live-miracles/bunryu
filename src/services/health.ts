@@ -263,7 +263,6 @@ export interface PipelineHealth {
   // one publishes (switchHint); else null.
   switchHint: string | null;
   srtBonding: SrtRelayStreamStatus & {
-    acceptedBySrs: boolean;
     publishConflict: boolean;
     srsPublisher: SrsPublisherInfo | null;
     localSrtPublisherConflict: boolean;
@@ -272,7 +271,6 @@ export interface PipelineHealth {
       recent: SrtRecent | null;
       legs: Array<{ recent: SrtRecent | null }>;
     };
-    output: { recent: SrtRecent | null };
   };
 }
 
@@ -905,7 +903,6 @@ export function createHealthService(
         latencyMs: relayInput.latencyMs,
         recvBitrateKbps:
           srtRelayService.getPublisher(inputName)?.recvKbps ?? null,
-        forwardedPackets: rawBondingStatus.forwardedPackets,
       };
       relayInputSamples.set(pipeline.id, currentRelaySample);
       const keyframes = probes.keyframes(pipeline.id);

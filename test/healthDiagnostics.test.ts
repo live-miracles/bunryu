@@ -52,11 +52,6 @@ const pipeline = (
     },
     srtBonding: {
       inputActive: true,
-      outputConnected: true,
-      retryFailures: 0,
-      forwardedPackets: 10,
-      forwardedBytes: 1000,
-      lastPacketAt: 1,
       lastInputPacketAt: 2,
       input: {
         recvPacketsTotal: 5,

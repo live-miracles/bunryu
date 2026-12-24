@@ -74,13 +74,8 @@ const warning = (id: string) =>
 
 const idleBonding = () => ({
   inputActive: false,
-  outputConnected: false,
-  acceptedBySrs: false,
   publishConflict: false,
   localSrtPublisherConflict: false,
-  retryFailures: 0,
-  forwardedPackets: 0,
-  lastPacketAt: null,
   lastInputPacketAt: null,
   lastError: null,
   input: {
@@ -126,7 +121,7 @@ const leg = (over: Record<string, unknown> = {}) => ({
   ...over,
 });
 
-// A relay input that is flowing into SRS; `bonded` makes it a two-leg group.
+// A relay input whose packets arrive; `bonded` makes it a two-leg group.
 const relayPipeline = (
   id: number,
   {
@@ -144,13 +139,10 @@ const relayPipeline = (
     srtBonding: {
       ...base,
       inputActive: true,
-      outputConnected: true,
-      acceptedBySrs: true,
-      forwardedPackets: 500,
-      lastPacketAt: NOW - 1000,
       lastInputPacketAt: NOW - 1000,
       input: {
         ...base.input,
+        recvUniquePacketsTotal: 500,
         bonded,
         expectedLegs: bonded ? 2 : 1,
         legs: legs ?? (bonded ? [leg(), leg({ ip: "203.0.113.11" })] : [leg()]),
@@ -426,7 +418,7 @@ describe("the SRT Relay table", () => {
   test("lists a flowing relay input as healthy and active", () => {
     const { relay } = build([relayPipeline(1)]);
     assert.equal(relay.total, 1);
-    assert.equal(relay.rows[0].relay.input, "good");
+    assert.equal(relay.rows[0].relay.status, "good");
     assert.equal(relay.issues, 0);
     assert.equal(relay.active, 1);
   });
@@ -443,7 +435,7 @@ describe("the SRT Relay table", () => {
     assert.equal(fresh.relay.empty, "No relay issues.");
   });
 
-  test("Active drops a session that is idle on both sides", () => {
+  test("Active drops a session that is idle", () => {
     // The relay saw packets once, but the input is not active now.
     const idle = relayPipeline(1, { bondingOver: { inputActive: false } });
     const { relay } = build([idle], { filter: "active" });

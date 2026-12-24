@@ -67,29 +67,10 @@ export interface SrtRelayInputStatus {
   legs: SrtRelayLegStatus[];
 }
 
-export interface SrtRelayOutputStatus {
-  sentPacketsTotal: number;
-  sendLossTotal: number;
-  sendDropTotal: number;
-  retransTotal: number;
-  rttMs: number | null;
-  latencyMs: number | null;
-  bandwidthMbps: number | null;
-  sendRateMbps: number | null;
-  undecryptTotal: number | null;
-  sndBufMs: number | null;
-}
-
 export interface SrtRelayStreamStatus {
   inputActive: boolean;
-  outputConnected: boolean;
-  retryFailures: number;
-  forwardedPackets: number;
-  forwardedBytes: number;
-  lastPacketAt: number | null;
   lastInputPacketAt: number | null;
   input: SrtRelayInputStatus;
-  output: SrtRelayOutputStatus;
   lastErrorAt: number | null;
   lastError: string | null;
 }
@@ -163,19 +144,6 @@ interface RelayStatusResponseInput {
   legs?: RelayStatusResponseLeg[];
 }
 
-interface RelayStatusResponseOutput {
-  sentPacketsTotal?: number;
-  sendLossTotal?: number;
-  sendDropTotal?: number;
-  retransTotal?: number;
-  rttMs?: number | null;
-  latencyMs?: number | null;
-  bandwidthMbps?: number | null;
-  sendRateMbps?: number | null;
-  undecryptTotal?: number | null;
-  sndBufMs?: number | null;
-}
-
 interface RelayStatusResponseReader {
   streamId?: unknown;
   connectedAt?: unknown;
@@ -192,14 +160,8 @@ interface RelayStatusResponse {
   streamStates?: Array<{
     streamId?: string;
     inputActive?: boolean;
-    outputConnected?: boolean;
-    retryFailures?: number;
-    forwardedPackets?: number;
-    forwardedBytes?: number;
-    lastPacketAt?: number;
     lastInputPacketAt?: number;
     input?: RelayStatusResponseInput;
-    output?: RelayStatusResponseOutput;
     lastErrorAt?: number;
     lastError?: string | null;
     readers?: RelayStatusResponseReader[];
@@ -276,29 +238,10 @@ const EMPTY_INPUT_STATUS: SrtRelayInputStatus = {
   legs: [],
 };
 
-const EMPTY_OUTPUT_STATUS: SrtRelayOutputStatus = {
-  sentPacketsTotal: 0,
-  sendLossTotal: 0,
-  sendDropTotal: 0,
-  retransTotal: 0,
-  rttMs: null,
-  latencyMs: null,
-  bandwidthMbps: null,
-  sendRateMbps: null,
-  undecryptTotal: null,
-  sndBufMs: null,
-};
-
 const EMPTY_STREAM_STATUS: SrtRelayStreamStatus = {
   inputActive: false,
-  outputConnected: false,
-  retryFailures: 0,
-  forwardedPackets: 0,
-  forwardedBytes: 0,
-  lastPacketAt: null,
   lastInputPacketAt: null,
   input: EMPTY_INPUT_STATUS,
-  output: EMPTY_OUTPUT_STATUS,
   lastErrorAt: null,
   lastError: null,
 };
@@ -336,28 +279,6 @@ function parseInputStatus(
     reorderDistance: numOrNull(input.reorderDistance),
     rcvBufMs: numOrNull(input.rcvBufMs),
     legs: Array.isArray(input.legs) ? input.legs.map(parseLeg) : [],
-  };
-}
-
-function parseOutputStatus(
-  output: RelayStatusResponseOutput | undefined,
-): SrtRelayOutputStatus {
-  if (!output) return { ...EMPTY_OUTPUT_STATUS };
-  return {
-    sentPacketsTotal:
-      typeof output.sentPacketsTotal === "number" ? output.sentPacketsTotal : 0,
-    sendLossTotal:
-      typeof output.sendLossTotal === "number" ? output.sendLossTotal : 0,
-    sendDropTotal:
-      typeof output.sendDropTotal === "number" ? output.sendDropTotal : 0,
-    retransTotal:
-      typeof output.retransTotal === "number" ? output.retransTotal : 0,
-    rttMs: numOrNull(output.rttMs),
-    latencyMs: numOrNull(output.latencyMs),
-    bandwidthMbps: numOrNull(output.bandwidthMbps),
-    sendRateMbps: numOrNull(output.sendRateMbps),
-    undecryptTotal: numOrNull(output.undecryptTotal),
-    sndBufMs: numOrNull(output.sndBufMs),
   };
 }
 
@@ -400,16 +321,9 @@ function parseStreamStatus(
   }
   return {
     inputActive: !!s.inputActive,
-    outputConnected: !!s.outputConnected,
-    retryFailures: typeof s.retryFailures === "number" ? s.retryFailures : 0,
-    forwardedPackets:
-      typeof s.forwardedPackets === "number" ? s.forwardedPackets : 0,
-    forwardedBytes: typeof s.forwardedBytes === "number" ? s.forwardedBytes : 0,
-    lastPacketAt: typeof s.lastPacketAt === "number" ? s.lastPacketAt : null,
     lastInputPacketAt:
       typeof s.lastInputPacketAt === "number" ? s.lastInputPacketAt : null,
     input,
-    output: parseOutputStatus(s.output),
     lastErrorAt: typeof s.lastErrorAt === "number" ? s.lastErrorAt : null,
     lastError: s.lastError ?? null,
   };
@@ -488,7 +402,8 @@ export function createSrtRelayService(
   let everReachedRelay = false;
   let refreshInFlight: Promise<void> | null = null;
   let previousStatus: SrtRelayStats["status"] = stats.status;
-  const previousStreamStates = new Map<string, SrtRelayStreamStatus>();
+  // The streams with an encoder at the last successful read.
+  let activeStreams = new Set<string>();
 
   function trackPublishers(startedAtMs: number | null): void {
     const at = Date.now();
@@ -524,6 +439,22 @@ export function createSrtRelayService(
       for (const reader of s.readers ?? []) add(s.streamId, reader);
     for (const reader of data.waitingReaders ?? [])
       add(reader.streamId, reader);
+  }
+
+  function logInputTransitions(): void {
+    const before = activeStreams;
+    activeStreams = new Set(
+      [...streamStates].filter(([, s]) => s.inputActive).map(([id]) => id),
+    );
+    for (const streamId of new Set([...before, ...activeStreams])) {
+      const inputActive = activeStreams.has(streamId);
+      if (inputActive === before.has(streamId)) continue;
+      diagnostics?.event("relay-input-transition", {
+        streamId,
+        inputActive,
+        error: streamStates.get(streamId)?.lastError ?? null,
+      });
+    }
   }
 
   async function refresh(): Promise<void> {
@@ -568,34 +499,7 @@ export function createSrtRelayService(
           });
           previousStatus = stats.status;
         }
-        for (const [streamId, next] of streamStates) {
-          const previous = previousStreamStates.get(streamId);
-          if (!previous) {
-            diagnostics?.event("relay-input-transition", {
-              streamId,
-              inputActive: next.inputActive,
-              outputConnected: next.outputConnected,
-            });
-            continue;
-          }
-          if (
-            previous.inputActive !== next.inputActive ||
-            previous.outputConnected !== next.outputConnected
-          ) {
-            diagnostics?.event("relay-input-transition", {
-              streamId,
-              fromInputActive: previous.inputActive,
-              toInputActive: next.inputActive,
-              fromOutputConnected: previous.outputConnected,
-              toOutputConnected: next.outputConnected,
-              retryFailures: next.retryFailures,
-              error: next.lastError,
-            });
-          }
-        }
-        previousStreamStates.clear();
-        for (const [streamId, value] of streamStates)
-          previousStreamStates.set(streamId, value);
+        logInputTransitions();
       } catch (err) {
         const relayConfig = readRelayConfig();
         streamStates = new Map();

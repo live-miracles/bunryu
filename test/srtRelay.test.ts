@@ -33,8 +33,7 @@ function writeRelayConfig(overrides = {}) {
       {
         input_host: "0.0.0.0",
         input_port: 10081,
-        output_host: "127.0.0.1",
-        output_port: 10080,
+        reader_port: 10008,
         status_port: 8081,
         passphrase: "",
         ...overrides,
@@ -70,19 +69,6 @@ const EMPTY_INPUT = {
   reorderDistance: null,
   rcvBufMs: null,
   legs: [],
-};
-
-const EMPTY_OUTPUT = {
-  sentPacketsTotal: 0,
-  sendLossTotal: 0,
-  sendDropTotal: 0,
-  retransTotal: 0,
-  rttMs: null,
-  latencyMs: null,
-  bandwidthMbps: null,
-  sendRateMbps: null,
-  undecryptTotal: null,
-  sndBufMs: null,
 };
 
 // The service's own fallback for a streamId it has never seen reported (as
@@ -130,11 +116,6 @@ describe("SRT relay service", () => {
             {
               streamId: "key01",
               inputActive: true,
-              outputConnected: true,
-              retryFailures: 0,
-              forwardedPackets: 42,
-              forwardedBytes: 65536,
-              lastPacketAt: startedAtMs + 900,
               lastInputPacketAt: startedAtMs + 900,
               input: {
                 recvPacketsTotal: 120,
@@ -173,18 +154,6 @@ describe("SRT relay service", () => {
                   },
                 ],
               },
-              output: {
-                sentPacketsTotal: 40,
-                sendLossTotal: 1,
-                sendDropTotal: 0,
-                retransTotal: 2,
-                rttMs: 5.1,
-                latencyMs: 200,
-                bandwidthMbps: 11.8,
-                sendRateMbps: 0.42,
-                undecryptTotal: 0,
-                sndBufMs: 1,
-              },
               lastErrorAt,
               lastError: null,
             },
@@ -203,11 +172,6 @@ describe("SRT relay service", () => {
     assert.equal(service.getStreamStatus("key01").inputActive, true);
     assert.deepEqual(service.getStreamStatus("key01"), {
       inputActive: true,
-      outputConnected: true,
-      retryFailures: 0,
-      forwardedPackets: 42,
-      forwardedBytes: 65536,
-      lastPacketAt: startedAtMs + 900,
       lastInputPacketAt: startedAtMs + 900,
       input: {
         bonded: true,
@@ -247,18 +211,6 @@ describe("SRT relay service", () => {
             rcvBufMs: 221,
           },
         ],
-      },
-      output: {
-        sentPacketsTotal: 40,
-        sendLossTotal: 1,
-        sendDropTotal: 0,
-        retransTotal: 2,
-        rttMs: 5.1,
-        latencyMs: 200,
-        bandwidthMbps: 11.8,
-        sendRateMbps: 0.42,
-        undecryptTotal: 0,
-        sndBufMs: 1,
       },
       lastErrorAt,
       lastError: null,
@@ -421,9 +373,6 @@ describe("SRT relay service", () => {
           const stream = {
             streamId: "key01",
             inputActive: true,
-            outputConnected: false,
-            forwardedPackets: 0,
-            output: null,
             input,
             readers: [
               { connectedAt: START, bytesSent: 500, packetsDropped: 3 },
@@ -535,7 +484,6 @@ describe("SRT relay service", () => {
   test("reads relay input and status ports from JSON config", async () => {
     writeRelayConfig({
       input_port: 12081,
-      output_port: 12080,
       status_port: 12082,
     });
     let fetchedUrl = "";
@@ -603,11 +551,6 @@ describe("SRT relay service", () => {
     const erroredState = {
       streamId: "key03",
       inputActive: false,
-      outputConnected: false,
-      retryFailures: 4,
-      forwardedPackets: 900,
-      forwardedBytes: 1310720,
-      lastPacketAt: Date.now() - 5000,
       lastInputPacketAt: Date.now() - 1000,
       input: {
         ...EMPTY_INPUT,
@@ -618,16 +561,8 @@ describe("SRT relay service", () => {
         retransTotal: 6,
         rttMs: 12.5,
       },
-      output: {
-        ...EMPTY_OUTPUT,
-        sentPacketsTotal: 880,
-        sendLossTotal: 3,
-        sendDropTotal: 1,
-        retransTotal: 5,
-        rttMs: 13.1,
-      },
       lastErrorAt: Date.now() - 4000,
-      lastError: "Relay output error: broken pipe",
+      lastError: "Input error from peer 203.0.113.9:4000: broken pipe",
     };
 
     global.fetch = async () =>
@@ -637,7 +572,7 @@ describe("SRT relay service", () => {
           startedAtMs: Date.now() - 10000,
           updatedAtMs: Date.now(),
           activeStreamIds: [],
-          lastError: "srt_sendmsg2: broken pipe",
+          lastError: "srt_epoll_create: out of memory",
           streamStates: [erroredState],
         }),
         { status: 200, headers: { "Content-Type": "application/json" } },
@@ -675,14 +610,8 @@ describe("SRT relay service", () => {
     assert.equal(restartedService.getStats().pid, 1002);
     assert.deepEqual(restartedService.getStreamStatus(erroredState.streamId), {
       inputActive: false,
-      outputConnected: false,
-      retryFailures: 0,
-      forwardedPackets: 0,
-      forwardedBytes: 0,
-      lastPacketAt: null,
       lastInputPacketAt: null,
       input: UNREPORTED_INPUT,
-      output: EMPTY_OUTPUT,
       lastErrorAt: null,
       lastError: null,
     });
@@ -737,25 +666,21 @@ describe("SRT relay service", () => {
           updatedAtMs: Date.now(),
           lastError: null,
           streamStates: [
-            { inputActive: true, input: EMPTY_INPUT, output: EMPTY_OUTPUT },
+            { inputActive: true, input: EMPTY_INPUT },
             {
               streamId: "",
               inputActive: true,
               input: EMPTY_INPUT,
-              output: EMPTY_OUTPUT,
             },
             {
               streamId: 12345,
               inputActive: true,
               input: EMPTY_INPUT,
-              output: EMPTY_OUTPUT,
             },
             {
               streamId: "keyOK",
               inputActive: true,
-              forwardedPackets: 5,
-              input: EMPTY_INPUT,
-              output: EMPTY_OUTPUT,
+              input: { ...EMPTY_INPUT, recvPacketsTotal: 5 },
             },
           ],
         }),
@@ -768,7 +693,7 @@ describe("SRT relay service", () => {
 
     assert.equal(service.getStats().pid, 777);
     assert.equal(
-      service.getStreamStatus("keyOK").forwardedPackets,
+      service.getStreamStatus("keyOK").input.recvPacketsTotal,
       5,
       "the well-formed entry must still be indexed",
     );
@@ -796,14 +721,8 @@ describe("SRT relay service", () => {
     assert.equal(service.getStats().pid, 1);
     assert.deepEqual(service.getStreamStatus("never-seen"), {
       inputActive: false,
-      outputConnected: false,
-      retryFailures: 0,
-      forwardedPackets: 0,
-      forwardedBytes: 0,
-      lastPacketAt: null,
       lastInputPacketAt: null,
       input: UNREPORTED_INPUT,
-      output: EMPTY_OUTPUT,
       lastErrorAt: null,
       lastError: null,
     });
@@ -820,11 +739,6 @@ describe("SRT relay service", () => {
       return {
         streamId: `key${streamNum}`,
         inputActive: true,
-        outputConnected: idx % 2 === 0,
-        retryFailures: idx % 3,
-        forwardedPackets: (idx + 1) * 100,
-        forwardedBytes: (idx + 1) * 1456 * 100,
-        lastPacketAt: Date.now() - idx * 100,
         lastInputPacketAt: Date.now() - idx * 100,
         input: {
           ...EMPTY_INPUT,
@@ -833,14 +747,6 @@ describe("SRT relay service", () => {
           recvLossTotal: idx,
           recvDropTotal: idx % 2,
           retransTotal: idx + 2,
-          rttMs: 2.5 + idx / 10,
-        },
-        output: {
-          ...EMPTY_OUTPUT,
-          sentPacketsTotal: (idx + 1) * 90,
-          sendLossTotal: idx % 2,
-          sendDropTotal: idx % 4 === 0 ? 1 : 0,
-          retransTotal: idx + 1,
           rttMs: 2.5 + idx / 10,
         },
         lastErrorAt: idx % 4 === 0 ? Date.now() - 1000 : null,
@@ -869,11 +775,6 @@ describe("SRT relay service", () => {
     assert.equal(service.getStreamStatus("key20").inputActive, true);
     assert.deepEqual(service.getStreamStatus("key20"), {
       inputActive: true,
-      outputConnected: false,
-      retryFailures: 1,
-      forwardedPackets: 2000,
-      forwardedBytes: 2912000,
-      lastPacketAt: streamStates[19].lastPacketAt,
       lastInputPacketAt: streamStates[19].lastInputPacketAt,
       input: {
         ...EMPTY_INPUT,
@@ -882,14 +783,6 @@ describe("SRT relay service", () => {
         recvLossTotal: 19,
         recvDropTotal: 1,
         retransTotal: 21,
-        rttMs: 4.4,
-      },
-      output: {
-        ...EMPTY_OUTPUT,
-        sentPacketsTotal: 1800,
-        sendLossTotal: 1,
-        sendDropTotal: 0,
-        retransTotal: 20,
         rttMs: 4.4,
       },
       lastErrorAt: null,
@@ -911,31 +804,27 @@ describe("SRT relay service", () => {
     };
   }
 
-  test("logs a relay-transition and a first-sight relay-input-transition on the first poll", async () => {
+  test("logs the relay's transition and an input that arrives and leaves", async () => {
+    let live = true;
     global.fetch = async () =>
       new Response(
         JSON.stringify({
           pid: 222,
           startedAtMs: Date.now(),
           updatedAtMs: Date.now(),
-          activeStreamIds: ["key01"],
           lastError: null,
-          streamStates: [
-            {
-              streamId: "key01",
-              inputActive: true,
-              outputConnected: true,
-              retryFailures: 0,
-              forwardedPackets: 0,
-              forwardedBytes: 0,
-              lastPacketAt: null,
-              lastInputPacketAt: null,
-              input: EMPTY_INPUT,
-              output: EMPTY_OUTPUT,
-              lastErrorAt: null,
-              lastError: null,
-            },
-          ],
+          streamStates: live
+            ? [
+                {
+                  streamId: "key01",
+                  inputActive: true,
+                  lastInputPacketAt: null,
+                  input: EMPTY_INPUT,
+                  lastErrorAt: null,
+                  lastError: null,
+                },
+              ]
+            : [],
         }),
         { status: 200, headers: { "Content-Type": "application/json" } },
       );
@@ -958,15 +847,27 @@ describe("SRT relay service", () => {
       error: null,
     });
 
-    const inputTransition = diagnostics.events.find(
-      (e) => e.event === "relay-input-transition",
+    await service.refresh();
+    live = false;
+    await service.refresh();
+    await service.refresh();
+    assert.deepEqual(
+      diagnostics.events.filter((e) => e.event === "relay-input-transition"),
+      [
+        {
+          event: "relay-input-transition",
+          streamId: "key01",
+          inputActive: true,
+          error: null,
+        },
+        {
+          event: "relay-input-transition",
+          streamId: "key01",
+          inputActive: false,
+          error: null,
+        },
+      ],
     );
-    assert.deepEqual(inputTransition, {
-      event: "relay-input-transition",
-      streamId: "key01",
-      inputActive: true,
-      outputConnected: true,
-    });
   });
 
   test("logs relay-transition running->failed once a previously reachable relay stops responding", async () => {

@@ -25,7 +25,6 @@ import { createPipelineSource } from "../src/services/pipelineSource.ts";
 import type {
   SrtRelayInputStatus,
   SrtRelayLegStatus,
-  SrtRelayOutputStatus,
   SrtRelayService,
   SrtRelayStreamStatus,
 } from "../src/services/srtRelay.ts";
@@ -262,24 +261,16 @@ function makeDiagnosticsSpy() {
 
 // Fills in the full SrtRelayStreamStatus shape (see src/services/srtRelay.ts)
 // so tests only need to specify the fields a given scenario cares about.
-type BondingOverrides = Partial<
-  Omit<SrtRelayStreamStatus, "input" | "output">
-> & {
+type BondingOverrides = Partial<Omit<SrtRelayStreamStatus, "input">> & {
   input?: Partial<SrtRelayInputStatus>;
-  output?: Partial<SrtRelayOutputStatus>;
 };
 
 function makeBondingStatus(
   overrides: BondingOverrides = {},
 ): SrtRelayStreamStatus {
-  const { input: inputOverrides, output: outputOverrides, ...rest } = overrides;
+  const { input: inputOverrides, ...rest } = overrides;
   return {
     inputActive: true,
-    outputConnected: true,
-    retryFailures: 0,
-    forwardedPackets: 0,
-    forwardedBytes: 0,
-    lastPacketAt: null,
     lastInputPacketAt: null,
     lastErrorAt: null,
     lastError: null,
@@ -303,19 +294,6 @@ function makeBondingStatus(
       rcvBufMs: null,
       legs: [],
       ...inputOverrides,
-    },
-    output: {
-      sentPacketsTotal: 0,
-      sendLossTotal: 0,
-      sendDropTotal: 0,
-      retransTotal: 0,
-      rttMs: null,
-      latencyMs: null,
-      bandwidthMbps: null,
-      sendRateMbps: null,
-      undecryptTotal: null,
-      sndBufMs: null,
-      ...outputOverrides,
     },
   };
 }
@@ -1446,10 +1424,9 @@ describe("createHealthService diagnostics and bonded-leg alerts", () => {
     };
   }
 
-  test("surfaces packet-drop, retransmission, belated, latency, bitrate-collapse, and forwarding-stalled alerts once a relay baseline exists", async (t) => {
+  test("surfaces packet-drop, retransmission, belated, latency and bitrate-collapse alerts once a relay baseline exists", async (t) => {
     const createHealthService = await loadHealthService(t);
     const before = makeBondingStatus({
-      forwardedPackets: 1000,
       input: {
         recvUniquePacketsTotal: 1000,
         recvDropTotal: 0,
@@ -1483,7 +1460,6 @@ describe("createHealthService diagnostics and bonded-leg alerts", () => {
 
     relay.setStatus(
       makeBondingStatus({
-        forwardedPackets: 1000, // unchanged despite more received packets below
         input: {
           recvUniquePacketsTotal: 1600,
           recvDropTotal: 50,
@@ -1505,7 +1481,6 @@ describe("createHealthService diagnostics and bonded-leg alerts", () => {
         "srt-belated-packets",
         "srt-high-latency",
         "input-bitrate-collapse",
-        "relay-forwarding-stalled",
       ],
     );
     assert.equal(
@@ -2267,7 +2242,6 @@ describe("createHealthService diagnostics and bonded-leg alerts", () => {
     let dropped = 0;
     const status = () =>
       makeBondingStatus({
-        forwardedPackets: received,
         input: { recvUniquePacketsTotal: received, recvDropTotal: dropped },
       });
     const relay = makeFakeSrtRelayMutable(status());
@@ -2393,7 +2367,6 @@ describe("createHealthService diagnostics and bonded-leg alerts", () => {
     let dropped = 0;
     const status = () =>
       makeBondingStatus({
-        forwardedPackets: received,
         input: { recvUniquePacketsTotal: received, recvDropTotal: dropped },
       });
     const relay = makeFakeSrtRelayMutable(status());
@@ -2495,7 +2468,6 @@ describe("createHealthService diagnostics and bonded-leg alerts", () => {
     const createHealthService = await loadHealthService(t);
     const relay = makeFakeSrtRelayMutable(
       makeBondingStatus({
-        forwardedPackets: 1000,
         input: {
           recvUniquePacketsTotal: 1000,
           recvLossTotal: 0,
@@ -2523,7 +2495,6 @@ describe("createHealthService diagnostics and bonded-leg alerts", () => {
 
     relay.setStatus(
       makeBondingStatus({
-        forwardedPackets: 1900,
         input: {
           recvUniquePacketsTotal: 1900,
           recvLossTotal: 20,
@@ -3017,21 +2988,20 @@ describe("createHealthService diagnostics and bonded-leg alerts", () => {
       service.shutdown();
     });
 
-    test("reports the last minutes of loss, retransmits and drops per leg, group and output", async (t) => {
-      const at = (lost: number, dropped: number, sendDropped: number) =>
+    test("reports the last minutes of loss, retransmits and drops per leg and group", async (t) => {
+      const at = (lost: number, dropped: number) =>
         makeBondingStatus({
           input: {
             recvDropTotal: dropped,
             legs: [makeLeg({ recvLossTotal: lost, retransTotal: lost })],
           },
-          output: { sendDropTotal: sendDropped },
         });
-      const { relay, service } = await startService(t, at(100, 40, 0), {
+      const { relay, service } = await startService(t, at(100, 40), {
         withDate: true,
       });
-      relay.setStatus(at(107, 41, 3));
+      relay.setStatus(at(107, 41));
       await tickPoll(t);
-      relay.setStatus(at(109, 42, 3));
+      relay.setStatus(at(109, 42));
       await tickPoll(t);
 
       const app = express();
@@ -3041,7 +3011,6 @@ describe("createHealthService diagnostics and bonded-leg alerts", () => {
       assert.equal(srtBonding.input.recent?.drop, 2);
       assert.equal(srtBonding.input.legs[0].recent?.loss, 9);
       assert.equal(srtBonding.input.legs[0].recent?.retrans, 9);
-      assert.equal(srtBonding.output.recent?.drop, 3);
       assert.equal(
         srtBonding.input.recvDropTotal,
         42,
@@ -3052,8 +3021,8 @@ describe("createHealthService diagnostics and bonded-leg alerts", () => {
 
     describe("relay errors", () => {
       const CLOCK = 1_800_000_000_000;
-      const publishError = (retryMs: number | null) =>
-        `Failed to publish to downstream output: srt_connect target=127.0.0.1:10080 streamid=key01: Connection setup failure; retrying in ${retryMs} ms`;
+      const inputError = (port: number) =>
+        `Input error from peer 203.0.113.9:${port} streamid=key01: Connection was broken`;
       const withError = (message: string | null, at: number | null) =>
         makeBondingStatus({
           inputActive: true,
@@ -3064,27 +3033,27 @@ describe("createHealthService diagnostics and bonded-leg alerts", () => {
       const errorLines = (db: FakeDb) =>
         db.logs.filter((l) => l.event === "relay_error");
 
-      test("writes the relay error to the pipeline log once and merges its retries", async (t) => {
+      test("writes the relay error to the pipeline log once and merges its repeats", async (t) => {
         const { relay, diagnostics, db, service } = await startService(
           t,
           withError(null, null),
           { withDate: true, now: CLOCK },
         );
         const at = Date.now();
-        relay.setStatus(withError(publishError(1000), at));
+        relay.setStatus(withError(inputError(4001), at));
         await tickPoll(t);
-        relay.setStatus(withError(publishError(2000), at + 3000));
+        relay.setStatus(withError(inputError(4002), at + 3000));
         await tickPoll(t);
-        relay.setStatus(withError(publishError(4000), at + 8000));
+        relay.setStatus(withError(inputError(4003), at + 8000));
         await tickPoll(t);
-        relay.setStatus(withError(publishError(4000), at + 8000));
+        relay.setStatus(withError(inputError(4003), at + 8000));
         await tickPoll(t); // the same error seen again is not a repeat
 
         const lines = errorLines(db);
-        assert.equal(lines.length, 1, "one line however often it retries");
+        assert.equal(lines.length, 1, "one line however often it repeats");
         assert.equal(
           lines[0].message,
-          "Relay error: Failed to publish to downstream output: srt_connect target=127.0.0.1:10080: Connection setup failure (seen 3 times over 8 s)",
+          "Relay error: Input error from peer 203.0.113.9:4003: Connection was broken (seen 3 times over 8 s)",
         );
         assert.doesNotMatch(lines[0].message, /key01/);
         const events = diagnostics.events.filter(
@@ -3100,7 +3069,7 @@ describe("createHealthService diagnostics and bonded-leg alerts", () => {
         const stale = CLOCK - 10 * 60 * 1000;
         const { db, service } = await startService(
           t,
-          withError(publishError(1000), stale),
+          withError(inputError(4001), stale),
           { withDate: true, now: CLOCK },
         );
         await tickPoll(t);
@@ -3118,13 +3087,13 @@ describe("createHealthService diagnostics and bonded-leg alerts", () => {
           },
         );
         db.appendLogThrows = true;
-        relay.setStatus(withError(publishError(1000), Date.now()));
+        relay.setStatus(withError(inputError(4001), Date.now()));
         await tickPoll(t);
         assert.equal(errorLines(db).length, 0);
         db.appendLogThrows = false;
         relay.setStatus(
           withError(
-            "Input error from peer 203.0.113.9:4000: broken",
+            "Input error from peer 203.0.113.9:4000: timed out",
             Date.now(),
           ),
         );
@@ -4701,7 +4670,6 @@ describe("pipelines with a backup input: the Switcher stream carries the on-air 
     statusByStream.set(
       idOf("key11"),
       makeBondingStatus({
-        forwardedPackets: 111,
         lastError: "main leg refused",
         lastErrorAt: Date.now(),
         input: {
@@ -4715,7 +4683,6 @@ describe("pipelines with a backup input: the Switcher stream carries the on-air 
     statusByStream.set(
       idOf("back_key11"),
       makeBondingStatus({
-        forwardedPackets: 222,
         input: { legs: [makeLeg({ ip: "203.0.113.20" })] },
       }),
     );
@@ -4741,8 +4708,7 @@ describe("pipelines with a backup input: the Switcher stream carries the on-air 
     await sleep(20);
 
     let bonding = (await getSnapshot(app)).pipelines["1"].srtBonding;
-    assert.equal(bonding.forwardedPackets, 111, "the main stream's status");
-    assert.equal(bonding.input.expectedLegs, 2);
+    assert.equal(bonding.input.expectedLegs, 2, "the main stream's status");
     assert.ok(
       db.logs.some(
         (l) => l.event === "relay_error" && /main leg refused/.test(l.message),
@@ -4757,8 +4723,7 @@ describe("pipelines with a backup input: the Switcher stream carries the on-air 
     onAirPipeline.onAir = "backup";
     await tickPoll(t);
     bonding = (await getSnapshot(app)).pipelines["1"].srtBonding;
-    assert.equal(bonding.forwardedPackets, 222, "the backup stream's status");
-    assert.equal(bonding.input.expectedLegs, 1);
+    assert.equal(bonding.input.expectedLegs, 1, "the backup stream's status");
     service.shutdown();
   });
 

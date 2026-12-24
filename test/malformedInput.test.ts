@@ -336,11 +336,6 @@ const STATUS = {
     {
       streamId: "#!::r=live/key01,m=publish",
       inputActive: true,
-      outputConnected: true,
-      retryFailures: 0,
-      forwardedPackets: 42,
-      forwardedBytes: 65536,
-      lastPacketAt: 2,
       lastInputPacketAt: 2,
       input: {
         bonded: true,
@@ -348,12 +343,6 @@ const STATUS = {
         recvPacketsTotal: 120,
         latencyMs: 240,
         legs: [LEG, LEG],
-      },
-      output: {
-        sentPacketsTotal: 40,
-        sendLossTotal: 1,
-        rttMs: 5.1,
-        sndBufMs: 1,
       },
       lastError: null,
     },
@@ -398,7 +387,6 @@ describe("malformed relay status", () => {
           "boolean",
           `body: ${body.slice(0, 500)}`,
         );
-        assert.equal(typeof status.outputConnected, "boolean");
         assert.ok(Array.isArray(status.input.legs));
         const publisher = service.getPublisher("live/key01");
         assert.ok(publisher === null || typeof publisher.id === "string");

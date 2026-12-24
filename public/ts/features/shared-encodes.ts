@@ -40,9 +40,9 @@ export interface SharedEncodeIndicator {
   idle: boolean;
 }
 
-// The status dot of a shared encode is split like the SRT Relay's: the left half is
+// The status dot of a shared encode is split: the left half is
 // the encode's own FFmpeg (its process, progress and errors), the right half is the
-// pipeline's input as SRS has it (no publisher, a failed probe, input alerts), which
+// pipeline's input (no publisher, a failed probe, input alerts), which
 // is what the encode reads. The two have different causes and fixes, so one colour
 // would hide which side to look at.
 export function sharedEncodeIndicator(
@@ -84,7 +84,7 @@ function renderStatus(
     statusColor(indicator.ffmpeg.status),
     statusColor(indicator.input.status),
   );
-  const dot = `<div aria-label="status" title="Left half: this encode's FFmpeg. Right half: the pipeline's input in SRS." class="split-dot mx-1" style="background-image: ${gradient}"></div>`;
+  const dot = `<div aria-label="status" title="Left half: this encode's FFmpeg. Right half: the pipeline's input." class="split-dot mx-1" style="background-image: ${gradient}"></div>`;
   const lines = indicator.idle
     ? '<div class="text-xs leading-snug text-muted">Idle: it starts with the first output that uses it.</div>'
     : issueLinesHtml(

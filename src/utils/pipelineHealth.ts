@@ -180,8 +180,6 @@ export function buildPipelineHealth(r: PipelineReadings): {
   const raw = relay.status;
   const srtBonding: PipelineHealth["srtBonding"] = {
     ...raw,
-    // The pipeline's input is the relay's stream.
-    acceptedBySrs: isSrt,
     publishConflict: r.publishConflict,
     srsPublisher: srsPublisherInfo(r.srsPublisher),
     localSrtPublisherConflict: r.localSrtPublisherConflict,
@@ -201,7 +199,6 @@ export function buildPipelineHealth(r: PipelineReadings): {
         };
       }),
     },
-    output: { ...raw.output, recent: relay.recent.output },
   };
 
   return { input, srtBonding };

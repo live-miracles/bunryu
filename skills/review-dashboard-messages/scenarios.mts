@@ -175,14 +175,8 @@ function relay(
   const l = legs ?? [leg("198.51.100.11"), leg("198.51.100.12")];
   Object.assign(P(c).srtBonding, {
     inputActive: true,
-    outputConnected: true,
-    acceptedBySrs: true,
     publishConflict: false,
     localSrtPublisherConflict: false,
-    retryFailures: 0,
-    forwardedPackets: 250000,
-    forwardedBytes: 300_000_000,
-    lastPacketAt: now() - 400,
     lastInputPacketAt: now() - 400,
     lastError: null,
     ...over,
@@ -687,7 +681,7 @@ export const catalog: Entry[] = [
     id: "relay-ok",
     section: "SRT relay",
     title: "Healthy bonded input (reference)",
-    when: "Relay running, the group has all expected legs (two or more), packets flow, SRS accepted the relay’s stream. Both halves OK, no issues.",
+    when: "Relay running, the group has all expected legs (two or more), packets flow. OK, no issues.",
     shots: [{ kind: "ov-relay" }, { kind: "status-dot", dot: "input" }],
     apply: (c) => relay(c),
   },
@@ -695,7 +689,7 @@ export const catalog: Entry[] = [
     id: "relay-leg-down",
     section: "SRT relay",
     title: "N of M bonded legs down",
-    when: "The group once had M legs and now reports fewer (a failed leg drops out of the relay’s list). Listed once: the alert “N of M bonded legs is down.”, with how long it has lasted (the same fact is no longer repeated as the half’s own reason). Input half = warning.",
+    when: "The group once had M legs and now reports fewer (a failed leg drops out of the relay’s list). Listed once: the alert “N of M bonded legs is down.”, with how long it has lasted (the same fact is no longer repeated as the half’s own reason). Status = warning.",
     clears:
       "When the missing leg returns. (The expected size grows when a bigger group is stable for a while.)",
     shots: [{ kind: "ov-relay" }, { kind: "status-dot", dot: "input" }],
@@ -708,7 +702,7 @@ export const catalog: Entry[] = [
     id: "relay-one-leg",
     section: "SRT relay",
     title: "Only 1 leg connected — no redundancy",
-    when: "A bonded group with a single leg and no leg missing (the group was only ever one leg). Input half = warning, because a bonded group is meant to have two or more.",
+    when: "A bonded group with a single leg and no leg missing (the group was only ever one leg). Status = warning, because a bonded group is meant to have two or more.",
     shots: [{ kind: "ov-relay" }, { kind: "status-dot", dot: "input" }],
     apply: (c) => relay(c, {}, [leg("198.51.100.11")], 1),
   },
@@ -716,7 +710,7 @@ export const catalog: Entry[] = [
     id: "relay-no-legs",
     section: "SRT relay",
     title: "No bonded legs reporting",
-    when: "A bonded group that had legs now has none. Total input failure: Input half = error (worse than reduced redundancy). It is the only reason listed: “No input packets received recently” is left out, because with no legs there is nothing to receive from.",
+    when: "A bonded group that had legs now has none. Total input failure: Status = error (worse than reduced redundancy). It is the only reason listed: “No input packets received recently” is left out, because with no legs there is nothing to receive from.",
     shots: [{ kind: "ov-relay" }, { kind: "status-dot", dot: "input" }],
     apply: (c) => {
       relay(c, { lastInputPacketAt: now() - 60_000 }, [], 2);
@@ -814,16 +808,17 @@ export const catalog: Entry[] = [
     id: "relay-no-input-packets",
     section: "SRT relay",
     title: "No input packets received recently",
-    when: "The relay has received no packet from the encoder for more than 15 s while the input is still active. Input half = warning.",
+    when: "The relay has received no packet from the encoder for more than 15 s while the input is still active. Status = warning.",
     shots: [{ kind: "ov-relay" }, { kind: "status-dot", dot: "input" }],
     apply: (c) => relay(c, { lastInputPacketAt: now() - 45_000 }),
   },
   {
-    id: "relay-conflict-srs",
+    id: "relay-conflict",
     section: "SRT relay",
-    title: "SRS is already using another publisher for this stream key",
-    when: "The relay tries to publish the bonded stream into SRS under the pipeline’s key, but SRS already has another publisher on that key (for example an encoder that also pushes RTMP to the same key). Output half = error. On the Status page this is listed on the input dot under its own “Relay to SRS” heading, not under “Input”.",
-    clears: "When the other publisher goes away.",
+    title:
+      "This stream key is live over both RTMP and SRT. The SRT one is used: stop the other.",
+    when: "An encoder publishes the pipeline’s key over RTMP and another one over SRT. Each server refuses a key that is live over the other protocol, so this needs two encoders that connect within one health poll. The protocol that was on air first stays; the message names it. Error.",
+    clears: "When one of the two publishers goes away.",
     shots: [{ kind: "ov-relay" }, { kind: "status-dot", dot: "input" }],
     apply: (c) => relay(c, { publishConflict: true }),
   },
@@ -831,58 +826,18 @@ export const catalog: Entry[] = [
     id: "relay-conflict-local",
     section: "SRT relay",
     title:
-      "A local pipeline output is already publishing to this stream key in SRS",
-    when: "Same conflict, but the other publisher is one of this server’s own pipeline outputs (a restream into this key). Output half = error.",
+      "This stream key is live over both RTMP and SRT. … The SRT one is another pipeline's output.",
+    when: "The same conflict, when the SRT publisher is one of this server’s own outputs (a restream into this key). Error.",
     shots: [{ kind: "ov-relay" }, { kind: "status-dot", dot: "input" }],
     apply: (c) =>
       relay(c, { publishConflict: true, localSrtPublisherConflict: true }),
-  },
-  {
-    id: "relay-reconnecting",
-    section: "SRT relay",
-    title: "Relay output reconnecting: <error> / (N retries)",
-    when: "The relay’s forward into SRS is not connected: it shows the relay’s last error, or the retry count when there is no error text. Output half = error (on the Status page, under the “Relay to SRS” heading of the input dot).",
-    clears: "When the relay reconnects to SRS.",
-    shots: [{ kind: "ov-relay" }, { kind: "status-dot", dot: "input" }],
-    apply: (c) =>
-      relay(c, {
-        outputConnected: false,
-        retryFailures: 3,
-        lastError:
-          "srt_connect target=127.0.0.1:10080: Connection setup failure: connection timed out",
-        lastPacketAt: now() - 90_000,
-      }),
-  },
-  {
-    id: "relay-not-accepted",
-    section: "SRT relay",
-    title: "SRS has not reported this as the active pipeline input",
-    when: "The relay is connected to SRS, but SRS’s stream list does not (yet) show the relay as the pipeline’s publisher. Output half = warning (normally a few seconds after connecting).",
-    shots: [{ kind: "ov-relay" }, { kind: "status-dot", dot: "input" }],
-    apply: (c) => relay(c, { acceptedBySrs: false }),
-  },
-  {
-    id: "relay-forward-stalled",
-    section: "SRT relay",
-    title:
-      "Media forwarding to SRS has stalled / No media has been forwarded to SRS yet",
-    when: "The relay is connected but no packet was forwarded to SRS for more than 15 s: “stalled” if it had forwarded before, “No media has been forwarded yet” if never. Output half = warning. While the interval alert relay-forwarding-stalled (“Relay is receiving SRT packets but forwarding no packets to SRS.”, with its own “since” and hint) is open, it replaces this line, so the same fault is not listed twice; once the alert has ended (30 s after it was last raised) this line shows alone.",
-    shots: [{ kind: "ov-relay" }, { kind: "status-dot", dot: "input" }],
-    apply: (c) => {
-      relay(c, { lastPacketAt: now() - 40_000 });
-      alert(
-        c,
-        "relay-forwarding-stalled",
-        "Relay is receiving SRT packets but forwarding no packets to SRS.",
-      );
-    },
   },
   {
     id: "relay-alert-dropped",
     section: "SRT relay alerts",
     title:
       "SRT input packet drops are N% (N packets) in the last health interval.",
-    when: "Any packets were dropped on the SRT input between two 5 s health polls (packets that arrived too late, or never, even after retransmission). Takes precedence over the loss alert. Warning; an error from 5 % of the interval’s packets or 1000 packets. It raises the relay’s Input half to the same severity, so it counts in Issues and colours the dots.",
+    when: "Any packets were dropped on the SRT input between two 5 s health polls (packets that arrived too late, or never, even after retransmission). Takes precedence over the loss alert. Warning; an error from 5 % of the interval’s packets or 1000 packets. It raises the relay’s status to the same severity, so it counts in Issues and colours the dots.",
     clears:
       "It stays for 30 s after the last interval that raised it, so the status does not blink.",
     shots: [{ kind: "ov-relay" }, { kind: "status-dot", dot: "input" }],
@@ -900,7 +855,7 @@ export const catalog: Entry[] = [
     id: "relay-alert-dropped-error",
     section: "SRT relay alerts",
     title: "SRT input packet drops are N% (error: 5 % or 1000 packets)",
-    when: "The same alert when the drops are heavy: 5 % of the interval’s packets or 1000 packets or more. Error: the relay’s Input half is red, the pipeline dot is red and the Issues view counts it.",
+    when: "The same alert when the drops are heavy: 5 % of the interval’s packets or 1000 packets or more. Error: the relay’s status is red, the pipeline dot is red and the Issues view counts it.",
     clears: "30 s after the last interval that raised it.",
     shots: [
       { kind: "ov-relay" },
@@ -958,7 +913,7 @@ export const catalog: Entry[] = [
     id: "relay-alert-loss",
     section: "SRT relay alerts",
     title: "SRT input packet loss is N% in the last health interval.",
-    when: "Loss of 1 % or more of received packets in the interval (and no drops). Warning; an error from 10 %. Raises the relay’s Input half.",
+    when: "Loss of 1 % or more of received packets in the interval (and no drops). Warning; an error from 10 %. Raises the relay’s status.",
     clears: "30 s after the last interval that raised it.",
     shots: [{ kind: "ov-relay" }],
     apply: (c) => {
@@ -975,7 +930,7 @@ export const catalog: Entry[] = [
     id: "relay-alert-retrans",
     section: "SRT relay alerts",
     title: "SRT retransmissions reached N% in the last health interval.",
-    when: "Retransmitted packets are 5 % or more of those received in the interval. Warning. Raises the relay’s Input half.",
+    when: "Retransmitted packets are 5 % or more of those received in the interval. Warning. Raises the relay’s status.",
     clears: "30 s after the last interval that raised it.",
     shots: [{ kind: "ov-relay" }],
     apply: (c) => {
@@ -993,7 +948,7 @@ export const catalog: Entry[] = [
     section: "SRT relay alerts",
     title:
       "SRT belated packets are N% (N packets) in the last health interval.",
-    when: "Packets that arrived after their latency window were 3 % or more of those received in the interval (and at least 10). A share, not a count, because a fixed number means 3 % at 5 Mb/s and 20 % at 1 Mb/s. Warning. Raises the relay’s Input half.",
+    when: "Packets that arrived after their latency window were 3 % or more of those received in the interval (and at least 10). A share, not a count, because a fixed number means 3 % at 5 Mb/s and 20 % at 1 Mb/s. Warning. Raises the relay’s status.",
     clears: "30 s after the last interval that raised it.",
     shots: [{ kind: "ov-relay" }],
     apply: (c) => {
@@ -1010,7 +965,7 @@ export const catalog: Entry[] = [
     id: "relay-alert-latency",
     section: "SRT relay alerts",
     title: "SRT latency is N ms, above 5000 ms.",
-    when: "The negotiated latency (the encoder’s setting, fixed for the connection; not a measured delay) is 5000 ms or more. A long or lossy link needs about four times its round-trip time, so 2 s or more is normal there and does not warn; there is no rule on a change from the previous poll. Warning, with a hint to lower it unless the link needs it. Raises the relay’s Input half.",
+    when: "The negotiated latency (the encoder’s setting, fixed for the connection; not a measured delay) is 5000 ms or more. A long or lossy link needs about four times its round-trip time, so 2 s or more is normal there and does not warn; there is no rule on a change from the previous poll. Warning, with a hint to lower it unless the link needs it. Raises the relay’s status.",
     clears: "30 s after the last interval that raised it.",
     shots: [{ kind: "ov-relay" }],
     apply: (c) => {
@@ -1027,7 +982,7 @@ export const catalog: Entry[] = [
     id: "relay-alert-bitrate",
     section: "SRT relay alerts",
     title: "Input bitrate dropped from X to Y.",
-    when: "Between two polls the input bitrate fell to 60 % or less of the previous value, and the previous value was at least 500 kb/s. Warning; an error when it fell to 20 % or less. Raises the relay’s Input half.",
+    when: "Between two polls the input bitrate fell to 60 % or less of the previous value, and the previous value was at least 500 kb/s. Warning; an error when it fell to 20 % or less. Raises the relay’s status.",
     clears: "30 s after the last interval that raised it.",
     shots: [{ kind: "ov-relay" }],
     apply: (c) => {
@@ -1044,7 +999,7 @@ export const catalog: Entry[] = [
     id: "relay-alert-reconnected",
     section: "SRT relay alerts",
     title: "SRT publisher reconnected; input timing may be recovering.",
-    when: "A new SRT publisher took over the key within the last 30 s. Warning; it clears itself after 30 s. Raises the relay’s Input half.",
+    when: "A new SRT publisher took over the key within the last 30 s. Warning; it clears itself after 30 s. Raises the relay’s status.",
     shots: [{ kind: "ov-relay" }],
     apply: (c) => {
       relay(c);

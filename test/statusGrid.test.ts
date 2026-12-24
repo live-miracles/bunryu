@@ -89,7 +89,7 @@ const pipeline = (
     name: `Pipeline ${id}`,
     groupId: null,
     alerts: [],
-    srtBonding: { acceptedBySrs: false, input: { bonded: false } },
+    srtBonding: { input: { bonded: false } },
     input,
     outs,
     renditions: [],
@@ -101,7 +101,7 @@ const RELAY_UP = { relayProcessRunning: true, nowMs: NOW };
 const cardsOf = (pipelines: PipelineView[], relay = RELAY_UP) =>
   buildStatusCards(pipelines, relay);
 
-// A bonded relay input whose SRS side is accepted and flowing, with the given legs.
+// A bonded relay input whose packets arrive, with the given legs.
 const relayPipeline = (
   legs: unknown[],
   srtBonding: Record<string, unknown> = {},
@@ -110,13 +110,8 @@ const relayPipeline = (
   pipeline(1, liveInput({ isSrt: true }), [output("a")], {
     srtBonding: {
       inputActive: true,
-      outputConnected: true,
-      acceptedBySrs: true,
       publishConflict: false,
       localSrtPublisherConflict: false,
-      retryFailures: 0,
-      forwardedPackets: 500,
-      lastPacketAt: NOW - 1000,
       lastInputPacketAt: NOW - 1000,
       lastError: null,
       input: { bonded: true, expectedLegs: legs.length, legs },
@@ -183,32 +178,16 @@ describe("buildStatusCards", () => {
     assert.match(card.inputMessage, /1 of 2 bonded legs down/);
   });
 
-  test("a relay forward that cannot reach SRS makes the card an error", () => {
+  test("a key live over both protocols makes the card an error", () => {
     const [card] = cardsOf([
-      relayPipeline([okLeg("a"), okLeg("b")], {
-        outputConnected: false,
-        lastError: "refused",
-      }),
+      relayPipeline([okLeg("a"), okLeg("b")], { publishConflict: true }),
     ]);
     assert.equal(card.inputStatus, "error");
-    assert.match(card.inputMessage, /Relay output reconnecting: refused/);
+    assert.match(card.inputMessage, /live over both RTMP and SRT/);
     assert.equal(card.severity, "error");
   });
 
-  test("a relay that cannot reach SRS is an error even while the input is off", () => {
-    const [card] = cardsOf([
-      relayPipeline(
-        [okLeg("a"), okLeg("b")],
-        { outputConnected: false, acceptedBySrs: false, lastError: "refused" },
-        { input: offInput() },
-      ),
-    ]);
-    assert.equal(card.inputStatus, "error");
-    assert.match(card.inputMessage, /Relay output reconnecting: refused/);
-    assert.equal(card.severity, "error");
-  });
-
-  test("an unstable leg shows on the input half while SRS has no live stream yet", () => {
+  test("an unstable leg shows even while the input is off", () => {
     const [card] = cardsOf([
       relayPipeline(
         [
@@ -220,23 +199,12 @@ describe("buildStatusCards", () => {
             healthReason: "Leg is unstable",
           },
         ],
-        { acceptedBySrs: false },
+        {},
         { input: offInput() },
       ),
     ]);
     assert.equal(card.inputStatus, "warn");
     assert.match(card.inputMessage, /Leg b: Leg is unstable/);
-  });
-
-  test("a relay that is connected but not yet reported by SRS only warns", () => {
-    const [card] = cardsOf([
-      relayPipeline(
-        [okLeg("a"), okLeg("b")],
-        { acceptedBySrs: false },
-        { input: offInput() },
-      ),
-    ]);
-    assert.equal(card.inputStatus, "warn");
   });
 
   test("a healthy relay leaves the card good, and a relay that is down is ignored", () => {
@@ -369,21 +337,6 @@ describe("buildStatusCards", () => {
     assert.equal(card.severity, "none");
   });
 
-  test("the input dot keeps the relay forward to SRS apart from the input and the link in", () => {
-    const [card] = cardsOf([
-      relayPipeline([okLeg("a"), okLeg("b")], {
-        outputConnected: false,
-        lastError: "refused",
-      }),
-    ]);
-    assert.equal(card.forwardStatus, "error");
-    assert.deepEqual(
-      card.forwardIssues.map((i) => i.message),
-      ["Relay output reconnecting: refused"],
-    );
-    assert.deepEqual(card.inputIssues, []);
-  });
-
   test("an SRT interval alert makes the card a warning or an error by its severity", () => {
     const alertOf = (severity: "warning" | "error") => [
       { severity, code: "srt-packet-loss", message: "loss", sinceMs: NOW },
@@ -445,17 +398,22 @@ describe("buildStatusCards", () => {
 
   test("the type shows how the input arrives", () => {
     const type = (p: PipelineView) => cardsOf([p])[0].type;
-    assert.equal(type(pipeline(1, liveInput({ isSrt: true }), [])), "SRT");
-    const relay = (bonded: boolean) => ({
-      acceptedBySrs: true,
-      input: { bonded },
-    });
+    assert.equal(type(pipeline(1, liveInput(), [])), "RTMP");
+    const relay = (bonded: boolean) => ({ input: { bonded } });
     assert.equal(
-      type(pipeline(1, liveInput(), [], { srtBonding: relay(true) })),
+      type(
+        pipeline(1, liveInput({ isSrt: true }), [], {
+          srtBonding: relay(true),
+        }),
+      ),
       "Bonded",
     );
     assert.equal(
-      type(pipeline(1, liveInput(), [], { srtBonding: relay(false) })),
+      type(
+        pipeline(1, liveInput({ isSrt: true }), [], {
+          srtBonding: relay(false),
+        }),
+      ),
       "Relay",
     );
   });
@@ -544,7 +502,7 @@ describe("active pipelines", () => {
   test("a relay problem on an offline input makes it active", () => {
     const p = relayPipeline(
       [okLeg("a"), okLeg("b")],
-      { outputConnected: false, acceptedBySrs: false, lastError: "refused" },
+      { publishConflict: true },
       { input: offInput() },
     );
     assert.equal(active(p), true);

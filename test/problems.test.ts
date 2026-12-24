@@ -89,7 +89,7 @@ const stopped: Partial<OutputView> = {
   pid: null,
 };
 
-// A relay input: legs as given, SRS accepting it and the relay forwarding, unless overridden.
+// A relay input: legs as given and packets arriving, unless overridden.
 interface Leg {
   ip: string;
   state: string;
@@ -105,13 +105,8 @@ const okLeg = (ip: string): Leg => ({
 const relayBonding = (legs: Leg[], over: Record<string, unknown> = {}) =>
   ({
     inputActive: true,
-    outputConnected: true,
-    acceptedBySrs: true,
     publishConflict: false,
     localSrtPublisherConflict: false,
-    retryFailures: 0,
-    forwardedPackets: 500,
-    lastPacketAt: NOW - 1000,
     lastInputPacketAt: NOW - 1000,
     lastError: null,
     input: { bonded: true, expectedLegs: legs.length, legs },
@@ -130,7 +125,7 @@ const pipeline = (
       name: `Pipeline ${id}`,
       groupId: null,
       alerts: [],
-      srtBonding: { acceptedBySrs: false, input: { bonded: false } },
+      srtBonding: { input: { bonded: false } },
       input,
       outs,
       renditions: [],
@@ -283,30 +278,22 @@ describe("pipelineProblems: the input half", () => {
     });
     assert.equal(problemsOf(p).input.status, "warn");
     assert.match(problemsOf(p).input.message, /Leg b: Leg is unstable/);
-    const lost = relayed(rtmpInput({ isSrt: true }), {
-      outputConnected: false,
+    const twice = relayed(rtmpInput({ isSrt: true }), {
+      publishConflict: true,
     });
-    assert.equal(problemsOf(lost).input.status, "error");
+    assert.equal(problemsOf(twice).input.status, "error");
   });
 
   test("a relay error beats a warning verdict, and the message explains the status", () => {
     const slow = rtmpInput({ isSrt: true, recvBitrateKbps: 50 });
-    const p = relayed(slow, { outputConnected: false, lastError: "refused" });
+    const p = relayed(slow, { publishConflict: true });
     assert.equal(problemsOf(p).input.status, "error");
-    assert.match(
-      problemsOf(p).input.message,
-      /Relay output reconnecting: refused/,
-    );
+    assert.match(problemsOf(p).input.message, /live over both RTMP and SRT/);
   });
 
   test("a relay problem shows even while the input is off", () => {
-    const noSrs = relayed(offInput(), {
-      outputConnected: false,
-      acceptedBySrs: false,
-    });
-    assert.equal(problemsOf(noSrs).input.status, "error");
-    const unreported = relayed(offInput(), { acceptedBySrs: false });
-    assert.equal(problemsOf(unreported).input.status, "warn");
+    const silent = relayed(offInput(), { lastInputPacketAt: NOW - 20_000 });
+    assert.equal(problemsOf(silent).input.status, "warn");
   });
 
   test("a healthy relay never turns an off input good, and a stopped relay is ignored", () => {
@@ -426,7 +413,7 @@ describe("one answer for every view", () => {
     [output("a")],
     {
       srtBonding: relayBonding([okLeg("a"), okLeg("b")], {
-        outputConnected: false,
+        publishConflict: true,
       }),
     },
   );
@@ -454,7 +441,7 @@ describe("one answer for every view", () => {
       1,
       "the Issues view lists the relay fault",
     );
-    assert.equal(model.relay.rows[0].relay.output, "error");
+    assert.equal(model.relay.rows[0].relay.status, "error");
   });
 });
 

@@ -146,10 +146,9 @@ function ingestParts(
       key: rtmp[3],
     };
   const srt = SRT_INGEST.exec(url);
+  if (!srt) return null;
   const key = parseSrtUrl(url).streamId;
-  if (srt && key)
-    return { proto: "srt", host: srt[1], port: srt[2] ?? "", key };
-  return null;
+  return key ? { proto: "srt", host: srt[1], port: srt[2] ?? "", key } : null;
 }
 
 type IngestName = PipelineInput | "switcher";
