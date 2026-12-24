@@ -6,12 +6,12 @@
 # - SRS and goryu each start only after http://127.0.0.1:8080/api/ready answers, on
 #   every (re)start, like their units' ExecStartPre gate.
 # Each process is restarted 2 s after it exits (RestartSec=2 in systemd), and
-# every start/exit is logged with its status. On SIGTERM the relay and SRS are
+# every start/exit is logged with its status. On SIGTERM Goryu and SRS are
 # stopped before the control plane, which stops its FFmpeg outputs.
 #
 # Exit status 78 from the control plane means a failure only an operator can fix
 # (a database of another schema version), as in bunryu.service's
-# RestartPreventExitStatus=78: it is not restarted, SRS and the relay are not
+# RestartPreventExitStatus=78: it is not restarted, SRS and Goryu are not
 # started, and the container stays up (unhealthy) with the message in its log.
 set -uo pipefail
 # Files the app creates (database, HLS previews, diagnostics) are private, as
@@ -194,7 +194,7 @@ supervise goryu wait_ready env -u BUNRYU_DASHBOARD_PASSWORD LD_LIBRARY_PATH=/usr
 relay_pid=$!
 
 shutdown() {
-  log "shutdown requested; stopping relay and SRS, then the control plane"
+  log "shutdown requested; stopping Goryu and SRS, then the control plane"
   kill -TERM "$relay_pid" "$srs_pid" 2> /dev/null
   wait "$relay_pid" "$srs_pid" 2> /dev/null
   kill -TERM "$app_pid" 2> /dev/null
