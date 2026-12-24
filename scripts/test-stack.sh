@@ -109,6 +109,10 @@ case "${1:-}" in
       }
     done
     avail=$(awk '/MemAvailable/ {print int($2/1024)}' /proc/meminfo)
+    [ -x "$REPO/objs/goryu" ] || {
+      echo "objs/goryu is missing: run npm run dev-install"
+      exit 1
+    }
     [ "$avail" -ge 1500 ] || [ -n "${FORCE:-}" ] || {
       echo "only ${avail}MB available; the stack needs ~1GB (FORCE=1 to override)"
       exit 1
@@ -135,7 +139,8 @@ JSON
     # Fake output ffmpeg: destination URL as last arg => healthy copy output
     # (progress on stdout, discontinuity flood on stderr while $WORK/flood exists);
     # anything else (preview) runs the real ffmpeg. Shared encodes are real too:
-    # - a shared encode publishes to the internal app, so it runs the real ffmpeg;
+    # - a shared encode, or a restream into another pipeline, publishes to this stack's own
+    #   SRS or Goryu, so it runs the real ffmpeg;
     # - an output that reads one (its input is an internal stream) runs the real
     #   ffmpeg with the destination replaced by /dev/null, so it really reads the
     #   shared encode from SRS (readers, fan-out, restarts are real);
@@ -156,7 +161,8 @@ for a in "\$@"; do
   [ "\$a" = -output_ts_offset ] && exec -a \$0 $REPO/objs/ffmpeg "\$@"
 done
 case "\$last" in
-  rtmp://127.0.0.1:$RTMP_PORT/internal/*) exec -a \$0 $REPO/objs/ffmpeg "\$@" ;;
+  rtmp://127.0.0.1:$RTMP_PORT/* | rtmp://localhost:$RTMP_PORT/* | srt://127.0.0.1:$SRT_PORT\?* | srt://localhost:$SRT_PORT\?*)
+    exec -a \$0 $REPO/objs/ffmpeg "\$@" ;;
   rtmp://*|rtmps://*|srt://*) ;;
   *) exec -a \$0 $REPO/objs/ffmpeg "\$@" ;;
 esac
