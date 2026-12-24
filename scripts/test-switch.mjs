@@ -10,9 +10,9 @@
 //   mismatch  a backup input of another resolution: the Advice shows, a switch is refused
 //             until confirmRestart, and the running outputs restart once
 //   srt       a backup input over SRT while main is RTMP: the same, for a protocol mismatch
-//   auto      automatic switching, with a backup of another resolution and then one over SRT:
-//             the main encoder stops, the pipeline switches by itself, every running output
-//             restarts once and the stopped one stays stopped (about 3 minutes)
+//   auto      automatic switching, with a backup of another resolution, one over SRT and one
+//             of both: the main encoder stops, the pipeline switches by itself, every running
+//             output restarts once and the stopped one stays stopped (about 5 minutes)
 //   drop      the on-air encoder stops and starts again: the Switcher idles (no failure) and
 //             runs again when the input publishes; the standby input doing the same changes nothing
 //   crash     the Switcher's FFmpeg is killed while the input is live: only it restarts
@@ -620,6 +620,11 @@ async function scenarioAuto(main, backup) {
   for (const [label, options, pattern] of [
     ["format", { size: "320x180" }, /differ in format/],
     ["protocol", { srt: true }, /differ in protocol/],
+    [
+      "protocol and format",
+      { srt: true, size: "320x180" },
+      /differ in protocol .* and format/,
+    ],
   ]) {
     console.log(`\n== automatic switch, ${label} difference ==`);
     await returnToMain();
