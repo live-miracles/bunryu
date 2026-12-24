@@ -191,6 +191,10 @@ inputs. The rules, the same for both servers (`services/liveStreams.ts`):
   that stopped, staggered.
 - **When the app starts** while a server cannot be read, its inputs have no known state and wait
   for the first answer.
+- **An encoder can move to the other protocol while its server is down.** A server that has
+  been unreadable for 10 s no longer holds its keys: the other server's hook accepts a publish
+  on them, and that stream becomes the input. When the first server returns, the key stays
+  with the protocol now on air and the other is refused.
 - **A key live over both protocols** keeps the one that was on air first (RTMP if both appear at
   once) and is shown as a conflict.
 
@@ -366,11 +370,10 @@ from it, and their Job waits for the encode's Job to be ready.
 - **While the input is down** the encode and its outputs are left running, as for
   direct outputs, and their watchdogs do not act: an output's watchdog also pauses
   while its shared encode is not ready, because a missing feed is then not that
-  output's fault. An **SRT input** differs: SRS 7.0 ends an SRT pull 10 to 15 s after the publisher
-  has gone (6.0 kept it open and resumed it), so an encode or a direct output reading such
+  output's fault. An **SRT input** differs: Goryu ends an SRT pull 10 s after the publisher
+  has gone, so an encode or a direct output reading such
   an input exits during a longer outage, records it as a failure, and waits for the input
-  on the normal retry path (measured: an SRT copy output ran again within 5 s of the
-  encoder's return after a 30 s outage). One consequence: SRS closes an RTMP publisher that sends
+  on the normal retry path. A shorter outage restarts nothing. One consequence: SRS closes an RTMP publisher that sends
   nothing for 5 s
   (`rtmp: publish timeout 5000ms`), so an input outage longer than that makes SRS
   drop the shared encode's internal publish. The FFmpeg process stays up and fails
@@ -477,10 +480,8 @@ about 5 s and starts counting roughly 20 s after the publish begins (measured on
 minutes), which is why the window is long and the band is ±10 %; a shorter window or a
 tighter band would raise false alarms on a steady encoder. The first alert can come
 about 2 minutes after the publish, and a new publisher restarts the measurement. SRT
-inputs are not checked: SRS counts their frames in larger batches, which this window has
-not been measured against. An SRT input through Goryu has loss, drop and retransmission
-alerts from the relay; one sent straight to SRS port 10080 has no link-quality alerts
-today.
+inputs are not checked: they have loss, drop and retransmission alerts from the relay
+instead.
 
 ## Streams SRS receives but does not serve
 
@@ -559,9 +560,8 @@ Input alerts (`input-flapping`, `input-low-framerate`, `input-high-framerate`,
 to the input itself, so they show on every input, RTMP included: the pipeline's
 status icon and the Inputs table's status and Issues column turn to warning (error for
 `stream-not-served` and `switcher-failing`), with the time the alert began. The SRT link-quality alerts (loss, drops, retransmissions,
-belated packets, latency, a bitrate collapse, forwarding) stay with the SRT relay views, and
-they set its status too: the relay's input half (its forward to SRS for the forwarding alert)
-turns to a warning, or an error for 5% or 1000 dropped packets in one 5 s interval, 10% loss, or
+belated packets, latency, a bitrate collapse) stay with the SRT relay views, and
+they set its status too: it turns to a warning, or an error for 5% or 1000 dropped packets in one 5 s interval, 10% loss, or
 a bitrate down to a fifth. They come from one interval, so each stays in the payload for 30 s
 after it was last raised and the status does not blink with every poll.
 
@@ -634,9 +634,6 @@ failures and NAT remapping were not covered) and **no deterministic signal exist
   a network loss is only detected after about 18 s.) By its source, SRS 7.0 waits 10 s
   for a silent SRT publisher instead of 5 s; this and the other SRT times here were not
   measured again.
-- **Behind Goryu SRS sees nothing useful.** The relay always closes its
-  downstream side gracefully, so SRS logs the same `6001 SrtIo` for every end of a
-  bonded stream. Only the relay's own data differs.
 
 Only weak, heuristic signals exist: a graceful stop closes within about a second
 whereas a network loss or kill closes after about 5 s (SRT) or about 18 s (RTMP) of
@@ -705,7 +702,7 @@ crashed server is killed at startup. Timestamps: the Switcher shifts the input's
 `-output_ts_offset` by the seconds since the pipeline's first Switcher start, so the Switcher stream's
 timeline continues across a switch (the epoch restarts after 60 s without a process).
 
-A switch from an SRT input is cut anywhere in the GOP (SRS keeps no GOP cache for SRT), so
+A switch from an SRT input is cut anywhere in the GOP (Goryu keeps no GOP cache), so
 the first seconds can show decoder errors until the next keyframe. See
 [known issues](5-known-issues.md#a-switch-from-an-srt-input-is-cut-mid-gop).
 

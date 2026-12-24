@@ -5,8 +5,7 @@ name, group and [backup input](#backup-input), and saving it creates the pipelin
 The pipeline panel's **Publish to this input** card shows one input mode at a
 time (**RTMP** or **SRT**), chosen with the buttons at its top. It
 follows the encoder: when a publisher connects the card switches to the mode it is
-using (marked with a green dot; an encoder sending SRT straight to SRS opens the SRT mode
-without the dot, since the card does not offer that port), and until the mode changes
+using (marked with a green dot), and until the mode changes
 again a mode you picked stays. Each row shows a value, shortened with an ellipsis if it is long, and a
 copy button (two overlapping squares): server URL, key, stream ID or passphrase separately for encoders
 that ask for them in separate fields, and the full publish URL (SRT has two: **Single-link URL** for an ordinary encoder, and **Bonded URL** for one that sends over several links). The stream key, the
@@ -102,7 +101,7 @@ encoder has been publishing all along, so a switch is not reported as a disconne
   `"confirmRestart": true`; the running outputs are then restarted once, when the Switcher carries the
   new input.
   Make both encoders send the same format and `inputMismatch` stays `null`.
-- An SRT input is cut mid-GOP: SRS keeps no GOP cache for SRT, so the first frames after a switch
+- An SRT input is cut mid-GOP: Goryu keeps no GOP cache, so the first frames after a switch
   can show decoder errors (for example "non-existing PPS") until the next keyframe.
 - A Switcher that crashes is restarted after a back-off ([Reliability](../3-operations/4-reliability.md#the-switcher-of-a-pipeline-with-backup-on)),
   and one whose on-air input stopped publishing waits idle until it publishes again.
@@ -174,20 +173,18 @@ survives lossy networks better than RTMP, and keeps every audio track. Use
 bonded SRT for encoders that send the same stream over several network links
 (for example cellular bonding units); the SRT relay
 ([Goryu](https://github.com/live-miracles/goryu))
-merges the links before SRS sees the stream.
+merges the links into one stream.
 
-SRT goes through the relay in both cases. For an ordinary encoder use the
+SRT goes to the relay in both cases. For an ordinary encoder use the
 single-link URL; the dashboard shows it as an "SRT input via relay" with the encoder's IP,
-instead of a bonded group. SRS's own SRT port (10080) is not offered in the
-dashboard, because SRS does not expose packet loss, retransmit or drop counters for an SRT
-publisher: a stream sent straight to it has no link statistics or loss alerts (its input
-card says so and points to the SRT mode), while through the relay you get them. An
-encoder already publishing to 10080 keeps working, and 10080 is the fallback if the relay
-is down: change only the port in the single-link URL (no bonding and no link statistics
-there). If the firewall allows only your encoders' IPs, keep 10080 open to them too. The relay adds about 200 ms and a
-second process that SRT inputs depend on; see
-[SRT ingest](../4-reference/3-design-decisions.md#srt-ingest).
-While an encoder is publishing through the relay, the pipeline shows the SRT Relay card
+instead of a bonded group.
+
+A key is live over one protocol at a time: while an encoder publishes it over SRT, an RTMP
+publish on it is refused, and the other way round. If the relay is down, move the encoder to
+RTMP with the same key: it is accepted once the relay has been away for 10 seconds (and SRT
+likewise while SRS is down). When the relay returns, the key stays with RTMP until that encoder stops.
+
+While an encoder is publishing over SRT, the pipeline shows the SRT Relay card
 under the input's video and audio details, whichever Publish mode is selected. It keeps a compact summary
 visible; select the **Detailed stats** icon (bars) in the card's top right corner to open a dialog sized to its
 input, per-leg, output and graph content, within the screen width. It refreshes live statistics with the dashboard's regular poll.
@@ -196,10 +193,8 @@ leg with far larger counts does not flatten the others. The axis spans the count
 window, not zero up, so a new drop stands out even after hours of accumulated ones. A leg's two
 charts sit side by side when the dialog is wide enough. They cover up to 24 hours, with the
 same range buttons, arrows and zoom as the [Overview's charts](2-outputs.md#overview).
-What is wrong with the link or the forward to SRS (a leg down, dropped packets, no media
-reaching SRS) is listed in the card under the legs, with an info icon for the advice, as
-the input's problems are above; a healthy relay lists nothing. The card's circle only
-shows the colour: the left half is the SRT input, the right half the forward to SRS.
+What is wrong with the link (a leg down, dropped packets, the key live over RTMP too) is listed in the card under the legs, with an info icon for the advice, as
+the input's problems are above; a healthy link lists nothing. The card's circle only shows the colour.
 
 The card's **L / R / D** figures (packets lost, retransmitted and dropped) count the
 **last 10 minutes**, not the whole session; the label shows the window (less than 10 min

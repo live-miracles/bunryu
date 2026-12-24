@@ -17,14 +17,15 @@ defaults, such as publishing the dashboard port on every interface, are not find
 
 ## System and trust boundaries
 
-| Listener                                | Exposure                                                                                                           | Protection                                                                   |
-| --------------------------------------- | ------------------------------------------------------------------------------------------------------------------ | ---------------------------------------------------------------------------- |
-| Dashboard and API, `8080/tcp`           | Not opened by the installer. Meant to be reached through a zero-trust tunnel ([Remote access](2-remote-access.md)) | Tunnel identity check, then the dashboard password and a session cookie      |
-| RTMP ingest, `21935/tcp`                | Reachable by encoders; the recommended setup allows only their IPs in the cloud firewall                           | Per-pipeline stream key checked by SRS's `on_publish` hook; playback refused |
-| SRT ingest, `10080/udp` and `10081/udp` | Reachable by encoders; allowlisted like RTMP where the encoders' IPs are fixed                                     | Passphrase checked at the handshake, then the same stream key check          |
-| SRS HTTP API, `1985/tcp`                | Loopback only                                                                                                      | Bound to `127.0.0.1` in `srs.conf`                                           |
-| SRS and Goryu hooks, `8082/tcp`         | Loopback only                                                                                                      | Bound to `127.0.0.1`; a separate listener from the dashboard                 |
-| Relay status, `8081/tcp`                | Loopback only                                                                                                      | Goryu binds it to `127.0.0.1`; read by the app only                          |
+| Listener                        | Exposure                                                                                                           | Protection                                                                   |
+| ------------------------------- | ------------------------------------------------------------------------------------------------------------------ | ---------------------------------------------------------------------------- |
+| Dashboard and API, `8080/tcp`   | Not opened by the installer. Meant to be reached through a zero-trust tunnel ([Remote access](2-remote-access.md)) | Tunnel identity check, then the dashboard password and a session cookie      |
+| RTMP ingest, `21935/tcp`        | Reachable by encoders; the recommended setup allows only their IPs in the cloud firewall                           | Per-pipeline stream key checked by SRS's `on_publish` hook; playback refused |
+| SRT ingest, `10081/udp`         | Reachable by encoders; allowlisted like RTMP where the encoders' IPs are fixed                                     | Passphrase checked at the handshake, then the same stream key check          |
+| Goryu's readers, `10008/udp`    | Loopback only                                                                                                      | Goryu binds it to `127.0.0.1`; no passphrase                                 |
+| SRS HTTP API, `1985/tcp`        | Loopback only                                                                                                      | Bound to `127.0.0.1` in `srs.conf`                                           |
+| SRS and Goryu hooks, `8082/tcp` | Loopback only                                                                                                      | Bound to `127.0.0.1`; a separate listener from the dashboard                 |
+| Relay status, `8081/tcp`        | Loopback only                                                                                                      | Goryu binds it to `127.0.0.1`; read by the app only                          |
 
 Outbound connections: one FFmpeg per output to the destinations the operator configures,
 and, if set up, one HTTPS report a minute to Key Vault.
@@ -126,15 +127,6 @@ to one pipeline and goes away with it; a pipeline created later gets a new rando
 a deleted one's. Regenerating is refused while the pipeline's outputs run, so the operator
 chooses the moment, and the encoder has to be given the new key. The recommended setup also
 accepts publishes only from the encoders' IPs ([Denial of service](#denial-of-service)).
-
-### A publisher chooses the protocol it is labelled with
-
-SRS's publish hook tells SRT from RTMP by the client's `tcUrl`, which an RTMP client sets
-itself. A wrong label changes only the protocol shown in the logs and the rejected
-publishers list, and whether a second publish on a pipeline that is already live is refused
-as a change of protocol, which is a reliability guard: that publisher already holds the key.
-It grants nothing, since the shared-encode app accepts only an RTMP publish from this host,
-and claiming SRT only gets such a publish refused.
 
 ### RTMPS output certificates are not verified
 

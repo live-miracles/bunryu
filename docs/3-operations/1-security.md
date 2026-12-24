@@ -106,29 +106,28 @@ Hardening that is on by default:
 - **Hooks:** `/api/srs/*` and `/api/goryu/*` are served only on `127.0.0.1:<hook_port>`;
   client IPs in hook bodies must be IP literals, so a request cannot forge log lines.
 
-**RTMP/SRT ingest ports (21935, 10080, 10081) are different** — encoders
+**RTMP/SRT ingest ports (21935, 10081) are different** — encoders
 have to reach them. The recommended setup opens them only to the encoders' IPs in the
 cloud firewall (see [Firewall ports](../1-getting-started/3-install.md#firewall-ports)),
 and they're also hardened at the SRS/relay layer:
 
-- SRT (`10080`, `10081`) requires a passphrase, checked at the handshake
-  before a connection is accepted at all. It can be replaced from Settings; see
+- SRT (`10081`) requires a passphrase, checked at the handshake
+  before a connection is accepted at all. The port Goryu serves the inputs on (`10008`) needs
+  none, and listens on `127.0.0.1` only. The passphrase can be replaced from Settings; see
   [SRS and SRT relay config](../1-getting-started/3-install.md#srs-and-srt-relay-config).
-- Every publish attempt (RTMP or SRT) is checked against a per-pipeline
-  stream key via SRS's `on_publish` hook; unknown keys (a typo, or the old key of a
+- Every publish attempt is checked against a per-pipeline
+  stream key via SRS's `on_publish` hook (RTMP) or Goryu's `publish_hook` (SRT); unknown keys (a typo, or the old key of a
   regenerated or deleted pipeline), and any app other than
   `live`, are rejected before any restream starts. Regenerating a pipeline's key, or
-  deleting the pipeline, also disconnects whoever still publishes on the old key. A pipeline
+  deleting the pipeline, also disconnects whoever still publishes RTMP on the old key. A pipeline
   with backup on also takes `back_<key>`, with the same secret, and `swch_<key>`, the Switcher
   stream, only from this host (any local publisher, not only the Switcher: see the
   [security review](6-security-review.md#with-backup-on-the-switcher-stream-is-accepted-from-loopback-not-from-the-switcher-alone));
   with backup off those two names are refused (see
   [Backup input](../2-usage/1-publishing.md#backup-input)).
-- SRT through the relay (`10081`) is checked against the same keys at the relay, through
-  Goryu's `publish_hook` (see [SRT encoders are checked at the relay](#srt-encoders-are-checked-at-the-relay)).
-- `on_play` rejects any playback request not from loopback, so the public
-  ports are ingest-only — nothing can pull a stream back out through SRS
-  directly.
+- SRS's `on_play` rejects any playback request not from loopback, and Goryu's public port
+  takes publishers only, so the public ports are ingest-only: nothing can pull a stream back
+  out through them.
 - RTMP listens on a non-default port (`21935`, not `1935`) to cut down on
   generic scanner noise.
 - Rejected publish/play attempts are logged with the attempted stream name, cut
@@ -140,14 +139,11 @@ and they're also hardened at the SRS/relay layer:
   plus one aggregate "Unrecognized" row per protocol for empty or non-key
   stream names. The row shows how many distinct names it combines (counted by
   an in-memory hash, capped at 100); names are never shown or stored.
-  Outside `on_play` rejections are listed too, marked "Play request": a `#!::`
-  SRT stream id without `m=publish` is a play request to SRS, so an encoder
-  sending one to port 10080 lands there rather than in `on_publish`.
+  Outside `on_play` rejections are listed too, marked "Play request".
 
 ### SRT encoders are checked at the relay
 
-SRS sees every stream from Goryu only after the relay has accepted the encoder, and as
-coming from this host. So `goryu.json` sets `publish_hook`, and Goryu asks the app
+`goryu.json` sets `publish_hook`, and Goryu asks the app
 (`POST /api/goryu/on_publish`) with the encoder's stream id and address. The app takes the
 whole id as the stream name under `live`, applies the key rules of SRS's `on_publish` and
 also refuses an outside encoder on `swch_<key>`. A
@@ -157,16 +153,13 @@ No Bunryu setting turns the check off, and a passphrase change or an update writ
 `publish_hook` back into `goryu.json`. Goryu reads that file itself, though: with the value
 emptied by hand, the check is off until one of those has restored it and Goryu has restarted.
 
-- Goryu asks before it accepts an encoder, and again before it reconnects a stream to SRS.
-- After a key is regenerated or a pipeline deleted, the app disconnects the stream from
-  SRS; Goryu asks before reconnecting and disconnects the encoder.
-- While the app is down, new SRT encoders are refused at the relay (SRS would refuse them
-  too, as its own hook fails). Streams already live carry on as long as Goryu and SRS keep
-  running; [a restart of `bunryu.service`](4-reliability.md) restarts them too.
-- A Goryu without `publish_hook` support ignores the key with a warning at startup. Such an
-  encoder then connects and can look healthy on its own side while SRS refuses the stream.
+- Goryu asks once, when an encoder connects. After a key is regenerated or a pipeline
+  deleted, an SRT encoder on the old key stays connected until it reconnects, and nothing
+  reads it.
+- While the app is down, new encoders are refused, by Goryu and by SRS. Streams already live
+  carry on as long as Goryu and SRS keep running; [a restart of `bunryu.service`](4-reliability.md) restarts them too.
 
-Never expose `1985` (SRS HTTP API) or `8081` (relay status) — the app only
+Never expose `1985` (SRS HTTP API), `8081` (relay status) or `10008` (Goryu's readers) — the app only
 talks to those over loopback.
 
 ## Authentication

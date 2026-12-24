@@ -318,13 +318,12 @@ for its input and a small dot for each of its outputs: green is running, yellow 
 red with a ring failed, and hollow stopped. A yellow outline round a dot means the output has
 advice (see above), including one stopped after repeated failures, which is then a filled grey
 dot. The input dot also shows the SRT relay's warning
-or error (an unstable or lost leg, interval alerts such as dropped packets or loss, or the
-relay unable to reach SRS), even while no stream is live yet. Hover a dot for its name and
-every error and warning on it, as the pipeline list's hover does; the relay's
-forward to SRS is listed under its own heading on the input dot. A card with a warning or an error has a coloured border, and a pipeline with
+or error (an unstable or lost leg, interval alerts such as dropped packets or loss), even
+while no stream is live yet. Hover a dot for its name and
+every error and warning on it, as the pipeline list's hover does. A card with a warning or an error has a coloured border, and a pipeline with
 many outputs shows them as a block with its warning and failure counts.
 
-When SRS has refused publishers in the last five minutes, one red **Rejected publishers**
+When SRS or the relay has refused publishers in the last five minutes, one red **Rejected publishers**
 card with their number sits above the pipelines (on both tabs); click it to open the Overview,
 where the list is under the pipelines. The top line counts inputs and outputs across every
 pipeline. The **All**, **Active** and **Issues** tabs narrow the cards, as on the Overview:

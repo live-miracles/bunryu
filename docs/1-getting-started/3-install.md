@@ -96,22 +96,22 @@ the dashboard securely from outside, see [Remote access](../3-operations/2-remot
 
 Default ports from `srs.conf` and `goryu.json`:
 
-| Port  | Protocol | Purpose                                                    |
-| ----- | -------- | ---------------------------------------------------------- |
-| 21935 | TCP      | RTMP input (non-default port to avoid 1935 scanner noise)  |
-| 10080 | UDP      | SRT input (passphrase required)                            |
-| 10081 | UDP      | SRT relay input (bonded or plain SRT, passphrase required) |
-| 8080  | TCP      | Dashboard + API                                            |
+| Port  | Protocol | Purpose                                                   |
+| ----- | -------- | --------------------------------------------------------- |
+| 21935 | TCP      | RTMP input (non-default port to avoid 1935 scanner noise) |
+| 10081 | UDP      | SRT input (bonded or plain, passphrase required)          |
+| 8080  | TCP      | Dashboard + API                                           |
 
 Do **not** expose 8080 if the dashboard is served through a tunnel, or 8081 (relay
 status). The SRS HTTP API (1985) is bound to `127.0.0.1` in `srs.conf`, and SRS's
 publish/play hooks go to the app's separate loopback-only hook port (`hook_port`,
 default **8082**), so neither can be reached from outside even with a permissive
-firewall. Neither port needs a firewall rule; check with `ss -tlnp` after install
-that 1985 and 8082 listen only on `127.0.0.1`.
+firewall. The same goes for the port Goryu serves the SRT inputs on (`reader_port`,
+**10008/udp**, no passphrase). None of them needs a firewall rule; check with `ss -tulnp`
+after install that 1985, 8082 and 10008 listen only on `127.0.0.1`.
 
 **Allow only your encoders' IPs (recommended).** On a cloud server, open the ingest
-ports (21935, 10080, 10081) only to the public IPs your encoders publish from, in the
+ports (21935, 10081) only to the public IPs your encoders publish from, in the
 provider's firewall (on GCP, a VPC firewall rule with those source ranges). This is
 the recommended production setup: SRS's connection limit is shared by every client,
 including the server's own FFmpeg processes, and hosts that hold enough
@@ -123,7 +123,7 @@ everyone else off the ingest ports. Before you turn it on:
 
 - Add every network an encoder publishes from: the venue's line, a backup line and
   each SRT bonding leg. Cellular legs usually change IP, so if you cannot list them,
-  leave the SRT ports open (they need the passphrase) and allowlist only the RTMP
+  leave the SRT port open (it needs the passphrase) and allowlist only the RTMP
   port.
 - An encoder that is not on the list gets a refused or timed-out connection, with no
   sign of the cause in the dashboard. Keep the addresses in one rule that the event
@@ -141,28 +141,25 @@ The app's own `/etc/bunryu/bunryu.json` (the unit sets `BUNRYU_CONFIG` to it) is
 SRS only reads its config at startup, and Goryu only reads its
 JSON config file at startup.
 
-The repo configs ship a public default SRT passphrase; on first install the
-installer generates a random per-server secret and writes it to both files.
-On reinstall it leaves each file's passphrase exactly as deployed — it
-doesn't compare, regenerate, or sync the two. SRS rejects SRT connections
-without the passphrase at the handshake, for publish and play alike; the
-dashboard's SRT publish URLs include it.
+The repo's `goryu.json` ships a public default SRT passphrase; on first install the
+installer generates a random per-server secret and writes it there. On reinstall it
+leaves the passphrase exactly as deployed. Goryu rejects a publisher without the
+passphrase at the handshake; the dashboard's SRT publish URLs include it. The app's own
+FFmpeg processes read the inputs on Goryu's loopback `reader_port`, which needs none.
 
 To replace it with a new random one, use **Reset** under **SRT Passphrase** in
 Settings. The button is greyed out, with the reason, while any input is live or any output is not stopped. Otherwise it writes the
-new value to both files and shows a banner on every page. SRS and the relay read their file only at
+new value to `goryu.json` and shows a banner on every page. Goryu reads the file only at
 startup, so reboot the server (or restart the container) afterwards, then update
-the SRT URL in every encoder. Until then they, and the dashboard, keep the old
+the SRT URL in every encoder. Until then Goryu and the dashboard keep the old
 passphrase. The banner clears when the app starts again.
 
-To set your own or disable it, edit both files by hand and restart SRS and the
-relay: `passphrase ;` in `srs.conf`, `"passphrase": ""` in
-`goryu.json`. An empty value in both disables the passphrase
-check entirely — SRS and the relay treat empty the same as unset.
+To set your own or disable it, edit `goryu.json` by hand and restart Goryu and the
+app. An empty value (`"passphrase": ""`) disables the passphrase check entirely.
 
-Ingest is further locked down by SRS HTTP hooks handled by the app:
-`on_publish` rejects unknown stream keys, and `on_play` rejects any play not
-from loopback (only the app's own FFmpeg ever pulls streams), so the public
+Ingest is further locked down by HTTP hooks handled by the app: SRS's
+`on_publish` and Goryu's `publish_hook` reject unknown stream keys, and SRS's `on_play`
+rejects any play not from loopback (only the app's own FFmpeg ever pulls streams), so the public
 ports are ingest-only. See
 [Design decisions](../4-reference/3-design-decisions.md#dont-ban-abusive-ingest-clients-with-fail2ban) for why rejected attempts are logged
 but not converted into firewall bans.

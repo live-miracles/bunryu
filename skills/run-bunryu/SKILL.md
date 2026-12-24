@@ -7,7 +7,7 @@ description: Run, start, drive and screenshot the Bunryu dashboard in an isolate
 
 Paths are relative to the repo root. `scripts/test-stack.sh` (a tool-agnostic
 repo script; this skill is just its man page) starts a **separate** stack on
-its own ports (app 18080, hooks 18082, SRS RTMP 31935 / API 31985 / SRT 31080, Chrome 9333)
+its own ports (app 18080, hooks 18082, SRS RTMP 31935 / API 31985, Goryu SRT 31080 / readers 31008 / status 31088, Chrome 9333)
 with a **fresh database** in `$WORK` (default `${TMPDIR:-/tmp}/bunryu-ui`),
 so it never collides with a developer's own instance on 8080/1985. The
 control plane is the real code, and the test publisher, HLS preview and ffprobe
@@ -200,7 +200,7 @@ Run the repo's own tests separately with `npm test` (not part of this harness).
   `scripts/test-stack.sh`). The first version used `( cd … && cmd & )`, which left a
   subshell holding the caller's pipe open, so `scripts/test-stack.sh start | tail`
   never returned even though the stack was up.
-- **Hooks and ports come from `$WORK/srs.conf`**: the app reads SRS's API/RTMP/SRT
+- **Hooks and ports come from `$WORK/srs.conf`**: the app reads SRS's API and RTMP
   ports from `srs_config_path` and SRS calls `on_publish`/`on_play` at
   the app's loopback-only hook port (`127.0.0.1:8082`) — the harness rewrites those to the isolated ports. Edit the
   `sed` lines in `scripts/test-stack.sh` if `srs.conf` changes its listen lines.
@@ -232,7 +232,7 @@ Run the repo's own tests separately with `npm test` (not part of this harness).
   publisher died). Check `free -m` first, keep floods to a few minutes, and
   `stop` when done.
 - The test input is RTMP. To exercise the SRT _pull_ path, `unpublish` it and `publish <key> srt`;
-  that uses the pinned `objs/ffmpeg` (7.1; the system ffmpeg 8 stalls on SRS SRT pulls).
+  that uses the pinned `objs/ffmpeg` (7.1; the system ffmpeg 8 can stall on SRT pulls).
 
 ## Troubleshooting
 

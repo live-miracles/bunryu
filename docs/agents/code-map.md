@@ -61,7 +61,8 @@ only: correct an entry when a change makes it stale, and add one only for a new 
   alerts, the per-minute diagnostics snapshot. It reads state from these modules:
   - `liveStreams.ts` is the one place that says whether an input is live, from the two servers
     that carry them (SRS for RTMP, Goryu for SRT), with its publisher, bitrate and readers; it holds
-    the rules for a server that cannot be read and for a key live over both protocols. The
+    the rules for a server that cannot be read and for a key live over both protocols, which the
+    publish hooks ask too (`heldBy`). The
     three modules below are given its answer.
   - `inputLifecycle.ts` keeps each pipeline's input between polls (connect and
     disconnect transitions, publisher and format changes, the frame-rate, keyframe and
@@ -151,8 +152,9 @@ only: correct an entry when a change makes it stale, and add one only for a new 
 - `src/api/*` - REST routes (`utils/parseId.ts` reads the numeric ids in their paths); `errors.ts` is the JSON error handler (also on the hook app). `securityHeaders.ts` has the
   response headers on every dashboard answer and the refusal of cross-site writes. `events.ts`
   serves the Logs page's Events table, which `utils/activityFeed.ts` merges on request from the
-  pipeline log lines, each output's History and the Server events. `srs.ts` has the SRS `on_publish`/`on_play` hooks and Goryu's `publish_hook` endpoint, which share one set of stream key rules (`ruleOnKey`). `utils/srtStreamId.ts` reads an SRT stream id as SRS does, with a copy in `public/ts/core/srt.ts`
-  and journal log tails (with the connections `rtmp-limit.nft`, the native install's per-source RTMP cap, refused); `auth.ts` login/sessions. `src/setPassword.ts` is the set-password command
+  pipeline log lines, each output's History and the Server events. `srs.ts` has the SRS `on_publish`/`on_play` hooks and Goryu's `publish_hook` endpoint, which share one set of stream key rules (`ruleOnKey`)
+  and one way to admit a publish (`admit`: a key live over the other protocol, by
+  `liveStreams.heldBy`, is refused), and journal log tails (with the connections `rtmp-limit.nft`, the native install's per-source RTMP cap, refused); `auth.ts` login/sessions. `src/setPassword.ts` is the set-password command
   (`scripts/server-set-password.sh`, and the installer on a fresh database).
 - `src/utils/destination.ts` is the output destination policy (blocked and loopback hosts,
   the reserved `internal` app, `ownIngestKey`: the stream key a destination publishes into on
@@ -163,7 +165,7 @@ only: correct an entry when a change makes it stale, and add one only for a new 
   FFmpeg/ffprobe child gets (`ffmpegEnv`); `ffmpegCheck.ts` is the startup check of the
   build's protocols, encoders and filters; `appConfig.ts` reads
   `bunryu.json` (watchdog defaults, the optional `key_vault` block; path overridden by `BUNRYU_CONFIG`, which the installed unit sets to `/etc/bunryu/bunryu.json`); `configCheck.ts` / `startupGate.ts` read
-  the three config files first thing at startup and exit 78 if one is missing or invalid; `srtPassphrase.ts` generates a new SRT passphrase and writes it to `srs.conf` and `goryu.json` (Settings reset); `diagnostics.ts` is the rotated JSONL
+  the three config files first thing at startup and exit 78 if one is missing or invalid; `srtPassphrase.ts` generates a new SRT passphrase and writes it to `goryu.json` (Settings reset); `diagnostics.ts` is the rotated JSONL
   writer and the loop failure reporter; `srs*.ts`/`relayConfig.ts` generate and
   read SRS and relay config; `utils/srs.ts` is the SRS HTTP API client (streams, clients, kick,
   summaries, version) and the pull/publish URLs, and its `SrsApi` is the slot the health poll
@@ -190,8 +192,8 @@ only: correct an entry when a change makes it stale, and add one only for a new 
   hints to what `/api/health` sends; there are no rules in the dashboard) and has the display
   helpers (colour, error line, bitrate to show); the Overview, the pipeline panel, the output
   cards and the Issues filter read `view.verdict`, which `parsePipelines` sets.
-  `core/relay-status.ts` is the same for a pipeline's relay path (`relayHealth`: the input and
-  output halves with the issues behind each, given the clock; the leg health colour and label).
+  `core/relay-status.ts` is the same for a pipeline's SRT link into the relay (`relayHealth`: its
+  status with the issues behind it, given the clock; the leg health colour and label).
   `core/problems.ts` is the one place that decides what is a Problem and what status a pipeline's
   dot shows (`pipelineProblems` per pipeline, `groupProblems`,
   `outputProblem`): the input half is the verdict raised to the relay's warning or error, a

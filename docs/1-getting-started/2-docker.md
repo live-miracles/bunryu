@@ -65,7 +65,7 @@ Or without compose:
 ```bash
 docker build -t bunryu .
 docker run -d --name bunryu --restart unless-stopped \
-  -p 8080:8080 -p 21935:21935 -p 10080:10080/udp -p 10081:10081/udp \
+  -p 8080:8080 -p 21935:21935 -p 10081:10081/udp \
   -v bunryu-data:/data bunryu
 docker logs bunryu 2>&1 | grep -A3 "generated the dashboard password"
 ```
@@ -92,6 +92,6 @@ Add `-e BUNRYU_DASHBOARD_PASSWORD='choose-a-long-password'` to choose the passwo
   they are empty in Docker; use `docker compose logs`. A support bundle
   lacks those logs too, and the system parts whose command the image does not have; its
   manifest lists what is missing. The version panel
-  shows the commit as `unknown`. The Goryu needs UDP port 10081
+  shows the commit as `unknown`. Goryu needs UDP port 10081
   published as above. The image can't raise the kernel's UDP buffer ceiling;
   see [UDP buffer ceiling](../3-operations/3-configuration.md#udp-buffer-ceiling).

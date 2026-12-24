@@ -39,7 +39,6 @@ and `ffprobe` are left as command names.
 SRS values are inferred from `srs.conf`:
 
 - RTMP pull/publish port from top-level `listen`
-- SRT pull/publish port from `srt_server { listen ... }`
 - SRS HTTP API port from `http_api { listen ... }`
 - SRS log tail path from `srs_log_file`, if present — otherwise the dashboard
   falls back to `journalctl -u srs.service` (production's `srs.conf` logs to
@@ -61,7 +60,7 @@ streamed to diagnostics to keep incident volume from crowding out the window;
 timestamp warnings are aggregated as described under
 [Input timestamp fault detection](4-reliability.md#input-timestamp-fault-detection)).
 Once per minute it also stores compact health snapshots containing SRT counters,
-leg rates/health, relay forwarding state, and FFmpeg output progress so an
+leg rates/health, and FFmpeg output progress so an
 incident can be investigated after the 24 hours the dashboard's charts cover, or after a restart, which clears them.
 The snapshots also record resource usage: per-output FFmpeg RSS/CPU and memory
 limit, CPU and RSS for the Node control plane
@@ -70,7 +69,7 @@ shows, up to ~10 s old), host total/available memory and swap, host CPU %, netwo
 (`cpuPressure`: the share of the last 10 s and 60 s in which a runnable task waited for a CPU,
 from `/proc/pressure/cpu`, null where the kernel has none) and the kernel's UDP counters
 (`udp`: datagrams dropped host-wide for a full receive buffer, how many since the previous
-snapshot, and the receive queue and drops of the SRS and relay SRT ingest sockets).
+snapshot, and the receive queue and drops of the relay's SRT ingest socket).
 The snapshot also records the free space of the filesystem holding the database
 (`dataDisk`). Separately, the host resource alerts are logged on transition (see
 [Host resource alerts](4-reliability.md#host-resource-alerts)): `host-memory-high` / `host-memory-critical`,
@@ -240,11 +239,11 @@ The installer writes `/etc/sysctl.d/90-bunryu.conf`, which raises
 `net.core.rmem_max` and `net.core.wmem_max` to 16 MB (default 212992). libsrt asks
 for a 12 MB UDP buffer per socket and the kernel caps the request at that
 ceiling; sockets that ask for nothing keep the default size. The services read it
-when they create their sockets, so a change needs a restart of SRS and goryu.
+when they create their sockets, so a change needs a restart of goryu.
 The current ceilings are shown in Settings under Server information (UDP buffer cap), and the
 ones the control plane started under are in its `server-started` diagnostics event.
-The ingest sockets are the ones to check: `sudo ss -uanmp` shows each socket's
-buffer as `rb` (24576000 for SRS on 10080 and goryu on 10081) and its drops as
+The ingest socket is the one to check: `sudo ss -uanmp` shows each socket's
+buffer as `rb` (24576000 for goryu on 10081) and its drops as
 `d`, and `nstat -az UdpRcvbufErrors` counts drops host-wide. In Docker the
 container uses the host's kernel setting; set it on the Docker host.
 
