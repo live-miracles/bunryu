@@ -19,7 +19,6 @@ import {
   onAirStreamName,
   otherInput,
   PIPELINE_INPUTS,
-  switcherStreamName,
 } from "../utils/inputKeys.ts";
 import { createLogThrottle } from "../utils/logThrottle.ts";
 import { parseId } from "../utils/parseId.ts";
@@ -62,13 +61,6 @@ import {
   srtIntervalAlerts,
 } from "../utils/srtLinkAlerts.ts";
 import { createSrtRecentTracker, type SrtRecent } from "../utils/srtRecent.ts";
-import {
-  createStreamServingTracker,
-  notServedAlertMessage,
-  notServedLogLine,
-  type ServingFinding,
-  STREAM_NOT_SERVED_CODE,
-} from "../utils/streamServing.ts";
 import { createAutoSwitch } from "./autoSwitch.ts";
 import { pipelineDiagnosticsOf } from "./healthDiagnostics.ts";
 import { createHostMonitor, type HostAlert } from "./hostMonitor.ts";
@@ -173,38 +165,6 @@ export type HealthSwitcher = Pick<
   Switcher,
   "stream" | "status" | "restart" | "requestAutoSwitch"
 >;
-
-// A stream the poll checks for being served: an input of a pipeline (the on-air one), its
-// Switcher stream, or a shared encode's internal stream.
-type ServedStream = { pipelineId: number } & (
-  | { kind: "input"; input: PipelineInput }
-  | { kind: "switcher" }
-  | { kind: "rendition"; renditionId: string }
-);
-
-// What the serving tracker knows it by. Each input has its own: a reconnect of one encoder
-// must not hold back one the other needs after a switch.
-function servedStreamKey(target: ServedStream): string {
-  switch (target.kind) {
-    case "input":
-      return `input:${target.pipelineId}:${target.input}`;
-    case "switcher":
-      return `switcher:${target.pipelineId}`;
-    case "rendition":
-      return `rendition:${target.renditionId}`;
-  }
-}
-
-function servedStreamLabel(target: ServedStream): string {
-  switch (target.kind) {
-    case "input":
-      return "Input";
-    case "switcher":
-      return "Switcher stream";
-    case "rendition":
-      return `Shared encode ${target.renditionId}`;
-  }
-}
 
 // The pipeline alert for a Switcher that fails while its input is live, else none: it waits
 // for a retry or could not be started, has failed twice in a row (it can be running again each
@@ -478,93 +438,6 @@ export function createHealthService(
     diagnostics,
   });
 
-  // Streams SRS receives but serves to no reader (see utils/streamServing.ts): a pipeline's
-  // input, its Switcher stream and each shared encode's internal stream. Keyed
-  // by servedStreamKey.
-  const streamServing = createStreamServingTracker();
-
-  // Records what was done about a stream that is not served. Never throws: it also runs
-  // when a reconnect settles, outside the poll.
-  function noteNotServed(
-    target: ServedStream,
-    finding: ServingFinding,
-    kickError: string | null,
-  ): void {
-    try {
-      const { notServed } = finding;
-      diagnostics?.event("stream-not-served", {
-        pipelineId: target.pipelineId,
-        stream: servedStreamKey(target),
-        renditionId: target.kind === "rendition" ? target.renditionId : null,
-        action: finding.action,
-        kickError,
-        kicksInARow: finding.kicksInARow,
-        publisherId: notServed.publisherId,
-        publisherType: notServed.publisherType,
-        recvKbps: notServed.recvKbps,
-        starved: notServed.starved,
-      });
-      const line = notServedLogLine(
-        finding,
-        servedStreamLabel(target),
-        kickError,
-        target.kind === "switcher",
-      );
-      console.warn(`[srs] pipeline ${target.pipelineId}: ${line}`);
-      db.appendPipelineLog(target.pipelineId, "stream_not_served", line);
-    } catch (err) {
-      console.error(
-        `[srs] recording a stream that is not served failed: ${err instanceof Error ? err.message : String(err)}`,
-      );
-    }
-  }
-
-  // One poll of one watched stream. Call only when SRS's streams and clients were both read.
-  // Reconnects the publisher when the tracker says so, without waiting for SRS's answer.
-  function checkServing(
-    target: ServedStream,
-    stream: SrsStream | undefined,
-    clients: SrsClient[],
-    now: number,
-  ): ServingFinding | null {
-    const finding = streamServing.observe(
-      servedStreamKey(target),
-      stream,
-      clients,
-      now,
-    );
-    if (!finding) return null;
-    if (finding.action === "kick") {
-      const publisherId = finding.notServed.publisherId;
-      // The Switcher is replaced by a new process (the same new publisher session the kick makes) rather than kicked, which
-      // would end its FFmpeg as a failure.
-      const reconnect =
-        target.kind === "switcher"
-          ? () => {
-              const why =
-                "its stream was not served: SRS received it but sent nothing to its readers";
-              if (!switcher.restart(target.pipelineId, why)) {
-                throw new Error("the pipeline has no Switcher");
-              }
-            }
-          : () => srs.kick(publisherId);
-      Promise.resolve()
-        .then(reconnect)
-        .then(
-          () => noteNotServed(target, finding, null),
-          (err: unknown) =>
-            noteNotServed(
-              target,
-              finding,
-              err instanceof Error ? err.message : String(err),
-            ),
-        );
-    } else if (finding.raised) {
-      noteNotServed(target, finding, null);
-    }
-    return finding;
-  }
-
   const liveStreams = createLiveStreams(srtRelayService);
   // One read of SRS at a time; the poll uses the last one that finished.
   let srsAnswer: SrsAnswer | null = null;
@@ -661,22 +534,6 @@ export function createHealthService(
 
     const outputRows = db.listOutputs();
     const encodes = sharedEncodes.list();
-    const watchedStreams = new Set<string>();
-    for (const pipeline of pipelines) {
-      const pipelineId = pipeline.id;
-      for (const input of PIPELINE_INPUTS) {
-        watchedStreams.add(
-          servedStreamKey({ pipelineId, kind: "input", input }),
-        );
-      }
-      watchedStreams.add(servedStreamKey({ pipelineId, kind: "switcher" }));
-    }
-    for (const { id, pipelineId } of encodes) {
-      watchedStreams.add(
-        servedStreamKey({ pipelineId, kind: "rendition", renditionId: id }),
-      );
-    }
-    streamServing.keepOnly(watchedStreams);
     const encodesByPipeline = new Map<number, typeof encodes>();
     for (const e of encodes) {
       const list = encodesByPipeline.get(e.pipelineId);
@@ -719,10 +576,9 @@ export function createHealthService(
     }
     // The clients list only names publishers and readers: without it the poll goes on, and
     // records the failure once.
-    const clientsKnown = answer?.clients.status === "fulfilled";
     const clients =
       answer?.clients.status === "fulfilled" ? answer.clients.value : [];
-    if (clientsKnown) {
+    if (answer?.clients.status === "fulfilled") {
       if (clientsUnavailable) {
         clientsUnavailable = false;
         diagnostics?.event("srs-clients-available");
@@ -849,18 +705,6 @@ export function createHealthService(
         // Internal streams never feed pipeline liveness (that looks up the
         // on-air input only); they are read here, for the encode's readers.
         const stream = liveByPath.get(`${RENDITION_APP}/${encode.streamName}`);
-        if (srsReachable && clientsKnown) {
-          checkServing(
-            {
-              pipelineId: pipeline.id,
-              kind: "rendition",
-              renditionId: encode.id,
-            },
-            stream,
-            clients,
-            Date.now(),
-          );
-        }
         sharedEncodesHealth[encode.id] = {
           ...stats,
           name: encode.name,
@@ -955,31 +799,6 @@ export function createHealthService(
             )
           : []),
       );
-      if (srsReachable && clientsKnown) {
-        const pipelineId = pipeline.id;
-        const served: [ServedStream, SrsStream | undefined][] = [
-          [
-            { pipelineId, kind: "input", input: pipeline.onAir },
-            live?.srs ?? undefined,
-          ],
-        ];
-        if (pipeline.backup) {
-          const name = switcherStreamName(pipeline.streamKey);
-          served.push([
-            { pipelineId, kind: "switcher" },
-            liveByPath.get(`live/${name}`),
-          ]);
-        }
-        for (const [target, stream] of served) {
-          const finding = checkServing(target, stream, clients, now);
-          if (!finding) continue;
-          alerts.push({
-            severity: "error",
-            code: STREAM_NOT_SERVED_CODE,
-            message: notServedAlertMessage(finding, target.kind === "switcher"),
-          });
-        }
-      }
       if (reading.known && !live) loggedPublishers.delete(pipeline.id);
       if (live?.publisherId) {
         const source = describePublisherSource(live, relayInput.peer);

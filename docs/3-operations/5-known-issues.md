@@ -88,24 +88,17 @@ nothing. The publisher itself is healthy. Seen twice:
   It repeated on every full restart, on a different input each time, and not when the
   publishers alone were restarted.
 
-Bunryu now [finds it and reconnects the publisher](4-reliability.md#streams-srs-receives-but-does-not-serve):
-the input shows a `stream-not-served` alert, and its publisher (an RTMP encoder, the relay's
-publish of an SRT input, an output feeding the input, a shared encode) is disconnected so
-that it publishes again.
-Disconnecting the stuck publisher cleared it within 5 s in a test, and readers waiting
-on the stream were then served without a restart. Workaround when that does not happen
-(an encoder that does not reconnect by itself, or 3 reconnects that did not help): restart the encoder, or the output that feeds the input; for a shared
-encode, stop every output of the pipeline, wait about 20 s until the encode stops, then
-start them again. The cause is a race in SRS (ossrs/srs#4449), which the pinned SRS has
-fixed except for an SRT input while its publish hook is slow, as while the server starts
-([what is still at risk](../4-reference/3-design-decisions.md#a-stream-srs-receives-but-does-not-serve-is-found-from-srss-byte-counts-and-its-publisher-reconnected)).
+The cause is a race in SRS (ossrs/srs#4449), which the pinned SRS 7.0 has fixed for RTMP;
+SRT does not go through SRS. Bunryu no longer checks for it. If it is seen again, ending the
+publisher's session cures it: restart the encoder, or the output that feeds the input; for a
+shared encode, stop every output of the pipeline, wait about 20 s until the encode stops,
+then start them again. How to recognise it:
+[the design record](../4-reference/3-design-decisions.md#the-stuck-stream-check-was-removed-srs-70-fixes-the-race).
 
 Details in
 [the 2026-11-30 report](../../fail-reports/2026-11-30-srs-accepts-publisher-but-serves-no-media.md)
 and
-[the 2026-10-25 one](../../fail-reports/2026-10-25-shared-encode-unreadable-youtube-outputs-failing.md),
-and in
-[the design decision](../4-reference/3-design-decisions.md#a-stream-srs-receives-but-does-not-serve-is-found-from-srss-byte-counts-and-its-publisher-reconnected).
+[the 2026-10-25 one](../../fail-reports/2026-10-25-shared-encode-unreadable-youtube-outputs-failing.md).
 
 ## SRS `srt_to_rtmp` damages audio and video (avoided, not used)
 

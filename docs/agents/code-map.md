@@ -109,10 +109,6 @@ only: correct an entry when a change makes it stale, and add one only for a new 
   - `hostMonitor.ts` turns the host's memory, CPU (busy and pressure) and disk readings into
     host alerts (warning from 70%, error from 90%, which `/api/health` carries as `hostAlerts`
     for the banners and the top bar's colours) and Server events (readings are injectable).
-  - `utils/streamServing.ts` finds a stream SRS receives but serves to no reader (each
-    reader's `send_bytes` in SRS's clients list, readers of this publisher session only),
-    for every input, Switcher stream and shared encode, and decides when the poll reconnects its publisher
-    (`SrsApi.kick`; once per 10 min, 3 in a row), with the alert's wording.
   - `utils/alertHold.ts` keeps each SRT interval alert in the payload for 30 s, so the status
     it sets stays on screen.
   - `utils/alertEpisodes.ts` turns each pipeline alert's run of polls into one started and one

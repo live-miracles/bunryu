@@ -128,7 +128,6 @@ export const INPUT_ALERT_CODES = new Set([
   "input-high-framerate",
   "input-interlaced",
   "input-keyframe-interval",
-  "stream-not-served",
   "input-auto-switched",
   "switcher-failing",
 ]);

@@ -61,7 +61,6 @@ const PIPELINE_EVENT_SEVERITY: Record<
   probe_failed: "error",
   relay_error: "error",
   leg_failed: "error",
-  stream_not_served: "error",
   switcher_failed: "error",
 };
 

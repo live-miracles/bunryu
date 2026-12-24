@@ -29,7 +29,7 @@ release binary (currently v7.0-r0) by SHA-256.
 - These are SRS's core features: widely deployed, and stable in production here on 6.0.
 - v7.0-r0 fixes, for RTMP, the race that leaves a stream publishing while its players
   get nothing (ossrs/srs#4449); see
-  [the stuck-stream check](#a-stream-srs-receives-but-does-not-serve-is-found-from-srss-byte-counts-and-its-publisher-reconnected).
+  [the stuck-stream check](#the-stuck-stream-check-was-removed-srs-70-fixes-the-race).
 - It bundles libsrt 1.5.6, which fixes CVE-2026-55868/55869.
 - In its stats API `frames` counts video and audio; Bunryu reads `video_frames`, which
   6.0 does not have, so going back to 6.0 means changing that too.
@@ -758,35 +758,25 @@ above); the watchdogs end a stuck open after about 45-50 s anyway.
 
 **Later (2026-11-30):** the fault was reproduced and its cause found in SRS 6.0; it is
 not specific to shared encodes, and a plain disconnect of the publisher cures it, with no
-gap and no reader restarted. The automatic recovery is the next entry.
+gap and no reader restarted. The automatic recovery it led to is the next entry.
 
-### A stream SRS receives but does not serve is found from SRS's byte counts, and its publisher reconnected
+### The stuck-stream check was removed: SRS 7.0 fixes the race
 
-**Decision (November 2026):** every 5 s poll checks each live input and each running
-shared encode's internal stream against SRS's clients list (`utils/streamServing.ts`), and with
-backup on the Switcher stream too (its publisher is replaced by restarting the Switcher). A
-reader that joined during the current publisher session, is at least 10 s old and has been
-sent under 64 KB is starved. Two different starved readers, none fed, and a publisher
-sending at least 100 kbps make the stream not served: an input gets a `stream-not-served`
-error alert, and the publisher (RTMP or SRT) is disconnected through SRS's API so that it
-publishes again. At most one reconnect per stream per 10 minutes, at most 3 in a row for sessions
-stuck again.
+**Decision (December 2026):** the health poll no longer looks for a stream that SRS receives
+but serves to no reader, and never reconnects a publisher or restarts a Switcher for it.
 
-**The fault:** SRS creates a source with `stream_die_at_ = 0`, so its 3 s cleanup tick can
-remove a new source before the publisher reaches `on_publish`; the publisher keeps it, and
-every player gets an empty one. Fixed for RTMP in SRS 7.0.127 (ossrs/srs#4449), never in
-6.0. The fix is partial for SRT: 7.0-r0 gives a new RTMP source the same delayed cleanup as
-an idle one, but still removes a new SRT source after 3 s (`SRS_SRT_SOURCE_CLEANUP`), so an
-SRT publish whose `on_publish` hook takes longer than that still loses the race. The hook
-normally answers in 1-2 ms. Only a publish that finds no source is at risk (after their
-publisher and players leave, SRS keeps an RTMP source about 132 s and an SRT one 3 s): every
-stream after an SRS restart, an encoder going live or coming back after a break, a shared
-encode starting. On the production VM, on 6.0, about one of ten loopback inputs was stuck
-after each of 4 full restarts ([fail
-report](../../fail-reports/2026-11-30-srs-accepts-publisher-but-serves-no-media.md)).
+**Why it existed (from November 2026):** SRS created a source with `stream_die_at_ = 0`, so its
+3 s cleanup tick could remove a new source before the publisher reached `on_publish`. The
+publisher kept it, was listed as publishing at its normal rate, and every player got an empty
+one until a new publisher session. Fixed for RTMP in SRS 7.0.127 (ossrs/srs#4449), never in
+6.0. It was seen in production on 6.0: about one of ten loopback inputs was stuck after each of
+4 full restarts
+([fail report](../../fail-reports/2026-11-30-srs-accepts-publisher-but-serves-no-media.md)),
+and with the hook slowed to 2.5 s the SRT input was stuck after 3 of 3, until its publisher
+was disconnected.
 
 **Measured on 2026-12-23** on a private SRS with the `on_publish` hook delayed, streams stuck
-out of 20 per run:
+out of 20 per run (the hook normally answers in 1-2 ms):
 
 | Hook delay | RTMP, 6.0-r3 | RTMP, 7.0-r0 | SRT, 6.0-r3 | SRT, 7.0-r0 |
 | ---------- | -----------: | -----------: | ----------: | ----------: |
@@ -795,56 +785,24 @@ out of 20 per run:
 | 2.5 s      |           16 |            0 |          18 |           0 |
 | 4 s        |           20 |            0 |          20 |         6-8 |
 
-On 7.0-r0, RTMP also had none at 6 s, and SRT had none up to 2.9 s and 2 at 3.3 s.
+On 7.0-r0, RTMP also had none at 6 s, and SRT had none up to 2.9 s and 2 at 3.3 s. An earlier
+run on a private SRS 6.0 (2026-11-30) stuck 1 of 20 streams at 0 ms and 20 of 20 at 4 s, and
+0 of 80 with the fix.
 
-An earlier run on a private SRS 6.0 (2026-11-30) stuck 1 of 20 streams at 0 ms and 20 of 20
-at 4 s, and 0 of 80 with the fix.
+**Why removed:** the pinned SRS 7.0-r0 does not show the fault for RTMP, and SRT, which it
+could still hit, no longer goes through SRS. What was left was a safety net for an unknown
+fault, at the price of a poll rule that disconnects live publishers.
 
-**Why SRS's byte counts and not ffprobe:** a probe timeout says only that ffprobe gave up,
-which a stream with data it cannot use also causes. SRS's `send_bytes` for each reader says
-whether anything was sent: 4,438 bytes (the handshake) for a stuck reader, megabytes for a
-healthy one. SRS refreshes it every 3 s for RTMP and SRT players alike, hence the 10 s age.
-It is cumulative per connection and a player outlives a publisher session, so a reader older
-than the publisher is ignored: its bytes may be the last session's. Two readers, not one, so
-one odd client cannot trigger a reconnect. Every reader counts (outputs, the input probe, a
-shared encode, a preview), so no probe was added: an input with no outputs is judged from
-its own probe in about a minute, a shared encode from its outputs in seconds.
-
-**Why reconnect the publisher:** it is what cured every occurrence, it needs no output
-restart (readers waiting on the stream were served by the next session: 4,438 bytes to
-11.6 MB in 20 s), and a shared encode's FFmpeg then exits and the existing path restarts it
-with its outputs. The output start path and readiness gate are unchanged: a gate on the
-shared encode was considered and left out, as it adds a state to the start path.
-
-**Why RTMP and SRT alike:** the first version reconnected RTMP publishers only, because the
-fault had been seen only there. On the production VM, with the `on_publish` hook slowed to
-2.5 s (`tc netem` on loopback port 8082), the SRT input of a pipeline (the relay's publish
-into SRS, with a bonded encoder behind it) was stuck after 3 of 3 full restarts: SRS listed
-it as publishing at 12 Mbps and sent its ten readers nothing. Detection fired about 25 s
-after the publisher went live. The outputs' stall watchdog then restarted every output twice
-and the stream stayed stuck for the whole 200 s, with every Track input fed by it down.
-Disconnecting that publisher through SRS's API cured it: the relay published again within
-about 6 s and the new session was served. With the shipped reconnect, and the delay removed
-as soon as the kick was logged, 3 of 3 full restarts recovered the same way: detection 25 s
-after the publisher went live, the relay publishing again 6 s later. The outputs that had
-been waiting on the stuck SRT stream did not resume by themselves (unlike RTMP readers), so
-the Track inputs came back when their stall watchdog restarted them, 95 s after they
-started (about 75 s after the kick). With the delay left on, the new session was stuck
-again (each publish loses the race about 2.5 s in 3 s) and the 10-minute interval applied;
-a hook that stays slow is not the case this covers. Without any delay, 8 further full
-restarts (hook round trip 1-2 ms, 15 ms at most) stuck nothing, so the SRT case is the same
-race and only the window differs. No separate rule for SRT.
-
-**Why not patch SRS:** carrying the fix means a fork release instead of the official one.
-The check is generic (any SRS fault where a publisher and its players end up apart looks
-the same), reads data the poll already fetches, and stays silent while SRS serves every
-stream.
-
-**Why keep the check with the 7.0 fix:** it still covers SRT under a slow hook, and it is a
-safety net for any other fault with the same symptom.
-
-**Revisit when:** it reconnects a stream that was being served (raise the age or the byte
-threshold), or it gets in the way.
+**If a stream is stuck again:** the input shows as live at its normal bitrate, while the
+outputs reading it get no data and are restarted by their watchdogs, and its media probe may
+fail. In SRS's clients list (`GET /api/v1/clients` on its loopback API) the publisher receives
+at the stream's rate and each reader that joined after it has a `send_bytes` of about 4.4 KB
+(the handshake); a healthy reader has megabytes. A failed output's History records the same
+reader counts. Ending the publisher's session cures it, and readers already waiting are then
+served: restart the encoder, or `DELETE /api/v1/clients/<publisher id>`; for a Switcher,
+restart it from the dashboard; for a shared encode, stop every output of the pipeline, wait
+about 20 s and start them again. Then check the SRS version and how long the `on_publish`
+hook takes. The check itself (`utils/streamServing.ts`) is in the git history.
 
 ### A repeated crash is one History record, and recovery is a field on it
 
@@ -2540,8 +2498,7 @@ switch, restart and failure is also written to the diagnostics and the persisted
 that comes with the on-air input going away is not a failure: FFmpeg ends when its input does, so
 the next health poll decides between that and a crash, and the Switcher idles until the input
 publishes again. A Switcher that fails while its input is live is shown as the pipeline's
-`switcher-failing` error, not as a disconnected input. When SRS receives `swch_<key>` but serves
-nothing the Switcher is restarted; a stuck encoder stream has the encoder reconnected. The publish
+`switcher-failing` error, not as a disconnected input. The publish
 hook's cross-protocol check does not apply to `swch_<key>`, which would otherwise refuse the
 Switcher's own swap. The Switcher's FFmpeg is started with piped stdio and `-progress pipe:1`, so a
 dead server ends it by SIGPIPE, and a startup sweep kills one left behind. Redaction removes the key
