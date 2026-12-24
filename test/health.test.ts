@@ -26,6 +26,7 @@ import type {
   SrtRelayInputStatus,
   SrtRelayLegStatus,
   SrtRelayService,
+  SrtRelayStats,
   SrtRelayStreamStatus,
 } from "../src/services/srtRelay.ts";
 import type {
@@ -2372,20 +2373,25 @@ describe("createHealthService diagnostics and bonded-leg alerts", () => {
     service.shutdown();
   });
 
-  test("flags a bonded leg that drops out of the group and clears it when the leg returns", async (t) => {
-    const stream = streamFixture();
+  test("flags a bonded leg that drops out of the group, also while Goryu cannot be read, and clears it when the leg returns", async (t) => {
     t.mock.method(globalThis, "fetch", async (url: unknown) => {
       if (String(url).includes("/streams/"))
-        return jsonResponse({ code: 0, streams: [stream] });
+        return jsonResponse({ code: 0, streams: [] });
       return jsonResponse({ code: 0, clients: [] });
     });
     const createHealthService = await loadHealthService(t);
     const leg = (ip: string) => makeLeg({ ip });
     const withLegs = (...ips: string[]) =>
       makeBondingStatus({ input: { legs: ips.map(leg) } });
+    const gone = makeBondingStatus({ inputActive: false, input: { legs: [] } });
     const relay = makeFakeSrtRelayMutable(
       withLegs("203.0.113.10", "203.0.113.11"),
     );
+    let server: Pick<SrtRelayStats, "status" | "startedAtMs"> = {
+      status: "running",
+      startedAtMs: 1000,
+    };
+    relay.getStats = () => ({ ...server, pid: 1, lastError: null, port: 1 });
     const pipeline = { id: 1, name: "P1", streamKey: "key01" };
     const service = createHealthService(
       makeFakeDb([pipeline]),
@@ -2431,12 +2437,34 @@ describe("createHealthService diagnostics and bonded-leg alerts", () => {
     assert.equal(lost.alert?.severity, "warning");
     assert.equal(lost.alert?.message, "1 of 2 bonded legs is down.");
 
+    // A status that cannot be read says nothing about the group.
+    server = { status: "failed", startedAtMs: null };
+    relay.setStatus(gone);
+    await tickPoll(t);
+    const unread = await legDownAlert();
+    assert.equal(unread.expectedLegs, 2);
+    assert.equal(unread.alert?.sinceMs, lost.alert?.sinceMs);
+    server = { status: "running", startedAtMs: 1000 };
+    relay.setStatus(withLegs("203.0.113.10"));
+    await tickPoll(t);
+    assert.equal((await legDownAlert()).alert?.sinceMs, lost.alert?.sinceMs);
+
     relay.setStatus(withLegs("203.0.113.10", "203.0.113.12"));
     await tickPoll(t);
     assert.deepEqual(await legDownAlert(), {
       alert: undefined,
       legs: 2,
       expectedLegs: 2,
+    });
+
+    // Another Goryu process has none of the old one's groups.
+    server = { status: "running", startedAtMs: 2000 };
+    relay.setStatus(withLegs("203.0.113.10"));
+    await tickPoll(t);
+    assert.deepEqual(await legDownAlert(), {
+      alert: undefined,
+      legs: 1,
+      expectedLegs: 1,
     });
 
     service.shutdown();
@@ -4709,6 +4737,29 @@ describe("SRS and Goryu are read each for itself", () => {
     await tickPoll(t);
     assert.deepEqual(h.took(), NOTHING);
     assert.equal(ready(h).srt, true);
+  });
+
+  test("a key replaced while the other server is down: the input is not live on the old one", async (t) => {
+    const h = await start(t);
+    h.took();
+    h.goryu.state = "down";
+    await tickPoll(t);
+    const row = h.db.getPipeline(RTMP);
+    assert.ok(row);
+    row.streamKey = "newkey";
+    await tickPoll(t);
+    await tickPoll(t);
+    assert.deepEqual(h.took().lines, ["1 offline"]);
+    assert.equal(h.inputState.isLive(RTMP), false);
+    assert.equal(h.inputState.isLive(SRT), true);
+
+    h.srs.streams.add("newkey");
+    await tickPoll(t);
+    assert.deepEqual(h.took(), {
+      lines: ["1 online"],
+      started: [RTMP],
+      restarted: [],
+    });
   });
 
   test("SRS down: the SRT input stays live and ready, only its shared encodes wait", async (t) => {

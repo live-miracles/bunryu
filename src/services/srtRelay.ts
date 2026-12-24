@@ -2,8 +2,13 @@ import type { DiagnosticsLogger } from "../utils/diagnostics.ts";
 import { readRelayConfig } from "../utils/relayConfig.ts";
 
 const SRT_RELAY_FETCH_TIMEOUT_MS = 2000;
+// Goryu starts once the app is ready, which it checks every second. Not reached for this
+// long after the app started, it is lost like one that was reached before.
+const STARTUP_GRACE_MS = 30_000;
 
 export interface SrtRelayStats {
+  // stopped: not reached yet since the app started a moment ago; failed: lost, or still not
+  // reached after STARTUP_GRACE_MS.
   status: "running" | "stopping" | "stopped" | "failed";
   pid: number | null;
   startedAtMs: number | null;
@@ -400,6 +405,7 @@ export function createSrtRelayService(
   let publishersOf: number | null = null;
   let nextPublisher = 1;
   let everReachedRelay = false;
+  const createdAtMs = Date.now();
   let refreshInFlight: Promise<void> | null = null;
   let previousStatus: SrtRelayStats["status"] = stats.status;
   // The streams with an encoder at the last successful read.
@@ -408,12 +414,15 @@ export function createSrtRelayService(
   function trackPublishers(startedAtMs: number | null): void {
     const at = Date.now();
     // Another Goryu process has no connection of the old one's.
-    const known = startedAtMs === publishersOf ? publishers : new Map();
+    const known =
+      startedAtMs === publishersOf
+        ? publishers
+        : new Map<string, PublisherSession>();
     publishersOf = startedAtMs;
     publishers = new Map();
     for (const [streamId, { inputActive, input }] of streamStates) {
       if (!inputActive) continue;
-      const before: PublisherSession | undefined = known.get(streamId);
+      const before = known.get(streamId);
       const session =
         before && samePublisher(before.input, input)
           ? before
@@ -505,7 +514,10 @@ export function createSrtRelayService(
         streamStates = new Map();
         readers = new Map();
         stats = {
-          status: everReachedRelay ? "failed" : "stopped",
+          status:
+            everReachedRelay || Date.now() - createdAtMs >= STARTUP_GRACE_MS
+              ? "failed"
+              : "stopped",
           pid: null,
           startedAtMs: null,
           lastError: err instanceof Error ? err.message : String(err),

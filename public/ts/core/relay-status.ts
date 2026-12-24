@@ -54,8 +54,8 @@ export function relayHealth(
     }
     // Input alerts are shown with the input (see the input's verdict).
     if (INPUT_ALERT_CODES.has(alert.code)) continue;
-    // An alert only exists while the relay is up and the input is active, so a status
-    // that is off stays off.
+    // A status that is off stays off: while the SRT server cannot be read, the server
+    // keeps the alert about lost legs as last known.
     if (status !== "off") status = worseOf(status, alertStatus(alert.severity));
     issues.push({
       severity: alert.severity,

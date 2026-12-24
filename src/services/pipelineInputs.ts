@@ -77,6 +77,8 @@ export interface PipelineInputsDeps {
 }
 
 interface Publisher {
+  // The stream name it publishes.
+  name: string;
   cid: string | null;
   protocol: InputProtocol;
   sinceMs: number;
@@ -137,9 +139,11 @@ export function createPipelineInputs({
         const name = inputStreamName(pipeline.streamKey, input);
         const reading = streams.input(name);
         known[input].set(id, reading.known);
-        if (!reading.known) continue;
-        const { stream } = reading;
         const previous = publishers[input].get(id);
+        // The last known state is that of the name: after its key was replaced the input is
+        // not live until it is seen on the new one.
+        if (!reading.known && (!previous || previous.name === name)) continue;
+        const { stream } = reading;
         if (!stream) {
           if (previous) {
             forget(id, input);
@@ -171,6 +175,7 @@ export function createPipelineInputs({
           });
         }
         publishers[input].set(id, {
+          name,
           cid: cid ?? previous?.cid ?? null,
           protocol,
           sinceMs: previous?.sinceMs ?? Date.now(),

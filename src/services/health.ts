@@ -314,10 +314,11 @@ export function createHealthService(
 
   const srsEvents: SrsEvent[] = [];
   let prevSrsReachable: boolean | null = null;
-  // Only 'failed' (was reachable, now isn't) is worth a "down" event — 'stopped'
-  // also covers a relay that has simply never been started (no bonding pipeline
-  // configured), which would otherwise fire a spurious down event on every boot.
+  // Only 'failed' is worth a "down" event: 'stopped' is the moment after a start of the app
+  // in which Goryu is not up yet.
   let prevRelayFailed = false;
+  // The start of the Goryu process that was read last.
+  let relayStartedAtMs: number | null = null;
   let lastDiagnosticsSnapshotAt = 0;
   let lastRcvbufErrors: number | null = null;
   let clientsUnavailable = false;
@@ -599,15 +600,11 @@ export function createHealthService(
 
     const relayStats = srtRelayService.getStats();
     const relayFailed = relayStats.status === "failed";
+    // The diagnostics event of each transition is the relay service's.
     if (relayFailed && !prevRelayFailed) {
       const msg = `Unreachable: ${relayStats.lastError ?? "unknown error"}`;
       pushSrsEvent("relay", "problem", msg);
       console.warn(`[relay] ${msg}`);
-      diagnostics?.event("relay-transition", {
-        from: "running",
-        to: "failed",
-        message: msg,
-      });
     } else if (
       !relayFailed &&
       prevRelayFailed &&
@@ -615,9 +612,14 @@ export function createHealthService(
     ) {
       pushSrsEvent("relay", "recovered", "Reachable again");
       console.log("[relay] reachable again");
-      diagnostics?.event("relay-transition", { from: "failed", to: "running" });
     }
     prevRelayFailed = relayFailed;
+    // Another Goryu process: the bonded groups are formed anew.
+    if (relayStats.status === "running") {
+      if (relayStats.startedAtMs !== relayStartedAtMs)
+        for (const { id } of pipelines) legTracker.forgetGroup(id);
+      relayStartedAtMs = relayStats.startedAtMs;
+    }
     hostMonitor.check();
 
     liveStreams.update({ streams: srsReachable ? streams : null, clients });
@@ -726,15 +728,17 @@ export function createHealthService(
         displayConnected ? (displayVideo?.width ?? null) : null,
         displayConnected ? (displayVideo?.height ?? null) : null,
       );
-      // The relay forwards the encoder's own stream: with backup on, the on-air input's.
+      // Goryu's status of the encoder's own stream: with backup on, the on-air input's.
       const rawBondingStatus = srtRelayService.getStreamStatus(inputName);
       const now = Date.now();
       // A switch makes another relay stream the pipeline's: its counters are not comparable
-      // with the old one's, so the interval alerts start again from a new baseline.
+      // with the old one's, so the interval alerts start again from a new baseline, and its
+      // legs are another group.
       if (relayStreamNames.get(pipeline.id) !== inputName) {
         relayStreamNames.set(pipeline.id, inputName);
         relayInputSamples.delete(pipeline.id);
         srtAlertHolds.get(pipeline.id)?.clear();
+        legTracker.forgetGroup(pipeline.id);
       }
       const previousRelaySample = relayInputSamples.get(pipeline.id);
       const relayInput = rawBondingStatus.input;
@@ -781,12 +785,14 @@ export function createHealthService(
         expectedLegs,
         legHealth,
         alerts: legAlerts,
-      } = legTracker.observe(
-        pipeline.id,
-        relayInput,
-        rawBondingStatus.inputActive,
-        now,
-      );
+      } = reading.known || liveStreams.isReadable("srt")
+        ? legTracker.observe(
+            pipeline.id,
+            relayInput,
+            rawBondingStatus.inputActive,
+            now,
+          )
+        : legTracker.lastKnown(pipeline.id);
       const switcherStatus = switcher.status(pipeline);
       alerts.push(
         ...legAlerts,

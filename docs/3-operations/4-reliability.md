@@ -180,7 +180,9 @@ inputs. The rules, the same for both servers (`services/liveStreams.ts`):
 - **An input is judged only by the server that carries it.** While that server cannot be read, the
   input keeps its last known state: no disconnect line, no restart, no automatic switch. The
   dashboard shows it as not connected, and nothing that reads it is started; what runs is left to
-  its watchdogs, which pause.
+  its watchdogs, which pause. A bonded input's lost legs stay counted too, until Goryu can be
+  read again (or a restarted Goryu forms the group anew). An input whose stream key was replaced
+  meanwhile is disconnected: the last known state was the old key's.
 - **The other server's inputs are unaffected.** With SRS down an SRT input stays live and its
   direct outputs run and start; with Goryu down RTMP inputs do.
 - **A shared encode of an SRT input needs both**, as do the outputs that read it: it pulls from
@@ -189,7 +191,8 @@ inputs. The rules, the same for both servers (`services/liveStreams.ts`):
   disconnect of its inputs, and each encoder's return is one connect that starts the outputs
   that stopped, staggered.
 - **When the app starts** while a server cannot be read, its inputs have no known state and wait
-  for the first answer.
+  for the first answer. Goryu starts after the app, so it is reported as unreachable (Server
+  events, log, `relay-transition`) once it has not answered for 30 s.
 - **An encoder can move to the other protocol while its server is down.** A server that has
   been unreadable for 10 s no longer holds its keys: the other server's hook accepts a publish
   on them, and that stream becomes the input. When the first server returns, the key stays

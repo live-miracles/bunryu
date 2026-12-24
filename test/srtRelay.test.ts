@@ -913,4 +913,33 @@ describe("SRT relay service", () => {
     assert.equal(transitions[1].to, "failed");
     assert.match(transitions[1].error ?? "", /ECONNREFUSED/);
   });
+
+  test("a relay never reached since the app started is recorded as lost, once, after the startup gap", async (t) => {
+    t.mock.timers.enable({ apis: ["Date"], now: 1_000_000 });
+    global.fetch = async () => {
+      throw new Error("connect ECONNREFUSED 127.0.0.1:8081");
+    };
+    const diagnostics = makeDiagnosticsSpy();
+    const service = createSrtRelayService(diagnostics);
+    cleanup.push(async () => service.shutdown());
+    await service.refresh();
+    t.mock.timers.tick(25_000);
+    await service.refresh();
+    assert.equal(service.getStats().status, "stopped");
+    assert.deepEqual(diagnostics.events, []);
+
+    for (let i = 0; i < 3; i++) {
+      t.mock.timers.tick(5000);
+      await service.refresh();
+      assert.equal(service.getStats().status, "failed");
+    }
+    assert.deepEqual(diagnostics.events, [
+      {
+        event: "relay-transition",
+        from: "stopped",
+        to: "failed",
+        error: "connect ECONNREFUSED 127.0.0.1:8081",
+      },
+    ]);
+  });
 });

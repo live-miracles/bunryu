@@ -108,9 +108,11 @@ export function createInputLifecycle({
     why: string;
     startedBeforeMs: number;
   }>();
-  // The input each pipeline was last seen to have on air, and whether a Switcher carries it.
+  // The input each pipeline was last seen to have on air, on which key, and whether a
+  // Switcher carries it.
   const followed = pipelineMaps.map<{
     onAir: PipelineInput;
+    streamKey: string;
     viaSwitcher: boolean;
   }>();
   // Pipelines switched to their other input since the last successful probe.
@@ -221,11 +223,18 @@ export function createInputLifecycle({
     // cannot be read is not a mass disconnect.
     observe(
       pipeline: Pick<Pipeline, "id" | "streamKey" | "backup" | "onAir">,
-      { known, stream }: InputReading,
+      reading: InputReading,
       staggers: PollStaggers,
     ): InputObservation {
       const id = pipeline.id;
       const streamName = onAirStreamName(pipeline);
+      const { stream } = reading;
+      const before = followed.get(id);
+      // The last known state is that of the key: once it was replaced, the input is not live
+      // until it is seen on the new one.
+      const known =
+        reading.known ||
+        (before !== undefined && before.streamKey !== pipeline.streamKey);
       const prevConnected = connected.get(id) ?? false;
       const prevLive = inputState.isLive(id);
       const nowConnected = known ? stream !== null : prevConnected;
@@ -234,13 +243,13 @@ export function createInputLifecycle({
       // been publishing all along, so it is neither a disconnect nor a reconnect, only another
       // publisher to probe.
       if (known) {
-        const before = followed.get(id);
         const switched =
           pipeline.backup &&
           before !== undefined &&
           before.onAir !== pipeline.onAir;
         followed.set(id, {
           onAir: pipeline.onAir,
+          streamKey: pipeline.streamKey,
           viaSwitcher: pipeline.backup,
         });
         if (switched) {

@@ -177,6 +177,11 @@ describe("pipeline inputs (main and backup)", () => {
     assert.equal(inputs.isReady(1, "main"), false);
     assert.equal(inputs.status(PIPELINE, "main").known, false);
     assert.deepEqual(main.calls, []);
+
+    // Its key replaced meanwhile: nothing is known to be live on the new one.
+    poll([], { ...PIPELINE, streamKey: "key02_bbbb" }, false);
+    assert.equal(inputs.isLive(1, "main"), false);
+    assert.deepEqual(main.calls, ["clear 1"]);
   });
 
   test("an input's status carries its probe and the relay's view of its stream id", () => {
