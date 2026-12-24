@@ -120,7 +120,10 @@ export interface SwitcherDeps {
     | "appendPipelineLog"
     | "getJobHistory"
   >;
-  inputs: Pick<PipelineInputs, "isLive" | "getProtocol" | "mismatch">;
+  inputs: Pick<
+    PipelineInputs,
+    "isLive" | "isReady" | "getProtocol" | "mismatch"
+  >;
   urls: SwitcherUrls;
   jobs: JobRunner;
   diagnostics?: DiagnosticsLogger;
@@ -282,8 +285,9 @@ export function createSwitcher({
       const pipeline = db.getPipeline(switcherPipelineIdOf(id));
       return pipeline?.backup ? declOf(pipeline) : null;
     },
-    source(): JobSource {
-      return { kind: "direct" };
+    source(decl: JobDecl): JobSource {
+      const input = decl.spec.input as PipelineInput;
+      return { kind: "direct", ready: inputs.isReady(decl.pipelineId, input) };
     },
     plan(decl: JobDecl): JobPlan {
       const pipeline = db.getPipeline(decl.pipelineId);
@@ -378,6 +382,13 @@ export function createSwitcher({
     }
     if (!inputs.isLive(pipelineId, to)) {
       return refuse("not-publishing", `The ${to} input is not publishing`);
+    }
+    // The Switcher would leave the input it reads and could not start on the other one.
+    if (!inputs.isReady(pipelineId, to)) {
+      return refuse(
+        "not-publishing",
+        `The server that carries the ${to} input cannot be read now`,
+      );
     }
     const differ = inputs.mismatch(pipeline);
     const running = db

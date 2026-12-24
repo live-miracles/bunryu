@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { after, afterEach, describe, test } from "node:test";
+import { after, afterEach, describe, type TestContext, test } from "node:test";
 import { freshImport } from "./helpers/freshImport.ts";
 
 const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), "bunryu-relay-"));
@@ -51,20 +51,6 @@ writeRelayConfig();
 const { createSrtRelayService } = await freshImport<
   typeof import("../src/services/srtRelay.ts")
 >("../src/services/srtRelay.ts", import.meta.url);
-
-function sleep(ms: number): Promise<void> {
-  return new Promise((resolve) => setTimeout(resolve, ms));
-}
-
-async function waitFor<T>(fn: () => T, timeoutMs = 3000): Promise<T> {
-  const deadline = Date.now() + timeoutMs;
-  while (Date.now() < deadline) {
-    const value = fn();
-    if (value) return value;
-    await sleep(25);
-  }
-  assert.fail("timed out waiting for condition");
-}
 
 const EMPTY_INPUT = {
   bonded: true,
@@ -209,9 +195,9 @@ describe("SRT relay service", () => {
 
     const service = createSrtRelayService();
     cleanup.push(async () => service.shutdown());
-    service.start();
+    await service.refresh();
 
-    await waitFor(() => service.getStats().pid === 12345);
+    assert.equal(service.getStats().pid, 12345);
     assert.equal(service.getStats().status, "running");
     assert.equal(service.getStats().startedAtMs, startedAtMs);
     assert.equal(
@@ -305,9 +291,9 @@ describe("SRT relay service", () => {
 
     const service = createSrtRelayService();
     cleanup.push(async () => service.shutdown());
-    service.start();
+    await service.refresh();
 
-    await waitFor(() => service.getStats().pid === 12345);
+    assert.equal(service.getStats().pid, 12345);
     const stream = service.getStreamStatus("#!::r=live/key01,m=publish");
     assert.equal(stream.input.belatedAvgMs, null);
     assert.equal(stream.input.legs[0].belatedAvgMs, null);
@@ -329,8 +315,9 @@ describe("SRT relay service", () => {
         );
       const service = createSrtRelayService();
       cleanup.push(async () => service.shutdown());
-      service.start();
-      await waitFor(() => service.getStats().pid === 1);
+      await service.refresh();
+
+      assert.equal(service.getStats().pid, 1);
       return service.getStreamStatus(STREAM_ID);
     }
 
@@ -451,9 +438,9 @@ describe("SRT relay service", () => {
 
     const service = createSrtRelayService();
     cleanup.push(async () => service.shutdown());
-    service.start();
+    await service.refresh();
 
-    await waitFor(() => service.getStats().status === "running");
+    assert.equal(service.getStats().status, "running");
     assert.deepEqual(service.getStreamStatus("key01"), {
       inputActive: true,
       outputConnected: true,
@@ -469,15 +456,131 @@ describe("SRT relay service", () => {
     });
   });
 
+  describe("the publisher and the readers of a stream", () => {
+    const START = 1_700_000_000_000;
+    const peer = { ip: "203.0.113.9", port: 40123 };
+
+    // Goryu serving its readers itself: `read` is one status read, 5 s after the last one.
+    function goryu(t: TestContext) {
+      t.mock.timers.enable({ apis: ["Date"], now: START });
+      const service = createSrtRelayService();
+      cleanup.push(async () => service.shutdown());
+      const read = async (
+        input: Record<string, unknown> | "down" | null,
+        { startedAtMs = 1, waitingReaders = [] as unknown[] } = {},
+      ) => {
+        t.mock.timers.tick(5000);
+        global.fetch = async () => {
+          if (input === "down") throw new Error("ECONNREFUSED");
+          const stream = {
+            streamId: "key01",
+            inputActive: true,
+            outputConnected: false,
+            forwardedPackets: 0,
+            output: null,
+            input,
+            readers: [
+              { connectedAt: START, bytesSent: 500, packetsDropped: 3 },
+            ],
+          };
+          const streamStates = input === null ? [] : [stream];
+          return new Response(
+            JSON.stringify({
+              pid: 1,
+              startedAtMs,
+              streamStates,
+              waitingReaders,
+            }),
+          );
+        };
+        await service.refresh();
+        return service.getPublisher("key01")?.id ?? null;
+      };
+      return { service, read };
+    }
+
+    const plain = (packets: number, port = peer.port) => ({
+      bonded: false,
+      peer: { ...peer, port },
+      recvUniquePacketsTotal: packets,
+    });
+    const group = (packets: number, ...ports: number[]) => ({
+      bonded: true,
+      recvUniquePacketsTotal: packets,
+      legs: ports.map((port) => ({ ip: peer.ip, port, state: "running" })),
+    });
+
+    test("an encoder keeps its id while it stays, also through a status that cannot be read", async (t) => {
+      const { service, read } = goryu(t);
+      const id = await read(plain(100));
+      assert.ok(id);
+      assert.equal(await read("down"), null);
+      assert.equal(service.getStats().status, "failed");
+      assert.equal(await read(plain(900)), id);
+    });
+
+    test("a reconnected encoder has another id: other port, counter back, gone in between, Goryu restarted", async (t) => {
+      const { read } = goryu(t);
+      const ids = [
+        await read(plain(100)),
+        await read(plain(200, 40124)),
+        await read(plain(50, 40124)),
+      ];
+      assert.equal(await read(null), null);
+      ids.push(await read(plain(60, 40124)));
+      ids.push(await read(plain(70, 40124), { startedAtMs: 2 }));
+      assert.equal(new Set(ids).size, 5);
+    });
+
+    test("a bonded group is the same encoder while any of its legs stays", async (t) => {
+      const { read } = goryu(t);
+      const id = await read(group(100, 1, 2));
+      assert.equal(await read(group(200, 2, 3)), id);
+      assert.equal(await read(group(300)), id, "between legs");
+      assert.equal(await read(group(400, 3)), id);
+      assert.notEqual(await read(group(500, 4)), id);
+    });
+
+    test("the bitrate is counted over the last 30 s, so a collapse shows", async (t) => {
+      const { service, read } = goryu(t);
+      const kbps = () => {
+        const rate = service.getPublisher("key01")?.recvKbps;
+        return rate == null ? null : Math.round(rate);
+      };
+      let packets = 0;
+      await read(plain(packets));
+      assert.equal(kbps(), null, "one read is no rate");
+      // 475 packets of 1316 bytes a second are 5 Mbit/s.
+      for (let i = 0; i < 20; i++) await read(plain((packets += 475 * 5)));
+      assert.equal(kbps(), 5001);
+      for (let i = 0; i < 6; i++) await read(plain(packets));
+      assert.equal(kbps(), 0);
+    });
+
+    test("the readers are those being served and those that wait for a publisher", async (t) => {
+      const { service, read } = goryu(t);
+      const waiting = { streamId: "key02", connectedAt: START + 1 };
+      await read(plain(1), { waitingReaders: [waiting] });
+      assert.deepEqual(service.getReaders("key01"), [
+        { connectedAt: START, bytesSent: 500, packetsDropped: 3 },
+      ]);
+      assert.deepEqual(service.getReaders("key02"), [
+        { connectedAt: START + 1, bytesSent: 0, packetsDropped: 0 },
+      ]);
+      assert.equal(service.getPublisher("key02"), null);
+      await read("down");
+      assert.deepEqual(service.getReaders("key01"), []);
+    });
+  });
+
   test("reports an unreachable relay as stopped before any successful poll", async () => {
     global.fetch = async () => {
       throw new Error("connect ECONNREFUSED 127.0.0.1:8081");
     };
     const service = createSrtRelayService();
     cleanup.push(async () => service.shutdown());
-    service.start();
+    await service.refresh();
 
-    await waitFor(() => service.getStats().lastError);
     assert.equal(service.getStats().status, "stopped");
     assert.equal(service.getStats().port, 10081);
     assert.equal(
@@ -514,9 +617,9 @@ describe("SRT relay service", () => {
       )
     ).createSrtRelayService();
     cleanup.push(async () => service.shutdown());
-    service.start();
+    await service.refresh();
 
-    await waitFor(() => service.getStats().pid === 54321);
+    assert.equal(service.getStats().pid, 54321);
     assert.equal(service.getStats().port, 12081);
     assert.equal(fetchedUrl, "http://127.0.0.1:12082/status");
   });
@@ -542,10 +645,11 @@ describe("SRT relay service", () => {
     };
     const service = createSrtRelayService();
     cleanup.push(async () => service.shutdown());
-    service.start();
+    await service.refresh();
 
-    await waitFor(() => service.getStats().status === "running");
-    await waitFor(() => service.getStats().status === "failed", 8000);
+    assert.equal(service.getStats().status, "running");
+    await service.refresh();
+    assert.equal(service.getStats().status, "failed");
     assert.match(
       service.getStats().lastError || "",
       /fetch|connect|ECONNREFUSED/i,
@@ -598,9 +702,9 @@ describe("SRT relay service", () => {
 
     const firstService = createSrtRelayService();
     cleanup.push(async () => firstService.shutdown());
-    firstService.start();
+    await firstService.refresh();
 
-    await waitFor(() => firstService.getStats().pid === 1001);
+    assert.equal(firstService.getStats().pid, 1001);
     assert.equal(
       firstService.getStreamStatus(erroredState.streamId).lastError,
       erroredState.lastError,
@@ -623,9 +727,9 @@ describe("SRT relay service", () => {
 
     const restartedService = createSrtRelayService();
     cleanup.push(async () => restartedService.shutdown());
-    restartedService.start();
+    await restartedService.refresh();
 
-    await waitFor(() => restartedService.getStats().pid === 1002);
+    assert.equal(restartedService.getStats().pid, 1002);
     assert.deepEqual(restartedService.getStreamStatus(erroredState.streamId), {
       inputActive: false,
       outputConnected: false,
@@ -646,9 +750,8 @@ describe("SRT relay service", () => {
       new Response("Internal Server Error", { status: 503 });
     const service = createSrtRelayService();
     cleanup.push(async () => service.shutdown());
-    service.start();
+    await service.refresh();
 
-    await waitFor(() => service.getStats().lastError);
     assert.equal(service.getStats().status, "stopped");
     assert.match(service.getStats().lastError || "", /503/);
   });
@@ -661,9 +764,8 @@ describe("SRT relay service", () => {
       });
     const service = createSrtRelayService();
     cleanup.push(async () => service.shutdown());
-    service.start();
+    await service.refresh();
 
-    await waitFor(() => service.getStats().lastError);
     assert.equal(service.getStats().status, "stopped");
     assert.equal(
       service.getStreamStatus("#!::r=live/key01,m=publish").inputActive,
@@ -680,9 +782,8 @@ describe("SRT relay service", () => {
     };
     const service = createSrtRelayService();
     cleanup.push(async () => service.shutdown());
-    service.start();
+    await service.refresh();
 
-    await waitFor(() => service.getStats().lastError);
     assert.equal(service.getStats().status, "stopped");
     assert.match(service.getStats().lastError || "", /timeout/i);
   });
@@ -723,9 +824,9 @@ describe("SRT relay service", () => {
 
     const service = createSrtRelayService();
     cleanup.push(async () => service.shutdown());
-    service.start();
+    await service.refresh();
 
-    await waitFor(() => service.getStats().pid === 777);
+    assert.equal(service.getStats().pid, 777);
     assert.equal(
       service.getStreamStatus("#!::r=live/keyOK,m=publish").forwardedPackets,
       5,
@@ -750,9 +851,9 @@ describe("SRT relay service", () => {
       );
     const service = createSrtRelayService();
     cleanup.push(async () => service.shutdown());
-    service.start();
+    await service.refresh();
 
-    await waitFor(() => service.getStats().pid === 1);
+    assert.equal(service.getStats().pid, 1);
     assert.deepEqual(
       service.getStreamStatus("#!::r=live/never-seen,m=publish"),
       {
@@ -825,9 +926,9 @@ describe("SRT relay service", () => {
 
     const service = createSrtRelayService();
     cleanup.push(async () => service.shutdown());
-    service.start();
+    await service.refresh();
 
-    await waitFor(() => service.getStats().pid === 3030);
+    assert.equal(service.getStats().pid, 3030);
     assert.equal(
       service.getStreamStatus("#!::u=bridge-20,r=live/key20,m=publish")
         .inputActive,
@@ -909,9 +1010,9 @@ describe("SRT relay service", () => {
     const diagnostics = makeDiagnosticsSpy();
     const service = createSrtRelayService(diagnostics);
     cleanup.push(async () => service.shutdown());
-    service.start();
+    await service.refresh();
 
-    await waitFor(() => service.getStats().status === "running");
+    assert.equal(service.getStats().status, "running");
 
     const relayTransition = diagnostics.events.find(
       (e) => e.event === "relay-transition",
@@ -958,10 +1059,11 @@ describe("SRT relay service", () => {
     const diagnostics = makeDiagnosticsSpy();
     const service = createSrtRelayService(diagnostics);
     cleanup.push(async () => service.shutdown());
-    service.start();
+    await service.refresh();
 
-    await waitFor(() => service.getStats().status === "running");
-    await waitFor(() => service.getStats().status === "failed", 8000);
+    assert.equal(service.getStats().status, "running");
+    await service.refresh();
+    assert.equal(service.getStats().status, "failed");
 
     const transitions = diagnostics.events.filter(
       (e) => e.event === "relay-transition",

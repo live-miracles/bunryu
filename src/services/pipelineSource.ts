@@ -16,6 +16,9 @@ export interface PipelineSource {
   // The stream (in the `live` app) and how to pull it. RTMP until the protocol is known.
   stream(pipeline: Pick<Pipeline, "id" | "streamKey" | "backup">): SourceStream;
   isReady(pipelineId: number): boolean;
+  // The same for a shared encode and the outputs that copy it: whatever the input's protocol,
+  // the encode publishes to SRS and they read it there.
+  isReadyForSharedEncode(pipelineId: number): boolean;
   // Not ready, and only because the Switcher is not carrying the live on-air input yet: it is
   // starting, switching or failing, a local matter of a second or two.
   waitsForSwitcher(pipelineId: number): boolean;
@@ -29,10 +32,17 @@ export interface SourceStream {
 }
 
 export function createPipelineSource(
-  inputState: Pick<InputState, "isReady" | "getProtocol" | "isHighRes">,
+  inputState: Pick<
+    InputState,
+    "isReady" | "isReadable" | "getProtocol" | "isHighRes"
+  >,
   // Null for a pipeline with backup off.
   switcherStream: Switcher["stream"],
 ): PipelineSource {
+  const isReady = (pipelineId: number): boolean =>
+    inputState.isReady(pipelineId) &&
+    (switcherStream(pipelineId)?.ready ?? true);
+
   return {
     stream(pipeline) {
       const name = pipeline.backup
@@ -45,9 +55,10 @@ export function createPipelineSource(
       return { name, protocol, url: inputPullUrl(name, protocol) };
     },
 
-    isReady: (pipelineId) =>
-      inputState.isReady(pipelineId) &&
-      (switcherStream(pipelineId)?.ready ?? true),
+    isReady,
+
+    isReadyForSharedEncode: (pipelineId) =>
+      isReady(pipelineId) && inputState.isReadable("rtmp"),
 
     waitsForSwitcher: (pipelineId) =>
       inputState.isReady(pipelineId) &&

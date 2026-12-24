@@ -19,7 +19,9 @@ import {
   isProbeUsable,
 } from "../src/services/health.ts";
 import type { InputProtocol, InputState } from "../src/services/inputState.ts";
+import { createInputState } from "../src/services/inputState.ts";
 import type { OutputService } from "../src/services/outputs.ts";
+import { createPipelineSource } from "../src/services/pipelineSource.ts";
 import type {
   SrtRelayInputStatus,
   SrtRelayLegStatus,
@@ -223,10 +225,21 @@ function makeFakeOutputService() {
   };
 }
 
-function makeFakeSrtRelay(): SrtRelayService {
+// Goryu, readable, with what `statusOf` says about each stream and nothing published by default.
+function makeFakeSrtRelay(
+  statusOf: (name: string) => SrtRelayStreamStatus = () =>
+    makeBondingStatus({ inputActive: false }),
+  recvKbps: () => number | null = () => null,
+): SrtRelayService {
   return {
-    getStats: () => ({ status: "stopped", lastError: null }),
-    getStreamStatus: () => makeBondingStatus({ inputActive: false }),
+    refresh: async () => {},
+    getStats: () => ({ status: "running", lastError: null }),
+    getStreamStatus: statusOf,
+    getPublisher: (name: string) =>
+      statusOf(name).inputActive
+        ? { id: `srt-${name}`, recvKbps: recvKbps() }
+        : null,
+    getReaders: () => [],
   } as unknown as SrtRelayService;
 }
 
@@ -336,15 +349,19 @@ function makeLeg(
 // polls to simulate the bonded relay's stats changing over time.
 function makeFakeSrtRelayMutable(initialStatus: SrtRelayStreamStatus) {
   let status = initialStatus;
-  return {
-    setStatus(next: SrtRelayStreamStatus) {
-      status = next;
+  let kbps: number | null = null;
+  return Object.assign(
+    makeFakeSrtRelay(
+      () => status,
+      () => kbps,
+    ),
+    {
+      setStatus(next: SrtRelayStreamStatus, recvKbps: number | null = null) {
+        status = next;
+        kbps = recvKbps;
+      },
     },
-    getStats: () => ({ status: "running", lastError: null }),
-    getStreamStatus: () => status,
-  } as unknown as SrtRelayService & {
-    setStatus(next: SrtRelayStreamStatus): void;
-  };
+  );
 }
 
 async function tickPoll(t: TestContext, ms = 5000) {
@@ -356,7 +373,8 @@ function makeFakeInputState() {
   const live = new Map<number, boolean>();
   const protocol = new Map<number, InputProtocol>();
   const inputState = {
-    setSrsReachable() {},
+    setReadable() {},
+    isReadable: () => true,
     setPipelineState(id: number, isLive: boolean, proto: InputProtocol | null) {
       live.set(id, isLive);
       if (proto) protocol.set(id, proto);
@@ -1428,25 +1446,19 @@ describe("createHealthService diagnostics and bonded-leg alerts", () => {
   }
 
   test("surfaces packet-drop, retransmission, belated, latency, bitrate-collapse, and forwarding-stalled alerts once a relay baseline exists", async (t) => {
-    let stream = streamFixture();
-    t.mock.method(globalThis, "fetch", async (url: unknown) => {
-      if (String(url).includes("/streams/"))
-        return jsonResponse({ code: 0, streams: [stream] });
-      return jsonResponse({ code: 0, clients: [] });
-    });
     const createHealthService = await loadHealthService(t);
-    const relay = makeFakeSrtRelayMutable(
-      makeBondingStatus({
-        forwardedPackets: 1000,
-        input: {
-          recvUniquePacketsTotal: 1000,
-          recvDropTotal: 0,
-          retransTotal: 0,
-          belatedTotal: 0,
-          latencyMs: 100,
-        },
-      }),
-    );
+    const before = makeBondingStatus({
+      forwardedPackets: 1000,
+      input: {
+        recvUniquePacketsTotal: 1000,
+        recvDropTotal: 0,
+        retransTotal: 0,
+        belatedTotal: 0,
+        latencyMs: 100,
+      },
+    });
+    const relay = makeFakeSrtRelayMutable(before);
+    relay.setStatus(before, 1000);
     const diagnostics = makeDiagnosticsSpy();
     const pipeline = { id: 1, name: "P1", streamKey: "key01" };
     const service = createHealthService(
@@ -1456,7 +1468,7 @@ describe("createHealthService diagnostics and bonded-leg alerts", () => {
       makeFakeInputState(),
       diagnostics,
       undefined,
-      undefined,
+      fakeSrs(),
       NO_SWITCHER,
     );
     const app = express();
@@ -1468,9 +1480,6 @@ describe("createHealthService diagnostics and bonded-leg alerts", () => {
     // Baseline poll: no previous sample yet, so no alerts should fire.
     assert.deepEqual((await getSnapshot(app)).pipelines["1"].alerts, []);
 
-    // Same publish.cid, only the bitrate changes — kept out of the same
-    // object literal reused above so the streams fetch reflects it live.
-    stream = streamFixture({ kbps: { recv_30s: 300, send_30s: 0 } });
     relay.setStatus(
       makeBondingStatus({
         forwardedPackets: 1000, // unchanged despite more received packets below
@@ -1482,6 +1491,7 @@ describe("createHealthService diagnostics and bonded-leg alerts", () => {
           latencyMs: 5000,
         },
       }),
+      300,
     );
     await tickPoll(t);
 
@@ -2739,67 +2749,41 @@ describe("createHealthService diagnostics and bonded-leg alerts", () => {
     service.shutdown();
   });
 
-  describe("when the SRS clients list cannot be read", () => {
-    async function bondedSnapshot(
-      t: TestContext,
-      clientsOk: boolean,
-      diagnostics?: DiagnosticsLogger,
-    ) {
-      const stream = streamFixture({ tcUrl: "srt://x:10080" });
-      t.mock.method(globalThis, "fetch", async (url: unknown) => {
-        if (String(url).includes("/streams/"))
-          return jsonResponse({ code: 0, streams: [stream] });
-        if (!clientsOk) throw new Error("timed out");
-        return jsonResponse({
-          code: 0,
-          clients: [
-            {
-              id: "cid-1",
-              ip: "127.0.0.1",
-              type: "srt-publish",
-              publish: true,
-            },
-          ],
-        });
-      });
-      const createHealthService = await loadHealthService(t);
-      const service = createHealthService(
-        makeFakeDb([{ id: 1, name: "P1", streamKey: "key01" }]),
-        makeFakeOutputService(),
-        makeFakeSrtRelayMutable(makeBondingStatus({ input: { legs: [] } })),
-        makeFakeInputState(),
-        diagnostics,
-        undefined,
-        undefined,
-        NO_SWITCHER,
-      );
-      const app = express();
-      service.registerRoutes(app);
-      t.mock.timers.enable({ apis: ["setInterval"] });
-      service.start();
-      await sleep(20);
-      const snapshot = await getSnapshot(app);
-      service.shutdown();
-      return snapshot.pipelines["1"].srtBonding;
+  test("SRS's clients list that cannot be read is logged once, and is no publish conflict", async (t) => {
+    const createHealthService = await loadHealthService(t);
+    const diagnostics = makeDiagnosticsSpy();
+    const service = createHealthService(
+      makeFakeDb([
+        { id: 1, name: "P1", streamKey: "key01" },
+        { id: 2, name: "P2", streamKey: "key02" },
+      ]),
+      makeFakeOutputService(),
+      makeFakeSrtRelay((name) =>
+        makeBondingStatus({ inputActive: name === "key02" }),
+      ),
+      makeFakeInputState(),
+      diagnostics,
+      undefined,
+      fakeSrs({ streams: [streamFixture()], clients: new Error("timed out") }),
+      NO_SWITCHER,
+    );
+    const app = express();
+    service.registerRoutes(app);
+    t.mock.timers.enable({ apis: ["setInterval"] });
+    service.start();
+    await sleep(20);
+    await tickPoll(t);
+    const { pipelines } = await getSnapshot(app);
+    service.shutdown();
+    for (const id of ["1", "2"]) {
+      assert.equal(pipelines[id].input.connected, true);
+      assert.equal(pipelines[id].srtBonding.publishConflict, false);
     }
-
-    test("the relay is accepted by SRS when its publisher is a loopback relay client", async (t) => {
-      const bonding = await bondedSnapshot(t, true, makeDiagnosticsSpy());
-      assert.equal(bonding.acceptedBySrs, true);
-      assert.equal(bonding.publishConflict, false);
-    });
-
-    test("a failed clients call is not a publish conflict, and is logged", async (t) => {
-      const diagnostics = makeDiagnosticsSpy();
-      const bonding = await bondedSnapshot(t, false, diagnostics);
-      assert.equal(bonding.publishConflict, false);
-      assert.equal(bonding.acceptedBySrs, true);
-      const failed = diagnostics.events.filter(
-        (e) => e.event === "srs-clients-unavailable",
-      );
-      assert.equal(failed.length, 1);
-      assert.match(failed[0].message, /timed out/);
-    });
+    const failed = diagnostics.events.filter(
+      (e) => e.event === "srs-clients-unavailable",
+    );
+    assert.equal(failed.length, 1);
+    assert.match(failed[0].message, /timed out/);
   });
 
   describe("another pipeline's SRT output into a pipeline's stream key", () => {
@@ -2807,22 +2791,6 @@ describe("createHealthService diagnostics and bonded-leg alerts", () => {
       t: TestContext,
       outputOverrides: Partial<Output>,
     ) {
-      const stream = streamFixture({ tcUrl: "srt://x:10080" });
-      t.mock.method(globalThis, "fetch", async (url: unknown) => {
-        if (String(url).includes("/streams/"))
-          return jsonResponse({ code: 0, streams: [stream] });
-        return jsonResponse({
-          code: 0,
-          clients: [
-            {
-              id: "cid-1",
-              ip: "127.0.0.1",
-              type: "srt-publish",
-              publish: true,
-            },
-          ],
-        });
-      });
       const outputService = makeFakeOutputService();
       const outputs: Array<Partial<Output>> = [
         {
@@ -2863,7 +2831,7 @@ describe("createHealthService diagnostics and bonded-leg alerts", () => {
         makeFakeInputState(),
         makeDiagnosticsSpy(),
         undefined,
-        undefined,
+        fakeSrs(),
         NO_SWITCHER,
       );
       const app = express();
@@ -2876,17 +2844,14 @@ describe("createHealthService diagnostics and bonded-leg alerts", () => {
       return snapshot.pipelines["1"].srtBonding;
     }
 
-    test("stops SRS taking the relay for that pipeline", async (t) => {
+    test("is a conflict of that pipeline", async (t) => {
       const bonding = await conflictSnapshot(t, {});
       assert.equal(bonding.localSrtPublisherConflict, true);
-      assert.equal(bonding.acceptedBySrs, false);
-      assert.equal(bonding.publishConflict, true);
     });
 
     test("does not when that output is stopped", async (t) => {
       const stopped = await conflictSnapshot(t, { desiredState: "stopped" });
       assert.equal(stopped.localSrtPublisherConflict, false);
-      assert.equal(stopped.acceptedBySrs, true);
     });
 
     test("does not when it points at another stream key", async (t) => {
@@ -2894,7 +2859,6 @@ describe("createHealthService diagnostics and bonded-leg alerts", () => {
         url: "srt://127.0.0.1:10080?streamid=key09",
       });
       assert.equal(other.localSrtPublisherConflict, false);
-      assert.equal(other.publishConflict, false);
     });
   });
 
@@ -4625,29 +4589,6 @@ describe("pipelines with a backup input: the Switcher stream carries the on-air 
     service.shutdown();
   });
 
-  test("the relay's publish is accepted as the on-air input, and named in the pipeline log", async (t) => {
-    const srs = fakeSrs({
-      streams: [
-        plainStream({ tcUrl: "srt://127.0.0.1:10080/live" }),
-        plainStream({
-          id: "s-swch",
-          name: "swch_key11",
-          publish: { active: true, cid: "swch" },
-        }),
-      ],
-      clients: [
-        publisherClient({ type: "srt-publish", ip: "::1" }),
-        publisherClient({ id: "swch", stream: "s-swch" }),
-      ],
-    });
-    const { service, app } = await run(t, srs, [pipeline]);
-    const { srtBonding, input } = (await getSnapshot(app)).pipelines["1"];
-    assert.equal(srtBonding.acceptedBySrs, true);
-    assert.equal(srtBonding.srsPublisher?.id, "pub-11");
-    assert.equal(input.isSrt, true);
-    service.shutdown();
-  });
-
   test("with auto-switch on, a main input that stays down is switched from to a backup with a passing probe, and the snapshot warns", async (t) => {
     t.mock.method(console, "warn", () => {});
     t.mock.method(console, "log", () => {});
@@ -4749,15 +4690,12 @@ describe("pipelines with a backup input: the Switcher stream carries the on-air 
   test("the pipeline's relay status, leg health and relay errors follow the on-air input's stream", async (t) => {
     const statusByStream = new Map<string, SrtRelayStreamStatus>();
     const asked: string[] = [];
-    const relay = {
-      getStats: () => ({ status: "running", lastError: null }),
-      getStreamStatus: (id: string) => {
-        asked.push(id);
-        return (
-          statusByStream.get(id) ?? makeBondingStatus({ inputActive: false })
-        );
-      },
-    } as unknown as SrtRelayService;
+    const relay = makeFakeSrtRelay((id) => {
+      asked.push(id);
+      return (
+        statusByStream.get(id) ?? makeBondingStatus({ inputActive: false })
+      );
+    });
     const idOf = (name: string) => name;
     statusByStream.set(
       idOf("key11"),
@@ -4874,5 +4812,534 @@ describe("pipelines with a backup input: the Switcher stream carries the on-air 
     assert.equal(snap.pipelines["2"].inputs, null);
     assert.equal(snap.pipelines["2"].switchHint, null);
     service.shutdown();
+  });
+});
+
+// Each input is judged by the server that carries it: SRS for RTMP, Goryu for SRT. The input
+// state and what the outputs' source gate asks (PipelineSource) are the real ones.
+describe("SRS and Goryu are read each for itself", () => {
+  beforeEach(() => {
+    process.chdir(tempDir);
+  });
+
+  afterEach(() => {
+    process.chdir(originalCwd);
+  });
+
+  const RTMP = 1;
+  const SRT = 2;
+  const rtmpStream = (name: string, cid = `cid-${name}`) => ({
+    id: `id-${name}`,
+    name,
+    vhost: "__defaultVhost__",
+    app: "live",
+    tcUrl: "rtmp://x/live",
+    live_ms: 0,
+    publish: { active: true, cid },
+    kbps: { recv_30s: 5000, send_30s: 0 },
+    clients: 1,
+    video_frames: 0,
+    recv_bytes: 0,
+    send_bytes: 0,
+  });
+
+  // The two servers as the test sets them: what each has, and whether its status answers.
+  // `hang` is an API that accepts the request and never answers.
+  type Server = { state: "up" | "down" | "hang"; streams: Set<string> };
+
+  async function start(
+    t: TestContext,
+    {
+      pipelines = [
+        { id: RTMP, name: "R", streamKey: "rkey" },
+        { id: SRT, name: "S", streamKey: "skey" },
+      ],
+      srs = { state: "up", streams: new Set(["rkey"]) },
+      goryu = { state: "up", streams: new Set(["skey"]) },
+    }: {
+      pipelines?: Array<Partial<Pipeline>>;
+      srs?: Server;
+      goryu?: Server;
+    } = {},
+  ) {
+    t.mock.method(console, "warn", () => {});
+    t.mock.method(console, "log", () => {});
+    const createHealthService = await loadHealthService(t);
+    // Every probe passes, with the same media.
+    mockExecFile((_cmd, _args, _opts, cb) => {
+      const video = {
+        codec_type: "video",
+        codec_name: "h264",
+        width: 1920,
+        height: 1080,
+        r_frame_rate: "50/1",
+      };
+      queueMicrotask(() => cb(null, JSON.stringify({ streams: [video] }), ""));
+    });
+    // The publisher of each SRT stream: a test changes it for an encoder that reconnected.
+    const srtPublishers = new Map<string, string>();
+    const never = new Promise<never>(() => {});
+    let goryuRead: "running" | "failed" | "stopped" = "stopped";
+    let goryuStreams = new Set<string>();
+    const relay = {
+      async refresh() {
+        if (goryu.state === "hang") return never;
+        if (goryu.state === "down") {
+          goryuRead = goryuRead === "stopped" ? "stopped" : "failed";
+          goryuStreams = new Set();
+          return;
+        }
+        goryuRead = "running";
+        goryuStreams = new Set(goryu.streams);
+      },
+      getStats: () => ({ status: goryuRead, lastError: null }),
+      getStreamStatus: (name: string) =>
+        makeBondingStatus({
+          inputActive: goryuStreams.has(name),
+          input: { bonded: false, peer: { ip: "203.0.113.7", port: 9000 } },
+        }),
+      getPublisher: (name: string) =>
+        goryuStreams.has(name)
+          ? { id: srtPublishers.get(name) ?? `srt-${name}`, recvKbps: 6000 }
+          : null,
+      getReaders: () => [],
+    } as unknown as SrtRelayService;
+    const answer = async () => {
+      if (srs.state === "hang") return never;
+      if (srs.state === "down") throw new Error("ECONNREFUSED");
+      return [...srs.streams].map((name) => rtmpStream(name));
+    };
+    const db = makeFakeDb(pipelines);
+    const outputService = makeFakeOutputService();
+    const inputState = createInputState();
+    const source = createPipelineSource(inputState, () => null);
+    const diagnostics = makeDiagnosticsSpy();
+    const autoSwitches: string[] = [];
+    const service = createHealthService(
+      db,
+      outputService,
+      relay,
+      inputState,
+      diagnostics,
+      undefined,
+      { streams: answer, clients: async () => [], kick: async () => {} },
+      {
+        ...NO_SWITCHER,
+        requestAutoSwitch: (id, to) => {
+          autoSwitches.push(to);
+          const row = db.getPipeline(id);
+          assert.ok(row);
+          const from = row.onAir;
+          row.onAir = to;
+          return { ok: true, switched: true, from, to, outputsRestart: false };
+        },
+      },
+    );
+    t.after(() => service.shutdown());
+    const app = express();
+    service.registerRoutes(app);
+    t.mock.timers.enable({ apis: ["setInterval", "Date"], now: 1_000_000 });
+    service.start();
+    await sleep(20);
+    return {
+      db,
+      service,
+      srs,
+      goryu,
+      srtPublishers,
+      inputState,
+      source,
+      diagnostics,
+      autoSwitches,
+      // What was logged and which outputs were started or restarted, since the last call.
+      took: () => {
+        const seen = {
+          lines: db.logs.splice(0).map((l) => `${l.pipelineId} ${l.event}`),
+          started: outputService.restarts.splice(0).map((r) => r.pipelineId),
+          restarted: outputService.formatRestarts
+            .splice(0)
+            .map((r) => r.pipelineId),
+        };
+        return {
+          ...seen,
+          lines: seen.lines.filter((l) => /(on|off)line|format/.test(l)),
+        };
+      },
+      input: async (id: number) =>
+        (await getSnapshot(app)).pipelines[String(id)].input,
+      snapshot: () => getSnapshot(app),
+    };
+  }
+  const NOTHING = { lines: [], started: [], restarted: [] };
+  const ready = (h: Awaited<ReturnType<typeof start>>) => ({
+    rtmp: h.source.isReady(RTMP),
+    srt: h.source.isReady(SRT),
+    srtSharedEncode: h.source.isReadyForSharedEncode(SRT),
+  });
+
+  test("both up: each input is live from its own server, with that server's details", async (t) => {
+    const h = await start(t);
+    await tickPoll(t);
+    assert.deepEqual(
+      h.db.logs.filter((l) => l.event === "publisher").map((l) => l.message),
+      ["Publisher: srt via relay from 203.0.113.7:9000"],
+      "once per publisher; SRS's clients list names none here",
+    );
+    assert.deepEqual(h.took(), {
+      lines: ["1 online", "2 online"],
+      started: [RTMP, SRT],
+      restarted: [],
+    });
+    assert.deepEqual(ready(h), {
+      rtmp: true,
+      srt: true,
+      srtSharedEncode: true,
+    });
+    const srt = await h.input(SRT);
+    assert.deepEqual(
+      [srt.connected, srt.isSrt, srt.recvBitrateKbps],
+      [true, true, 6000],
+    );
+    const rtmp = await h.input(RTMP);
+    assert.deepEqual(
+      [rtmp.connected, rtmp.isSrt, rtmp.recvBitrateKbps],
+      [true, false, 5000],
+    );
+  });
+
+  test("Goryu down: RTMP is unaffected; the SRT input keeps its state and nothing starts or restarts", async (t) => {
+    const h = await start(t);
+    h.took();
+    h.goryu.state = "down";
+    await tickPoll(t);
+    await tickPoll(t);
+    assert.deepEqual(h.took(), NOTHING);
+    assert.equal(h.inputState.isLive(SRT), true);
+    assert.deepEqual(ready(h), {
+      rtmp: true,
+      srt: false,
+      srtSharedEncode: false,
+    });
+    assert.equal((await h.input(RTMP)).connected, true);
+    assert.equal((await h.input(SRT)).connected, false, "no stale green input");
+
+    // An RTMP input still comes and goes.
+    h.srs.streams.clear();
+    await tickPoll(t);
+    assert.deepEqual(h.took().lines, ["1 offline"]);
+    h.srs.streams.add("rkey");
+    await tickPoll(t);
+    assert.deepEqual(h.took(), {
+      lines: ["1 online"],
+      started: [RTMP],
+      restarted: [],
+    });
+
+    // Only its status was unreadable: the SRT input was live all along.
+    h.goryu.state = "up";
+    await tickPoll(t);
+    assert.deepEqual(h.took(), NOTHING);
+    assert.equal(ready(h).srt, true);
+  });
+
+  test("SRS down: the SRT input stays live and ready, only its shared encodes wait", async (t) => {
+    const h = await start(t);
+    h.took();
+    h.srs.state = "down";
+    await tickPoll(t);
+    assert.deepEqual(h.took(), NOTHING);
+    assert.deepEqual(ready(h), {
+      rtmp: false,
+      srt: true,
+      srtSharedEncode: false,
+    });
+    assert.equal((await h.input(SRT)).connected, true);
+    assert.equal(h.inputState.isLive(RTMP), true);
+
+    // An SRT input that goes live meanwhile starts its outputs.
+    h.goryu.streams.clear();
+    await tickPoll(t);
+    assert.deepEqual(h.took().lines, ["2 offline"]);
+    h.goryu.streams.add("skey");
+    await tickPoll(t);
+    assert.deepEqual(h.took().started, [SRT]);
+
+    h.srs.state = "up";
+    await tickPoll(t);
+    assert.deepEqual(h.took(), NOTHING);
+    assert.equal(ready(h).srtSharedEncode, true);
+  });
+
+  test("both down: everything keeps its last state, and each server's inputs return with it", async (t) => {
+    const h = await start(t);
+    h.took();
+    h.srs.state = "down";
+    h.goryu.state = "down";
+    await tickPoll(t);
+    assert.deepEqual(h.took(), NOTHING);
+    assert.deepEqual(ready(h), {
+      rtmp: false,
+      srt: false,
+      srtSharedEncode: false,
+    });
+    h.goryu.state = "up";
+    await tickPoll(t);
+    assert.deepEqual(ready(h), {
+      rtmp: false,
+      srt: true,
+      srtSharedEncode: false,
+    });
+    h.srs.state = "up";
+    await tickPoll(t);
+    assert.deepEqual(h.took(), NOTHING);
+    assert.equal(ready(h).rtmp, true);
+  });
+
+  for (const [name, id, other] of [
+    ["goryu", SRT, RTMP],
+    ["srs", RTMP, SRT],
+  ] as const) {
+    test(`a restart of ${name}: empty while the encoders reconnect, then one start per input`, async (t) => {
+      const h = await start(t);
+      h.took();
+      const streams = [...h[name].streams];
+      h[name].state = "down";
+      await tickPoll(t);
+      h[name].state = "up";
+      h[name].streams.clear();
+      await tickPoll(t);
+      assert.deepEqual(h.took(), {
+        lines: [`${id} offline`],
+        started: [],
+        restarted: [],
+      });
+      await tickPoll(t);
+      assert.deepEqual(h.took(), NOTHING);
+      for (const s of streams) h[name].streams.add(s);
+      await tickPoll(t);
+      assert.deepEqual(h.took(), {
+        lines: [`${id} online`],
+        started: [id],
+        restarted: [],
+      });
+      assert.equal(h.source.isReady(other), true);
+      await tickPoll(t);
+      assert.deepEqual(h.took(), NOTHING);
+    });
+  }
+
+  test("a Goryu restart between two polls is a new publisher: probed again, no output touched", async (t) => {
+    const h = await start(t);
+    await sleep(20);
+    h.took();
+    h.srtPublishers.set("skey", "srt-new");
+    await tickPoll(t);
+    const change = h.diagnostics.events.find(
+      (e) => e.event === "input-publisher-transition",
+    );
+    assert.deepEqual(
+      [change?.pipelineId, change?.toCid, change?.protocol],
+      [SRT, "srt-new", "srt"],
+    );
+    assert.deepEqual(h.took(), NOTHING);
+  });
+
+  test("the app starts while one server is not readable yet: its inputs go live once it is", async (t) => {
+    for (const late of ["goryu", "srs"] as const) {
+      await t.test(late, async (t) => {
+        const up = { state: "up", streams: new Set<string>() } as Server;
+        const h = await start(t, {
+          srs: { ...up, streams: new Set(["rkey"]) },
+          goryu: { ...up, streams: new Set(["skey"]) },
+          [late]: {
+            state: "down",
+            streams: new Set([late === "goryu" ? "skey" : "rkey"]),
+          },
+        });
+        const [first, second] = late === "goryu" ? [RTMP, SRT] : [SRT, RTMP];
+        assert.deepEqual(h.took(), {
+          lines: [`${first} online`],
+          started: [first],
+          restarted: [],
+        });
+        assert.equal(h.source.isReady(second), false);
+        h[late].state = "up";
+        await tickPoll(t);
+        assert.deepEqual(h.took(), {
+          lines: [`${second} online`],
+          started: [second],
+          restarted: [],
+        });
+      });
+    }
+  });
+
+  test("a server that does not answer neither delays nor blanks the other one", async (t) => {
+    for (const hung of ["goryu", "srs"] as const) {
+      await t.test(hung, async (t) => {
+        const h = await start(t);
+        h.took();
+        const [ours, name] =
+          hung === "goryu" ? [RTMP, "srs" as const] : [SRT, "goryu" as const];
+        h[hung].state = "hang";
+        h[name].streams.clear();
+        t.mock.timers.tick(5000);
+        await sleep(1600);
+        assert.deepEqual(h.took().lines, [`${ours} offline`]);
+        // The hung read is still open: the next poll does not wait for it to end.
+        h[name].streams.add(name === "srs" ? "rkey" : "skey");
+        t.mock.timers.tick(5000);
+        await sleep(1600);
+        assert.deepEqual(h.took().started, [ours]);
+      });
+    }
+  });
+
+  test("an input that changes protocol restarts its outputs once", async (t) => {
+    const h = await start(t);
+    h.took();
+    h.goryu.streams.clear();
+    h.srs.streams.add("skey");
+    await tickPoll(t);
+    assert.deepEqual(h.took(), {
+      lines: ["2 format_changed"],
+      started: [],
+      restarted: [SRT],
+    });
+    assert.equal(h.inputState.getProtocol(SRT), "rtmp");
+    await tickPoll(t);
+    assert.deepEqual(h.took(), NOTHING);
+  });
+
+  test("a key live over both protocols keeps the one on air and shows the conflict", async (t) => {
+    const h = await start(t);
+    h.took();
+    h.srs.streams.add("skey");
+    h.goryu.streams.add("rkey");
+    await tickPoll(t);
+    assert.deepEqual(h.took(), NOTHING);
+    assert.equal(h.inputState.getProtocol(SRT), "srt");
+    assert.equal(h.inputState.getProtocol(RTMP), "rtmp");
+    const { pipelines } = await h.snapshot();
+    assert.equal(pipelines[SRT].srtBonding.publishConflict, true);
+    assert.equal(pipelines[RTMP].srtBonding.publishConflict, true);
+
+    // While Goryu cannot be read, the RTMP publisher does not take the SRT input over either.
+    h.goryu.state = "down";
+    await tickPoll(t);
+    assert.deepEqual(h.took(), NOTHING);
+    assert.equal(h.inputState.getProtocol(SRT), "srt");
+  });
+
+  describe("auto-switch", () => {
+    const backup = (over: Partial<Pipeline> = {}): Partial<Pipeline>[] => [
+      {
+        id: 1,
+        name: "B",
+        streamKey: "key",
+        backup: true,
+        autoSwitch: true,
+        onAir: "main",
+        ...over,
+      },
+    ];
+    // The inputs' probes launch 200 ms apart, and a switch needs a passing one.
+    const startProbed = async (...args: Parameters<typeof start>) => {
+      const h = await start(...args);
+      await sleep(500);
+      return h;
+    };
+    const polls = async (t: TestContext, n: number) => {
+      for (let i = 0; i < n; i++) await tickPoll(t);
+    };
+
+    test("an SRT main input whose server cannot be read is not down", async (t) => {
+      for (const seen of [true, false]) {
+        await t.test(seen ? "live before" : "never seen", async (t) => {
+          const h = await startProbed(t, {
+            pipelines: backup(),
+            srs: { state: "up", streams: new Set(["back_key"]) },
+            goryu: {
+              state: seen ? "up" : "down",
+              streams: new Set(["key"]),
+            },
+          });
+          h.goryu.state = "down";
+          await polls(t, 4);
+          assert.deepEqual(h.autoSwitches, []);
+        });
+      }
+    });
+
+    test("an RTMP main input that drops is switched from although Goryu is down", async (t) => {
+      const h = await startProbed(t, {
+        pipelines: backup(),
+        srs: { state: "up", streams: new Set(["key", "back_key"]) },
+      });
+      h.goryu.state = "down";
+      await polls(t, 1);
+      h.srs.streams.delete("key");
+      await polls(t, 2);
+      assert.deepEqual(h.autoSwitches, ["backup"]);
+    });
+
+    test("SRT inputs are switched while SRS is down", async (t) => {
+      const h = await startProbed(t, {
+        pipelines: backup(),
+        goryu: { state: "up", streams: new Set(["key", "back_key"]) },
+      });
+      h.srs.state = "down";
+      await polls(t, 1);
+      h.goryu.streams.delete("key");
+      await polls(t, 2);
+      assert.deepEqual(h.autoSwitches, ["backup"]);
+    });
+
+    test("never to an input whose server cannot be read", async (t) => {
+      const h = await startProbed(t, {
+        pipelines: backup(),
+        srs: { state: "up", streams: new Set(["key"]) },
+        goryu: { state: "up", streams: new Set(["back_key"]) },
+      });
+      h.goryu.state = "down";
+      await polls(t, 1);
+      h.srs.streams.delete("key");
+      await polls(t, 3);
+      assert.deepEqual(h.autoSwitches, []);
+      assert.equal(
+        (await h.snapshot()).pipelines[1].switchHint,
+        null,
+        "and it is not suggested either",
+      );
+      const held = () =>
+        h.db.logs.filter((l) => l.event === "auto_switch_held").length;
+      assert.equal(held(), 0);
+      // Readable again: suggested, but the other protocol is for an operator to confirm.
+      h.goryu.state = "up";
+      await polls(t, 1);
+      assert.match(
+        (await h.snapshot()).pipelines[1].switchHint ?? "",
+        /Backup is live/,
+      );
+      assert.equal(held(), 1);
+      assert.deepEqual(h.autoSwitches, []);
+    });
+
+    test("the pipeline follows an operator's switch away from an input whose server is down", async (t) => {
+      const h = await startProbed(t, {
+        pipelines: backup({ autoSwitch: false }),
+        srs: { state: "up", streams: new Set(["back_key"]) },
+        goryu: { state: "up", streams: new Set(["key"]) },
+      });
+      h.goryu.state = "down";
+      await polls(t, 1);
+      const row = h.db.getPipeline(1);
+      assert.ok(row);
+      row.onAir = "backup";
+      await polls(t, 1);
+      assert.equal(h.inputState.getProtocol(1), "rtmp");
+      assert.equal(h.inputState.isReady(1), true);
+      assert.equal((await h.input(1)).connected, true);
+    });
   });
 });

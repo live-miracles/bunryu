@@ -8,7 +8,10 @@ export type InputProtocol = "srt" | "rtmp";
 const HIGH_RES_MIN_DIMENSION = 3840;
 
 export interface InputState {
-  setSrsReachable(reachable: boolean): void;
+  // Whether the status of the server that carries this protocol's inputs could be read: SRS
+  // for RTMP, Goryu for SRT.
+  setReadable(protocol: InputProtocol, readable: boolean): void;
+  isReadable(protocol: InputProtocol): boolean;
   setPipelineState(
     pipelineId: number,
     live: boolean,
@@ -23,6 +26,7 @@ export interface InputState {
   // Forget every pipeline that is not in the set (the ones that were deleted).
   keepOnly(activePipelineIds: Set<number>): void;
   isLive(pipelineId: number): boolean;
+  // Live, and the server that carries it can be read.
   isReady(pipelineId: number): boolean;
   getProtocol(pipelineId: number): InputProtocol | null;
   isHighRes(pipelineId: number): boolean;
@@ -36,7 +40,7 @@ export function inputPullUrl(
 }
 
 export function createInputState(): InputState {
-  let srsReachable = false;
+  const readable: Record<InputProtocol, boolean> = { rtmp: false, srt: false };
   // Every per-pipeline map comes from here, so keepOnly forgets a deleted pipeline in all.
   const pipelineMaps = createPipelineMaps();
   const liveInputs = pipelineMaps.map<boolean>();
@@ -47,9 +51,11 @@ export function createInputState(): InputState {
   }>();
 
   return {
-    setSrsReachable(reachable: boolean): void {
-      srsReachable = reachable;
+    setReadable(protocol: InputProtocol, value: boolean): void {
+      readable[protocol] = value;
     },
+
+    isReadable: (protocol: InputProtocol): boolean => readable[protocol],
 
     setPipelineState(
       pipelineId: number,
@@ -89,7 +95,12 @@ export function createInputState(): InputState {
     },
 
     isReady(pipelineId: number): boolean {
-      return srsReachable && (liveInputs.get(pipelineId) ?? false);
+      const protocol = inputProtocols.get(pipelineId);
+      return (
+        protocol !== undefined &&
+        readable[protocol] &&
+        (liveInputs.get(pipelineId) ?? false)
+      );
     },
 
     getProtocol(pipelineId: number): InputProtocol | null {

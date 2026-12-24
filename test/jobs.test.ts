@@ -14,6 +14,7 @@ import {
   test,
 } from "node:test";
 import type { JobDecl, JobOwner, JobRunner } from "../src/services/jobs.ts";
+import { fakeSrtRelay } from "./helpers/fakeSrtRelay.ts";
 import { freshImport } from "./helpers/freshImport.ts";
 
 // The Job module's ordering rules, through its own interface: an owner that
@@ -123,7 +124,7 @@ async function setup(t: TestContext) {
     source: (d) => {
       const jobId = upstreams.get(d.id);
       if (jobId !== undefined) return { kind: "job", jobId };
-      return { kind: flags.direct ? "direct" : "input" };
+      return flags.direct ? { kind: "direct", ready: true } : { kind: "input" };
     },
     plan: (d) => {
       if (hooks.planError) throw new Error(hooks.planError);
@@ -153,6 +154,7 @@ async function setup(t: TestContext) {
     },
     pipelineSource: {
       isReady: () => flags.inputReady && flags.switcherReady,
+      isReadyForSharedEncode: () => flags.inputReady && flags.switcherReady,
       waitsForSwitcher: () => flags.inputReady && !flags.switcherReady,
       isHighRes: () => false,
     },
@@ -162,6 +164,7 @@ async function setup(t: TestContext) {
     } as never,
     fetchStreams: () => Promise.reject(new Error("no SRS")),
     fetchClients: () => Promise.reject(new Error("no SRS")),
+    srtRelay: fakeSrtRelay(),
   });
   runner.register(owner);
   t.after(() => runner.shutdown());

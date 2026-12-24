@@ -27,6 +27,7 @@ import {
   type TcpSocket,
 } from "./outputSockets.ts";
 import type { PipelineSource } from "./pipelineSource.ts";
+import type { SrtRelayService } from "./srtRelay.ts";
 
 // The Job module (ADR 0010): one place runs every long-running FFmpeg. An owner
 // (outputs today; shared encodes and Switchers later) declares the Jobs it wants;
@@ -191,14 +192,16 @@ export interface JobDecl {
 }
 
 // Where a Job reads from: the pipeline's input, or another Job's output (null while
-// that Job does not exist yet). Either way the input must be ready. "direct" is a Job
-// that reads its own stream (the Switcher reads the on-air input and publishes what the
-// others read): what the pipeline's readers read says nothing about it, so its owner's list() is the
-// only gate.
+// that Job does not exist yet). Either way the input must be ready. "encode" is a shared
+// encode: it reads the input and publishes to SRS, so it needs both, as its readers do.
+// "direct" is a Job that reads its own stream (the Switcher reads the on-air input and
+// publishes what the others read): what the pipeline's readers read says nothing about it,
+// so its owner says whether that stream can be read.
 export type JobSource =
   | { kind: "input" }
+  | { kind: "encode" }
   | { kind: "job"; jobId: string | null }
-  | { kind: "direct" };
+  | { kind: "direct"; ready: boolean };
 
 // How to run a Job, computed by the owner right before each spawn.
 export interface JobPlan {
@@ -409,13 +412,25 @@ export function createJobRunner(deps: {
   // What the pipelines' readers read, and whether it is ready.
   pipelineSource: Pick<
     PipelineSource,
-    "isReady" | "waitsForSwitcher" | "isHighRes"
+    "isReady" | "isReadyForSharedEncode" | "waitsForSwitcher" | "isHighRes"
   >;
   diagnostics?: DiagnosticsLogger;
   fetchStreams: () => Promise<SrsStream[]>;
   fetchClients: () => Promise<SrsClient[]>;
+  // Goryu, which carries the SRT inputs.
+  srtRelay: Pick<
+    SrtRelayService,
+    "refresh" | "getStats" | "getStreamStatus" | "getPublisher" | "getReaders"
+  >;
 }): JobRunner {
-  const { db, pipelineSource, diagnostics, fetchStreams, fetchClients } = deps;
+  const {
+    db,
+    pipelineSource,
+    diagnostics,
+    fetchStreams,
+    fetchClients,
+    srtRelay,
+  } = deps;
   const owners: JobOwner[] = [];
   const processes = new Map<string, ChildProcess>();
   // What each process was started from (label updated in place by reconcile).
@@ -677,22 +692,30 @@ export function createJobRunner(deps: {
       source.kind === "job" || pipelineSource.waitsForSwitcher(decl.pipelineId)
         ? UPSTREAM_RECHECK_DELAY_MS
         : RECHECK_DELAY_MS;
-    if (source.kind === "direct") return { ready: true, recheckMs };
-    if (!pipelineSource.isReady(decl.pipelineId))
-      return { ready: false, recheckMs };
-    if (source.kind === "input") return { ready: true, recheckMs };
-    const ready = source.jobId !== null && isReady(source.jobId);
+    const ready =
+      serversReady(decl, source) &&
+      (source.kind !== "job" ||
+        (source.jobId !== null && isReady(source.jobId)));
     return { ready, recheckMs };
   }
 
-  function readsOwnStream(decl: JobDecl): boolean {
-    return ownerOf(decl.id).source(decl).kind === "direct";
+  // Whether the input behind the Job is live and every server between them can be read.
+  function serversReady(decl: JobDecl, source: JobSource): boolean {
+    switch (source.kind) {
+      case "direct":
+        return source.ready;
+      case "input":
+        return pipelineSource.isReady(decl.pipelineId);
+      case "encode":
+      case "job":
+        return pipelineSource.isReadyForSharedEncode(decl.pipelineId);
+    }
   }
 
-  // A Job that reads its pipeline's input while that input is not live: the
+  // A Job whose input is not live, or whose server cannot be read: the
   // backstop leaves it waiting and the watchdog does not judge it.
   function inputDown(decl: JobDecl): boolean {
-    return !readsOwnStream(decl) && !pipelineSource.isReady(decl.pipelineId);
+    return !serversReady(decl, ownerOf(decl.id).source(decl));
   }
 
   function readersOf(id: string): number {
@@ -1403,35 +1426,22 @@ export function createJobRunner(deps: {
     return promise;
   }
 
-  function formatBytes(bytes: number): string {
-    if (bytes < 1024) return `${bytes}B`;
-    if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)}KB`;
-    return `${(bytes / (1024 * 1024)).toFixed(1)}MB`;
+  let srtRead: { atMs: number; promise: Promise<void> } | null = null;
+  function readSrtRelay(): Promise<void> {
+    if (!srtRead || Date.now() - srtRead.atMs >= SOURCE_STATE_CACHE_MS)
+      srtRead = { atMs: Date.now(), promise: srtRelay.refresh() };
+    return srtRead.promise;
   }
 
-  // What the Job was reading when the watchdog found it stuck: the stream in
-  // SRS (its publisher, readers, bitrate, codecs) and, for a Job reading another
-  // Job, that Job's own process. This is what tells an input that never
-  // delivered from a destination that refused data. Never throws and waits at
-  // most SOURCE_STATE_TIMEOUT_MS for SRS.
-  async function describeInputSource(
-    id: string,
-  ): Promise<{ text: string; fields: Record<string, unknown> }> {
-    const plan = spawned.get(id)?.plan;
-    const upstream = plan?.upstream ?? null;
-    const app = plan?.stream?.app ?? null;
-    const name = plan?.stream?.name ?? null;
-    const fields: Record<string, unknown> = {
-      stream: name === null ? null : `${app}/${name}`,
-    };
-    const lines = [`input_source: ${fields.stream ?? "unknown"}`];
-
+  // The answer to `read`, or why there is none after SOURCE_STATE_TIMEOUT_MS. A stuck Job's
+  // restart waits for this.
+  async function answerInTime<T>(
+    read: Promise<T>,
+  ): Promise<{ value: T; error: null } | { value: null; error: string }> {
     let timer: NodeJS.Timeout | undefined;
-    let snapshot: SrsSnapshot | null = null;
-    let noAnswer: string | null = null;
     try {
-      snapshot = await Promise.race([
-        fetchSrsSnapshot(),
+      const value = await Promise.race([
+        read,
         new Promise<never>((_resolve, reject) => {
           timer = setTimeout(
             () =>
@@ -1440,11 +1450,122 @@ export function createJobRunner(deps: {
           );
         }),
       ]);
+      return { value, error: null };
     } catch (err) {
-      noAnswer = err instanceof Error ? err.message : String(err);
+      return {
+        value: null,
+        error: err instanceof Error ? err.message : String(err),
+      };
     } finally {
       clearTimeout(timer);
     }
+  }
+
+  function formatBytes(bytes: number): string {
+    if (bytes < 1024) return `${bytes}B`;
+    if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)}KB`;
+    return `${(bytes / (1024 * 1024)).toFixed(1)}MB`;
+  }
+
+  type SourceDescription = {
+    lines: string[];
+    fields: Record<string, unknown>;
+  };
+
+  // What the Job was reading when the watchdog found it stuck: the stream on the server
+  // that carries it (its publisher and readers) and, for a Job reading another
+  // Job, that Job's own process. This is what tells an input that never
+  // delivered from a destination that refused data. Never throws and waits at
+  // most SOURCE_STATE_TIMEOUT_MS for the server.
+  async function describeInputSource(
+    id: string,
+  ): Promise<{ text: string; fields: Record<string, unknown> }> {
+    const plan = spawned.get(id)?.plan;
+    const upstream = plan?.upstream ?? null;
+    const app = plan?.stream?.app ?? null;
+    const name = plan?.stream?.name ?? null;
+    const stream = name === null ? null : `${app}/${name}`;
+    const { lines, fields } =
+      name !== null && plan?.inputUrl.startsWith("srt://")
+        ? await describeSrtStream(name)
+        : await describeSrsStream(app, name);
+    lines.unshift(`input_source: ${stream ?? "unknown"}`);
+    fields.stream = stream;
+    if (upstream !== null) describeUpstream(upstream, lines, fields);
+    return { text: lines.join("\n"), fields };
+  }
+
+  // An SRT stream and its readers in Goryu.
+  async function describeSrtStream(name: string): Promise<SourceDescription> {
+    const { error: noAnswer } = await answerInTime(readSrtRelay());
+    const { status, lastError } = srtRelay.getStats();
+    const error =
+      noAnswer ?? (status === "running" ? null : (lastError ?? status));
+    if (error !== null) {
+      return {
+        fields: { goryu: { error }, readers: { error } },
+        lines: [
+          `goryu_stream: unavailable (${error})`,
+          `goryu_readers: unavailable (${error})`,
+        ],
+      };
+    }
+    const now = Date.now();
+    const publisher = srtRelay.getPublisher(name);
+    const { input, lastInputPacketAt } = srtRelay.getStreamStatus(name);
+    const recvKbps =
+      publisher?.recvKbps == null ? null : Math.round(publisher.recvKbps);
+    const lastPacketAgeSec = lastInputPacketAt
+      ? Math.round((now - lastInputPacketAt) / 1000)
+      : null;
+    const legs = input.bonded ? input.legs.length : null;
+    // The ones that lost most come first, so the cap never hides the stuck one: while Goryu
+    // drops a slow reader's packets it keeps sending it newer ones.
+    const readers = [...srtRelay.getReaders(name)].sort(
+      (a, b) =>
+        b.packetsDropped - a.packetsDropped || a.bytesSent - b.bytesSent,
+    );
+    const listed = readers.slice(0, SOURCE_READERS_LISTED).map((r) => ({
+      aliveSec: Math.round((now - r.connectedAt) / 1000),
+      sendBytes: r.bytesSent,
+      packetsDropped: r.packetsDropped,
+    }));
+    const lines = [
+      publisher
+        ? `goryu_stream: publish=active ${legs === null ? "" : `legs=${legs} `}recv=${formatNullable(recvKbps)}kbps last_packet_age=${formatNullable(lastPacketAgeSec)}s`
+        : "goryu_stream: publish=none",
+      `goryu_readers: ${readers.length} ${publisher ? "attached" : "waiting"}`,
+      ...listed.map(
+        (r) =>
+          `  reader alive=${r.aliveSec}s sent=${formatBytes(r.sendBytes)} dropped=${r.packetsDropped}`,
+      ),
+    ];
+    if (readers.length > listed.length)
+      lines.push(`  ... and ${readers.length - listed.length} more`);
+    return {
+      fields: {
+        goryu: {
+          publishing: publisher !== null,
+          legs,
+          recvKbps,
+          lastPacketAgeSec,
+        },
+        readers: { count: readers.length, list: listed },
+      },
+      lines,
+    };
+  }
+
+  // An RTMP stream (an input, or a shared encode's) and its readers in SRS.
+  async function describeSrsStream(
+    app: string | null,
+    name: string | null,
+  ): Promise<SourceDescription> {
+    const fields: Record<string, unknown> = {};
+    const lines: string[] = [];
+    const { value: snapshot, error: noAnswer } = await answerInTime(
+      fetchSrsSnapshot(),
+    );
     const failure = (
       result: PromiseSettledResult<unknown> | undefined,
     ): string | null =>
@@ -1524,29 +1645,35 @@ export function createJobRunner(deps: {
       }
     }
 
-    if (upstream !== null) {
-      const now = Date.now();
-      const startedAtMs = startTimes.get(upstream);
-      const rp = progress.get(upstream);
-      const encode = {
-        id: subjectOf(upstream),
-        running: processes.has(upstream),
-        ready: isReady(upstream),
-        uptimeSec:
-          startedAtMs === undefined
-            ? null
-            : Math.round((now - startedAtMs) / 1000),
-        bitrateKbps: rp?.lastBitrateKbps ?? null,
-        progressAgeSec: rp
-          ? Math.round((now - rp.lastOutputProgressAtMs) / 1000)
-          : null,
-      };
-      fields.sharedEncode = encode;
-      lines.push(
-        `shared_encode ${encode.id}: ${encode.running ? "running" : "not running"} ready=${encode.ready} uptime=${formatNullable(encode.uptimeSec)}s bitrate=${formatNullable(encode.bitrateKbps)}kbps progress_age=${formatNullable(encode.progressAgeSec)}s`,
-      );
-    }
-    return { text: lines.join("\n"), fields };
+    return { lines, fields };
+  }
+
+  // The process behind the stream of a Job that reads another Job.
+  function describeUpstream(
+    upstream: string,
+    lines: string[],
+    fields: Record<string, unknown>,
+  ): void {
+    const now = Date.now();
+    const startedAtMs = startTimes.get(upstream);
+    const rp = progress.get(upstream);
+    const encode = {
+      id: subjectOf(upstream),
+      running: processes.has(upstream),
+      ready: isReady(upstream),
+      uptimeSec:
+        startedAtMs === undefined
+          ? null
+          : Math.round((now - startedAtMs) / 1000),
+      bitrateKbps: rp?.lastBitrateKbps ?? null,
+      progressAgeSec: rp
+        ? Math.round((now - rp.lastOutputProgressAtMs) / 1000)
+        : null,
+    };
+    fields.sharedEncode = encode;
+    lines.push(
+      `shared_encode ${encode.id}: ${encode.running ? "running" : "not running"} ready=${encode.ready} uptime=${formatNullable(encode.uptimeSec)}s bitrate=${formatNullable(encode.bitrateKbps)}kbps progress_age=${formatNullable(encode.progressAgeSec)}s`,
+    );
   }
 
   // The ffmpeg-restart event every deliberate restart of a running process writes.

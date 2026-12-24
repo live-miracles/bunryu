@@ -59,6 +59,10 @@ only: correct an entry when a change makes it stale, and add one only for a new 
   `input-auto-switched` alert (`alerts`). The constants (`AUTO_SWITCH_*`) are not configuration.
 - `src/services/health.ts` - the 5 s poll behind `/api/health`: SRS and relay state,
   alerts, the per-minute diagnostics snapshot. It reads state from these modules:
+  - `liveStreams.ts` is the one place that says whether an input is live, from the two servers
+    that carry them (SRS for RTMP, Goryu for SRT), with its publisher, bitrate and readers; it holds
+    the rules for a server that cannot be read and for a key live over both protocols. The
+    three modules below are given its answer.
   - `inputLifecycle.ts` keeps each pipeline's input between polls (connect and
     disconnect transitions, publisher and format changes, the frame-rate, keyframe and
     flapping alerts) and acts on them through the output service, the probe scheduler and
@@ -71,11 +75,11 @@ only: correct an entry when a change makes it stale, and add one only for a new 
     retries, the once-per-publisher keyframe check, the one re-probe an output watchdog asks
     for (`suspect()`, read from `jobs.ts`'s `takeInputFault` by `inputLifecycle.ts`), and
     cancelling it all when the publisher changes (`mediaProbe.ts` is the runner and parser).
-  - `inputState.ts` holds each pipeline's readiness, protocol and resolution and builds pull URLs.
+  - `inputState.ts` holds each pipeline's readiness (live, and its server readable), protocol and resolution and builds pull URLs.
     It, `inputLifecycle.ts` and the probe scheduler describe the on-air input only (with backup off,
     the main input), which verdicts, restarts and alerts follow.
   - `pipelineInputs.ts` is the same for the two inputs of a pipeline with backup on
-    (`<key>`, `back_<key>`): per (pipeline, input) whether SRS has a publisher, its
+    (`<key>`, `back_<key>`): per (pipeline, input) whether it has a publisher, its
     protocol, an ffprobe result and the relay's status for its stream id, and how each input last
     looked, for `mismatch` (the one comparison of two inputs, `utils/inputShape.ts`). It is a separate
     module on purpose, so it cannot change what the on-air observation does: it restarts
@@ -98,8 +102,7 @@ only: correct an entry when a change makes it stale, and add one only for a new 
     in the health payload; `utils/relayErrorLog.ts` turns Goryu's per-stream `lastError`
     into merged pipeline-log lines.
   - `utils/pipelineHealth.ts` puts one pipeline's input and relay blocks together from what the
-    poll read (`buildPipelineHealth`: the displayed media, whether SRS accepted the relay's
-    stream and the publish conflict, the leg join) and builds once per poll the index of local
+    poll read (`buildPipelineHealth`: the displayed media, the leg join) and builds once per poll the index of local
     SRT outputs that publish into another pipeline's key (`localSrtTargets`). Pure: the poll
     keeps every call with a side effect and its order.
   - `hostMonitor.ts` turns the host's memory, CPU (busy and pressure) and disk readings into
@@ -138,7 +141,7 @@ only: correct an entry when a change makes it stale, and add one only for a new 
 - `src/services/supportBundle.ts` - the support bundle: the lists of what goes in (host commands,
   state fields), collecting it into a private folder, streaming `tar`'s archive, and cleaning up
   however it ends. `api/supportBundle.ts` only serves it.
-- `src/services/srtRelay.ts` (relay status; a plain SRT input is presented as one link), `preview.ts`
+- `src/services/srtRelay.ts` (relay status, read by the health poll through `refresh`: streams, readers, and each publisher's session id and bitrate, which Goryu does not report; a plain SRT input is presented as one link), `preview.ts`
   (HLS previews with a keepalive TTL),
   `rejectedPublishes.ts`.
   `src/utils/logThrottle.ts` is the shared "log the first, count the rest" rule (rejected

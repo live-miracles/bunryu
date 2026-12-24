@@ -386,8 +386,7 @@ describe("malformed relay status", () => {
       global.fetch = async () => new Response(body, { status: 200 });
       const service = createSrtRelayService();
       try {
-        service.start();
-        await new Promise((resolve) => setTimeout(resolve, 2));
+        await service.refresh();
         const stats = service.getStats();
         assert.ok(
           ["running", "stopped"].includes(stats.status),
@@ -405,6 +404,9 @@ describe("malformed relay status", () => {
         );
         assert.equal(typeof status.outputConnected, "boolean");
         assert.ok(Array.isArray(status.input.legs));
+        const publisher = service.getPublisher("live/key01");
+        assert.ok(publisher === null || typeof publisher.id === "string");
+        assert.ok(Array.isArray(service.getReaders("live/key01")));
       } finally {
         service.shutdown();
       }

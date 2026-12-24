@@ -17,6 +17,7 @@ import {
 import {
   inputStreamName,
   onAirStreamName,
+  otherInput,
   PIPELINE_INPUTS,
   switcherStreamName,
 } from "../utils/inputKeys.ts";
@@ -26,7 +27,6 @@ import {
   buildPipelineHealth,
   displayedMedia,
   hasLocalSrtConflict,
-  isLoopbackIp,
   localSrtTargets,
   type SrsPublisherInfo,
   switchHint,
@@ -42,11 +42,7 @@ import {
   readHostMemory,
   readUdpStats,
 } from "../utils/procStats.ts";
-import {
-  describePublisherSource,
-  nextPublisherLog,
-  type PublisherLogState,
-} from "../utils/publisherLog.ts";
+import { describePublisherSource } from "../utils/publisherLog.ts";
 import { readRelayConfig } from "../utils/relayConfig.ts";
 import { createRelayErrorLog } from "../utils/relayErrorLog.ts";
 import { RENDITION_APP } from "../utils/renditions.ts";
@@ -80,6 +76,7 @@ import { createHostMonitor, type HostAlert } from "./hostMonitor.ts";
 import { createInputLifecycle, type PollStaggers } from "./inputLifecycle.ts";
 import type { InputState } from "./inputState.ts";
 import { createLegTracker } from "./legTracker.ts";
+import { createLiveStreams } from "./liveStreams.ts";
 import { isProbeUsable, type KeyframeStats } from "./mediaProbe.ts";
 import type { OutputService } from "./outputs.ts";
 import { createPipelineInputs } from "./pipelineInputs.ts";
@@ -99,6 +96,10 @@ export type { HealthVerdicts, PipelineAlert };
 export { isProbeUsable };
 
 const POLL_INTERVAL_MS = 5000;
+// How long a poll waits for the servers' status. One that takes longer is judged by what it
+// last answered, and what it answers late counts at the next poll, so a slow server does not
+// delay the other one's inputs. Longer than SRS's clients list may take (1 s).
+const STATUS_WAIT_MS = 1500;
 const MAX_SRS_EVENTS = 200;
 const LEG_HISTORY_MS = 24 * 60 * 60 * 1000;
 const LEG_HEALTH_WINDOW_MS = 60 * 1000;
@@ -300,6 +301,25 @@ export interface SrsEvent {
   message: string;
 }
 
+// What SRS answered to one read; the clients list may fail on its own.
+interface SrsAnswer {
+  streams: PromiseSettledResult<SrsStream[]>;
+  clients: PromiseSettledResult<SrsClient[]>;
+}
+
+// Resolves when all have settled, or after `ms`.
+async function settledWithin(
+  promises: Promise<unknown>[],
+  ms: number,
+): Promise<void> {
+  let timer: NodeJS.Timeout | undefined;
+  const timeout = new Promise<void>((resolve) => {
+    timer = setTimeout(resolve, ms);
+  });
+  await Promise.race([Promise.allSettled(promises), timeout]);
+  clearTimeout(timer);
+}
+
 const NO_SHARED_ENCODES = {
   list: () => [],
   getStats: () => {
@@ -415,8 +435,8 @@ export function createHealthService(
       appendPipelineLogSafe(db, pipelineId, "relay_error", message),
     );
   };
-  // Whether the current publisher's source address has been logged. See utils/publisherLog.ts.
-  const publisherLogs = pipelineMaps.map<PublisherLogState>();
+  // The publisher whose source address was logged last. See utils/publisherLog.ts.
+  const loggedPublishers = pipelineMaps.map<string>();
   // The ffprobe checks of each connected publisher. A format that differs from the
   // previous publisher's restarts the outputs that were already running.
   const probes = createProbeScheduler({
@@ -548,6 +568,20 @@ export function createHealthService(
     return finding;
   }
 
+  const liveStreams = createLiveStreams(srtRelayService);
+  // One read of SRS at a time; the poll uses the last one that finished.
+  let srsAnswer: SrsAnswer | null = null;
+  let srsRead: Promise<void> | null = null;
+  function readSrs(): Promise<void> {
+    srsRead ??= Promise.allSettled([srs.streams(), srs.clients()]).then(
+      ([streams, clients]) => {
+        srsAnswer = { streams, clients };
+        srsRead = null;
+      },
+    );
+    return srsRead;
+  }
+
   let pollInProgress = false;
 
   // CPU use of the processes the server manages, largest first, from the samples
@@ -618,6 +652,15 @@ export function createHealthService(
     probes.keepOnly(activePipelineIds);
     pipelineInputs.keepOnly(activePipelineIds);
     autoSwitch.keepOnly(activePipelineIds);
+    liveStreams.keepOnly(
+      new Set(
+        pipelines.flatMap((pipeline) =>
+          PIPELINE_INPUTS.map((input) =>
+            inputStreamName(pipeline.streamKey, input),
+          ),
+        ),
+      ),
+    );
 
     const outputRows = db.listOutputs();
     const encodes = sharedEncodes.list();
@@ -661,42 +704,35 @@ export function createHealthService(
       () => readSrsConfigValues().srtPort,
     );
 
-    let streams: SrsStream[] = [];
-    let clients: SrsClient[] = [];
-    let srsReachable = true;
-    const [streamsResult, clientsResult] = await Promise.allSettled([
-      srs.streams(),
-      srs.clients(),
-    ]);
-    if (streamsResult.status === "fulfilled") {
-      streams = streamsResult.value;
-    } else {
-      srsReachable = false;
-      if (prevSrsReachable !== false) {
-        const reason = streamsResult.reason;
-        const msg = `Unreachable: ${reason instanceof Error ? reason.message : String(reason)}`;
-        pushSrsEvent("srs", "problem", msg);
-        console.warn(`[srs] ${msg}`);
-        diagnostics?.event("srs-transition", {
-          from: "up",
-          to: "down",
-          message: msg,
-        });
-      }
+    await settledWithin([readSrs(), srtRelayService.refresh()], STATUS_WAIT_MS);
+    const answer: SrsAnswer | null = srsAnswer;
+    const streams =
+      answer?.streams.status === "fulfilled" ? answer.streams.value : [];
+    const srsReachable = answer?.streams.status === "fulfilled";
+    if (answer?.streams.status === "rejected" && prevSrsReachable !== false) {
+      const reason: unknown = answer.streams.reason;
+      const msg = `Unreachable: ${reason instanceof Error ? reason.message : String(reason)}`;
+      pushSrsEvent("srs", "problem", msg);
+      console.warn(`[srs] ${msg}`);
+      diagnostics?.event("srs-transition", {
+        from: "up",
+        to: "down",
+        message: msg,
+      });
     }
-    // The clients list only names publishers. Without it the poll cannot tell the
-    // relay from another publisher, so it makes no verdict on that (below) instead of
-    // reporting a publish conflict on every bonded input, and records the failure once.
-    const clientsKnown = clientsResult.status === "fulfilled";
-    if (clientsResult.status === "fulfilled") {
-      clients = clientsResult.value;
+    // The clients list only names publishers and readers: without it the poll goes on, and
+    // records the failure once.
+    const clientsKnown = answer?.clients.status === "fulfilled";
+    const clients =
+      answer?.clients.status === "fulfilled" ? answer.clients.value : [];
+    if (clientsKnown) {
       if (clientsUnavailable) {
         clientsUnavailable = false;
         diagnostics?.event("srs-clients-available");
       }
-    } else if (!clientsUnavailable) {
+    } else if (answer?.clients.status === "rejected" && !clientsUnavailable) {
       clientsUnavailable = true;
-      const reason = clientsResult.reason;
+      const reason: unknown = answer.clients.reason;
       const message = reason instanceof Error ? reason.message : String(reason);
       console.warn(`[srs] clients list unavailable: ${message}`);
       diagnostics?.event("srs-clients-unavailable", { message });
@@ -706,8 +742,7 @@ export function createHealthService(
       console.log("[srs] reachable again");
       diagnostics?.event("srs-transition", { from: "down", to: "up" });
     }
-    prevSrsReachable = srsReachable;
-    inputState.setSrsReachable(srsReachable);
+    if (answer) prevSrsReachable = srsReachable;
 
     const relayStats = srtRelayService.getStats();
     const relayFailed = relayStats.status === "failed";
@@ -732,6 +767,10 @@ export function createHealthService(
     prevRelayFailed = relayFailed;
     hostMonitor.check();
 
+    liveStreams.update({ streams: srsReachable ? streams : null, clients });
+    for (const protocol of ["rtmp", "srt"] as const) {
+      inputState.setReadable(protocol, liveStreams.isReadable(protocol));
+    }
     const liveByPath = new Map<string, SrsStream>();
     for (const s of streams) {
       if (s.publish?.active) {
@@ -742,7 +781,12 @@ export function createHealthService(
     for (const client of clients) {
       if (client.publish && client.id) publisherByCid.set(client.id, client);
     }
-    // One input of a pipeline with backup on, from its own SRS stream (`<key>` or
+    // The SRS client that publishes a key over RTMP.
+    const srsPublisherOf = (streamName: string): SrsClient | undefined =>
+      publisherByCid.get(
+        liveByPath.get(`live/${streamName}`)?.publish.cid ?? "",
+      );
+    // One input of a pipeline with backup on, from its own stream (`<key>` or
     // `back_<key>`). The keyframe check runs for the on-air input only. Leg health and relay alerts are tracked for the
     // on-air input at the pipeline level (the relay stream of `onAirStreamName`), not here.
     const backupInputHealth = (
@@ -750,19 +794,14 @@ export function createHealthService(
       which: PipelineInput,
     ): PipelineInputHealth => {
       const status = pipelineInputs.status(pipeline, which);
-      const stream = srsReachable
-        ? liveByPath.get(`live/${inputStreamName(pipeline.streamKey, which)}`)
-        : undefined;
-      const publisher = stream?.publish?.cid
-        ? publisherByCid.get(stream.publish.cid)
-        : undefined;
+      const streamName = inputStreamName(pipeline.streamKey, which);
       const now = Date.now();
       const raw = status.relay;
       return buildPipelineHealth({
-        stream,
-        publisher,
-        clientsKnown,
-        connected: status.live,
+        stream: liveStreams.input(streamName).stream,
+        srsPublisher: srsPublisherOf(streamName),
+        publishConflict: liveStreams.isDoublePublished(streamName),
+        connected: status.live && status.known,
         protocol: status.protocol,
         uptimeMs: status.liveSinceMs === null ? null : now - status.liveSinceMs,
         probe: {
@@ -780,27 +819,24 @@ export function createHealthService(
         localSrtPublisherConflict: hasLocalSrtConflict(
           localTargets,
           pipeline.id,
-          inputStreamName(pipeline.streamKey, which),
+          streamName,
         ),
       });
     };
     const pipelinesHealth: Record<string, PipelineHealth> = {};
     const staggers: PollStaggers = { ffprobe: 0, restart: 0 };
     for (const listed of pipelines) {
-      pipelineInputs.observe(listed, liveByPath, srsReachable, staggers);
+      pipelineInputs.observe(listed, liveStreams, staggers);
       // Before the input lifecycle: a switch puts the other input on air, which the rest of
       // this poll then follows.
-      const pipeline = autoSwitch.evaluate(listed, srsReachable)
+      const pipeline = autoSwitch.evaluate(listed)
         ? (db.getPipeline(listed.id) ?? listed)
         : listed;
       const inputName = onAirStreamName(pipeline);
-      // When SRS is unreachable we can't distinguish a real stream drop from a
-      // transient API failure, so there is no stream to observe: the lifecycle keeps
-      // the last known live state and fires no spurious offline/online transitions
-      // or mass restarts.
-      const s = srsReachable ? liveByPath.get(`live/${inputName}`) : undefined;
+      const reading = liveStreams.input(inputName);
+      const live = reading.stream;
       const { connected: displayConnected, isSrt: nowSrtInput } =
-        inputLifecycle.observe(pipeline, s, srsReachable, staggers);
+        inputLifecycle.observe(pipeline, reading, staggers);
 
       const outputsHealth: Record<string, OutputHealth> = {};
       for (const outId of outputsByPipeline.get(pipeline.id) ?? []) {
@@ -842,7 +878,7 @@ export function createHealthService(
       const mediaProbe = probes.status(pipeline.id);
       const { probed: probedMedia, video: displayVideo } = displayedMedia(
         mediaProbe,
-        s,
+        live?.srs ?? null,
       );
       inputState.setInputResolution(
         pipeline.id,
@@ -868,7 +904,8 @@ export function createHealthService(
         retransTotal: relayInput.retransTotal,
         belatedTotal: relayInput.belatedTotal,
         latencyMs: relayInput.latencyMs,
-        recvBitrateKbps: s?.kbps?.recv_30s ?? null,
+        recvBitrateKbps:
+          srtRelayService.getPublisher(inputName)?.recvKbps ?? null,
         forwardedPackets: rawBondingStatus.forwardedPackets,
       };
       relayInputSamples.set(pipeline.id, currentRelaySample);
@@ -878,7 +915,10 @@ export function createHealthService(
       const alerts = inputLifecycle.alerts(
         pipeline.id,
         {
-          fpsStream: displayConnected && !srtStream ? s : undefined,
+          fpsStream:
+            displayConnected && !srtStream
+              ? (live?.srs ?? undefined)
+              : undefined,
           nominalFps: probedMedia?.video?.fps ?? null,
           connected: displayConnected,
           keyframes,
@@ -911,7 +951,7 @@ export function createHealthService(
       alerts.push(
         ...legAlerts,
         ...autoSwitch.alerts(pipeline.id, now),
-        ...(srsReachable
+        ...(reading.known
           ? switcherAlerts(
               switcherStatus,
               switcher.stream(pipeline.id)?.ready ?? false,
@@ -922,7 +962,10 @@ export function createHealthService(
       if (srsReachable && clientsKnown) {
         const pipelineId = pipeline.id;
         const served: [ServedStream, SrsStream | undefined][] = [
-          [{ pipelineId, kind: "input", input: pipeline.onAir }, s],
+          [
+            { pipelineId, kind: "input", input: pipeline.onAir },
+            live?.srs ?? undefined,
+          ],
         ];
         if (pipeline.backup) {
           const name = switcherStreamName(pipeline.streamKey);
@@ -941,39 +984,20 @@ export function createHealthService(
           });
         }
       }
-      const publisher = s?.publish?.cid
-        ? publisherByCid.get(s.publish.cid)
-        : undefined;
-      {
-        const logged = nextPublisherLog(
-          publisherLogs.get(pipeline.id),
-          displayConnected && publisher?.id ? publisher.id : null,
-          now,
-          (waitedMs) =>
-            describePublisherSource({
-              protocol: nowSrtInput ? "srt" : "rtmp",
-              ip: publisher?.ip ?? null,
-              loopback: isLoopbackIp(publisher?.ip),
-              relay: {
-                active: rawBondingStatus.inputActive,
-                bonded: relayInput.bonded,
-                peer: relayInput.peer,
-              },
-              waitedMs,
-            }),
-        );
-        if (logged.state) publisherLogs.set(pipeline.id, logged.state);
-        else publisherLogs.delete(pipeline.id);
-        if (logged.line) {
+      if (reading.known && !live) loggedPublishers.delete(pipeline.id);
+      if (live?.publisherId) {
+        const source = describePublisherSource(live, relayInput.peer);
+        if (source && loggedPublishers.get(pipeline.id) !== live.publisherId) {
+          loggedPublishers.set(pipeline.id, live.publisherId);
           appendPipelineLogSafe(
             db,
             pipeline.id,
             "publisher",
-            `Publisher: ${logged.line}`,
+            `Publisher: ${source}`,
           );
           diagnostics?.event("publisher-source", {
             pipelineId: pipeline.id,
-            source: logged.line,
+            source,
           });
         }
       }
@@ -985,9 +1009,9 @@ export function createHealthService(
         rawBondingStatus.lastErrorAt,
       );
       const { input, srtBonding } = buildPipelineHealth({
-        stream: s,
-        publisher,
-        clientsKnown,
+        stream: live,
+        srsPublisher: srsPublisherOf(inputName),
+        publishConflict: liveStreams.isDoublePublished(inputName),
         connected: displayConnected,
         protocol: inputState.getProtocol(pipeline.id),
         uptimeMs: displayConnected
@@ -1024,10 +1048,11 @@ export function createHealthService(
             }
           : null,
         switchHint: pipeline.backup
-          ? switchHint(pipeline.onAir, {
-              main: pipelineInputs.isLive(pipeline.id, "main"),
-              backup: pipelineInputs.isLive(pipeline.id, "backup"),
-            })
+          ? switchHint(
+              pipeline.onAir,
+              pipelineInputs.isLive(pipeline.id, pipeline.onAir),
+              pipelineInputs.isReady(pipeline.id, otherInput(pipeline.onAir)),
+            )
           : null,
         srtBonding,
       };

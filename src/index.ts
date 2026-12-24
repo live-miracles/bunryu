@@ -158,12 +158,14 @@ const rejectedPublishes = createRejectedPublishes();
 const pipelineSource = createPipelineSource(inputState, (pipelineId) =>
   switcher.stream(pipelineId),
 );
+const srtRelayService = createSrtRelayService(diagnostics);
 const jobs = createJobRunner({
   db,
   pipelineSource,
   diagnostics,
   fetchStreams: fetchSrsStreams,
   fetchClients: fetchSrsClientsForHealth,
+  srtRelay: srtRelayService,
 });
 const sharedEncodes = createSharedEncodes(
   db,
@@ -178,7 +180,6 @@ const outputService = createOutputService(
   sharedEncodes,
   diagnostics,
 );
-const srtRelayService = createSrtRelayService(diagnostics);
 const resourceUsage = createResourceUsage({
   relayPid: () => srtRelayService.getStats().pid,
 });
@@ -195,6 +196,8 @@ const switcher = createSwitcher({
   inputs: {
     isLive: (pipelineId, input) =>
       healthService.pipelineInputs.isLive(pipelineId, input),
+    isReady: (pipelineId, input) =>
+      healthService.pipelineInputs.isReady(pipelineId, input),
     getProtocol: (pipelineId, input) =>
       healthService.pipelineInputs.getProtocol(pipelineId, input),
     mismatch: (pipeline) => healthService.pipelineInputs.mismatch(pipeline),
@@ -401,7 +404,6 @@ async function main(): Promise<void> {
   void enforceDestinationPolicy(db, outputService, diagnostics);
   warnOnWeakSrtPassphrase();
   void reportFfmpegCheck();
-  srtRelayService.start();
   healthService.start();
   // After the health service: a Switcher runs on what its polls see publishing. One a previous
   // instance left would hold its pipeline's key, so those are asked to end first.

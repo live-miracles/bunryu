@@ -1,6 +1,7 @@
 import type { InputHealth, PipelineHealth } from "../services/health.ts";
 import type { InputProtocol } from "../services/inputState.ts";
 import type { LegObservation } from "../services/legTracker.ts";
+import type { LiveStream } from "../services/liveStreams.ts";
 import type { ProbeResult } from "../services/mediaProbe.ts";
 import type {
   KeyframeResult,
@@ -18,8 +19,8 @@ import {
 import type { SrtRecentStats } from "./srtRecent.ts";
 
 // One pipeline's input and relay blocks of the health snapshot, put together from what the
-// poll read: which SRS stream and publisher it has, what the probes and the relay report,
-// and whether SRS accepted the relay's stream. Pure, with the config, the clock and the
+// poll read: its live stream, what the probes and the relay report, and whether its key is
+// live over both protocols. Pure, with the config, the clock and the
 // trackers outside, so the rules here are tested with plain objects and the poll
 // (services/health.ts) keeps the order of every call that has a side effect.
 
@@ -27,21 +28,6 @@ export interface SrsPublisherInfo {
   id: string;
   ip: string | null;
   type: string | null;
-}
-
-// The address the relay publishes to SRS from. Narrower on purpose than the check in
-// api/srs.ts, which accepts all of 127.0.0.0/8: another local process must not look
-// like the relay.
-export function isLoopbackIp(ip: string | null | undefined): boolean {
-  return ip === "127.0.0.1" || ip === "::1" || ip === "::ffff:127.0.0.1";
-}
-
-function srsClientLooksLikeRelayPublisher(
-  client: SrsClient | undefined,
-): boolean {
-  if (!client) return false;
-  if (!isLoopbackIp(client.ip)) return false;
-  return !client.type || client.type === "srt-publish";
 }
 
 export function srsPublisherInfo(
@@ -112,8 +98,7 @@ export function localSrtTargets(
   return index;
 }
 
-// Another pipeline's running output already publishes into this pipeline's input, so
-// SRS cannot take the relay's stream for it.
+// Another pipeline's running output publishes into this pipeline's input.
 export function hasLocalSrtConflict(
   index: ReadonlyMap<string, ReadonlySet<number>>,
   pipelineId: number,
@@ -125,57 +110,25 @@ export function hasLocalSrtConflict(
   return false;
 }
 
-// Whether the pipeline's connected stream arrived over SRT.
-export function isSrtStream(
-  connected: boolean,
-  stream: SrsStream | undefined,
-): boolean {
-  return connected && !!stream?.tcUrl?.startsWith("srt://");
-}
-
 // The media the dashboard shows: what ffprobe read from the publisher when it has, else what
 // SRS reports. `probed` is null until a probe succeeded.
 export function displayedMedia(
   probe: ProbeStatus | null,
-  stream: SrsStream | undefined,
+  stream: SrsStream | null,
 ): { probed: ProbeResult | null; video: SrsStreamVideo | null } {
   const probed = probe?.ok ? probe.result : null;
   return { probed, video: probed?.video ?? stream?.video ?? null };
 }
 
-// SRS has the relay's stream as the pipeline's input only when the stream arrived over SRT,
-// its publisher looks like the relay (when the clients list is available to say) and no other
-// pipeline's output publishes into the same key. The relay having a live input that SRS
-// does not take is a publish conflict, a mistake that keeps the pipeline offline.
-export function relayAdmission(params: {
-  srtStream: boolean;
-  clientsKnown: boolean;
-  publisher: SrsClient | undefined;
-  localSrtPublisherConflict: boolean;
-  inputConnected: boolean;
-  relayInputActive: boolean;
-}): { acceptedBySrs: boolean; publishConflict: boolean } {
-  const acceptedBySrs =
-    params.srtStream &&
-    (!params.clientsKnown ||
-      srsClientLooksLikeRelayPublisher(params.publisher)) &&
-    !params.localSrtPublisherConflict;
-  return {
-    acceptedBySrs,
-    publishConflict:
-      params.inputConnected && params.relayInputActive && !acceptedBySrs,
-  };
-}
-
 export interface PipelineReadings {
-  // The live SRS stream of the input: none while SRS is unreachable or nobody
-  // publishes.
-  stream: SrsStream | undefined;
-  // The SRS client that publishes it.
-  publisher: SrsClient | undefined;
-  // False when SRS's clients list could not be read, so the publisher cannot be judged.
-  clientsKnown: boolean;
-  // What the input lifecycle shows (false while SRS is unreachable).
+  // The live stream of the input: null while nobody publishes or the server that carries it
+  // cannot be read.
+  stream: LiveStream | null;
+  // The SRS client that publishes the key over RTMP.
+  srsPublisher: SrsClient | undefined;
+  // Whether the key is live over both protocols, a mistake: one of them is not used.
+  publishConflict: boolean;
+  // What the input lifecycle shows (false while that server cannot be read).
   connected: boolean;
   protocol: InputProtocol | null;
   uptimeMs: number | null;
@@ -198,21 +151,13 @@ export function buildPipelineHealth(r: PipelineReadings): {
   input: InputHealth;
   srtBonding: PipelineHealth["srtBonding"];
 } {
-  const { stream: s, publisher, connected, probe, relay } = r;
-  const srtStream = isSrtStream(connected, s);
-  const { probed, video } = displayedMedia(probe.status, s);
-  const { acceptedBySrs, publishConflict } = relayAdmission({
-    srtStream,
-    clientsKnown: r.clientsKnown,
-    publisher,
-    localSrtPublisherConflict: r.localSrtPublisherConflict,
-    inputConnected: connected,
-    relayInputActive: relay.status.inputActive,
-  });
+  const { stream: s, connected, probe, relay } = r;
+  const isSrt = connected && r.protocol === "srt";
+  const { probed, video } = displayedMedia(probe.status, s?.srs ?? null);
 
   const input: InputHealth = {
     connected,
-    isSrt: srtStream || (connected && r.protocol === "srt"),
+    isSrt,
     mediaOk: connected ? (probe.status ? probe.status.ok : null) : null,
     mediaProbeStartedAt: connected
       ? (probe.inFlightSince ?? probe.status?.startedAt ?? null)
@@ -221,23 +166,24 @@ export function buildPipelineHealth(r: PipelineReadings): {
     mediaError: connected ? (probe.status?.error ?? null) : null,
     mediaFailingSince: connected ? (probe.status?.failingSince ?? null) : null,
     keyframes: connected ? probe.keyframes : null,
-    recvBitrateKbps: s?.kbps?.recv_30s ?? null,
-    sendBitrateKbps: s?.kbps?.send_30s ?? null,
-    readers: s ? Math.max(0, (s.clients ?? 0) - 1) : 0,
+    recvBitrateKbps: s?.recvBitrateKbps ?? null,
+    sendBitrateKbps: s?.sendBitrateKbps ?? null,
+    readers: s?.readers ?? 0,
     uptimeMs: connected ? r.uptimeMs : null,
-    publisherIp: connected ? (publisher?.ip ?? null) : null,
-    publisherType: connected ? (publisher?.type ?? null) : null,
+    publisherIp: connected ? (s?.publisherIp ?? null) : null,
+    publisherType: connected ? (s?.publisherType ?? null) : null,
     video,
-    audio: probed?.audio ?? s?.audio ?? null,
+    audio: probed?.audio ?? s?.srs?.audio ?? null,
     audioTracks: probed?.audioTracks ?? [],
   };
 
   const raw = relay.status;
   const srtBonding: PipelineHealth["srtBonding"] = {
     ...raw,
-    acceptedBySrs,
-    publishConflict,
-    srsPublisher: srsPublisherInfo(publisher),
+    // The pipeline's input is the relay's stream.
+    acceptedBySrs: isSrt,
+    publishConflict: r.publishConflict,
+    srsPublisher: srsPublisherInfo(r.srsPublisher),
     localSrtPublisherConflict: r.localSrtPublisherConflict,
     input: {
       ...raw.input,
@@ -266,10 +212,10 @@ export function buildPipelineHealth(r: PipelineReadings): {
 // both are down (the usual "no input" case).
 export function switchHint(
   onAir: PipelineInput,
-  live: Record<PipelineInput, boolean>,
+  onAirLive: boolean,
+  otherReady: boolean,
 ): string | null {
-  const other = otherInput(onAir);
-  if (live[onAir] || !live[other]) return null;
-  const name = INPUT_LABELS[other];
+  if (onAirLive || !otherReady) return null;
+  const name = INPUT_LABELS[otherInput(onAir)];
   return `${name} is live: switch in the ${name} tab`;
 }
