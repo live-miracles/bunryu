@@ -41,6 +41,7 @@ const APP = "http://127.0.0.1:18080";
 const SRS_API = "http://127.0.0.1:31985";
 const RTMP = "rtmp://127.0.0.1:31935";
 const SRT = "srt://127.0.0.1:31080";
+const GORYU_STATUS = "http://127.0.0.1:31088/status";
 const PASSPHRASE = "bunryu-default-srt-passphrase";
 const POLL_WAIT_MS = 6000;
 
@@ -108,7 +109,7 @@ async function login() {
 
 const encoders = new Set();
 
-// An encoder publishing a test pattern to `name` on the stack's SRS. Same settings but the
+// An encoder publishing a test pattern to `name` on the stack. Same settings but the
 // pattern, size and protocol, so two of them match unless a test says otherwise.
 function encoder(name, { size = "640x360", pattern = "testsrc", srt = false }) {
   const target = srt
@@ -269,28 +270,33 @@ function diagnosticsEvents(event, sinceMs) {
   return events;
 }
 
-// How long the Switcher stream was absent from SRS, each time (ms), sampled every 50 ms.
-function watchSwitcherStream() {
+// The names published now on the server of a protocol: Goryu has the SRT streams, SRS the RTMP ones.
+async function liveNames(srt) {
+  const res = await fetch(srt ? GORYU_STATUS : `${SRS_API}/api/v1/streams/`, {
+    signal: AbortSignal.timeout(2000),
+  });
+  const body = await res.json();
+  return srt
+    ? body.streamStates.filter((s) => s.inputActive).map((s) => s.streamId)
+    : body.streams.filter((s) => s.publish?.active).map((s) => s.name);
+}
+
+// How long the Switcher stream was absent from its server, each time (ms), sampled every 50 ms.
+function watchSwitcherStream(srt) {
   const gaps = [];
   let absentSince = null;
   let stopped = false;
   const done = (async () => {
     while (!stopped) {
       try {
-        const res = await fetch(`${SRS_API}/api/v1/streams/`, {
-          signal: AbortSignal.timeout(2000),
-        });
-        const { streams } = await res.json();
-        const live = streams.some(
-          (s) => s.name === `swch_${streamKey}` && s.publish?.active,
-        );
+        const live = (await liveNames(srt)).includes(`swch_${streamKey}`);
         if (!live && absentSince === null) absentSince = Date.now();
         if (live && absentSince !== null) {
           gaps.push(Date.now() - absentSince);
           absentSince = null;
         }
       } catch {
-        /* SRS API busy: skip a sample */
+        /* server busy: skip a sample */
       }
       await sleep(50);
     }
@@ -371,7 +377,7 @@ async function setUp({ srt = false } = {}) {
 // ── scenarios ───────────────────────────────────────────────────────────────
 
 // N switches both ways between two inputs of one protocol and format. `maxGapMs` is what the
-// Switcher stream may be absent from SRS at a switch (SRT: about 2 s, with no GOP cache).
+// Switcher stream may be absent at a switch (SRT: about 2 s, with no GOP cache).
 async function scenarioSwitch({
   label = "one format",
   maxGapMs = 3000,
@@ -380,7 +386,7 @@ async function scenarioSwitch({
   console.log(`\n== ${switches} switches between inputs of ${label} ==`);
   const since = Date.now();
   const before = outputSnapshot(await pipelineHealth());
-  const watcher = watchSwitcherStream();
+  const watcher = watchSwitcherStream(srt);
   let to = "backup";
   let failedSwitches = 0;
   let firstLost = 0;
@@ -423,7 +429,7 @@ async function scenarioSwitch({
   );
   const gaps = watcher.gaps;
   console.log(
-    `     Switcher stream absent from SRS per switch (ms): ${gaps.join(", ")}`,
+    `     Switcher stream absent per switch (ms): ${gaps.join(", ")}`,
   );
   check(
     `the Switcher stream was absent only briefly at each switch (max under ${maxGapMs / 1000} s)`,
