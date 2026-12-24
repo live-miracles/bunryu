@@ -138,12 +138,21 @@ describe("Config API integration", () => {
   test("each pipeline carries its backup settings and the publish URLs of its main and backup inputs", async () => {
     const { db, get } = await loadHarness();
     db.setSetting("publicHost", "stream.example.com");
-    const p = db.createPipeline({ backup: true, autoSwitch: true });
+    const p = db.createPipeline({
+      inputs: {
+        backup: true,
+        autoSwitch: true,
+        mainType: "srt",
+        backupType: "rtmp",
+      },
+    });
 
     const [pipeline] = (await get()).body.pipelines;
 
     assert.equal(pipeline.backup, true);
     assert.equal(pipeline.autoSwitch, true);
+    assert.equal(pipeline.mainType, "srt");
+    assert.equal(pipeline.backupType, "rtmp");
     assert.equal(pipeline.onAir, "main");
     for (const [input, prefix] of [
       ["main", ""],

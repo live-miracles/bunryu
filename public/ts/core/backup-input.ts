@@ -1,4 +1,10 @@
-import type { PipelineInput, PipelineView, StatusVerdict } from "../types.ts";
+import type {
+  InputProtocol,
+  InputSettings,
+  PipelineInput,
+  PipelineView,
+  StatusVerdict,
+} from "../types.ts";
 import type { InputStatus } from "./status.ts";
 
 // The stream name an encoder publishes a pipeline's main or backup input to (the server's
@@ -9,6 +15,13 @@ export function inputStreamName(
 ): string {
   return input === "main" ? streamKey : `back_${streamKey}`;
 }
+
+// The type of one input: the protocol it is read over (the server's inputTypeOf).
+export const inputTypeOf = (
+  settings: Pick<InputSettings, "mainType" | "backupType">,
+  input: PipelineInput,
+): InputProtocol =>
+  input === "main" ? settings.mainType : settings.backupType;
 
 // What the dashboard draws for a pipeline with a backup input (see GLOSSARY.md): the Main and
 // Backup tabs, the badge, the Input column. The server decides every status and sentence
@@ -249,14 +262,21 @@ export function switcherRow(pipeline: PipelineView): SwitcherRow | null {
   };
 }
 
+// The note in the pipeline settings when Main and Backup differ in type, else null.
+export const inputTypesNote = (settings: InputSettings): string | null =>
+  settings.backup && settings.mainType !== settings.backupType
+    ? "Main and Backup differ in type: switching between SRT and RTMP restarts the outputs."
+    : null;
+
 export interface BackupFormState {
+  // Also the input types.
   backupDisabled: boolean;
   autoSwitchDisabled: boolean;
-  // Why both are disabled (outputs are running), else null.
+  // Why all are disabled (outputs are running), else null.
   reason: string | null;
 }
 
-// Which of the two checkboxes in the pipeline settings can be changed. The server only takes a
+// Which of the input settings in the pipeline form can be changed. The server only takes a
 // change with no output in use (`busyReason` is its rule, pipelineBusyHint), and automatic
 // switching only exists with backup on.
 export function backupFormState(

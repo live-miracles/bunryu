@@ -5,7 +5,7 @@ import path from "node:path";
 import type { Db, PipelineInput } from "../types.ts";
 import { readAppConfig } from "../utils/appConfig.ts";
 import { ffmpegEnv, INPUT_TIMEOUT_US } from "../utils/ffmpeg.ts";
-import { inputStreamName } from "../utils/inputKeys.ts";
+import { inputStreamName, inputTypeOf } from "../utils/inputKeys.ts";
 import { MAX_AUDIO_TRACKS } from "../utils/inputLimits.ts";
 import { PipelineNotFoundError } from "../utils/pipelineNotFoundError.ts";
 import { type InputProtocol, inputPullUrl } from "./inputState.ts";
@@ -65,7 +65,7 @@ export class PreviewRefusedError extends Error {}
 
 export interface PreviewService {
   // `input`: which input of a pipeline with backup on to show (its own stream,
-  // over the protocol that input publishes with); null for what the pipeline's outputs
+  // over that input's type); null for what the pipeline's outputs
   // read (see pipelineSource.ts). A pipeline has one preview: asking for another
   // input replaces the running one.
   start(
@@ -80,11 +80,6 @@ export interface PreviewService {
 }
 
 export interface PreviewServiceOptions {
-  // The protocol a pipeline's main or backup input publishes with, null while it does not.
-  inputProtocol: (
-    pipelineId: number,
-    input: PipelineInput,
-  ) => InputProtocol | null;
   ttlMs?: number;
   reapIntervalMs?: number;
   killDelayMs?: number;
@@ -104,7 +99,7 @@ interface PreviewEntry {
 export function createPreviewService(
   db: Db,
   pipelineSource: Pick<PipelineSource, "stream">,
-  options: PreviewServiceOptions,
+  options: PreviewServiceOptions = {},
 ): PreviewService {
   const baseDir = resolveBaseDir();
   const previews = new Map<number, PreviewEntry>();
@@ -169,12 +164,12 @@ export function createPreviewService(
       );
     }
 
-    // What the outputs read, or one input over its own protocol (RTMP until known).
+    // What the outputs read, or one input over its own type.
     let source: { protocol: InputProtocol; url: string };
     if (input === null) {
       source = pipelineSource.stream(pipeline);
     } else {
-      const protocol = options.inputProtocol(pipelineId, input) ?? "rtmp";
+      const protocol = inputTypeOf(pipeline, input);
       const name = inputStreamName(pipeline.streamKey, input);
       source = { protocol, url: inputPullUrl(name, protocol) };
     }

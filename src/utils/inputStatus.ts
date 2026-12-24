@@ -1,3 +1,5 @@
+import type { IgnoredPublisher } from "../services/ignoredPublishers.ts";
+import { otherProtocol } from "./inputKeys.ts";
 import type { ReportedStatus } from "./outputStatus.ts";
 import type { PipelineAlert } from "./srtLinkAlerts.ts";
 
@@ -44,6 +46,8 @@ export interface InputStatusEntry {
   uptimeMs: number | null;
   audioTracks: readonly unknown[];
   audio: unknown | null;
+  // An encoder connected over the protocol that is not the input's type.
+  ignoredPublisher?: IgnoredPublisher | null;
 }
 
 export interface InputIssue {
@@ -87,13 +91,49 @@ function inputBitrateStatsReady(input: InputStatusEntry): boolean {
   );
 }
 
+// An ignored publisher is a warning beside the input's own stream, and an error without it:
+// the encoder looks connected on its own side while nothing is received.
+function ignoredPublisherIssue(
+  input: InputStatusEntry,
+): (InputIssue & { code: string }) | null {
+  if (!input.ignoredPublisher) return null;
+  const { protocol, ip } = input.ignoredPublisher;
+  const sent = protocol.toUpperCase();
+  const type = otherProtocol(protocol).toUpperCase();
+  const from = ip ? ` from ${ip}` : "";
+  return {
+    severity: input.connected ? "warning" : "error",
+    message: input.connected
+      ? `An encoder is also connected over ${sent}${from} and is ignored: this input is set to ${type}.`
+      : `Receiving ${sent}${from}, but this input is set to ${type}: change the encoder or the input type.`,
+    code: IGNORED_PUBLISHER_CODE,
+  };
+}
+
 // `alerts` are all of the pipeline's alerts (PipelineHealth.alerts); the ones about the
 // input itself are merged into the input's status, as the dashboard does in parsePipelines.
 export function inputHealth(
   input: InputStatusEntry,
   alerts: readonly PipelineAlert[] = [],
 ): { status: InputStatus; issues: InputIssue[] } {
-  if (!input.connected) return { status: "off", issues: [] };
+  const ignored = ignoredPublisherIssue(input);
+  if (!input.connected)
+    return ignored
+      ? { status: "error", issues: [ignored] }
+      : { status: "off", issues: [] };
+  const own = ownHealth(input, alerts);
+  if (!ignored) return own;
+  return {
+    status: own.status === "error" ? "error" : "warn",
+    issues: [...own.issues, ignored],
+  };
+}
+
+// The status of a connected input by its own stream.
+function ownHealth(
+  input: InputStatusEntry,
+  alerts: readonly PipelineAlert[],
+): { status: InputStatus; issues: InputIssue[] } {
   // A failed probe takes precedence over the transient pending state.
   if (input.mediaOk === false || input.mediaError) {
     return {
@@ -158,6 +198,7 @@ export function inputHealth(
   return { status: issues.length > 0 ? "warn" : "good", issues };
 }
 
+const IGNORED_PUBLISHER_CODE = "ignored-publisher";
 export const NO_SIGNAL_MESSAGE = "No signal is arriving.";
 
 export interface ReportedInputState {
@@ -174,7 +215,12 @@ export function reportedInputState(
   alerts: readonly PipelineAlert[],
   outputsShouldRun: boolean,
 ): ReportedInputState {
-  const health = inputHealth(input, alerts);
+  // The encoder's address stays on this server.
+  const ignoredPublisher = input.ignoredPublisher && {
+    ...input.ignoredPublisher,
+    ip: null,
+  };
+  const health = inputHealth({ ...input, ignoredPublisher }, alerts);
   if (health.status === "off") {
     return outputsShouldRun
       ? { status: "error", message: NO_SIGNAL_MESSAGE }

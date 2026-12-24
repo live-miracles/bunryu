@@ -3,10 +3,17 @@ import type { StatusIssue } from "./core/status.ts";
 // The two inputs of a pipeline with backup on (src/types.ts PipelineInput).
 export type PipelineInput = "main" | "backup";
 
-// A pipeline's backup input settings (see GLOSSARY.md). Which input is on air is not one of
-// them: it is changed by switching, and a copied configuration starts on the main input.
-export interface BackupSettings {
+// The protocol an input is read over (src/services/inputState.ts InputProtocol).
+export type InputProtocol = "srt" | "rtmp";
+
+// A pipeline's input settings (see GLOSSARY.md), set only while no output is in use. Which
+// input is on air is not one of them: it is changed by switching, and a copied configuration
+// starts on the main input.
+export interface InputSettings {
+  mainType: InputProtocol;
   backup: boolean;
+  // The same as `mainType` while backup is off.
+  backupType: InputProtocol;
   autoSwitch: boolean;
 }
 
@@ -19,15 +26,12 @@ export interface InputPublishUrls {
   srtPublishUrlLocal: string;
 }
 
-export interface Pipeline {
+export interface Pipeline extends InputSettings {
   id: string;
   name: string;
   streamKey: string;
   groupId: number | null;
-  // Backup input (see GLOSSARY.md): set only while no output is in use. `onAir` is always
-  // "main" while it is off.
-  backup: boolean;
-  autoSwitch: boolean;
+  // Always "main" while backup is off.
   onAir: PipelineInput;
   rtmpPublishUrl: string;
   srtPublishUrl: string;
@@ -215,8 +219,6 @@ export interface SrtBondingInputStatus {
 
 export interface SrtBondingStatus {
   inputActive: boolean;
-  publishConflict: boolean;
-  localSrtPublisherConflict: boolean;
   lastInputPacketAt: number | null;
   input: SrtBondingInputStatus;
   lastErrorAt: number | null;
@@ -309,6 +311,8 @@ export interface InputHealth {
   audioTracks: AudioTrackInfo[];
   // Alerts about the input itself (see INPUT_ALERT_CODES in core/pipeline.ts).
   alerts?: PipelineAlert[];
+  // An encoder connected over the protocol that is not the input's type: it is not read.
+  ignoredPublisher: { protocol: InputProtocol; ip: string | null } | null;
 }
 
 // The Switcher of a pipeline with backup on (src/services/switcher.ts SwitcherStatus).
@@ -530,13 +534,11 @@ export interface MetricSample {
   txBps: number;
 }
 
-export interface PipelineView {
+export interface PipelineView extends InputSettings {
   id: string;
   name: string;
   streamKey: string;
   groupId: number | null;
-  backup: boolean;
-  autoSwitch: boolean;
   onAir: PipelineInput;
   srtBonding: SrtBondingStatus;
   rtmpPublishUrl: string;

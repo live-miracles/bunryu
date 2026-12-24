@@ -66,8 +66,6 @@ function createHarness(
       }));
     },
   };
-  // The protocol the health poll saw each stream name live over: a test sets it.
-  const live = new Map<string, "rtmp" | "srt">();
   const rejectedPublishes = createRejectedPublishes();
   // `why` is the one field a test reads as text.
   const events: Array<
@@ -89,7 +87,6 @@ function createHarness(
   registerPublishHooks(
     app,
     db as unknown as Db,
-    { heldBy: (name) => live.get(name) ?? null },
     createBoundedKicker(kick),
     {
       servesStream: (name) => {
@@ -114,7 +111,6 @@ function createHarness(
     publish: (body: Body) => dispatch(app, "POST", "/api/srs/on_publish", body),
     play: (body: Body) => dispatch(app, "POST", "/api/srs/on_play", body),
     ready: () => dispatch(app, "GET", "/api/ready"),
-    live,
     events,
     kicks,
     holdKicks: () => {
@@ -708,17 +704,16 @@ describe("SRS publish hook: backup input keys", () => {
   });
 });
 
-// One key, two protocols: each server's hook refuses a key that is live on the other one.
-describe("a key is live over one protocol at a time", () => {
+// The hooks check the key only: over a protocol the input is not set to, the publisher is
+// admitted and ignored (ADR 0015).
+describe("a publish over either protocol", () => {
   const HOOKS = {
     rtmp: {
-      other: "srt",
       log: "[srs-hook]",
       ask: (h: ReturnType<typeof createHarness>, stream: string, ip?: string) =>
         h.publish({ app: "live", stream, ip }),
     },
     srt: {
-      other: "rtmp",
       log: "[goryu-hook]",
       ask: (h: ReturnType<typeof createHarness>, stream: string, ip?: string) =>
         h.goryu({ streamid: stream, ip }),
@@ -726,72 +721,18 @@ describe("a key is live over one protocol at a time", () => {
   } as const;
 
   for (const protocol of ["rtmp", "srt"] as const) {
-    const { other, log, ask } = HOOKS[protocol];
+    const { log, ask } = HOOKS[protocol];
 
-    test(`${protocol}: refused while ${other} holds the key, and never kicked`, async () => {
+    test(`${protocol}: is allowed by its key, logged and recorded in diagnostics`, async (t) => {
       const harness = createHarness([GOOD]);
-      harness.live.set(GOOD, other);
-
-      assert.equal((await ask(harness, GOOD)).status, 403);
-      await settleKicks();
-      assert.deepEqual(harness.kicks, [], "a kick would hit the live stream");
-
-      harness.live.set(GOOD, protocol);
-      assert.equal((await ask(harness, GOOD)).status, 200, "a reconnect");
-      harness.live.clear();
-      assert.equal((await ask(harness, GOOD)).status, 200, "nothing live");
-    });
-
-    test(`${protocol}: a retried refusal is logged once per window, with diagnostics`, async (t) => {
-      const harness = createHarness([GOOD]);
-      harness.live.set(GOOD, other);
       const lines: string[] = [];
       t.mock.method(console, "log", (line: unknown) =>
         lines.push(String(line)),
       );
 
-      for (let i = 0; i < 5; i += 1) await ask(harness, GOOD, "203.0.113.5");
-
-      assert.equal(lines.length, 1);
-      assert.ok(lines[0].startsWith(log));
-      assert.match(lines[0], new RegExp(`already live via ${other}`));
-      const [rejected, ...more] = harness.events;
-      assert.deepEqual(more, []);
-      assert.deepEqual(
-        [rejected.event, rejected.pipelineId, rejected.protocol, rejected.ip],
-        ["publish-rejected", 1, protocol, "203.0.113.5"],
-      );
-    });
-
-    test(`${protocol}: the rule applies to each input on its own`, async () => {
-      const harness = createHarness([GOOD], [], [GOOD]);
-      harness.live.set(GOOD, other);
-      harness.live.set(`back_${GOOD}`, protocol);
-
-      assert.equal((await ask(harness, GOOD)).status, 403);
-      assert.equal((await ask(harness, `back_${GOOD}`)).status, 200);
-    });
-
-    // A switch to an input of the other protocol: the 5 s poll still shows the old state, and
-    // refusing the publish would leave the outputs without a stream.
-    test(`${protocol}: the Switcher may publish over another protocol than the last time`, async () => {
-      const harness = createHarness([GOOD], [], [GOOD]);
-      harness.live.set(`swch_${GOOD}`, other);
-
-      const res = await ask(harness, `swch_${GOOD}`, "127.0.0.1");
+      const res = await ask(harness, GOOD, "203.0.113.5");
 
       assert.equal(res.status, 200);
-    });
-
-    test(`${protocol}: an allowed publish is logged and recorded in diagnostics`, async (t) => {
-      const harness = createHarness([GOOD]);
-      const lines: string[] = [];
-      t.mock.method(console, "log", (line: unknown) =>
-        lines.push(String(line)),
-      );
-
-      await ask(harness, GOOD, "203.0.113.5");
-
       assert.equal(lines.length, 1);
       assert.ok(lines[0].startsWith(`${log} allowed publish from 203.0.113.5`));
       const [allowed] = harness.events;

@@ -13,7 +13,7 @@ import {
   type TestContext,
   test,
 } from "node:test";
-import type { InputState } from "../src/services/inputState.ts";
+import type { InputProtocol, InputState } from "../src/services/inputState.ts";
 import type { JobRunner } from "../src/services/jobs.ts";
 import type { OutputService } from "../src/services/outputs.ts";
 import { createPipelineSource } from "../src/services/pipelineSource.ts";
@@ -112,7 +112,8 @@ interface ErrorRecord {
   failedAttempts?: number;
 }
 
-function makeDb() {
+// `mainType`: the type of the pipeline's input.
+function makeDb(mainType: InputProtocol = "rtmp") {
   const output: Partial<Output> = {
     id: 1,
     pipelineId: 1,
@@ -131,7 +132,14 @@ function makeDb() {
       throw new Error("outputs must not write to the pipeline log");
     },
     getPipeline(id: number) {
-      return id === 1 ? { id: 1, name: "Live", streamKey: "stream-key" } : null;
+      return id === 1
+        ? {
+            id: 1,
+            name: "Live",
+            streamKey: "stream-key",
+            mainType,
+          }
+        : null;
     },
     getOutput(id: number) {
       return id === output.id ? output : null;
@@ -296,9 +304,7 @@ async function loadOutputService(
   };
 }
 
-function makeReadyInputState(
-  options: { highRes?: boolean; srt?: boolean } = {},
-): InputState {
+function makeReadyInputState(options: { highRes?: boolean } = {}): InputState {
   return {
     isReady() {
       return true;
@@ -308,9 +314,6 @@ function makeReadyInputState(
     },
     isHighRes() {
       return options.highRes ?? false;
-    },
-    getProtocol() {
-      return options.srt ? "srt" : "rtmp";
     },
   } as unknown as InputState;
 }
@@ -954,7 +957,7 @@ describe("output watchdog", () => {
     });
     const restarted = async (srtRelay: ReturnType<typeof fakeSrtRelay>) => {
       const proc = new FakeFfmpeg();
-      const db = makeDb();
+      const db = makeDb("srt");
       const diagnostics = makeDiagnosticsSpy();
       const createOutputService = await loadOutputService(t, proc, {
         progressStallMs: 1e9,
@@ -965,7 +968,7 @@ describe("output watchdog", () => {
       });
       const service = createOutputService(
         db,
-        makeReadyInputState({ srt: true }),
+        makeReadyInputState(),
         diagnostics,
       );
       await service.start(1);
@@ -2007,16 +2010,12 @@ describe("output service control surface", () => {
     const clock = { now: Date.now() };
     t.mock.method(Date, "now", () => clock.now);
     const proc = new FakeFfmpeg();
-    const db = makeDb();
+    const db = makeDb("srt");
     const diagnostics = makeDiagnosticsSpy();
     const createOutputService = await loadOutputService(t, proc, {
       progressStallMs: 1e9,
     });
-    const service = createOutputService(
-      db,
-      makeReadyInputState({ srt: true }),
-      diagnostics,
-    );
+    const service = createOutputService(db, makeReadyInputState(), diagnostics);
 
     await service.start(1);
     let outTimeUs = 1_000_000;
@@ -2050,10 +2049,7 @@ describe("output service control surface", () => {
     const createOutputService = await loadOutputService(t, proc, {
       progressStallMs: 1e9,
     });
-    const service = createOutputService(
-      makeDb(),
-      makeReadyInputState({ srt: true }),
-    );
+    const service = createOutputService(makeDb("srt"), makeReadyInputState());
 
     await service.start(1);
     const bitrate = async (value: number | string) => {
@@ -2072,7 +2068,7 @@ describe("output service control surface", () => {
 
   test("a total_size that goes back or is N/A is not progress, so the stall error keeps the largest", async (t) => {
     const proc = new FakeFfmpeg();
-    const db = makeDb();
+    const db = makeDb("srt");
     const createOutputService = await loadOutputService(t, proc);
     const service = createOutputService(db, makeReadyInputState());
 
@@ -2102,10 +2098,7 @@ describe("output service control surface", () => {
       socketWarmupMs: 1e9,
       ssOutput: "",
     });
-    const service = createOutputService(
-      makeDb(),
-      makeReadyInputState({ srt: true }),
-    );
+    const service = createOutputService(makeDb("srt"), makeReadyInputState());
 
     await service.start(1);
     proc.stdout.write("out_time_ms=1000000\n");
@@ -2149,10 +2142,7 @@ describe("output service control surface", () => {
           : passthrough(originalReadFileSync)(filePath, ...rest),
     );
     const createOutputService = await loadOutputService(t, proc, options);
-    const service = createOutputService(
-      makeDb(),
-      makeReadyInputState({ srt: true }),
-    );
+    const service = createOutputService(makeDb("srt"), makeReadyInputState());
     const reason = () => service.getStats(1).warningReason;
 
     await service.start(1);
@@ -2203,7 +2193,7 @@ describe("output service control surface", () => {
       const clock = { now: Date.now() };
       t.mock.method(Date, "now", () => clock.now);
       const proc = new FakeFfmpeg();
-      const db = makeDb();
+      const db = makeDb("srt");
       const diagnostics = makeDiagnosticsSpy();
       const createOutputService = await loadOutputService(t, proc, {
         progressStallMs: 1e9,
@@ -2372,7 +2362,6 @@ describe("output service control surface", () => {
     const notReady = {
       isReady: () => false,
       isHighRes: () => false,
-      getProtocol: () => "rtmp",
     } as unknown as InputState;
     const service = createOutputService(db, notReady);
 
@@ -2574,7 +2563,7 @@ describe("restartPipelineOutputs", () => {
       lastErrorKind: null as string | null | undefined,
       getPipeline(id: number) {
         return id === 1
-          ? { id: 1, name: "Live", streamKey: "stream-key" }
+          ? { id: 1, name: "Live", streamKey: "stream-key", mainType: "rtmp" }
           : null;
       },
       getOutput(id: number) {
@@ -3379,13 +3368,21 @@ describe("shared renditions", async () => {
       add(row);
     }
     const db = {
+      mainType: "rtmp" as InputProtocol,
       outputs,
       errorRecords: [] as FleetErrorRecord[],
       appendPipelineLog() {
         throw new Error("outputs must not write to the pipeline log");
       },
       getPipeline: (id: number) =>
-        id === 1 ? { id: 1, name: "Live", streamKey: "stream-key" } : null,
+        id === 1
+          ? {
+              id: 1,
+              name: "Live",
+              streamKey: "stream-key",
+              mainType: db.mainType,
+            }
+          : null,
       getOutput: (id: number) => outputs.get(id) ?? null,
       listOutputsForPipeline: () => [...outputs.values()],
       listOutputs: () => [...outputs.values()],
@@ -3413,7 +3410,7 @@ describe("shared renditions", async () => {
       },
     };
     return db as unknown as Db &
-      Pick<typeof db, "outputs" | "errorRecords" | "recordsFor">;
+      Pick<typeof db, "mainType" | "outputs" | "errorRecords" | "recordsFor">;
   }
 
   // Every spawn is recorded; each process exits when killed, like a real one.
@@ -3466,12 +3463,10 @@ describe("shared renditions", async () => {
         },
       ]);
       const service = fleet.createOutputService(db, makeReadyInputState());
-      const srtService = fleet.createOutputService(
-        db,
-        makeReadyInputState({ srt: true }),
-      );
+      const srtService = fleet.createOutputService(db, makeReadyInputState());
 
       await service.start(1);
+      db.mainType = "srt";
       await srtService.start(2);
 
       assert.deepEqual(fleet.spawned[0].args, [
@@ -3608,10 +3603,8 @@ describe("shared renditions", async () => {
     test("the rendition itself takes the existing path: pull the input, encode, publish", async (t) => {
       const fleet = await makeFleet(t);
       const db = makeFleetDb();
-      const service = fleet.createOutputService(
-        db,
-        makeReadyInputState({ srt: true }),
-      );
+      db.mainType = "srt";
+      const service = fleet.createOutputService(db, makeReadyInputState());
 
       await service.jobs.start(ENCODE_JOB);
 

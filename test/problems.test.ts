@@ -102,11 +102,15 @@ const okLeg = (ip: string): Leg => ({
   health: "ok",
   healthReason: null,
 });
+const deadLeg: Leg = {
+  ip: "b",
+  state: "running",
+  health: "error",
+  healthReason: "Leg is down",
+};
 const relayBonding = (legs: Leg[], over: Record<string, unknown> = {}) =>
   ({
     inputActive: true,
-    publishConflict: false,
-    localSrtPublisherConflict: false,
     lastInputPacketAt: NOW - 1000,
     lastError: null,
     input: { bonded: true, expectedLegs: legs.length, legs },
@@ -278,17 +282,20 @@ describe("pipelineProblems: the input half", () => {
     });
     assert.equal(problemsOf(p).input.status, "warn");
     assert.match(problemsOf(p).input.message, /Leg b: Leg is unstable/);
-    const twice = relayed(rtmpInput({ isSrt: true }), {
-      publishConflict: true,
+    const down = [{ ...unstable[1], health: "error" }];
+    const worse = pipeline(1, rtmpInput({ isSrt: true }), [], {
+      srtBonding: relayBonding(down),
     });
-    assert.equal(problemsOf(twice).input.status, "error");
+    assert.equal(problemsOf(worse).input.status, "error");
   });
 
   test("a relay error beats a warning verdict, and the message explains the status", () => {
     const slow = rtmpInput({ isSrt: true, recvBitrateKbps: 50 });
-    const p = relayed(slow, { publishConflict: true });
+    const p = relayed(slow, {
+      input: { bonded: true, expectedLegs: 1, legs: [deadLeg] },
+    });
     assert.equal(problemsOf(p).input.status, "error");
-    assert.match(problemsOf(p).input.message, /live over both RTMP and SRT/);
+    assert.match(problemsOf(p).input.message, /Leg b: Leg is down/);
   });
 
   test("a relay problem shows even while the input is off", () => {
@@ -412,9 +419,7 @@ describe("one answer for every view", () => {
     rtmpInput({ isSrt: true, recvBitrateKbps: 50 }),
     [output("a")],
     {
-      srtBonding: relayBonding([okLeg("a"), okLeg("b")], {
-        publishConflict: true,
-      }),
+      srtBonding: relayBonding([okLeg("a"), deadLeg]),
     },
   );
   const view: OverviewInput = {

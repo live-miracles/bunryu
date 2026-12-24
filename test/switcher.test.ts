@@ -14,14 +14,11 @@ import {
   test,
 } from "node:test";
 import { createDb } from "../src/db/index.ts";
-import {
-  createInputState,
-  type InputProtocol,
-} from "../src/services/inputState.ts";
+import { createInputState } from "../src/services/inputState.ts";
 import type { JobRunner } from "../src/services/jobs.ts";
 import { createPipelineSource } from "../src/services/pipelineSource.ts";
 import type { Switcher } from "../src/services/switcher.ts";
-import type { PipelineInput } from "../src/types.ts";
+import type { InputSettings, PipelineInput } from "../src/types.ts";
 import { fakeSrtRelay } from "./helpers/fakeSrtRelay.ts";
 import { freshImport } from "./helpers/freshImport.ts";
 
@@ -148,7 +145,16 @@ async function setup(
 
   const db = createDb(":memory:");
   const pipeline = db.createPipeline();
-  if (backup) db.setPipelineBackup(pipeline.id, true, false);
+  // The input settings as stored, RTMP for both inputs unless a test says.
+  const setInputs = (over: Partial<InputSettings>) =>
+    db.setPipelineInputs(pipeline.id, {
+      backup: true,
+      autoSwitch: false,
+      mainType: "rtmp",
+      backupType: "rtmp",
+      ...over,
+    });
+  setInputs({ backup });
   if (onAir === "backup") db.setPipelineOnAir(pipeline.id, "backup");
   const key = pipeline.streamKey;
   const logs: { event: string; message: string }[] = [];
@@ -159,10 +165,7 @@ async function setup(
     close: async () => {},
   } as never;
   let mismatch: string | null = null;
-  const live = new Map<PipelineInput, InputProtocol>([
-    ["main", "rtmp"],
-    ["backup", "rtmp"],
-  ]);
+  const live = new Set<PipelineInput>(["main", "backup"]);
   // Inputs whose server cannot be read: `live` is then their last known state.
   const unreadable = new Set<PipelineInput>();
   const { createJobRunner } = await freshImport<
@@ -197,7 +200,6 @@ async function setup(
     inputs: {
       isLive: (_id, input) => live.has(input),
       isReady: (_id, input) => live.has(input) && !unreadable.has(input),
-      getProtocol: (_id, input) => live.get(input) ?? null,
       mismatch: () => mismatch,
     },
     urls: {
@@ -222,10 +224,10 @@ async function setup(
   });
   // The runner's first pass only learns what is wanted; a Switcher is started once its
   // input appears after that, as in production, where SRS publishes come later.
-  const published = new Map(live);
+  const published = [...live];
   live.clear();
   jobs.reconcile();
-  for (const [input, protocol] of published) live.set(input, protocol);
+  for (const input of published) live.add(input);
 
   // Time passes in steps, and what a step starts (an exit, a timer set by one) happens
   // before the next.
@@ -242,6 +244,7 @@ async function setup(
   };
   const h = {
     db,
+    setInputs,
     jobs,
     switcher,
     pipeline,
@@ -301,7 +304,7 @@ describe("Switcher: what runs", () => {
 
   test("its stream is ready once the process on the on-air input has published data, and tells its protocol", async (t) => {
     const h = await setup(t, { onAir: "backup" });
-    h.live.set("backup", "srt");
+    h.setInputs({ backupType: "srt" });
     assert.equal(h.switcher.stream(1)?.ready, false, "nothing started yet");
     await h.settle();
     const started = h.switcher.stream(1);
@@ -329,13 +332,13 @@ describe("Switcher: what runs", () => {
     await flush();
     assert.equal(h.switcher.stream(1)?.ready, false, "it crashed");
 
-    h.db.setPipelineBackup(1, false, false);
+    h.setInputs({ backup: false });
     assert.equal(h.switcher.stream(1), null);
   });
 
   test("starts on the backup input when that is on air, over its protocol", async (t) => {
     const h = await setup(t, { onAir: "backup" });
-    h.live.set("backup", "srt");
+    h.setInputs({ backupType: "srt" });
     await h.settle();
     assert.equal(h.procs[0].inputUrl, `srt://pull/back_${h.key}`);
     assert.equal(h.procs[0].publishUrl, `srt://publish/swch_${h.key}`);
@@ -347,7 +350,7 @@ describe("Switcher: what runs", () => {
     await down.settle();
     assert.equal(down.procs.length, 0);
     assert.equal(down.status()?.state, "idle");
-    down.live.set("main", "rtmp");
+    down.live.add("main");
     await down.settle();
     assert.equal(down.procs.length, 1, "starts when the input appears");
   });
@@ -390,10 +393,10 @@ describe("Switcher: what runs", () => {
       false,
     );
 
-    h.live.set("main", "rtmp");
+    h.live.add("main");
     await h.settle();
     assert.equal(h.alive().length, 1);
-    h.db.setPipelineBackup(1, false, false);
+    h.setInputs({ backup: false });
     await h.settle();
     assert.equal(h.alive().length, 0);
     assert.equal(h.status(), null);
@@ -588,7 +591,7 @@ describe("Switcher: switching", () => {
     h.live.delete("main");
     await h.settle();
     await h.advance(61 * SEC);
-    h.live.set("main", "rtmp");
+    h.live.add("main");
     await h.settle();
     assert.equal(h.procs[1].offset, 0);
   });
@@ -809,7 +812,7 @@ describe("Switcher: failures and restarts", () => {
     assert.equal(status?.lastError, null, "the stop supersedes the crash");
     assert.equal(h.alive().length, 0);
 
-    h.live.set("main", "rtmp");
+    h.live.add("main");
     await h.settle();
     assert.equal(h.alive().length, 1, "starts as soon as the input publishes");
   });
@@ -948,7 +951,7 @@ describe("Switcher: the outputs that read it", () => {
     await h.advance(20 * SEC);
     assert.equal(h.procs.length, 0, "no Switcher, so no output either");
 
-    h.live.set("main", "rtmp");
+    h.live.add("main");
     await h.advance(1100);
     assert.equal(h.readers().length, 0, "the Switcher has no data yet");
     await h.advance(4 * SEC);

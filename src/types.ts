@@ -1,3 +1,5 @@
+import type { InputProtocol } from "./services/inputState.ts";
+
 // The two inputs a pipeline with backup on has: encoders publish to `<streamKey>` and
 // `back_<streamKey>`, and the Switcher puts the on-air one on `swch_<streamKey>`.
 export type PipelineInput = "main" | "backup";
@@ -10,17 +12,27 @@ export interface Pipeline {
   // Backup input on: the pipeline has a main and a backup input (see GLOSSARY.md). Changes
   // only while no output of the pipeline is in use.
   backup: boolean;
+  // The input type of each input (ADR 0015): which protocol, and so which server, it is read
+  // over. With backup off `backupType` is the same as `mainType`.
+  mainType: InputProtocol;
+  backupType: InputProtocol;
   // Switch to the other input by itself when the on-air one is down. Only with backup on.
   autoSwitch: boolean;
   // Which input is on air: always "main" while backup is off.
   onAir: PipelineInput;
 }
 
+// What the operator sets about a pipeline's inputs, changed only while no output is in use.
+export type InputSettings = Pick<
+  Pipeline,
+  "backup" | "autoSwitch" | "mainType" | "backupType"
+>;
+
 export interface CreatePipelineOptions {
   name?: string;
   groupId?: number | null;
-  backup?: boolean;
-  autoSwitch?: boolean;
+  // What is left out is off, and SRT.
+  inputs?: Partial<InputSettings>;
 }
 
 export interface PipelineGroup {
@@ -48,6 +60,9 @@ export type PipelineLogEvent =
   | "switched"
   | "switched_auto"
   | "auto_switch_held"
+  | "input_type"
+  | "ignored_publisher"
+  | "ignored_publisher_gone"
   | "switcher_restarted"
   | "switcher_failed"
   | "switcher_recovered";
@@ -140,15 +155,9 @@ export interface Db {
   // Replaces the pipeline's stream key with a new random one; null
   // when there is no such pipeline.
   regeneratePipelineKey(id: number): Pipeline | null;
-  // Sets the backup input and auto-switch settings; turning backup off puts the main input on
-  // air. The caller keeps auto-switch off while backup is off. Null when there is no such
-  // pipeline.
-  setPipelineBackup(
-    id: number,
-    backup: boolean,
-    autoSwitch: boolean,
-  ): Pipeline | null;
-  // Records which input is on air. Null when there is no such pipeline.
+  // Turning backup off puts the main input on air. The caller keeps auto-switch off, and
+  // `backupType` as `mainType`, while backup is off. Null when there is no such pipeline.
+  setPipelineInputs(id: number, inputs: InputSettings): Pipeline | null;
   setPipelineOnAir(id: number, onAir: PipelineInput): Pipeline | null;
   deletePipeline(id: number): boolean;
 

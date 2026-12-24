@@ -35,6 +35,7 @@ const liveInput = (overrides: Partial<InputHealth> = {}): InputHealth => ({
   video: null,
   audio: null,
   audioTracks: [{} as AudioTrackInfo],
+  ignoredPublisher: null,
   ...overrides,
 });
 const offInput = () => liveInput({ connected: false, mediaOk: null });
@@ -74,8 +75,6 @@ const warning = (id: string) =>
 
 const idleBonding = () => ({
   inputActive: false,
-  publishConflict: false,
-  localSrtPublisherConflict: false,
   lastInputPacketAt: null,
   lastError: null,
   input: {

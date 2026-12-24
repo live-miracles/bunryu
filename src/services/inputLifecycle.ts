@@ -1,7 +1,7 @@
 import type { Db, Pipeline, PipelineInput } from "../types.ts";
 import type { DiagnosticsLogger } from "../utils/diagnostics.ts";
 import { formatDuration } from "../utils/duration.ts";
-import { onAirStreamName } from "../utils/inputKeys.ts";
+import { onAirInputType, onAirStreamName } from "../utils/inputKeys.ts";
 import { inputFormatOf } from "../utils/inputShape.ts";
 import { appendPipelineLogSafe } from "../utils/pipelineLog.ts";
 import { createPipelineMaps } from "../utils/pipelineMaps.ts";
@@ -108,18 +108,16 @@ export function createInputLifecycle({
     why: string;
     startedBeforeMs: number;
   }>();
-  // The input each pipeline was last seen to have on air, on which key, and whether a
-  // Switcher carries it.
+  // The input each pipeline was last seen to have on air, on which key, of which type, and
+  // whether a Switcher carries it.
   const followed = pipelineMaps.map<{
     onAir: PipelineInput;
     streamKey: string;
+    type: InputProtocol;
     viaSwitcher: boolean;
   }>();
   // Pipelines switched to their other input since the last successful probe.
   const switchedSinceProbe = pipelineMaps.map<true>();
-  // The protocol a backup pipeline's input last had, kept while it is away: outputs that
-  // stayed attached to the Switcher stream still read that one.
-  const lastProtocol = pipelineMaps.map<InputProtocol>();
   // A restart of the running outputs of a pipeline with backup on, waiting for its Switcher to
   // carry the changed input: outputs restarted any earlier would read the old one again.
   // `sinceMs`: a Switcher process older than this may carry the input as it was.
@@ -196,8 +194,7 @@ export function createInputLifecycle({
     if (
       !carried.ready ||
       carried.startedAtMs === null ||
-      carried.input !== followed.get(id)?.onAir ||
-      carried.protocol !== inputState.getProtocol(id)
+      carried.input !== followed.get(id)?.onAir
     )
       return null;
     if (carried.startedAtMs < owed.sinceMs) {
@@ -217,17 +214,44 @@ export function createInputLifecycle({
       ? "the running outputs restart once the Switcher carries it"
       : `restarting ${restarted} running ${restarted === 1 ? "output" : "outputs"}`;
 
+  // A switch put an input of the other type on air. The Switcher restarts by itself for it,
+  // so there is no older process of it to replace.
+  function noteTypeChange(
+    id: number,
+    from: InputProtocol,
+    to: InputProtocol,
+  ): void {
+    const why = `input protocol changed from ${from} to ${to}`;
+    const restarted = restartReaders(id, why, 0);
+    diagnostics?.event("input-protocol-changed", {
+      pipelineId: id,
+      from,
+      to,
+      outputsRestarted: restarted,
+    });
+    appendPipelineLogSafe(
+      db,
+      id,
+      "format_changed",
+      `Input ${why}; ${restartText(restarted)}`,
+    );
+  }
+
   return {
     // Records this poll's reading of a pipeline's input (LiveStreams.input of its
-    // onAirStreamName). While it is not known the last state stands, so a server's status that
-    // cannot be read is not a mass disconnect.
+    // onAirStreamName and onAirInputType). While it is not known the last state stands, so a
+    // server's status that cannot be read is not a mass disconnect.
     observe(
-      pipeline: Pick<Pipeline, "id" | "streamKey" | "backup" | "onAir">,
+      pipeline: Pick<
+        Pipeline,
+        "id" | "streamKey" | "backup" | "onAir" | "mainType" | "backupType"
+      >,
       reading: InputReading,
       staggers: PollStaggers,
     ): InputObservation {
       const id = pipeline.id;
       const streamName = onAirStreamName(pipeline);
+      const type = onAirInputType(pipeline);
       const { stream } = reading;
       const before = followed.get(id);
       // The last known state is that of the key: once it was replaced, the input is not live
@@ -238,7 +262,7 @@ export function createInputLifecycle({
       const prevConnected = connected.get(id) ?? false;
       const prevLive = inputState.isLive(id);
       const nowConnected = known ? stream !== null : prevConnected;
-      const isSrt = stream?.protocol === "srt";
+      const isSrt = stream !== null && type === "srt";
       // A switch: the pipeline follows its other input from now on. That input's encoder has
       // been publishing all along, so it is neither a disconnect nor a reconnect, only another
       // publisher to probe.
@@ -250,6 +274,7 @@ export function createInputLifecycle({
         followed.set(id, {
           onAir: pipeline.onAir,
           streamKey: pipeline.streamKey,
+          type,
           viaSwitcher: pipeline.backup,
         });
         if (switched) {
@@ -257,6 +282,9 @@ export function createInputLifecycle({
           publisherCid.delete(id);
           publisherChangedAt.delete(id);
           switchedSinceProbe.set(id, true);
+          // The outputs read the Switcher stream over the old input's protocol, which it no
+          // longer has.
+          if (before.type !== type) noteTypeChange(id, before.type, type);
         }
       }
       const prevPublisherCid = publisherCid.get(id) ?? null;
@@ -273,10 +301,9 @@ export function createInputLifecycle({
           pipelineId: id,
           fromCid: prevPublisherCid,
           toCid: nowPublisherCid,
-          protocol: isSrt ? "srt" : "rtmp",
+          protocol: type,
         });
       }
-      const nowProtocol: InputProtocol | null = stream?.protocol ?? null;
       // The dashboard reflects whether the input is currently usable. The lifecycle's own
       // state (inputState) stays as it was while the server's status cannot be read, but a
       // stale green input is not presented then.
@@ -289,47 +316,14 @@ export function createInputLifecycle({
       connected.set(id, nowConnected);
       if (nowConnected && stream) {
         if (nowPublisherCid) publisherCid.set(id, nowPublisherCid);
-        // The same live input now arriving by another protocol (a switch to an input that
-        // publishes the other one): the outputs pull it by the old protocol, which the
-        // stream no longer offers, so they restart on the new one.
-        const prevProtocol = pipeline.backup
-          ? lastProtocol.get(id)
-          : prevLive
-            ? inputState.getProtocol(id)
-            : null;
-        inputState.setPipelineState(id, nowConnected, nowProtocol);
-        if (nowProtocol) lastProtocol.set(id, nowProtocol);
-        if (prevProtocol && nowProtocol !== prevProtocol) {
-          const why = `input protocol changed from ${prevProtocol} to ${nowProtocol}`;
-          // The Switcher restarts by itself when the protocol it reads changes, so there is no
-          // older process of it to replace.
-          const restarted = restartReaders(
-            id,
-            why,
-            pipeline.backup ? 0 : Date.now(),
-          );
-          diagnostics?.event("input-protocol-changed", {
-            pipelineId: id,
-            from: prevProtocol,
-            to: nowProtocol,
-            outputsRestarted: restarted,
-          });
-          appendPipelineLogSafe(
-            db,
-            id,
-            "format_changed",
-            `Input ${why}; ${restartText(restarted)}`,
-          );
+        inputState.setPipelineState(id, nowConnected, type);
+        if (probes.ensure(id, streamName, type, staggers.ffprobe)) {
+          staggers.ffprobe++;
         }
-        if (nowProtocol) {
-          if (probes.ensure(id, streamName, nowProtocol, staggers.ffprobe)) {
-            staggers.ffprobe++;
-          }
-          // An output's watchdog found this input stuck: probe its media again if
-          // the last probe passed (the scheduler bounds how often).
-          if (outputService.takeInputFault(id)) {
-            probes.suspect(id, streamName, nowProtocol);
-          }
+        // An output's watchdog found this input stuck: probe its media again if
+        // the last probe passed (the scheduler bounds how often).
+        if (outputService.takeInputFault(id)) {
+          probes.suspect(id, streamName, type);
         }
         const held = heldFormatRestart.get(id);
         const sinceLastRestartMs =
@@ -379,13 +373,13 @@ export function createInputLifecycle({
           db,
           id,
           "online",
-          `Input media detected (${inputState.getProtocol(id) ?? "unknown"})`,
+          `Input media detected (${type})`,
         );
         diagnostics?.event("input-transition", {
           pipelineId: id,
           from: prevLive ? "live" : "offline",
           to: "live",
-          protocol: inputState.getProtocol(id),
+          protocol: type,
         });
       }
 
@@ -544,6 +538,14 @@ export function createInputLifecycle({
     // How long the pipeline's input has been live; 0 when it is not known to be.
     uptimeMs(pipelineId: number): number {
       return Date.now() - (liveStartMs.get(pipelineId) ?? Date.now());
+    },
+
+    // The pipeline reads another stream from now on, with no output in use: nothing known
+    // about the old one holds. The input is live again when the next poll sees it.
+    forget(pipelineId: number): void {
+      pipelineMaps.forget(pipelineId);
+      inputState.clearPipeline(pipelineId);
+      probes.clear(pipelineId);
     },
 
     keepOnly: pipelineMaps.keepOnly,

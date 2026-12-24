@@ -8,6 +8,9 @@ export function createPipelineMaps() {
       maps.push(map);
       return map;
     },
+    forget(pipelineId: number): void {
+      for (const map of maps) map.delete(pipelineId);
+    },
     // Forgets every pipeline that is not in the set (the ones that were deleted).
     keepOnly(activePipelineIds: Set<number>): void {
       for (const map of maps) {

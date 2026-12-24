@@ -4,7 +4,12 @@ import {
   updatePipeline,
   updatePipelineGroups,
 } from "../core/api.ts";
-import { inputTabView, isOnBackup, shownInput } from "../core/backup-input.ts";
+import {
+  inputTabView,
+  inputTypeOf,
+  isOnBackup,
+  shownInput,
+} from "../core/backup-input.ts";
 import {
   applyChartAction,
   type ChartAction,
@@ -15,8 +20,8 @@ import { audioSpecLines, videoSpec } from "../core/media-spec.ts";
 import {
   duplicateDestinations,
   outputAdvice,
+  restreamAdvice,
   restreamLoops,
-  switcherNameAdvice,
 } from "../core/output-advice.ts";
 import { deriveOutputMedia } from "../core/output-media.ts";
 import {
@@ -42,12 +47,7 @@ import {
   tallyStatuses,
   worstOfTally,
 } from "../core/problems.ts";
-import {
-  livePublishMode,
-  PUBLISH_MODES,
-  type PublishMode,
-  publishRows,
-} from "../core/publish-modes.ts";
+import { publishRows } from "../core/publish-modes.ts";
 import { rejectedVia, rejectedWhy } from "../core/rejected.ts";
 import {
   legHealthColor,
@@ -77,13 +77,13 @@ import {
   formatLocalDateTime,
   formatUptime,
   getUrlParam,
-  STATUS_COLOR_GOOD,
   setBadgeCount,
   setHtmlKeepScroll,
   setInnerText,
 } from "../core/utils.ts";
 import type {
   AudioTrackInfo,
+  InputProtocol,
   LayoutOrderEntry,
   OutputView,
   PipelineGroup,
@@ -1328,13 +1328,13 @@ function renderPipelineInfo(selectedId: string | null): void {
         ed.showSrtBondingDetails(pipeline.id),
       );
   }
-  renderPublishCard(tabView, {
+  renderPublishCard(tabView, inputTypeOf(pipeline, shown), {
     passphrase: state.config.srtPassphrase || "",
     relayPort: bondingPortValue,
     relayUrl: relayUrlBase + relayUrlTail,
     relayBondedUrl: `${relayUrlBase}&grouptype=broadcast${relayUrlTail}`,
   });
-  // Shown whenever relay input is arriving, whichever Publish mode is selected.
+  // Shown while an SRT input is arriving.
   bondingCard?.classList.toggle("hidden", !bondingInputActive);
   bondingCard?.classList.remove("text-muted");
   if (bondingDot) {
@@ -1392,15 +1392,11 @@ const ICON_COPY = `<svg xmlns="http://www.w3.org/2000/svg" width="12" height="12
 const ICON_EYE = `<svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12Z"/><circle cx="12" cy="12" r="3"/></svg>`;
 const ICON_EYE_OFF = `<svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12Z"/><circle cx="12" cy="12" r="3"/><path d="m3 3 18 18"/></svg>`;
 
-// The mode each pipeline's card shows. It follows the encoder: when the live mode
-// changes the card switches to it, and until then a mode picked by hand stays.
-const publishModeChoice = new Map<string, PublishMode>();
-const publishModeLive = new Map<string, PublishMode | null>();
 let publishCopyValues: string[] = [];
 let publishCardWired = false;
 let publishCardPipelineId: string | null = null;
 // The name the card shows (the pipeline's stream key, or its `back_` name), which
-// keys its mode choice and revealed rows: each tab of a backup pipeline has its own.
+// keys its revealed rows: each tab of a backup pipeline has its own.
 let publishCardName: string | null = null;
 // Secret rows revealed with the eye button, until the time given.
 const PUBLISH_REVEAL_MS = 15_000;
@@ -1408,32 +1404,21 @@ const publishRevealUntil = new Map<string, number>();
 
 function renderPublishCard(
   pipeline: PipelineView,
+  type: InputProtocol,
   relay: {
     passphrase: string;
     relayPort: number;
     relayUrl: string;
     relayBondedUrl: string;
   },
-): PublishMode {
+): void {
   publishCardPipelineId = pipeline.id;
   publishCardName = pipeline.streamKey;
-  const live = livePublishMode(pipeline);
-  if (live && live !== publishModeLive.get(pipeline.streamKey))
-    publishModeChoice.set(pipeline.streamKey, live);
-  publishModeLive.set(pipeline.streamKey, live);
-  const mode = publishModeChoice.get(pipeline.streamKey) ?? "rtmp";
-
-  const modesEl = document.getElementById("publish-modes");
+  setInnerText("publish-type", type.toUpperCase());
   const rowsEl = document.getElementById("publish-rows");
-  if (!modesEl || !rowsEl) return mode;
+  if (!rowsEl) return;
   if (!publishCardWired) {
     publishCardWired = true;
-    modesEl.addEventListener("click", (e) => {
-      const btn = (e.target as HTMLElement).closest<HTMLElement>("[data-mode]");
-      if (!btn || !publishCardPipelineId || !publishCardName) return;
-      publishModeChoice.set(publishCardName, btn.dataset.mode as PublishMode);
-      renderPipelineInfo(publishCardPipelineId);
-    });
     rowsEl.addEventListener("click", (e) => {
       const eye = (e.target as HTMLElement).closest<HTMLElement>(
         "[data-reveal]",
@@ -1460,18 +1445,7 @@ function renderPublishCard(
     });
   }
 
-  setHtmlKeepScroll(
-    modesEl,
-    PUBLISH_MODES.map(({ mode: m, label }) => {
-      const dot =
-        m === live
-          ? `<div aria-label="live" class="status mr-1 shrink-0" style="background-color: ${STATUS_COLOR_GOOD}"></div>`
-          : "";
-      return `<button type="button" role="tab" aria-selected="${m === mode}" data-mode="${m}" class="btn btn-xs join-item ${m === mode ? "btn-accent btn-soft" : ""}">${dot}${label}</button>`;
-    }).join(""),
-  );
-
-  const rows = publishRows(mode, {
+  const rows = publishRows(type, {
     rtmpUrl: pipeline.rtmpPublishUrl,
     streamKey: pipeline.streamKey,
     ...relay,
@@ -1481,13 +1455,13 @@ function renderPublishCard(
     rowsEl,
     rows
       .map((r, i) => {
-        const rowKey = `${pipeline.streamKey}:${mode}:${r.label}`;
+        const rowKey = `${pipeline.streamKey}:${r.label}`;
         const revealed =
           r.secret && (publishRevealUntil.get(rowKey) ?? 0) > Date.now();
         const text = revealed ? r.value : r.shown;
         const title = r.secret ? "" : ` title="${escapeHtml(r.shown)}"`;
         const eye = r.secret
-          ? `<button type="button" data-reveal="${mode}:${r.label}" class="btn btn-xs btn-ghost btn-square shrink-0" title="${revealed ? "Hide" : "Show"} ${r.label.toLowerCase()} for ${PUBLISH_REVEAL_MS / 1000} s" aria-label="${revealed ? "Hide" : "Show"} ${r.label.toLowerCase()}" aria-pressed="${revealed}">${revealed ? ICON_EYE_OFF : ICON_EYE}</button>`
+          ? `<button type="button" data-reveal="${r.label}" class="btn btn-xs btn-ghost btn-square shrink-0" title="${revealed ? "Hide" : "Show"} ${r.label.toLowerCase()} for ${PUBLISH_REVEAL_MS / 1000} s" aria-label="${revealed ? "Hide" : "Show"} ${r.label.toLowerCase()}" aria-pressed="${revealed}">${revealed ? ICON_EYE_OFF : ICON_EYE}</button>`
           : "";
         return `<div class="flex min-w-0 items-center gap-2">
                     <span class="w-28 shrink-0 text-xs text-muted">${r.label}</span>
@@ -1497,7 +1471,6 @@ function renderPublishCard(
       })
       .join(""),
   );
-  return mode;
 }
 
 // ── Outputs list (right column) ───────────────────────
@@ -1564,7 +1537,7 @@ function renderOutputsList(pipeline: PipelineView): void {
   // Destination URL → the outputs that use it, across all pipelines, to flag duplicates.
   const dupUrls = duplicateDestinations(state.pipelines);
   const loops = restreamLoops(state.pipelines);
-  const switcherNames = switcherNameAdvice(state.pipelines);
+  const restreams = restreamAdvice(state.pipelines);
 
   const ctx = {
     relayProcessRunning: state.health.srtRelay?.status === "running",
@@ -1573,7 +1546,7 @@ function renderOutputsList(pipeline: PipelineView): void {
   const advice = new Map(
     pipeline.outs.map((o) => [
       o.id,
-      outputAdvice(o, pipeline.input, dupUrls, loops, switcherNames),
+      outputAdvice(o, pipeline.input, dupUrls, loops, restreams),
     ]),
   );
   const rows = pipelineProblems(pipeline, { ...ctx, advice }).outputs.map(
@@ -1604,7 +1577,7 @@ function renderOutputsList(pipeline: PipelineView): void {
             renderOutputCard(output, pipeline.input, dupUrls, {
               pendingOutputs,
               loops,
-              switcherNames,
+              restreams,
             }),
           )
           .join("");

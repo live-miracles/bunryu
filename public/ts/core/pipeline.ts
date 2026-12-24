@@ -31,12 +31,11 @@ const EMPTY_INPUT: InputHealth = {
   video: null,
   audio: null,
   audioTracks: [],
+  ignoredPublisher: null,
 };
 
 const EMPTY_BONDING: SrtBondingStatus = {
   inputActive: false,
-  publishConflict: false,
-  localSrtPublisherConflict: false,
   lastInputPacketAt: null,
   input: {
     bonded: true,

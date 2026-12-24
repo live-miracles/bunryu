@@ -8,8 +8,8 @@ import {
   duplicateDestinations,
   outputAdvice,
   refLabel,
+  restreamAdvice,
   restreamLoops,
-  switcherNameAdvice,
 } from "../public/ts/core/output-advice.ts";
 import type {
   InputHealth,
@@ -435,7 +435,7 @@ describe("restreamLoops", () => {
   });
 });
 
-describe("switcherNameAdvice", () => {
+describe("restreamAdvice", () => {
   const withKey = (
     id: number,
     name: string,
@@ -448,6 +448,8 @@ describe("switcherNameAdvice", () => {
       streamKey: key,
       input: rtmpInput,
       backup,
+      mainType: "rtmp",
+      backupType: "rtmp",
       rtmpPublishUrl: `rtmp://live.example.com/live/${key}`,
       srtPublishUrl: `srt://live.example.com:10081?streamid=${key}`,
       rtmpPublishUrlLocal: `rtmp://127.0.0.1:1935/live/${key}`,
@@ -461,7 +463,7 @@ describe("switcherNameAdvice", () => {
       out("1-1", "Rtmp", at("swch_kB")),
       out("1-2", "Srt", "srt://127.0.0.1:10081?streamid=swch_kB"),
     ]);
-    const advice = switcherNameAdvice([feed, show]);
+    const advice = restreamAdvice([feed, show]);
     assert.deepEqual([...advice.keys()], ["1-1", "1-2"]);
     assert.match(advice.get("1-1") ?? "", /"Show".*Switcher.*competes/);
     assert.ok(adviceByOutput([feed, show]).get("1-1")?.length);
@@ -478,7 +480,33 @@ describe("switcherNameAdvice", () => {
       out("1-3", "Off", at("swch_kC")),
       out("1-4", "Elsewhere", "rtmp://other.example.net/live/swch_kB"),
     ]);
-    assert.equal(switcherNameAdvice([feed, show, plain]).size, 0);
+    assert.equal(restreamAdvice([feed, show, plain]).size, 0);
+  });
+
+  test("an output over the protocol that the target input does not read is told it is ignored there", () => {
+    const show = {
+      ...withKey(2, "Show", "kB", true, []),
+      backupType: "srt" as const,
+    };
+    const plain = withKey(3, "Plain", "kC", false, []);
+    const srt = (key: string) => `srt://127.0.0.1:10081?streamid=${key}`;
+    const feed = withKey(1, "Feed", "kA", false, [
+      out("1-1", "Main", at("kB")),
+      out("1-2", "Main srt", srt("kB")),
+      out("1-3", "Backup", at("back_kB")),
+      out("1-4", "Backup srt", srt("back_kB")),
+      out("1-5", "Plain srt", srt("kC")),
+    ]);
+    const advice = restreamAdvice([feed, show, plain]);
+    assert.deepEqual([...advice.keys()], ["1-2", "1-3", "1-5"]);
+    assert.match(
+      advice.get("1-3") ?? "",
+      /over RTMP, but the Backup input of "Show" is set to SRT/,
+    );
+    assert.match(
+      advice.get("1-5") ?? "",
+      /over SRT, but the input of "Plain" is set to RTMP/,
+    );
   });
 
   test("an output into its own pipeline's input or Switcher name counts for a loop", () => {

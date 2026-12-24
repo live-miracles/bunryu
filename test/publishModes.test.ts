@@ -2,7 +2,6 @@ import assert from "node:assert/strict";
 import { describe, test } from "node:test";
 
 import {
-  livePublishMode,
   MASK,
   maskKey,
   maskSecrets,
@@ -27,18 +26,6 @@ function row(rows: PublishRow[], label: string): PublishRow {
   assert.ok(found, `no "${label}" row`);
   return found;
 }
-
-const pipeline = (connected: boolean, isSrt: boolean) => ({
-  input: { connected, isSrt },
-});
-
-describe("livePublishMode", () => {
-  test("follows the protocol of the connected input", () => {
-    assert.equal(livePublishMode(pipeline(false, false)), null);
-    assert.equal(livePublishMode(pipeline(true, false)), "rtmp");
-    assert.equal(livePublishMode(pipeline(true, true)), "srt");
-  });
-});
 
 describe("maskSecrets", () => {
   test("masks a secret in plain and URL-encoded form and ignores an empty one", () => {

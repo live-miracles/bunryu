@@ -3,7 +3,6 @@ import net from "node:net";
 import type { Express, NextFunction, Request, Response } from "express";
 import type { SrsEvent } from "../services/health.ts";
 import type { InputProtocol } from "../services/inputState.ts";
-import type { LiveStreams } from "../services/liveStreams.ts";
 import {
   createRejectedPublishes,
   HOOK_OF,
@@ -126,9 +125,6 @@ async function readRefusedConnections(maxLines: number): Promise<RefusedTail> {
 
 // How often the throttled log lines that stopped repeating get their count logged.
 const LOG_FLUSH_INTERVAL_MS = 5000;
-// An encoder refused because its key is live over the other protocol keeps retrying; log
-// it once per pipeline per window and count the rest.
-const CROSS_PROTOCOL_LOG_INTERVAL_MS = 60_000;
 // An encoder stuck reconnecting (or a key holder doing it on purpose) would write a
 // line and a diagnostics event per publish. Log the first per pipeline per window
 // and count the rest; short enough that a real reconnect's time stays visible.
@@ -208,7 +204,6 @@ function ruleOnKey(
 export function registerPublishHooks(
   app: Express,
   db: Db,
-  liveStreams: Pick<LiveStreams, "heldBy">,
   kickRejected: KickStream,
   sharedEncodes: Pick<SharedEncodes, "servesStream">,
   rejectedPublishes: RejectedPublishes = createRejectedPublishes(),
@@ -233,9 +228,6 @@ export function registerPublishHooks(
     return assignedKeys.has(stream) ? "assigned" : "unknown";
   };
 
-  const crossProtocolLog = createLogThrottle({
-    intervalMs: CROSS_PROTOCOL_LOG_INTERVAL_MS,
-  });
   const allowedPublishLog = createLogThrottle({
     intervalMs: ALLOWED_PUBLISH_LOG_INTERVAL_MS,
   });
@@ -257,12 +249,6 @@ export function registerPublishHooks(
     for (const { key, suppressed } of unreadableLog.flush(Date.now())) {
       console.log(
         `[goryu-hook] ${suppressed} more unusable requests (${key}) were not logged`,
-      );
-    }
-    for (const { key, suppressed } of crossProtocolLog.flush(Date.now())) {
-      const [hook, pipelineId, why] = key.split("|");
-      console.log(
-        `[${hook}] ${suppressed} more rejected publish attempts for pipeline ${pipelineId} (${why}) were not logged`,
       );
     }
     for (const { key, suppressed } of allowedPublishLog.flush(Date.now())) {
@@ -315,32 +301,15 @@ export function registerPublishHooks(
     });
   };
 
-  // The last word on a key that passed ruleOnKey, for both hooks: whether the input is free
-  // for this protocol. A key is live over one protocol at a time: the one on air stays, and
-  // its encoder must stop before the other one's gets in.
-  const admit = (
+  // A key that passed ruleOnKey is accepted, whatever the input's type: an encoder on the
+  // other protocol is an ignored publisher, which the health poll reports (ADR 0015).
+  const noteAllowed = (
     pipeline: Pipeline,
     form: StreamNameForm,
     from: { stream: string; protocol: InputProtocol; ip: string },
-  ): boolean => {
+  ): void => {
     const { stream, protocol, ip } = from;
     const hook = HOOK_OF[protocol];
-    const event = { pipelineId: pipeline.id, stream, protocol, ip };
-    // The Switcher stream is exempt: a switch to an input of the other protocol publishes it
-    // with that one, before a poll sees the old one gone.
-    const holder = form === "switcher" ? null : liveStreams.heldBy(stream);
-    if (holder && holder !== protocol) {
-      const why = `${form === "main" ? "" : `${form} input `}already live via ${holder}, attempted ${protocol}`;
-      const key = `${hook}|${pipeline.id}|${why}`;
-      if (crossProtocolLog.note(key, Date.now()).shouldLog) {
-        console.log(
-          `[${hook}] rejected publish from ${ip}: ${stream} (${why})`,
-        );
-        diagnostics?.event("publish-rejected", { ...event, why });
-      }
-      return false;
-    }
-
     const input =
       form === "main" ? String(pipeline.id) : `${pipeline.id}/${form}`;
     const { shouldLog, suppressed } = allowedPublishLog.note(
@@ -353,9 +322,14 @@ export function registerPublishHooks(
           ? ` (${suppressed} more allowed publishes for pipeline ${input} were not logged)`
           : "";
       console.log(`[${hook}] allowed publish from ${ip}: ${stream}${held}`);
-      diagnostics?.event("publish-allowed", { ...event, suppressed });
+      diagnostics?.event("publish-allowed", {
+        pipelineId: pipeline.id,
+        stream,
+        protocol,
+        ip,
+        suppressed,
+      });
     }
-    return true;
   };
 
   app.post("/api/srs/on_publish", (req, res) => {
@@ -399,9 +373,7 @@ export function registerPublishHooks(
       if (kick && hookApp) kickRejected(hookApp, stream);
       return res.status(403).json({ code: 403 });
     }
-    if (!admit(ruling.pipeline, ruling.form, { stream, protocol, ip })) {
-      return res.status(403).json({ code: 403 });
-    }
+    noteAllowed(ruling.pipeline, ruling.form, { stream, protocol, ip });
     return res.json({ code: 0 });
   });
 
@@ -425,9 +397,7 @@ export function registerPublishHooks(
       recordRejection(stream, keyState, why, { protocol, ip, app: INPUT_APP });
       return res.status(403).json({ code: 403 });
     }
-    if (!admit(ruling.pipeline, ruling.form, { stream, protocol, ip })) {
-      return res.status(403).json({ code: 403 });
-    }
+    noteAllowed(ruling.pipeline, ruling.form, { stream, protocol, ip });
     return res.json({ code: 0 });
   });
   // A body the JSON parser refused never reaches the route. Its error quotes the body, so

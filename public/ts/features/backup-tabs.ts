@@ -1,6 +1,7 @@
 import {
   inputLabel,
   inputTabModels,
+  inputTabView,
   isOnBackup,
   pipelineNotices,
   type SwitcherRow,
@@ -63,13 +64,11 @@ export function renderBackupHeader(
   ) as HTMLButtonElement | null;
   const notices = document.getElementById("input-notices");
   setColumnOrder(tabs.length > 0);
-  if (!bar || !list || !switchBtn || !notices) return;
+  if (notices) renderNotices(notices, pipeline, shown);
+  if (!bar || !list || !switchBtn) return;
   bar.classList.toggle("hidden", tabs.length === 0);
   bar.classList.toggle("flex", tabs.length > 0);
-  if (tabs.length === 0) {
-    notices.classList.add("hidden");
-    return;
-  }
+  if (tabs.length === 0) return;
 
   list.innerHTML = tabs
     .map((tab) => {
@@ -110,17 +109,27 @@ export function renderBackupHeader(
     switchBtn.title = control.disabledReason ?? "";
     switchBtn.onclick = () => handlers.switchTo(pipeline.id, shown);
   }
+}
 
-  // The server's advice on the pipeline (never a Problem), and that this input has no publisher.
-  const lines = pipelineNotices(pipeline).map((message) => ({
+// What is wrong with a shown input that is not live, whose stats card is hidden (an encoder on
+// the other protocol), the server's advice on the pipeline (never a Problem), and with backup
+// on that this input has no publisher.
+function renderNotices(
+  notices: HTMLElement,
+  pipeline: PipelineView,
+  shown: PipelineInput,
+): void {
+  const { connected, verdict } = inputTabView(pipeline, shown).input;
+  const problems = connected ? [] : verdict.issues;
+  const advice = pipelineNotices(pipeline).map((message) => ({
     severity: "warning" as const,
     message,
   }));
-  const tab = tabs.find((t) => t.input === shown);
   const silent =
-    tab && !tab.live
+    pipeline.backup && !connected
       ? `<div class="text-muted text-xs leading-snug">${inputLabel(shown)} is not publishing. Encoders publish to the URLs below.</div>`
       : "";
+  const lines = [...problems, ...advice];
   notices.innerHTML = issueLinesHtml(lines) + silent;
   notices.classList.toggle("hidden", lines.length === 0 && silent === "");
 }

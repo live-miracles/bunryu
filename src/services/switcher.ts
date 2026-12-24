@@ -7,7 +7,11 @@ import type {
 import { readAppConfig } from "../utils/appConfig.ts";
 import type { DiagnosticsLogger } from "../utils/diagnostics.ts";
 import { buildSwitcherArgs, isSwitcherFfmpegArgs } from "../utils/ffmpeg.ts";
-import { inputStreamName, switcherStreamName } from "../utils/inputKeys.ts";
+import {
+  inputStreamName,
+  inputTypeOf,
+  switcherStreamName,
+} from "../utils/inputKeys.ts";
 import {
   SWITCHER_JOB_PREFIX,
   switcherJobId,
@@ -41,7 +45,7 @@ import type { PipelineInputs } from "./pipelineInputs.ts";
 //
 // It is not an output: no row, no desired state. It is a Job of the Job module (ADR 0010),
 // `switcher:<pipelineId>`, and this owner only says what should run: backup on and the on-air
-// input publishing, whether or not outputs run. The spec is the input and its protocol, so a
+// input publishing, whether or not outputs run. The spec is the input and its type, so a
 // switch is a spec change, which the runner carries out as stop, wait for the exit, start:
 // never two publishers on the stream (both servers refuse a second one). Retries with back-off, the
 // stall, socket and memory watchdogs, History and the stats are the Job module's.
@@ -120,10 +124,7 @@ export interface SwitcherDeps {
     | "appendPipelineLog"
     | "getJobHistory"
   >;
-  inputs: Pick<
-    PipelineInputs,
-    "isLive" | "isReady" | "getProtocol" | "mismatch"
-  >;
+  inputs: Pick<PipelineInputs, "isLive" | "isReady" | "mismatch">;
   urls: SwitcherUrls;
   jobs: JobRunner;
   diagnostics?: DiagnosticsLogger;
@@ -137,7 +138,8 @@ export interface SwitcherStream {
   protocol: InputProtocol | null;
   // When the running process started; null while there is none.
   startedAtMs: number | null;
-  // The process runs on the on-air input, is not being stopped and has published data.
+  // The process runs on the on-air input as its type is now, is not being stopped and has
+  // published data.
   ready: boolean;
 }
 
@@ -225,18 +227,16 @@ export function createSwitcher({
   function declOf(pipeline: Pipeline): JobDecl {
     const id = switcherJobId(pipeline.id);
     const input = pipeline.onAir;
-    const protocol = inputs.getProtocol(pipeline.id, input);
     const wanted =
       pipeline.backup &&
       !retiring.has(pipeline.id) &&
-      inputs.isLive(pipeline.id, input) &&
-      protocol !== null;
+      inputs.isLive(pipeline.id, input);
     const error = currentError(id, wanted);
     return {
       id,
       label: labelOf(input),
       pipelineId: pipeline.id,
-      spec: { input, protocol },
+      spec: { input, protocol: inputTypeOf(pipeline, input) },
       wanted,
       currentErrorAtMs: error ? (error.lastTs ?? error.ts) : null,
     };
@@ -294,9 +294,7 @@ export function createSwitcher({
       const pipeline = db.getPipeline(decl.pipelineId);
       if (!pipeline) throw new Error("Pipeline not found");
       const input = decl.spec.input as PipelineInput;
-      const protocol = decl.spec.protocol as InputProtocol | null;
-      if (protocol === null)
-        throw new Error(`The ${input} input has no known protocol`);
+      const protocol = decl.spec.protocol as InputProtocol;
       const at = Date.now();
       const last = lastRunningAt.get(pipeline.id);
       let epoch = epochMs.get(pipeline.id);
@@ -479,7 +477,8 @@ export function createSwitcher({
         ready:
           jobs.state(id) === "running" &&
           jobs.isReady(id) &&
-          plan?.input === pipeline.onAir,
+          plan?.input === pipeline.onAir &&
+          plan.protocol === inputTypeOf(pipeline, plan.input),
       };
     },
 

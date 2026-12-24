@@ -1,4 +1,5 @@
 import type { InputHealth, PipelineHealth } from "../services/health.ts";
+import type { IgnoredPublisher } from "../services/ignoredPublishers.ts";
 import type { InputProtocol } from "../services/inputState.ts";
 import type { LegObservation } from "../services/legTracker.ts";
 import type { LiveStream } from "../services/liveStreams.ts";
@@ -8,85 +9,16 @@ import type {
   ProbeStatus,
 } from "../services/probeScheduler.ts";
 import type { SrtRelayStreamStatus } from "../services/srtRelay.ts";
-import type { Output, PipelineInput } from "../types.ts";
+import type { PipelineInput } from "../types.ts";
 import { INPUT_LABELS, otherInput } from "./inputKeys.ts";
-import { type SrsStream, type SrsStreamVideo, srtStreamIdOf } from "./srs.ts";
+import type { SrsStream, SrsStreamVideo } from "./srs.ts";
 import type { SrtRecentStats } from "./srtRecent.ts";
 
 // One pipeline's input and relay blocks of the health snapshot, put together from what the
-// poll read: its live stream, what the probes and the relay report, and whether its key is
-// live over both protocols. Pure, with the config, the clock and the
+// poll read: its live stream, what the probes and the relay report, and an encoder on the
+// protocol the input does not read. Pure, with the config, the clock and the
 // trackers outside, so the rules here are tested with plain objects and the poll
 // (services/health.ts) keeps the order of every call that has a side effect.
-
-function isLoopbackHost(hostname: string): boolean {
-  const host = hostname.toLowerCase().replace(/^\[|\]$/g, "");
-  return (
-    host === "localhost" ||
-    host === "127.0.0.1" ||
-    host === "::1" ||
-    host.startsWith("127.") ||
-    host === "::ffff:7f00:1" ||
-    host.startsWith("::ffff:127.")
-  );
-}
-
-// The stream name an output destination publishes into on this server's own SRT port, or
-// null when it points anywhere else.
-export function localSrtTargetName(
-  url: string,
-  srtPort: number,
-): string | null {
-  if (!url.startsWith("srt://")) return null;
-  try {
-    const parsed = new URL(url);
-    const port = parsed.port ? Number(parsed.port) : 0;
-    if (port !== srtPort) return null;
-    if (!isLoopbackHost(parsed.hostname)) return null;
-  } catch {
-    return null;
-  }
-  return srtStreamIdOf(url);
-}
-
-// Stream name → the pipelines whose running outputs publish into it over this
-// server's SRT port. Built once per poll. `srtPort` is read only when a running SRT output
-// exists, so a poll without one never reads the config.
-export function localSrtTargets(
-  outputs: readonly Pick<
-    Output,
-    "id" | "pipelineId" | "desiredState" | "url"
-  >[],
-  isRunning: (outputId: number) => boolean,
-  srtPort: () => number,
-): Map<string, Set<number>> {
-  const index = new Map<string, Set<number>>();
-  let port: number | undefined;
-  for (const output of outputs) {
-    if (output.desiredState !== "running") continue;
-    if (!output.url.startsWith("srt://")) continue;
-    if (!isRunning(output.id)) continue;
-    port ??= srtPort();
-    const name = localSrtTargetName(output.url, port);
-    if (!name) continue;
-    const pipelineIds = index.get(name);
-    if (pipelineIds) pipelineIds.add(output.pipelineId);
-    else index.set(name, new Set([output.pipelineId]));
-  }
-  return index;
-}
-
-// Another pipeline's running output publishes into this pipeline's input.
-export function hasLocalSrtConflict(
-  index: ReadonlyMap<string, ReadonlySet<number>>,
-  pipelineId: number,
-  streamName: string,
-): boolean {
-  for (const id of index.get(streamName) ?? []) {
-    if (id !== pipelineId) return true;
-  }
-  return false;
-}
 
 // The media the dashboard shows: what ffprobe read from the publisher when it has, else what
 // SRS reports. `probed` is null until a probe succeeded.
@@ -102,11 +34,10 @@ export interface PipelineReadings {
   // The live stream of the input: null while nobody publishes or the server that carries it
   // cannot be read.
   stream: LiveStream | null;
-  // Whether the key is live over both protocols, a mistake: one of them is not used.
-  publishConflict: boolean;
+  ignoredPublisher: IgnoredPublisher | null;
   // What the input lifecycle shows (false while that server cannot be read).
   connected: boolean;
-  protocol: InputProtocol | null;
+  type: InputProtocol;
   uptimeMs: number | null;
   probe: {
     status: ProbeStatus | null;
@@ -119,8 +50,6 @@ export interface PipelineReadings {
     legHealth: LegObservation["legHealth"];
     recent: SrtRecentStats;
   };
-  // hasLocalSrtConflict for this pipeline.
-  localSrtPublisherConflict: boolean;
 }
 
 export function buildPipelineHealth(r: PipelineReadings): {
@@ -128,7 +57,7 @@ export function buildPipelineHealth(r: PipelineReadings): {
   srtBonding: PipelineHealth["srtBonding"];
 } {
   const { stream: s, connected, probe, relay } = r;
-  const isSrt = connected && r.protocol === "srt";
+  const isSrt = connected && r.type === "srt";
   const { probed, video } = displayedMedia(probe.status, s?.srs ?? null);
 
   const input: InputHealth = {
@@ -151,13 +80,12 @@ export function buildPipelineHealth(r: PipelineReadings): {
     video,
     audio: probed?.audio ?? s?.srs?.audio ?? null,
     audioTracks: probed?.audioTracks ?? [],
+    ignoredPublisher: r.ignoredPublisher,
   };
 
   const raw = relay.status;
   const srtBonding: PipelineHealth["srtBonding"] = {
     ...raw,
-    publishConflict: r.publishConflict,
-    localSrtPublisherConflict: r.localSrtPublisherConflict,
     input: {
       ...raw.input,
       expectedLegs: relay.expectedLegs,

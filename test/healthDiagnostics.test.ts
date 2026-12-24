@@ -45,6 +45,7 @@ const pipeline = (
     input: {
       connected: true,
       isSrt: false,
+      ignoredPublisher: null,
       mediaOk: true,
       recvBitrateKbps: 4000,
       sendBitrateKbps: 8000,
@@ -99,6 +100,7 @@ describe("pipelineDiagnosticsOf", () => {
     assert.deepEqual(first.input, {
       connected: true,
       isSrt: false,
+      ignoredPublisher: null,
       mediaOk: true,
       recvBitrateKbps: 4000,
       sendBitrateKbps: 8000,

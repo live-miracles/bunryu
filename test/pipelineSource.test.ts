@@ -1,10 +1,18 @@
 import assert from "node:assert/strict";
 import { describe, test } from "node:test";
+import type { InputProtocol } from "../src/services/inputState.ts";
 import { createInputState } from "../src/services/inputState.ts";
 import { createPipelineSource } from "../src/services/pipelineSource.ts";
 import type { SwitcherStream } from "../src/services/switcher.ts";
 
-const plain = { id: 1, streamKey: "key01", backup: false };
+const plain = {
+  id: 1,
+  streamKey: "key01",
+  backup: false,
+  onAir: "main" as const,
+  mainType: "rtmp" as InputProtocol,
+  backupType: "rtmp" as InputProtocol,
+};
 const withBackup = { ...plain, backup: true };
 
 function setup(switcherStream: SwitcherStream | null) {
@@ -18,7 +26,7 @@ function setup(switcherStream: SwitcherStream | null) {
 }
 
 describe("pipeline source", () => {
-  test("without backup the outputs read the main input, over its protocol, RTMP until known", () => {
+  test("without backup the outputs read the main input, over its type", () => {
     const { inputState, pipelineSource } = setup(null);
     assert.equal(pipelineSource.isReady(1), false);
     assert.equal(pipelineSource.stream(plain).name, "key01");
@@ -26,7 +34,10 @@ describe("pipeline source", () => {
 
     inputState.setPipelineState(1, true, "srt");
     assert.equal(pipelineSource.isReady(1), true);
-    assert.match(pipelineSource.stream(plain).url, /^srt:.*streamid=key01&/);
+    assert.match(
+      pipelineSource.stream({ ...plain, mainType: "srt" }).url,
+      /^srt:.*streamid=key01&/,
+    );
     assert.equal(pipelineSource.waitsForSwitcher(1), false);
   });
 

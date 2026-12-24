@@ -7,7 +7,7 @@ import type { OutputService } from "../../src/services/outputs.ts";
 import type { PreviewService } from "../../src/services/preview.ts";
 import type { SrtRelayService } from "../../src/services/srtRelay.ts";
 import type { Switcher, SwitchResult } from "../../src/services/switcher.ts";
-import type { OutputErrorRecord } from "../../src/types.ts";
+import type { OutputErrorRecord, Pipeline } from "../../src/types.ts";
 import type { DiagnosticsLogger } from "../../src/utils/diagnostics.ts";
 import { dispatch } from "../helpers/http.ts";
 
@@ -111,6 +111,9 @@ function createHarness() {
   // The "app/stream" names the routes asked to disconnect, and the diagnostics events.
   const kicks: string[] = [];
   const events: { event: string; fields?: Record<string, unknown> }[] = [];
+  // The input types before and after each change the health poll was told of.
+  const inputChanges: string[][] = [];
+  const types = (p: Pipeline) => `${p.mainType}/${p.backupType}`;
   const diagnostics: DiagnosticsLogger = {
     event: (event, fields) => events.push({ event, fields }),
     close: async () => {},
@@ -126,12 +129,17 @@ function createHarness() {
     (hookApp, stream) => kicks.push(`${hookApp}/${stream}`),
     diagnostics,
     fakeSwitcher.switcher,
+    {
+      inputsChanged: (before, after) =>
+        inputChanges.push([types(before), types(after)]),
+    },
   );
   return {
     db,
     stoppingEncodes,
     switcher: fakeSwitcher,
     kicks,
+    inputChanges,
     events,
     previewService,
     outputService,
@@ -373,7 +381,7 @@ describe("Pipelines API integration", () => {
     });
   });
 
-  describe("backup input settings", () => {
+  describe("input settings", () => {
     const update = (
       harness: ReturnType<typeof createHarness>,
       id: number,
@@ -418,7 +426,9 @@ describe("Pipelines API integration", () => {
 
     test("an omitted setting stays as it is", async () => {
       const harness = createHarness();
-      const p = harness.db.createPipeline({ backup: true, autoSwitch: true });
+      const p = harness.db.createPipeline({
+        inputs: { backup: true, autoSwitch: true },
+      });
 
       const res = await update(harness, p.id, { name: "Renamed" });
 
@@ -434,7 +444,9 @@ describe("Pipelines API integration", () => {
 
     test("turning backup off puts the main input on air, and keeps auto-switch off", async () => {
       const harness = createHarness();
-      const p = harness.db.createPipeline({ backup: true, autoSwitch: true });
+      const p = harness.db.createPipeline({
+        inputs: { backup: true, autoSwitch: true },
+      });
       harness.db.setPipelineOnAir(p.id, "backup");
 
       const res = await update(harness, p.id, { name: p.name, backup: false });
@@ -474,11 +486,14 @@ describe("Pipelines API integration", () => {
       assert.equal(turnOn.status, 409);
       assert.equal(
         turnOn.body.error,
-        "Stop all outputs before changing the backup input",
+        "Stop all outputs before changing the input settings",
       );
       assert.equal(harness.db.getPipeline(p.id)?.backup, false);
 
-      harness.db.setPipelineBackup(p.id, true, false);
+      harness.db.setPipelineInputs(p.id, {
+        ...p,
+        backup: true,
+      });
       const auto = await update(harness, p.id, {
         name: p.name,
         autoSwitch: true,
@@ -508,7 +523,7 @@ describe("Pipelines API integration", () => {
     test("while an output is in use, a name or group edit and the settings as they are still save", async () => {
       const harness = createHarness();
       const [group] = harness.db.replacePipelineGroups([{ name: "Main" }]);
-      const p = harness.db.createPipeline({ backup: true });
+      const p = harness.db.createPipeline({ inputs: { backup: true } });
       startOutput(harness, p.id);
 
       const res = await update(harness, p.id, {
@@ -558,27 +573,99 @@ describe("Pipelines API integration", () => {
       assert.deepEqual(harness.kicks, [], "no change, no kick");
     });
 
+    test("a changed type is saved, told to the health poll, logged, and stops the preview; no encoder is disconnected", async () => {
+      const harness = createHarness();
+      const p = harness.db.createPipeline();
+
+      const res = await update(harness, p.id, {
+        name: p.name,
+        mainType: "rtmp",
+      });
+
+      assert.equal(res.status, 200);
+      assert.deepEqual(
+        [res.body.mainType, res.body.backupType],
+        ["rtmp", "rtmp"],
+        "with backup off there is one type",
+      );
+      assert.deepEqual(harness.inputChanges, [["srt/srt", "rtmp/rtmp"]]);
+      assert.deepEqual(harness.previewService.stopped, [p.id]);
+      assert.deepEqual(harness.kicks, []);
+      assert.deepEqual(
+        harness.db.getPipelineLogs(p.id).map((l) => l.message),
+        ["Input type changed from SRT to RTMP"],
+      );
+
+      await update(harness, p.id, { name: "Renamed", mainType: "rtmp" });
+      assert.equal(harness.inputChanges.length, 1, "unchanged");
+      assert.equal(harness.previewService.stopped.length, 1);
+    });
+
+    test("the backup input starts with the main one's type, then has its own", async () => {
+      const harness = createHarness();
+      const p = harness.db.createPipeline({
+        inputs: { mainType: "rtmp", backupType: "rtmp" },
+      });
+      const typesAfter = async (body: Record<string, unknown>) => {
+        const res = await update(harness, p.id, { name: p.name, ...body });
+        return [res.body.mainType, res.body.backupType];
+      };
+
+      assert.deepEqual(await typesAfter({ backup: true }), ["rtmp", "rtmp"]);
+      assert.deepEqual(await typesAfter({ mainType: "srt" }), ["srt", "rtmp"]);
+      assert.deepEqual(await typesAfter({ backupType: "srt" }), ["srt", "srt"]);
+    });
+
+    test("a type change is refused while an output is in use, and an unknown type always", async () => {
+      const harness = createHarness();
+      const p = harness.db.createPipeline();
+      for (const body of [{ mainType: "auto" }, { backupType: null }]) {
+        const res = await update(harness, p.id, { name: p.name, ...body });
+        assert.equal(res.status, 400, JSON.stringify(body));
+      }
+      startOutput(harness, p.id);
+
+      const busy = await update(harness, p.id, {
+        name: p.name,
+        mainType: "rtmp",
+      });
+      assert.equal(busy.status, 409);
+      assert.equal(harness.db.getPipeline(p.id)?.mainType, "srt");
+      assert.deepEqual(harness.inputChanges, []);
+      const same = await update(harness, p.id, {
+        name: "Renamed",
+        mainType: "srt",
+      });
+      assert.equal(same.status, 200);
+    });
+
     test("a pipeline is created with the settings asked for", async () => {
       const harness = createHarness();
 
       const res = await harness.request("POST", "/api/pipelines", {
         name: "Two inputs",
+        mainType: "rtmp",
         backup: true,
+        backupType: "srt",
         autoSwitch: true,
       });
 
       assert.equal(res.status, 201);
+      assert.equal(res.body.mainType, "rtmp");
+      assert.equal(res.body.backupType, "srt");
       assert.equal(res.body.backup, true);
       assert.equal(res.body.autoSwitch, true);
       assert.equal(res.body.onAir, "main");
       const plain = await harness.request("POST", "/api/pipelines");
       assert.equal(plain.body.backup, false);
+      assert.equal(plain.body.mainType, "srt");
     });
 
-    test("creating a pipeline 400s for a setting that is not a boolean, or auto-switch without backup", async () => {
+    test("creating a pipeline 400s for an invalid setting, or auto-switch without backup", async () => {
       const harness = createHarness();
       for (const body of [
         { backup: "yes" },
+        { mainType: "hls" },
         { backup: true, autoSwitch: 1 },
         { autoSwitch: true },
       ]) {
@@ -983,7 +1070,7 @@ describe("Pipelines API integration", () => {
   describe("the Switcher routes", () => {
     const withPipeline = () => {
       const harness = createHarness();
-      const pipeline = harness.db.createPipeline({ backup: true });
+      const pipeline = harness.db.createPipeline({ inputs: { backup: true } });
       return { harness, id: pipeline.id };
     };
 

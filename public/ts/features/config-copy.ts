@@ -3,6 +3,7 @@ import {
   type ConfigPasteResult,
   configPasteMessage,
   configToCopy,
+  inputSettingsOf,
   parseConfigPayload,
   planConfigPaste,
   planHasWork,
@@ -27,7 +28,7 @@ export async function copyConfig(): Promise<void> {
 }
 
 // Adds what the clipboard has and this instance lacks; nothing that exists is changed except
-// that a pipeline with no group gets the pasted one and an idle pipeline gets the pasted backup
+// that a pipeline with no group gets the pasted one and an idle pipeline gets the pasted
 // input settings, so it works while outputs run (a pipeline whose outputs are in use keeps its
 // settings, and the message says so). The server answers one pipeline at a time, so a step it
 // refuses is counted and shown and the rest go on.
@@ -52,8 +53,7 @@ export async function pasteConfig(btn: HTMLButtonElement): Promise<void> {
       name: p.name,
       groupId: p.groupId,
       urls: p.outs.map((o) => o.url),
-      backup: p.backup,
-      autoSwitch: p.autoSwitch,
+      ...inputSettingsOf(p),
       inUse: pipelineBusyHint(p, "in use") !== null,
     })),
   });
@@ -68,7 +68,7 @@ export async function pasteConfig(btn: HTMLButtonElement): Promise<void> {
         (sum, p) => sum + p.skippedOutputs,
         0,
       ),
-      backupSkipped: plan.pipelines.filter((p) => p.backupSkipped).length,
+      inputsSkipped: plan.pipelines.filter((p) => p.inputsSkipped).length,
     });
     showNotice(message.text, "warning");
     return;
@@ -104,7 +104,7 @@ export async function pasteConfig(btn: HTMLButtonElement): Promise<void> {
         const created = await api.createPipeline({
           name: item.name,
           groupId: groupId(item.setGroup),
-          backup: item.backup ?? { backup: false, autoSwitch: false },
+          ...(item.inputs && { inputs: item.inputs }),
         });
         if (!created) {
           result.failed++;
@@ -121,16 +121,16 @@ export async function pasteConfig(btn: HTMLButtonElement): Promise<void> {
         if (grouped) result.pipelinesGrouped++;
         else result.failed++;
       }
-      if (item.existingId !== null && item.backup !== null) {
-        const saved = await api.updatePipelineBackup(
+      if (item.existingId !== null && item.inputs !== null) {
+        const saved = await api.updatePipelineInputs(
           pipelineId,
           item.name,
-          item.backup,
+          item.inputs,
         );
-        if (saved) result.backupChanged++;
+        if (saved) result.inputsChanged++;
         else result.failed++;
       }
-      if (item.backupSkipped) result.backupSkipped++;
+      if (item.inputsSkipped) result.inputsSkipped++;
       result.outputsSkipped += item.skippedOutputs;
       if (item.outputs.length > 0) {
         const added = await api.createOutputsBulk(pipelineId, item.outputs);
@@ -151,8 +151,8 @@ function emptyResult(): ConfigPasteResult {
     pipelinesGrouped: 0,
     outputsAdded: 0,
     outputsSkipped: 0,
-    backupChanged: 0,
-    backupSkipped: 0,
+    inputsChanged: 0,
+    inputsSkipped: 0,
     failed: 0,
   };
 }

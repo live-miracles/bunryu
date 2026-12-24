@@ -1,49 +1,82 @@
 import type { Express } from "express";
+import type { HealthService } from "../services/health.ts";
+import type { InputProtocol } from "../services/inputState.ts";
 import { pipelineBusyReason } from "../services/outputDesiredState.ts";
 import type { OutputService } from "../services/outputs.ts";
 import type { PreviewService } from "../services/preview.ts";
 import type { SharedEncodes } from "../services/renditions.ts";
-import type { SrtRelayService } from "../services/srtRelay.ts";
+import {
+  IDLE_STREAM_STATUS,
+  type SrtRelayService,
+} from "../services/srtRelay.ts";
 import type { Switcher } from "../services/switcher.ts";
-import type { CreatePipelineOptions, Db } from "../types.ts";
+import type {
+  CreatePipelineOptions,
+  Db,
+  InputSettings,
+  Pipeline,
+} from "../types.ts";
 import { pipelineEventSeverity } from "../utils/activityFeed.ts";
 import type { KickStream } from "../utils/boundedKick.ts";
 import type { DiagnosticsLogger } from "../utils/diagnostics.ts";
 import {
   allStreamNames,
+  INPUT_LABELS,
   inputStreamName,
+  inputTypeOf,
+  onAirInputType,
   onAirStreamName,
+  PIPELINE_INPUTS,
 } from "../utils/inputKeys.ts";
 import { parseName } from "../utils/inputLimits.ts";
 import { parseId } from "../utils/parseId.ts";
+import { appendPipelineLogSafe } from "../utils/pipelineLog.ts";
 
-interface BackupSettings {
-  backup: boolean;
-  autoSwitch: boolean;
-}
-
-// The backup input settings a request asks for, over the pipeline's current ones: a setting
-// left out stays. Auto-switch only exists with backup on, so turning backup off turns it off
-// too, and asking for it with backup off is an error.
-function parseBackupSettings(
+// The input settings a request asks for, over the pipeline's current ones: a setting left out
+// stays. Auto-switch only exists with backup on, so turning backup off turns it off too, and
+// asking for it with backup off is an error. The backup input starts with the main input's
+// type when backup is turned on, unless the request says another.
+function parseInputSettings(
   body: Record<string, unknown>,
-  current: BackupSettings,
-): BackupSettings | { error: string } {
-  const read = (key: keyof BackupSettings): boolean | { error: string } => {
+  current: InputSettings,
+): InputSettings | { error: string } {
+  const flag = (key: "backup" | "autoSwitch"): boolean | { error: string } => {
     if (!Object.hasOwn(body, key)) return current[key];
     const value = body[key];
     return typeof value === "boolean"
       ? value
       : { error: `${key} must be true or false` };
   };
-  const backup = read("backup");
+  const type = (
+    key: "mainType" | "backupType",
+    otherwise: InputProtocol,
+  ): InputProtocol | { error: string } => {
+    if (!Object.hasOwn(body, key)) return otherwise;
+    const value = body[key];
+    return value === "srt" || value === "rtmp"
+      ? value
+      : { error: `${key} must be "srt" or "rtmp"` };
+  };
+  const backup = flag("backup");
   if (typeof backup !== "boolean") return backup;
-  const autoSwitch = read("autoSwitch");
+  const autoSwitch = flag("autoSwitch");
   if (typeof autoSwitch !== "boolean") return autoSwitch;
   if (autoSwitch && !backup && Object.hasOwn(body, "autoSwitch")) {
     return { error: "autoSwitch needs the backup input to be on" };
   }
-  return { backup, autoSwitch: backup && autoSwitch };
+  const mainType = type("mainType", current.mainType);
+  if (typeof mainType !== "string") return mainType;
+  const backupType = type(
+    "backupType",
+    current.backup ? current.backupType : mainType,
+  );
+  if (typeof backupType !== "string") return backupType;
+  return {
+    backup,
+    autoSwitch: backup && autoSwitch,
+    mainType,
+    backupType: backup ? backupType : mainType,
+  };
 }
 
 export function registerPipelineApi(
@@ -59,6 +92,8 @@ export function registerPipelineApi(
     Switcher,
     "requestSwitch" | "restart" | "history" | "retire" | "resume"
   >,
+  // Told of saved input settings, so what it knows of a stream no longer read is dropped.
+  health: Pick<HealthService, "inputsChanged">,
 ): void {
   // Disconnects whoever publishes on a key the pipeline no longer has (replaced or
   // deleted): the key is no pipeline's by now, so the publisher's reconnect is refused
@@ -69,7 +104,7 @@ export function registerPipelineApi(
 
   // A pipeline always gets a stream key of its own. With no body it is named
   // "Pipeline <id>"; the dashboard's configuration paste sends a name, a group and the
-  // backup input settings.
+  // input settings.
   app.post("/api/pipelines", (req, res) => {
     const body = (req.body ?? {}) as Record<string, unknown>;
     const opts: CreatePipelineOptions = {};
@@ -85,14 +120,15 @@ export function registerPipelineApi(
       }
       opts.groupId = body.groupId as number;
     }
-    const settings = parseBackupSettings(body, {
+    const settings = parseInputSettings(body, {
       backup: false,
       autoSwitch: false,
+      mainType: "srt",
+      backupType: "srt",
     });
     if ("error" in settings)
       return res.status(400).json({ error: settings.error });
-    opts.backup = settings.backup;
-    opts.autoSwitch = settings.autoSwitch;
+    opts.inputs = settings;
     try {
       return res.status(201).json(db.createPipeline(opts));
     } catch (error) {
@@ -108,11 +144,13 @@ export function registerPipelineApi(
     if (id === null) return res.status(400).json({ error: "invalid id" });
     const pipeline = db.getPipeline(id);
     if (!pipeline) return res.status(404).json({ error: "Pipeline not found" });
-    const streamId = onAirStreamName(pipeline);
     return res.json({
       ...pipeline,
       srtRelay: srtRelayService.getStats(),
-      srtBonding: srtRelayService.getStreamStatus(streamId),
+      srtBonding:
+        onAirInputType(pipeline) === "srt"
+          ? srtRelayService.getStreamStatus(onAirStreamName(pipeline))
+          : IDLE_STREAM_STATUS,
     });
   });
 
@@ -151,22 +189,26 @@ export function registerPipelineApi(
       }
     }
 
-    const settings = parseBackupSettings(req.body, existing);
+    const settings = parseInputSettings(req.body, existing);
     if ("error" in settings)
       return res.status(400).json({ error: settings.error });
     // The stream the outputs read, and what the Switcher does, would change under running
     // outputs: only with none in use. Saving the settings as they are always works, so a
     // name or group edit does not depend on them.
+    const typesChanged = PIPELINE_INPUTS.filter(
+      (input) => inputTypeOf(settings, input) !== inputTypeOf(existing, input),
+    );
     const settingsChanged =
       settings.backup !== existing.backup ||
-      settings.autoSwitch !== existing.autoSwitch;
+      settings.autoSwitch !== existing.autoSwitch ||
+      typesChanged.length > 0;
     if (settingsChanged) {
       const busy = pipelineBusyReason(
         db,
         outputService,
         sharedEncodes,
         id,
-        "Stop all outputs before changing the backup input",
+        "Stop all outputs before changing the input settings",
       );
       if (busy) return res.status(409).json({ error: busy });
     }
@@ -174,25 +216,29 @@ export function registerPipelineApi(
     try {
       const updated = db.updatePipeline(id, name, groupId);
       if (!updated || !settingsChanged) return res.json(updated);
-      const saved = db.setPipelineBackup(
-        id,
-        settings.backup,
-        settings.autoSwitch,
-      );
-      if (settings.backup !== existing.backup) {
-        // The main encoder stays connected either way. The backup encoder is disconnected when
-        // backup turns off, so its reconnect is refused with the reason. The preview shows
-        // what the outputs read, which is another stream now: it is started again by hand.
+      const saved = db.setPipelineInputs(id, settings) as Pipeline;
+      health.inputsChanged(existing, saved);
+      // The preview shows a stream that is not read any more: it is started again by hand.
+      if (settings.backup !== existing.backup || typesChanged.length > 0)
         previewService.stop(id);
-        if (!settings.backup) {
-          kickStream("live", inputStreamName(existing.streamKey, "backup"));
-        }
-      }
-      diagnostics.event("pipeline-backup-changed", {
+      // No encoder is disconnected, but the backup one when backup turns off, so that its
+      // reconnect is refused with the reason.
+      if (existing.backup && !settings.backup)
+        kickStream("live", inputStreamName(existing.streamKey, "backup"));
+      diagnostics.event("pipeline-inputs-changed", {
         pipelineId: id,
-        backup: settings.backup,
-        autoSwitch: settings.autoSwitch,
+        ...settings,
       });
+      for (const input of typesChanged) {
+        // With backup off there is one input, and `backupType` only follows it.
+        if (input === "backup" && !settings.backup) continue;
+        appendPipelineLogSafe(
+          db,
+          id,
+          "input_type",
+          `${settings.backup ? `${INPUT_LABELS[input]} input` : "Input"} type changed from ${inputTypeOf(existing, input).toUpperCase()} to ${inputTypeOf(settings, input).toUpperCase()}`,
+        );
+      }
       return res.json(saved);
     } catch (error) {
       const message =

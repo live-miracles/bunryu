@@ -16,6 +16,8 @@ import {
 } from "../utils/healthVerdicts.ts";
 import {
   inputStreamName,
+  inputTypeOf,
+  onAirInputType,
   onAirStreamName,
   otherInput,
   PIPELINE_INPUTS,
@@ -25,8 +27,6 @@ import { parseId } from "../utils/parseId.ts";
 import {
   buildPipelineHealth,
   displayedMedia,
-  hasLocalSrtConflict,
-  localSrtTargets,
   switchHint,
 } from "../utils/pipelineHealth.ts";
 import {
@@ -63,6 +63,10 @@ import { createSrtRecentTracker, type SrtRecent } from "../utils/srtRecent.ts";
 import { createAutoSwitch } from "./autoSwitch.ts";
 import { pipelineDiagnosticsOf } from "./healthDiagnostics.ts";
 import { createHostMonitor, type HostAlert } from "./hostMonitor.ts";
+import {
+  createIgnoredPublishers,
+  type IgnoredPublisher,
+} from "./ignoredPublishers.ts";
 import { createInputLifecycle, type PollStaggers } from "./inputLifecycle.ts";
 import type { InputState } from "./inputState.ts";
 import { createLegTracker } from "./legTracker.ts";
@@ -73,10 +77,11 @@ import { createPipelineInputs } from "./pipelineInputs.ts";
 import { createProbeScheduler } from "./probeScheduler.ts";
 import type { SharedEncodes } from "./renditions.ts";
 import type { ProcessUsages } from "./resourceUsage.ts";
-import type {
-  SrtRelayService,
-  SrtRelayStats,
-  SrtRelayStreamStatus,
+import {
+  IDLE_STREAM_STATUS,
+  type SrtRelayService,
+  type SrtRelayStats,
+  type SrtRelayStreamStatus,
 } from "./srtRelay.ts";
 import type { Switcher, SwitcherStatus } from "./switcher.ts";
 
@@ -118,6 +123,8 @@ export interface InputHealth {
   video: SrsStreamVideo | null;
   audio: SrsStreamAudio | null;
   audioTracks: AudioTrackInfo[];
+  // An encoder connected over the protocol that is not the input's type: it is not read.
+  ignoredPublisher: IgnoredPublisher | null;
 }
 
 // Per-output entry in the health snapshot: live process stats (OutputStats from
@@ -222,8 +229,6 @@ export interface PipelineHealth {
   // one publishes (switchHint); else null.
   switchHint: string | null;
   srtBonding: SrtRelayStreamStatus & {
-    publishConflict: boolean;
-    localSrtPublisherConflict: boolean;
     input: {
       expectedLegs: number;
       recent: SrtRecent | null;
@@ -429,6 +434,7 @@ export function createHealthService(
     relay: srtRelayService,
     diagnostics,
   });
+  const ignoredPublishers = createIgnoredPublishers({ db, diagnostics });
   const autoSwitch = createAutoSwitch({
     db,
     inputs: pipelineInputs,
@@ -506,6 +512,9 @@ export function createHealthService(
   }
 
   async function doPoll(): Promise<void> {
+    await settledWithin([readSrs(), srtRelayService.refresh()], STATUS_WAIT_MS);
+    // Read after the wait: from here on the poll runs in one go, so it never goes by settings
+    // that were changed meanwhile.
     const pipelines = db.listPipelines();
     const activePipelineIds = new Set(pipelines.map((pipeline) => pipeline.id));
     alertEpisodes.keepOnly(activePipelineIds);
@@ -521,15 +530,7 @@ export function createHealthService(
     probes.keepOnly(activePipelineIds);
     pipelineInputs.keepOnly(activePipelineIds);
     autoSwitch.keepOnly(activePipelineIds);
-    liveStreams.keepOnly(
-      new Set(
-        pipelines.flatMap((pipeline) =>
-          PIPELINE_INPUTS.map((input) =>
-            inputStreamName(pipeline.streamKey, input),
-          ),
-        ),
-      ),
-    );
+    ignoredPublishers.keepOnly(activePipelineIds);
 
     const outputRows = db.listOutputs();
     const encodes = sharedEncodes.list();
@@ -550,14 +551,6 @@ export function createHealthService(
       hasErrorHistoryById.set(o.id, o.hasErrorHistory);
     }
 
-    // Which pipelines' running outputs publish into which local SRT stream, once per poll.
-    const localTargets = localSrtTargets(
-      outputRows,
-      (outputId) => outputService.getStats(outputId).status === "running",
-      () => readRelayConfig().input_port,
-    );
-
-    await settledWithin([readSrs(), srtRelayService.refresh()], STATUS_WAIT_MS);
     const answer: SrsAnswer | null = srsAnswer;
     const streams =
       answer?.streams.status === "fulfilled" ? answer.streams.value : [];
@@ -636,16 +629,18 @@ export function createHealthService(
     const backupInputHealth = (
       pipeline: Pipeline,
       which: PipelineInput,
+      ignoredPublisher: IgnoredPublisher | null,
     ): PipelineInputHealth => {
       const status = pipelineInputs.status(pipeline, which);
       const streamName = inputStreamName(pipeline.streamKey, which);
+      const type = inputTypeOf(pipeline, which);
       const now = Date.now();
       const raw = status.relay;
       return buildPipelineHealth({
-        stream: liveStreams.input(streamName).stream,
-        publishConflict: liveStreams.isDoublePublished(streamName),
+        stream: liveStreams.input(streamName, type).stream,
+        ignoredPublisher,
         connected: status.live && status.known,
-        protocol: status.protocol,
+        type,
         uptimeMs: status.liveSinceMs === null ? null : now - status.liveSinceMs,
         probe: {
           status: status.probe,
@@ -659,11 +654,6 @@ export function createHealthService(
           legHealth: new Map(),
           recent: inputSrtRecent[which].update(pipeline.id, now, raw),
         },
-        localSrtPublisherConflict: hasLocalSrtConflict(
-          localTargets,
-          pipeline.id,
-          streamName,
-        ),
       });
     };
     const pipelinesHealth: Record<string, PipelineHealth> = {};
@@ -676,10 +666,12 @@ export function createHealthService(
         ? (db.getPipeline(listed.id) ?? listed)
         : listed;
       const inputName = onAirStreamName(pipeline);
-      const reading = liveStreams.input(inputName);
+      const inputType = onAirInputType(pipeline);
+      const reading = liveStreams.input(inputName, inputType);
       const live = reading.stream;
       const { connected: displayConnected, isSrt: nowSrtInput } =
         inputLifecycle.observe(pipeline, reading, staggers);
+      const ignored = ignoredPublishers.observe(pipeline, liveStreams);
 
       const outputsHealth: Record<string, OutputHealth> = {};
       for (const outId of outputsByPipeline.get(pipeline.id) ?? []) {
@@ -716,8 +708,12 @@ export function createHealthService(
         displayConnected ? (displayVideo?.width ?? null) : null,
         displayConnected ? (displayVideo?.height ?? null) : null,
       );
-      // Goryu's status of the encoder's own stream: with backup on, the on-air input's.
-      const rawBondingStatus = srtRelayService.getStreamStatus(inputName);
+      // Goryu's status of the encoder's own stream: with backup on, the on-air input's. An
+      // SRT encoder on an RTMP input is ignored, its link included.
+      const rawBondingStatus =
+        inputType === "srt"
+          ? srtRelayService.getStreamStatus(inputName)
+          : IDLE_STREAM_STATUS;
       const now = Date.now();
       // A switch makes another relay stream the pipeline's: its counters are not comparable
       // with the old one's, so the interval alerts start again from a new baseline, and its
@@ -773,7 +769,7 @@ export function createHealthService(
         expectedLegs,
         legHealth,
         alerts: legAlerts,
-      } = reading.known || liveStreams.isReadable("srt")
+      } = reading.known || inputType === "rtmp"
         ? legTracker.observe(
             pipeline.id,
             relayInput,
@@ -819,9 +815,9 @@ export function createHealthService(
       );
       const { input, srtBonding } = buildPipelineHealth({
         stream: live,
-        publishConflict: liveStreams.isDoublePublished(inputName),
+        ignoredPublisher: ignored[pipeline.backup ? pipeline.onAir : "main"],
         connected: displayConnected,
-        protocol: inputState.getProtocol(pipeline.id),
+        type: inputType,
         uptimeMs: displayConnected
           ? inputLifecycle.uptimeMs(pipeline.id)
           : null,
@@ -831,11 +827,6 @@ export function createHealthService(
           keyframes,
         },
         relay: { status: rawBondingStatus, expectedLegs, legHealth, recent },
-        localSrtPublisherConflict: hasLocalSrtConflict(
-          localTargets,
-          pipeline.id,
-          inputName,
-        ),
       });
       pipelinesHealth[String(pipeline.id)] = {
         input,
@@ -851,8 +842,8 @@ export function createHealthService(
           : null,
         inputs: pipeline.backup
           ? {
-              main: backupInputHealth(pipeline, "main"),
-              backup: backupInputHealth(pipeline, "backup"),
+              main: backupInputHealth(pipeline, "main", ignored.main),
+              backup: backupInputHealth(pipeline, "backup", ignored.backup),
             }
           : null,
         switchHint: pipeline.backup
@@ -950,6 +941,21 @@ export function createHealthService(
     }
   }
 
+  // The operator changed a pipeline's input settings, which takes no output in use. What is
+  // known about a stream it no longer reads is forgotten at once, so nothing started before
+  // the next poll goes by it.
+  function inputsChanged(before: Pipeline, after: Pipeline): void {
+    for (const input of PIPELINE_INPUTS) {
+      if (inputTypeOf(before, input) !== inputTypeOf(after, input))
+        pipelineInputs.forgetInput(after.id, input);
+    }
+    if (
+      onAirStreamName(before) !== onAirStreamName(after) ||
+      onAirInputType(before) !== onAirInputType(after)
+    )
+      inputLifecycle.forget(after.id);
+  }
+
   let pollTimer: NodeJS.Timeout | undefined;
 
   function start(): void {
@@ -1022,8 +1028,8 @@ export function createHealthService(
         res.status(404).json({ error: "Pipeline not found" });
         return;
       }
-      const protocol = inputState.getProtocol(pipelineId);
-      if (!protocol) {
+      const protocol = onAirInputType(pipeline);
+      if (!inputState.isLive(pipelineId)) {
         res.status(409).json({ error: "Input is not connected" });
         return;
       }
@@ -1073,7 +1079,7 @@ export function createHealthService(
 
   return {
     pipelineInputs,
-    liveStreams,
+    inputsChanged,
     start,
     registerRoutes,
     shutdown,

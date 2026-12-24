@@ -3,6 +3,7 @@ import BetterSqlite3 from "better-sqlite3";
 import type {
   CreatePipelineOptions,
   Db,
+  InputSettings,
   Output,
   OutputErrorKind,
   OutputErrorRecord,
@@ -22,7 +23,7 @@ import { currentCrashRecord, toLastErrorString } from "../utils/lastError.ts";
 import { setupDatabaseSchema } from "./schema.ts";
 
 const PIPELINE_SELECT =
-  "SELECT id, name, stream_key, group_id, backup, auto_switch, on_air FROM pipelines";
+  "SELECT id, name, stream_key, group_id, backup, main_type, backup_type, auto_switch, on_air FROM pipelines";
 
 // A stream key is only a secret: 32 random hex characters. A deleted pipeline's id is
 // reused by the next one, so the key is what keeps an old key from working again.
@@ -116,6 +117,8 @@ function rowToPipeline(row: Record<string, unknown>): Pipeline {
     streamKey: row.stream_key as string,
     groupId: row.group_id as number | null,
     backup: row.backup === 1,
+    mainType: row.main_type as Pipeline["mainType"],
+    backupType: row.backup_type as Pipeline["backupType"],
     autoSwitch: row.auto_switch === 1,
     onAir: row.on_air === "backup" ? "backup" : "main",
   };
@@ -465,19 +468,22 @@ export function createDb(dbPath?: string): Db {
       if (opts.name !== undefined && pipelineNameTaken(opts.name)) {
         throw new Error(`A pipeline named "${opts.name}" already exists`);
       }
+      const mainType = opts.inputs?.mainType ?? "srt";
       // The default name holds the id SQLite assigns, so the row is inserted with a
       // placeholder name and renamed in the same transaction: no reader sees it.
       const id = sqlite.transaction(() => {
         const result = sqlite
           .prepare(
-            "INSERT INTO pipelines (name, stream_key, group_id, backup, auto_switch) VALUES (?, ?, ?, ?, ?)",
+            "INSERT INTO pipelines (name, stream_key, group_id, backup, auto_switch, main_type, backup_type) VALUES (?, ?, ?, ?, ?, ?, ?)",
           )
           .run(
             opts.name ?? "",
             newStreamKey(),
             opts.groupId ?? null,
-            opts.backup ? 1 : 0,
-            opts.autoSwitch ? 1 : 0,
+            opts.inputs?.backup ? 1 : 0,
+            opts.inputs?.autoSwitch ? 1 : 0,
+            mainType,
+            opts.inputs?.backupType ?? mainType,
           );
         const newId = Number(result.lastInsertRowid);
         if (opts.name === undefined) {
@@ -536,17 +542,21 @@ export function createDb(dbPath?: string): Db {
       return row ? rowToPipeline(row) : null;
     },
 
-    setPipelineBackup(
-      id: number,
-      backup: boolean,
-      autoSwitch: boolean,
-    ): Pipeline | null {
+    setPipelineInputs(id: number, inputs: InputSettings): Pipeline | null {
+      const backup = inputs.backup ? 1 : 0;
       // Backup off means the main input is the only one, so it is the one on air.
       const result = sqlite
         .prepare(
-          "UPDATE pipelines SET backup = ?, auto_switch = ?, on_air = CASE WHEN ? = 1 THEN on_air ELSE 'main' END WHERE id = ?",
+          "UPDATE pipelines SET backup = ?, auto_switch = ?, main_type = ?, backup_type = ?, on_air = CASE WHEN ? = 1 THEN on_air ELSE 'main' END WHERE id = ?",
         )
-        .run(backup ? 1 : 0, autoSwitch ? 1 : 0, backup ? 1 : 0, id);
+        .run(
+          backup,
+          inputs.autoSwitch ? 1 : 0,
+          inputs.mainType,
+          inputs.backupType,
+          backup,
+          id,
+        );
       if (result.changes === 0) return null;
       bumpConfigRev();
       return rowToPipeline(stmtGetPipeline.get(id) as Record<string, unknown>);

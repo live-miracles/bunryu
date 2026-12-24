@@ -10,6 +10,7 @@ import {
   copyOutputs,
   logoutUser,
   onBackupToggle,
+  onInputTypeChange,
   onOutAudioChange,
   onOutServerChange,
   onSinkKeyPaste,
@@ -267,6 +268,7 @@ const CHANGE: Record<string, Handler> = {
     ),
   "srt-mode": () => syncSrtHostVisibility(),
   "pipeline-backup": () => onBackupToggle(),
+  "pipeline-input-type": () => onInputTypeChange(),
   "out-audio": () => onOutAudioChange(),
   "out-server": (el) => onOutServerChange(el as HTMLSelectElement),
 };

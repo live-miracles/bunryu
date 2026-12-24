@@ -35,10 +35,10 @@ export function inputFormatOf(result: ProbeResult): string {
 }
 
 // What of an input decides whether outputs that run on it can follow a swap to another one: how
-// it publishes and the format its outputs' headers depend on. A field is null while it is not
+// it is read and the format its outputs' headers depend on. The format is null while it is not
 // known (nothing probed yet), and what is not known does not differ.
 export interface InputShape {
-  protocol: InputProtocol | null;
+  protocol: InputProtocol;
   format: string | null;
 }
 
@@ -47,7 +47,7 @@ export interface InputShape {
 // confirmation of a switch, the automatic switch's refusal and the advice in the health snapshot.
 export function inputDifferences(a: InputShape, b: InputShape): string[] {
   const differences: string[] = [];
-  if (a.protocol && b.protocol && a.protocol !== b.protocol) {
+  if (a.protocol !== b.protocol) {
     differences.push(`protocol (${a.protocol} vs ${b.protocol})`);
   }
   if (a.format && b.format && a.format !== b.format) {

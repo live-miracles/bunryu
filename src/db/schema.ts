@@ -4,7 +4,7 @@ import type Database from "better-sqlite3";
 // migrations: a database stamped with another version, or one that has tables but
 // no stamp, is refused at startup (see DatabaseSchemaError) and has to be
 // recreated. Only an empty database is stamped.
-export const SCHEMA_VERSION = 10;
+export const SCHEMA_VERSION = 11;
 
 export class DatabaseSchemaError extends Error {}
 
@@ -46,14 +46,15 @@ export function setupDatabaseSchema(db: Database.Database): void {
             group_id   INTEGER REFERENCES pipeline_groups(id) ON DELETE SET NULL,
             backup      INTEGER NOT NULL DEFAULT 0,
             auto_switch INTEGER NOT NULL DEFAULT 0,
+            main_type   TEXT NOT NULL DEFAULT 'srt' CHECK (main_type IN ('srt', 'rtmp')),
+            backup_type TEXT NOT NULL DEFAULT 'srt' CHECK (backup_type IN ('srt', 'rtmp')),
             on_air      TEXT NOT NULL DEFAULT 'main' CHECK (on_air IN ('main', 'backup'))
         )`,
     ).run();
 
     // One output = one ffmpeg process that pulls the input once and pushes to a
-    // single destination (url + audioEncoding). The pull protocol isn't stored
-    // — it's derived at runtime from how the input is currently published (SRT
-    // input -> SRT pull, RTMP input -> RTMP pull).
+    // single destination (url + audioEncoding). The pull protocol isn't stored here: it is
+    // the type of the pipeline's on-air input.
     // An output's History is in job_history, under the Job id `output:<id>`.
     db.prepare(
       `CREATE TABLE IF NOT EXISTS outputs (

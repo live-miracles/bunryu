@@ -6,6 +6,7 @@ import path from "node:path";
 import { describe, test } from "node:test";
 import BetterSqlite3 from "better-sqlite3";
 import { createDb } from "../src/db/index.ts";
+import type { InputSettings } from "../src/types.ts";
 import { outputJobId, switcherJobId } from "../src/utils/jobId.ts";
 
 const require = createRequire(import.meta.url);
@@ -96,54 +97,72 @@ describe("Stream keys", () => {
   });
 });
 
-// ── Backup input settings ─────────────────────────────
+// ── Input settings ─────────────────────────────
 
-describe("Backup input settings", () => {
-  test("a new pipeline has backup off, auto-switch off and the main input on air", () => {
+describe("Input settings", () => {
+  const settings = (over: Partial<InputSettings> = {}): InputSettings => ({
+    backup: true,
+    autoSwitch: true,
+    mainType: "srt",
+    backupType: "srt",
+    ...over,
+  });
+
+  test("a new pipeline is SRT, has backup off, auto-switch off and the main input on air", () => {
     const p = makeDb().createPipeline();
     assert.equal(p.backup, false);
     assert.equal(p.autoSwitch, false);
     assert.equal(p.onAir, "main");
+    assert.deepEqual([p.mainType, p.backupType], ["srt", "srt"]);
   });
 
   test("createPipeline can start with backup and auto-switch on", () => {
     const db = makeDb();
-    const p = db.createPipeline({ backup: true, autoSwitch: true });
+    const p = db.createPipeline({ inputs: { backup: true, autoSwitch: true } });
     assert.equal(p.backup, true);
     assert.equal(p.autoSwitch, true);
     assert.equal(must(db.getPipeline(p.id)).backup, true);
   });
 
-  test("setPipelineBackup stores both settings and bumps the config revision", () => {
+  test("setPipelineInputs stores the settings and bumps the config revision", () => {
     const db = makeDb();
     const p = db.createPipeline();
     const rev = db.getConfigRev();
-    const saved = must(db.setPipelineBackup(p.id, true, true));
+    const saved = must(
+      db.setPipelineInputs(p.id, settings({ mainType: "rtmp" })),
+    );
     assert.equal(saved.backup, true);
     assert.equal(saved.autoSwitch, true);
     assert.ok(db.getConfigRev() > rev);
-    assert.equal(must(db.getPipeline(p.id)).autoSwitch, true);
+    const stored = must(db.getPipeline(p.id));
+    assert.equal(stored.autoSwitch, true);
+    assert.deepEqual([stored.mainType, stored.backupType], ["rtmp", "srt"]);
   });
 
   test("turning backup off puts the main input on air", () => {
     const db = makeDb();
-    const p = db.createPipeline({ backup: true });
+    const p = db.createPipeline({ inputs: { backup: true } });
     must(db.setPipelineOnAir(p.id, "backup"));
     assert.equal(must(db.getPipeline(p.id)).onAir, "backup");
-    const off = must(db.setPipelineBackup(p.id, false, false));
+    const off = must(
+      db.setPipelineInputs(
+        p.id,
+        settings({ backup: false, autoSwitch: false }),
+      ),
+    );
     assert.equal(off.onAir, "main");
   });
 
   test("turning backup on keeps the on-air input", () => {
     const db = makeDb();
-    const p = db.createPipeline({ backup: true });
+    const p = db.createPipeline({ inputs: { backup: true } });
     must(db.setPipelineOnAir(p.id, "backup"));
-    assert.equal(must(db.setPipelineBackup(p.id, true, true)).onAir, "backup");
+    assert.equal(must(db.setPipelineInputs(p.id, settings())).onAir, "backup");
   });
 
   test("renaming or regrouping a pipeline keeps its backup settings", () => {
     const db = makeDb();
-    const p = db.createPipeline({ backup: true, autoSwitch: true });
+    const p = db.createPipeline({ inputs: { backup: true, autoSwitch: true } });
     must(db.setPipelineOnAir(p.id, "backup"));
     const renamed = must(db.updatePipeline(p.id, "Renamed"));
     assert.equal(renamed.backup, true);
@@ -154,7 +173,7 @@ describe("Backup input settings", () => {
   test("the setters return null for an unknown pipeline and change nothing", () => {
     const db = makeDb();
     const rev = db.getConfigRev();
-    assert.equal(db.setPipelineBackup(9999, true, false), null);
+    assert.equal(db.setPipelineInputs(9999, settings()), null);
     assert.equal(db.setPipelineOnAir(9999, "backup"), null);
     assert.equal(db.getConfigRev(), rev);
   });

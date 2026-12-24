@@ -21,7 +21,14 @@ const out = (url: string, name = "Out") => ({
 });
 
 const none = { groups: [], pipelines: [] };
-const plainBackup = { backup: false, autoSwitch: false };
+const plainInputs = {
+  mainType: "srt",
+  backup: false,
+  backupType: "srt",
+  autoSwitch: false,
+} as const;
+// The input types a pasted pipeline has to say.
+const types = { mainType: "srt", backupType: "srt" } as const;
 
 // planConfigPaste and parseConfigPayload answer with a value or { error }. A test that
 // expects the value gets it narrowed here, and one that expects the refusal reads its text.
@@ -42,8 +49,7 @@ const existing = (
   name,
   groupId: null,
   urls: [],
-  backup: false,
-  autoSwitch: false,
+  ...plainInputs,
   inUse: false,
   ...over,
 });
@@ -58,8 +64,8 @@ describe("configToCopy", () => {
         { id: 1, name: "Morning", position: 0 },
       ],
       [
-        { name: "A", groupId: 1, ...plainBackup, outs: [out("rtmp://h/a")] },
-        { name: "B", groupId: null, ...plainBackup, outs: [] },
+        { name: "A", groupId: 1, ...plainInputs, outs: [out("rtmp://h/a")] },
+        { name: "B", groupId: null, ...plainInputs, outs: [] },
       ],
     );
     assert.deepEqual(config.groups, ["Morning", "Evening"]);
@@ -73,35 +79,42 @@ describe("parseConfigPayload", () => {
   test("round-trips what Copy makes", () => {
     const config = configToCopy(
       [{ id: 1, name: "Morning", position: 0 }],
-      [{ name: "A", groupId: 1, ...plainBackup, outs: [out("rtmp://h/a")] }],
+      [{ name: "A", groupId: 1, ...plainInputs, outs: [out("rtmp://h/a")] }],
     );
     assert.deepEqual(parseConfigPayload(JSON.stringify(config)), { config });
   });
 
-  test("round-trips the backup input settings, and a pipeline without them has backup off", () => {
+  test("round-trips the input settings, and a pipeline without them has backup off", () => {
     const config = configToCopy(
       [],
       [
         {
           name: "A",
           groupId: null,
+          mainType: "rtmp",
           backup: true,
+          backupType: "srt",
           autoSwitch: true,
           outs: [],
         },
-        { name: "B", groupId: null, ...plainBackup, outs: [] },
+        { name: "B", groupId: null, ...plainInputs, outs: [] },
       ],
     );
     assert.deepEqual(
-      config.pipelines.map((p) => [p.backup, p.autoSwitch]),
+      config.pipelines.map((p) => [
+        p.mainType,
+        p.backup,
+        p.backupType,
+        p.autoSwitch,
+      ]),
       [
-        [true, true],
-        [false, false],
+        ["rtmp", true, "srt", true],
+        ["srt", false, "srt", false],
       ],
     );
     assert.deepEqual(parseConfigPayload(JSON.stringify(config)), { config });
     const bare = parseConfigPayload(
-      JSON.stringify({ pipelines: [{ name: "A" }] }),
+      JSON.stringify({ pipelines: [{ name: "A", ...types }] }),
     );
     assert.ok("config" in bare);
     assert.deepEqual(
@@ -114,7 +127,14 @@ describe("parseConfigPayload", () => {
     const parsed = parseConfigPayload(
       JSON.stringify({
         pipelines: [
-          { name: "A", backup: false, autoSwitch: true, onAir: "backup" },
+          {
+            name: "A",
+            mainType: "rtmp",
+            backupType: "srt",
+            backup: false,
+            autoSwitch: true,
+            onAir: "backup",
+          },
         ],
       }),
     );
@@ -122,7 +142,9 @@ describe("parseConfigPayload", () => {
     assert.deepEqual(parsed.config.pipelines[0], {
       name: "A",
       group: null,
+      mainType: "rtmp",
       backup: false,
+      backupType: "rtmp",
       autoSwitch: false,
       outputs: [],
     });
@@ -137,17 +159,32 @@ describe("parseConfigPayload", () => {
       assert.ok(
         "error" in
           parseConfigPayload(
-            JSON.stringify({ pipelines: [{ name: "A", ...bad }] }),
+            JSON.stringify({ pipelines: [{ name: "A", ...types, ...bad }] }),
           ),
         JSON.stringify(bad),
       );
     }
   });
 
+  test("refuses a pipeline without its input types, or with another word for one", () => {
+    const parse = (fields: object) =>
+      errorOf(
+        parseConfigPayload(
+          JSON.stringify({ pipelines: [{ name: "Hall", ...fields }] }),
+        ),
+      );
+    assert.match(parse({}), /does not say the input types of "Hall"/);
+    assert.match(parse({ mainType: "srt" }), /does not say the input types/);
+    assert.match(
+      parse({ ...types, mainType: "auto" }),
+      /input types of "Hall" must be "srt" or "rtmp"/,
+    );
+  });
+
   test("adds a pipeline's group that the list leaves out", () => {
     const parsed = parseConfigPayload(
       JSON.stringify({
-        pipelines: [{ name: "A", group: " Morning ", outputs: [] }],
+        pipelines: [{ name: "A", ...types, group: " Morning ", outputs: [] }],
       }),
     );
     assert.ok("config" in parsed);
@@ -173,14 +210,21 @@ describe("parseConfigPayload", () => {
       "error" in parseConfigPayload(pipelines([{ name: "x".repeat(81) }])),
     );
     assert.match(
-      errorOf(parseConfigPayload(pipelines([{ name: "A" }, { name: "a" }]))),
+      errorOf(
+        parseConfigPayload(
+          pipelines([
+            { name: "A", ...types },
+            { name: "a", ...types },
+          ]),
+        ),
+      ),
       /twice/,
     );
   });
 
   test("refuses a bad output, naming nothing partially", () => {
     const bad = JSON.stringify({
-      pipelines: [{ name: "A", outputs: [{ url: "x" }] }],
+      pipelines: [{ name: "A", ...types, outputs: [{ url: "x" }] }],
     });
     assert.ok("error" in parseConfigPayload(bad));
   });
@@ -193,16 +237,16 @@ describe("planConfigPaste", () => {
       {
         name: "Main",
         group: "Morning",
-        ...plainBackup,
+        ...plainInputs,
         outputs: [out("rtmp://h/1"), out("rtmp://h/2")],
       },
       {
         name: "Side",
         group: "Evening",
-        ...plainBackup,
+        ...plainInputs,
         outputs: [out("rtmp://h/3")],
       },
-      { name: "Plain", group: null, ...plainBackup, outputs: [] },
+      { name: "Plain", group: null, ...plainInputs, outputs: [] },
     ],
   };
 
@@ -223,7 +267,7 @@ describe("planConfigPaste", () => {
         pipelines: Array.from({ length: 150 }, (_, i) => ({
           name: `P${i}`,
           group: null,
-          ...plainBackup,
+          ...plainInputs,
           outputs: [],
         })),
       },
@@ -274,15 +318,18 @@ describe("planConfigPaste", () => {
     assert.equal(plan.pipelines[0].skippedOutputs, 1);
   });
 
-  describe("backup input settings", () => {
+  describe("input settings", () => {
     const pasted = (backup: boolean, autoSwitch: boolean) => ({
       groups: [],
-      pipelines: [{ name: "A", group: null, backup, autoSwitch, outputs: [] }],
+      pipelines: [
+        { name: "A", group: null, ...types, backup, autoSwitch, outputs: [] },
+      ],
     });
 
     test("a new pipeline is created with the pasted settings", () => {
       const plan = planOf(pasted(true, true), none);
-      assert.deepEqual(plan.pipelines[0].backup, {
+      assert.deepEqual(plan.pipelines[0].inputs, {
+        ...types,
         backup: true,
         autoSwitch: true,
       });
@@ -293,12 +340,23 @@ describe("planConfigPaste", () => {
         groups: [],
         pipelines: [existing("p", "A")],
       });
-      assert.deepEqual(plan.pipelines[0].backup, {
+      assert.deepEqual(plan.pipelines[0].inputs, {
+        ...types,
         backup: true,
         autoSwitch: false,
       });
-      assert.equal(plan.pipelines[0].backupSkipped, false);
+      assert.equal(plan.pipelines[0].inputsSkipped, false);
       assert.equal(planHasWork(plan), true);
+    });
+
+    test("an existing pipeline of another type gets the pasted one", () => {
+      const plan = planOf(pasted(false, false), {
+        groups: [],
+        pipelines: [
+          existing("p", "A", { mainType: "rtmp", backupType: "rtmp" }),
+        ],
+      });
+      assert.equal(plan.pipelines[0].inputs?.mainType, "srt");
     });
 
     test("an existing pipeline with the same settings is left alone", () => {
@@ -306,8 +364,8 @@ describe("planConfigPaste", () => {
         groups: [],
         pipelines: [existing("p", "A", { backup: true, autoSwitch: true })],
       });
-      assert.equal(plan.pipelines[0].backup, null);
-      assert.equal(plan.pipelines[0].backupSkipped, false);
+      assert.equal(plan.pipelines[0].inputs, null);
+      assert.equal(plan.pipelines[0].inputsSkipped, false);
       assert.equal(planHasWork(plan), false);
     });
 
@@ -316,8 +374,8 @@ describe("planConfigPaste", () => {
         groups: [],
         pipelines: [existing("p", "A", { inUse: true })],
       });
-      assert.equal(plan.pipelines[0].backup, null);
-      assert.equal(plan.pipelines[0].backupSkipped, true);
+      assert.equal(plan.pipelines[0].inputs, null);
+      assert.equal(plan.pipelines[0].inputsSkipped, true);
       assert.equal(planHasWork(plan), false);
     });
   });
@@ -340,7 +398,7 @@ describe("planHasWork and configPasteMessage", () => {
           {
             name: "A",
             group: "G",
-            ...plainBackup,
+            ...plainInputs,
             outputs: [out("rtmp://h/1")],
           },
         ],
@@ -360,8 +418,8 @@ describe("planHasWork and configPasteMessage", () => {
       pipelinesGrouped: 0,
       outputsAdded: 0,
       outputsSkipped: 0,
-      backupChanged: 0,
-      backupSkipped: 0,
+      inputsChanged: 0,
+      inputsSkipped: 0,
       failed: 0,
     };
     const ok = configPasteMessage({
@@ -384,14 +442,14 @@ describe("planHasWork and configPasteMessage", () => {
       configPasteMessage({ ...base, failed: 1 }).text,
       /1 step failed/,
     );
-    const changed = configPasteMessage({ ...base, backupChanged: 2 });
+    const changed = configPasteMessage({ ...base, inputsChanged: 2 });
     assert.equal(changed.tone, "success");
-    assert.match(changed.text, /changed the backup input of 2 pipelines/);
-    const kept = configPasteMessage({ ...base, backupSkipped: 1 });
+    assert.match(changed.text, /changed the input settings of 2 pipelines/);
+    const kept = configPasteMessage({ ...base, inputsSkipped: 1 });
     assert.equal(kept.tone, "warning");
     assert.match(
       kept.text,
-      /Left the backup input of 1 pipeline as it is because its outputs are in use/,
+      /Left the input settings of 1 pipeline as it is because its outputs are in use/,
     );
   });
 });

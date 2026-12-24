@@ -28,7 +28,6 @@ export interface InputState {
   isLive(pipelineId: number): boolean;
   // Live, and the server that carries it can be read.
   isReady(pipelineId: number): boolean;
-  getProtocol(pipelineId: number): InputProtocol | null;
   isHighRes(pipelineId: number): boolean;
 }
 
@@ -101,10 +100,6 @@ export function createInputState(): InputState {
         readable[protocol] &&
         (liveInputs.get(pipelineId) ?? false)
       );
-    },
-
-    getProtocol(pipelineId: number): InputProtocol | null {
-      return inputProtocols.get(pipelineId) ?? null;
     },
 
     isHighRes(pipelineId: number): boolean {

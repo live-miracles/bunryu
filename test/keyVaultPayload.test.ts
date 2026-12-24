@@ -176,6 +176,8 @@ describe("buildPayload", () => {
       backup: false,
       autoSwitch: false,
       onAir: "main",
+      mainType: "rtmp",
+      backupType: "rtmp",
     },
     {
       id: 2,
@@ -185,6 +187,8 @@ describe("buildPayload", () => {
       backup: false,
       autoSwitch: false,
       onAir: "main",
+      mainType: "rtmp",
+      backupType: "rtmp",
     },
   ];
   const out = (

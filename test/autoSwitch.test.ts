@@ -64,6 +64,8 @@ function setup(t: TestContext, over: Partial<Pipeline> = {}) {
     backup: true,
     autoSwitch: true,
     onAir: "main",
+    mainType: "rtmp",
+    backupType: "rtmp",
     ...over,
   };
   const inputs: Record<PipelineInput, InputFixture> = {

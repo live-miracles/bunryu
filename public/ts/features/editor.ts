@@ -7,9 +7,11 @@ import {
 } from "../core/audio-encoding.ts";
 import {
   backupFormState,
+  inputTypesNote,
   restartConfirmation,
   switchConfirmation,
 } from "../core/backup-input.ts";
+import { inputSettingsOf } from "../core/config-payload.ts";
 import {
   detectServer,
   isDestinationUrl,
@@ -56,7 +58,8 @@ import {
 import type {
   ActivityEvent,
   AudioTrackInfo,
-  BackupSettings,
+  InputProtocol,
+  InputSettings,
   OutputView,
   PipelineInput,
   PipelineView,
@@ -321,68 +324,91 @@ function populateGroupSelect(currentGroupId: number | null): void {
 const BACKUP_HINT =
   "Adds a back_ key for a second encoder; the main encoder stays where it is. You choose which one is on air.";
 
-function backupBoxes(): {
+function inputFields(): {
+  mainType: HTMLSelectElement;
   backup: HTMLInputElement;
+  backupType: HTMLSelectElement;
   autoSwitch: HTMLInputElement;
-  hint: HTMLElement;
 } {
+  const field = (id: string) => document.getElementById(id);
   return {
-    backup: document.getElementById("pipe-backup-input") as HTMLInputElement,
-    autoSwitch: document.getElementById(
-      "pipe-auto-switch-input",
-    ) as HTMLInputElement,
-    hint: document.getElementById("pipe-backup-hint") as HTMLElement,
+    mainType: field("pipe-main-type-select") as HTMLSelectElement,
+    backup: field("pipe-backup-input") as HTMLInputElement,
+    backupType: field("pipe-backup-type-select") as HTMLSelectElement,
+    autoSwitch: field("pipe-auto-switch-input") as HTMLInputElement,
   };
 }
 
-// Fills the two backup checkboxes and disables them as the rules say (core/backup-input.ts).
-function showBackupSettings(
-  settings: BackupSettings,
+// Fills the input settings and disables them as the rules say (core/backup-input.ts).
+function showInputSettings(
+  settings: InputSettings,
   busyReason: string | null,
 ): void {
-  const boxes = backupBoxes();
-  boxes.backup.checked = settings.backup;
-  boxes.autoSwitch.checked = settings.backup && settings.autoSwitch;
-  syncBackupBoxes(busyReason);
+  const fields = inputFields();
+  fields.mainType.value = settings.mainType;
+  fields.backup.checked = settings.backup;
+  fields.backupType.value = settings.backupType;
+  fields.autoSwitch.checked = settings.backup && settings.autoSwitch;
+  syncInputFields(busyReason);
 }
 
-function syncBackupBoxes(busyReason: string | null): void {
-  const boxes = backupBoxes();
-  if (!boxes.backup.checked) boxes.autoSwitch.checked = false;
-  const form = backupFormState(boxes.backup.checked, busyReason);
-  boxes.backup.disabled = form.backupDisabled;
-  boxes.autoSwitch.disabled = form.autoSwitchDisabled;
-  const row = document.getElementById("pipe-auto-switch-row");
-  row?.classList.toggle("hidden", !boxes.backup.checked);
-  row?.classList.toggle("flex", boxes.backup.checked);
-  boxes.hint.textContent = form.reason ?? BACKUP_HINT;
-  boxes.backup.title = form.reason ?? "";
-  boxes.autoSwitch.title = form.reason ?? "";
+function syncInputFields(busyReason: string | null): void {
+  const fields = inputFields();
+  if (!fields.backup.checked) fields.autoSwitch.checked = false;
+  const form = backupFormState(fields.backup.checked, busyReason);
+  for (const field of [fields.mainType, fields.backup, fields.backupType])
+    field.disabled = form.backupDisabled;
+  fields.autoSwitch.disabled = form.autoSwitchDisabled;
+  for (const id of ["pipe-backup-type-row", "pipe-auto-switch-row"]) {
+    const row = document.getElementById(id);
+    row?.classList.toggle("hidden", !fields.backup.checked);
+    row?.classList.toggle("flex", fields.backup.checked);
+  }
+  const hint = document.getElementById("pipe-backup-hint");
+  if (hint) hint.textContent = form.reason ?? BACKUP_HINT;
+  for (const field of Object.values(fields)) field.title = form.reason ?? "";
+  const note = document.getElementById("pipe-input-types-note");
+  const text = inputTypesNote(readInputSettings());
+  if (note) note.textContent = text ?? "";
+  note?.classList.toggle("hidden", text === null);
 }
 
-// The Backup input box was ticked or cleared. Outputs in use disable the boxes already, so
-// the reason is read again from the pipeline being edited.
-export function onBackupToggle(): void {
+function editedPipelineBusyReason(): string | null {
   const id = (
     document.getElementById("pipe-id-input") as HTMLInputElement
   ).value.trim();
   const pipeline = state.pipelines.find((p) => p.id === id);
-  syncBackupBoxes(pipeline ? backupBusyReason(pipeline) : null);
+  return pipeline ? inputsBusyReason(pipeline) : null;
 }
 
-function backupBusyReason(pipeline: PipelineView): string | null {
+// The Backup input box was ticked or cleared: a backup input starts with the main one's type.
+// Outputs in use disable the fields already, so the reason is read again from the pipeline
+// being edited.
+export function onBackupToggle(): void {
+  const { mainType, backup, backupType } = inputFields();
+  if (backup.checked) backupType.value = mainType.value;
+  syncInputFields(editedPipelineBusyReason());
+}
+
+export function onInputTypeChange(): void {
+  syncInputFields(editedPipelineBusyReason());
+}
+
+function inputsBusyReason(pipeline: PipelineView): string | null {
   return pipelineBusyHint(
     pipeline,
-    "Stop all outputs before changing the backup input",
+    "Stop all outputs before changing the input settings",
   );
 }
 
-function readBackupSettings(): BackupSettings {
-  const boxes = backupBoxes();
-  return {
-    backup: boxes.backup.checked,
-    autoSwitch: boxes.backup.checked && boxes.autoSwitch.checked,
-  };
+function readInputSettings(): InputSettings {
+  const { mainType, backup, backupType, autoSwitch } = inputFields();
+  return inputSettingsOf({
+    mainType: mainType.value as InputProtocol,
+    backup: backup.checked,
+    backupType: backupType.value as InputProtocol,
+    autoSwitch: autoSwitch.checked,
+  });
 }
 
 // The "+" opens the same dialog as Edit, empty. The stream key is made when the pipeline is
@@ -396,7 +422,10 @@ export function openAddPipeline(): void {
     "Add Pipeline";
   document.getElementById("pipe-key-fieldset")?.classList.add("hidden");
   populateGroupSelect(null);
-  showBackupSettings({ backup: false, autoSwitch: false }, null);
+  showInputSettings(
+    { mainType: "srt", backup: false, backupType: "srt", autoSwitch: false },
+    null,
+  );
   pipeModal().showModal();
   nameEl.focus();
 }
@@ -422,7 +451,7 @@ export function openEditPipeline(id: string): void {
   regenBtn.disabled = busy !== null;
   regenBtn.title = busy ?? "";
   populateGroupSelect(pipeline.groupId);
-  showBackupSettings(pipeline, backupBusyReason(pipeline));
+  showInputSettings(pipeline, inputsBusyReason(pipeline));
   modal.showModal();
 }
 
@@ -440,13 +469,13 @@ export async function submitPipelineForm(
     document.getElementById("pipe-group-select") as HTMLSelectElement
   ).value;
   const groupId = groupRaw === "" ? null : parseInt(groupRaw, 10);
-  const backup = readBackupSettings();
+  const inputs = readInputSettings();
   await withBusy(btn, async () => {
     if (id === "") {
-      const created = await api.createPipeline({ name, groupId, backup });
+      const created = await api.createPipeline({ name, groupId, inputs });
       if (!created) return;
       setUrlParam("p", String(created.id));
-    } else if (!(await api.updatePipeline(id, name, groupId, backup))) {
+    } else if (!(await api.updatePipeline(id, name, groupId, inputs))) {
       return;
     }
     pipeModal().close();

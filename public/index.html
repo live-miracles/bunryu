@@ -421,6 +421,25 @@
                 class="flex cursor-pointer items-start justify-between gap-4 px-4 py-3"
               >
                 <span class="flex flex-col gap-0.5">
+                  <span class="text-sm font-medium">Input type</span>
+                  <span class="text-muted text-xs"
+                    >How the encoder publishes. Only this protocol is
+                    read.</span
+                  >
+                </span>
+                <select
+                  id="pipe-main-type-select"
+                  class="select select-sm w-24 shrink-0"
+                  data-change="pipeline-input-type"
+                >
+                  <option value="srt">SRT</option>
+                  <option value="rtmp">RTMP</option>
+                </select>
+              </label>
+              <label
+                class="flex cursor-pointer items-start justify-between gap-4 px-4 py-3"
+              >
+                <span class="flex flex-col gap-0.5">
                   <span class="text-sm font-medium">Backup input</span>
                   <span class="text-muted text-xs" id="pipe-backup-hint">
                     Adds a back_ key for a second encoder; the main encoder
@@ -433,6 +452,25 @@
                   class="toggle toggle-sm toggle-accent mt-0.5"
                   data-change="pipeline-backup"
                 >
+              </label>
+              <label
+                id="pipe-backup-type-row"
+                class="hidden cursor-pointer items-start justify-between gap-4 px-4 py-3"
+              >
+                <span class="flex flex-col gap-0.5">
+                  <span class="text-sm font-medium">Backup input type</span>
+                  <span class="text-muted text-xs"
+                    >How the second encoder publishes.</span
+                  >
+                </span>
+                <select
+                  id="pipe-backup-type-select"
+                  class="select select-sm w-24 shrink-0"
+                  data-change="pipeline-input-type"
+                >
+                  <option value="srt">SRT</option>
+                  <option value="rtmp">RTMP</option>
+                </select>
               </label>
               <label
                 id="pipe-auto-switch-row"
@@ -452,6 +490,10 @@
                 >
               </label>
             </div>
+            <p
+              id="pipe-input-types-note"
+              class="text-warning mt-2 hidden max-w-md text-xs"
+            ></p>
           </fieldset>
         </div>
         <div class="modal-action">
@@ -1207,21 +1249,20 @@
             <div id="shared-encodes-list" class="flex flex-col gap-2"></div>
           </div>
 
-          <!-- Publish: one input mode at a time (RTMP or SRT) -->
+          <!-- Publish: the URLs of the input's type -->
           <div
             id="publish-card"
             class="border-base-content/10 bg-base-100/50 rounded-lg border p-2.5"
           >
-            <div class="mb-2 flex flex-wrap items-center justify-between gap-2">
+            <div class="mb-2 flex items-center gap-2">
               <span class="text-muted text-xs font-semibold"
                 >Publish to this input</span
               >
-              <div
-                class="join"
-                id="publish-modes"
-                role="tablist"
-                aria-label="Input mode"
-              ></div>
+              <span
+                class="badge badge-sm badge-soft"
+                id="publish-type"
+                title="The input type, set in the pipeline's settings. Only this protocol is read."
+              ></span>
             </div>
             <div class="flex flex-col gap-1" id="publish-rows"></div>
           </div>

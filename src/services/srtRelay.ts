@@ -243,7 +243,8 @@ const EMPTY_INPUT_STATUS: SrtRelayInputStatus = {
   legs: [],
 };
 
-const EMPTY_STREAM_STATUS: SrtRelayStreamStatus = {
+// The status of a stream nobody publishes, which is also what an input that is not SRT has.
+export const IDLE_STREAM_STATUS: SrtRelayStreamStatus = {
   inputActive: false,
   lastInputPacketAt: null,
   input: EMPTY_INPUT_STATUS,
@@ -546,7 +547,7 @@ export function createSrtRelayService(
     },
 
     getStreamStatus(streamId: string): SrtRelayStreamStatus {
-      return streamStates.get(streamId) ?? { ...EMPTY_STREAM_STATUS };
+      return streamStates.get(streamId) ?? { ...IDLE_STREAM_STATUS };
     },
 
     getPublisher(streamId: string): SrtPublisher | null {

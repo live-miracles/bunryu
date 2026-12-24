@@ -49,6 +49,7 @@ function inputAt(recvBitrateKbps: number, uptimeMs: number): InputHealth {
     video: null,
     audio: null,
     audioTracks: [track],
+    ignoredPublisher: null,
   };
 }
 

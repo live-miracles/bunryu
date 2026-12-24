@@ -1,17 +1,11 @@
-// The "Publish to this input" card: one input mode (RTMP or SRT) is shown at a time, each
-// as rows of "label, value, copy". The value is shown shortened where
+import type { InputProtocol } from "../types.ts";
+
+// The "Publish to this input" card: the URLs of the input's type (RTMP or SRT) only, as rows
+// of "label, value, copy". The value is shown shortened where
 // it is long, and masked where it is a secret (stream key, stream ID, passphrase);
 // copying always gives the real value, and the dashboard can reveal a secret row for a
 // few seconds. A stream key is masked whole, except the `back_` in front of
 // the backup input's name; the passphrase is masked whole.
-
-// SRT means the SRT server (single link or bonded).
-export type PublishMode = "rtmp" | "srt";
-
-export const PUBLISH_MODES: { mode: PublishMode; label: string }[] = [
-  { mode: "rtmp", label: "RTMP" },
-  { mode: "srt", label: "SRT" },
-];
 
 export const MASK = "••••••••";
 
@@ -35,16 +29,6 @@ export interface PublishContext {
   // adds `grouptype=broadcast`).
   relayUrl: string;
   relayBondedUrl: string;
-}
-
-interface LiveInput {
-  input: { connected: boolean; isSrt: boolean };
-}
-
-// The tab the connected input belongs to, or null while nothing is connected.
-export function livePublishMode(pipeline: LiveInput): PublishMode | null {
-  if (!pipeline.input.connected) return null;
-  return pipeline.input.isSrt ? "srt" : "rtmp";
 }
 
 // A stream key masked whole, keeping the `back_` that names a pipeline's backup input.
@@ -92,13 +76,13 @@ function srtHost(url: string): string {
 }
 
 export function publishRows(
-  mode: PublishMode,
+  type: InputProtocol,
   ctx: PublishContext,
 ): PublishRow[] {
   const key = { value: ctx.streamKey, masked: maskKey(ctx.streamKey) };
   const passphrase = { value: ctx.passphrase, masked: MASK };
   const secrets = [key, passphrase];
-  if (mode === "rtmp") {
+  if (type === "rtmp") {
     const slash = ctx.rtmpUrl.lastIndexOf("/");
     return [
       row(
