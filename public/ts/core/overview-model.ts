@@ -460,12 +460,12 @@ export function buildOverviewModel(input: OverviewModelInput): OverviewModel {
   const [nodeCpu, srsCpu, relayCpu] = perProcess((u) => u.cpuPercent);
   const [nodeRam, srsRam, relayRam] = perProcess((u) => u.ramBytes);
 
-  // Downlink is what SRS receives directly from publishers (loopback ones are fed by the
-  // relay or a chained pipeline's output) plus what the relay pulls in across its legs.
+  // Downlink is what SRS receives directly from publishers (loopback ones are fed by a
+  // chained pipeline's output) plus what the relay pulls in across its legs.
   // Uplink is what the outputs push out, less those chained into another pipeline.
   const srsDown = sumKnown(
     pipelines
-      .filter((p) => !isLoopbackHost(p.input.publisherIp))
+      .filter((p) => !p.input.isSrt && !isLoopbackHost(p.input.publisherIp))
       .map((p) => p.input.recvBitrateKbps),
   );
   const relayDown = sumKnown(

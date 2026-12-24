@@ -730,7 +730,7 @@ describe("the System usage figures", () => {
     assert.equal(usage.uptimeSeconds, 90);
   });
 
-  test("downlink leaves out publishers on loopback, which the relay or a restream feeds", () => {
+  test("downlink leaves out publishers on loopback, which a restream feeds", () => {
     const pipelines = [
       pipeline(
         1,
@@ -760,10 +760,15 @@ describe("the System usage figures", () => {
         leg({ ip: "203.0.113.11", recvRateMbps: 3 }),
       ],
     });
+    Object.assign(relay.input, {
+      isSrt: true,
+      recvBitrateKbps: 4900,
+      publisherIp: "203.0.113.10",
+    });
     const direct = pipeline(2, liveInput({ recvBitrateKbps: 1000 }), []);
     const { downlinkKbps } = build([relay, direct]).usage;
     assert.equal(downlinkKbps.relay, 5000);
-    // The relay input reaches SRS over loopback, so only the direct one counts there.
+    // The SRT input counts once, by its legs.
     assert.equal(downlinkKbps.srs, 1000);
     assert.equal(downlinkKbps.app, 6000);
   });
