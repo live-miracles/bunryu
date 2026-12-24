@@ -117,7 +117,8 @@ outage, an SRS crash, SRT destinations that fail, a CPU-saturated host, and a so
 
 Prefer small, reversible changes. For parallel or long work, take your own branch and
 checkout with `scripts/worktree.sh add <name>` (it links `node_modules` and `objs`;
-`remove <name>` cleans up), never the main checkout another session may be using.
+`--goryu <tag>` tries another Goryu release; `remove <name>` cleans up), never the main
+checkout another session may be using.
 
 **Documentation is part of every change.** When you add a feature or change behaviour,
 architecture, capacity, protocols or operational guarantees, update every doc page that describes
