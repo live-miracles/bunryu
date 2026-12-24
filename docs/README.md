@@ -45,6 +45,7 @@ Short records of decisions that are hard to reverse and surprising without conte
 - [0011 Pipeline and output ids are never reused](adr/0011-pipeline-and-output-ids-are-never-reused.md)
 - [0012 A backup pipeline's outputs read the Switcher stream; the main input keeps the pipeline's own key](adr/0012-a-backup-pipelines-outputs-read-the-switcher-stream.md)
 - [0013 Encoders publish SRT with the stream key alone](adr/0013-encoders-publish-srt-with-the-stream-key-alone.md)
+- [0014 Goryu is the only SRT server](adr/0014-goryu-is-the-only-srt-server.md)
 
 ## For coding agents
 

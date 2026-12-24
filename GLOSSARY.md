@@ -40,20 +40,20 @@ _Avoid_: forwarder, program feed, shared encode (it encodes nothing)
 The stream a pipeline's Switcher publishes and its outputs read while backup is on, named by its stream key with `swch_` in front.
 _Avoid_: program feed, internal stream, output stream
 
-**Direct SRT**:
-An SRT input sent straight to SRS. It has no link statistics.
-_Avoid_: plain SRT (when the relay is also in play)
+**SRT input**:
+An input an encoder publishes over SRT, to the SRT server. It is either one link or a bonded group, and has link statistics.
+_Avoid_: relay input, direct SRT, bonding input
 
-**Relay input**:
-An SRT input sent through the relay, with link statistics. It is either one link or a bonded group.
-_Avoid_: SRT via relay, bonding input
+**SRT server**:
+The separate process that accepts every SRT input, merges a bonded group's links and serves the stream to its readers. RTMP inputs do not pass through it.
+_Avoid_: relay, bonding server, Goryu (for its role; the name is for the program, as in its version and logs)
 
-**Relay**:
-The separate process (goryu) that accepts relay inputs, merges a bonded group's links and forwards one SRT stream to SRS.
-_Avoid_: bonding server, goryu (in the UI)
+**Reader**:
+A process pulling a pipeline's stream from a server: the FFmpeg of an output, a shared encode or a Switcher, a preview, or a probe.
+_Avoid_: player, puller, client
 
 **Leg**:
-One network link of a bonded group. A relay input that is not bonded is one link.
+One network link of a bonded group. An SRT input that is not bonded is one link.
 _Avoid_: path, connection (for a single bonded link)
 
 **Preview**:
@@ -86,7 +86,7 @@ _Avoid_: rendition (its name in some code and diagnostics fields)
 
 **Job**:
 A long-running FFmpeg process the server keeps running for an output, a shared encode or a Switcher: started once, restarted when it fails, and watched. Written "FFmpeg job" where the context is not clear.
-_Avoid_: supervisor, managed process (SRS, the relay and this server), worker, flow
+_Avoid_: supervisor, managed process (SRS, the SRT server and this server), worker, flow
 
 **Desired state**:
 Whether the operator wants an output running or stopped. It is saved, so running outputs start again after a restart or when the input returns.
@@ -114,7 +114,7 @@ _Avoid_: incident (that is a written fail report)
 A resource condition of the whole machine: CPU busy or starved, memory or disk used. A warning from 70% and an error from 90%, worked out by the server; the dashboard shows each as a banner and colours the top bar from it.
 
 **Resource usage**:
-What the host and the three managed processes (this server, SRS and the relay) are using of CPU, RAM, disk and network, sampled on timers. The Overview's charts and System usage table and the diagnostics snapshot show the same samples.
+What the host and the three managed processes (this server, SRS and the SRT server) are using of CPU, RAM, disk and network, sampled on timers. The Overview's charts and System usage table and the diagnostics snapshot show the same samples.
 _Avoid_: telemetry, metrics (only the API path keeps the word)
 
 **Watchdog**:
@@ -122,7 +122,7 @@ A bounded loop that finds a stuck output and restarts it. Each one has a stated 
 _Avoid_: monitor, supervisor
 
 **Verdict**:
-The status of an input or output (good, warn, error or off) and the problems behind it, worked out by the server and shown by the dashboard and Key Vault. The dashboard works out no status of its own. On a pipeline's dot the input half also takes the relay's warning or error, even while the input is off.
+The status of an input or output (good, warn, error or off) and the problems behind it, worked out by the server and shown by the dashboard and Key Vault. The dashboard works out no status of its own. On a pipeline's dot the input half also takes the SRT link's warning or error, even while the input is off.
 _Avoid_: health (alone), state
 
 **Advice**:

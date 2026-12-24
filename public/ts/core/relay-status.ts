@@ -10,7 +10,7 @@ import {
 
 // The verdict on a pipeline's SRT link into the relay (Goryu), and the problems behind it.
 // A pure function of what the server reported and of the time it is asked at, like
-// core/status.ts, so the Overview, the pipeline list and the Relay card say the same thing.
+// core/status.ts, so the Overview, the pipeline list and the SRT input card say the same thing.
 
 // How long a relay without a packet still counts as flowing.
 const RELAY_FLOW_STALE_MS = 15000;

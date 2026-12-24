@@ -68,7 +68,7 @@ def main():
             cpu, mbps = st.mean(x[0] for x in v), st.mean(x[2] for x in v)
             print(*k, len(v), '%.3f' % cpu, '%.4f' % (cpu / mbps), '%.0f' % st.mean(x[1] for x in v), sep=' | ')
 
-    print('\noutputs bucket | snapshots | ingest Mbps | output vCPU | SRS | relay | node | total vCPU avg (max) | host RAM MB avg (max)')
+    print('\noutputs bucket | snapshots | ingest Mbps | output vCPU | SRS | Goryu | node | total vCPU avg (max) | host RAM MB avg (max)')
     groups = collections.defaultdict(list)
     for r in busy:
         groups[int(r[0]) // 5 * 5].append(r)

@@ -57,7 +57,7 @@ only: correct an entry when a change makes it stale, and add one only for a new 
   lifecycle), and it asks the Switcher for `requestAutoSwitch`. Holds the wait and the once-a-minute
   bound in memory, takes the comparison of the two inputs from `pipelineInputs.mismatch`, and raises the
   `input-auto-switched` alert (`alerts`). The constants (`AUTO_SWITCH_*`) are not configuration.
-- `src/services/health.ts` - the 5 s poll behind `/api/health`: SRS and relay state,
+- `src/services/health.ts` - the 5 s poll behind `/api/health`: SRS and Goryu state,
   alerts, the per-minute diagnostics snapshot. It reads state from these modules:
   - `liveStreams.ts` is the one place that says whether an input is live, from the two servers
     that carry them (SRS for RTMP, Goryu for SRT), with its publisher, bitrate and readers; it holds
@@ -81,7 +81,7 @@ only: correct an entry when a change makes it stale, and add one only for a new 
     the main input), which verdicts, restarts and alerts follow.
   - `pipelineInputs.ts` is the same for the two inputs of a pipeline with backup on
     (`<key>`, `back_<key>`): per (pipeline, input) whether it has a publisher, its
-    protocol, an ffprobe result and the relay's status for its stream id, and how each input last
+    protocol, an ffprobe result and Goryu's status for its stream id, and how each input last
     looked, for `mismatch` (the one comparison of two inputs, `utils/inputShape.ts`). It is a separate
     module on purpose, so it cannot change what the on-air observation does: it restarts
     no output, sets no verdict and writes no pipeline log line. Its probes are two more
@@ -102,7 +102,7 @@ only: correct an entry when a change makes it stale, and add one only for a new 
     `utils/srtRecent.ts` keeps the 10-minute loss/retransmit/drop counts behind `recent`
     in the health payload; `utils/relayErrorLog.ts` turns Goryu's per-stream `lastError`
     into merged pipeline-log lines.
-  - `utils/pipelineHealth.ts` puts one pipeline's input and relay blocks together from what the
+  - `utils/pipelineHealth.ts` puts one pipeline's input and SRT link blocks together from what the
     poll read (`buildPipelineHealth`: the displayed media, the leg join) and builds once per poll the index of local
     SRT outputs that publish into another pipeline's key (`localSrtTargets`). Pure: the poll
     keeps every call with a side effect and its order.
@@ -120,7 +120,7 @@ only: correct an entry when a change makes it stale, and add one only for a new 
     `utils/inputStatus.ts` (the only copy: the dashboard shows the result); one that throws is
     unknown and logged, never a failed response.
 - `src/services/resourceUsage.ts` - samples the host's CPU, RAM, disk and network and the CPU/RAM
-  of this server, SRS and the relay on timers, and keeps 24 hours of history (`createResourceUsage`;
+  of this server, SRS and Goryu on timers, and keeps 24 hours of history (`createResourceUsage`;
   the readers and the clock are injectable). `api/metrics.ts` only serves it; the health poll's
   diagnostics snapshot and CPU suspects read the same samples. `utils/procStats.ts` has the
   readings, including `watchedFilesystems`, the one rule for which disks the dashboard figure
@@ -138,7 +138,7 @@ only: correct an entry when a change makes it stale, and add one only for a new 
 - `src/services/supportBundle.ts` - the support bundle: the lists of what goes in (host commands,
   state fields), collecting it into a private folder, streaming `tar`'s archive, and cleaning up
   however it ends. `api/supportBundle.ts` only serves it.
-- `src/services/srtRelay.ts` (relay status, read by the health poll through `refresh`: streams, readers, and each publisher's session id and bitrate, which Goryu does not report; a plain SRT input is presented as one link), `preview.ts`
+- `src/services/srtRelay.ts` (Goryu's status, read by the health poll through `refresh`: streams, readers, and each publisher's session id and bitrate, which Goryu does not report; a plain SRT input is presented as one link), `preview.ts`
   (HLS previews with a keepalive TTL),
   `rejectedPublishes.ts`.
   `src/utils/logThrottle.ts` is the shared "log the first, count the rest" rule (rejected
@@ -163,7 +163,7 @@ only: correct an entry when a change makes it stale, and add one only for a new 
   `bunryu.json` (watchdog defaults, the optional `key_vault` block; path overridden by `BUNRYU_CONFIG`, which the installed unit sets to `/etc/bunryu/bunryu.json`); `configCheck.ts` / `startupGate.ts` read
   the three config files first thing at startup and exit 78 if one is missing or invalid; `srtPassphrase.ts` generates a new SRT passphrase and writes it to `goryu.json` (Settings reset); `diagnostics.ts` is the rotated JSONL
   writer and the loop failure reporter; `srs*.ts`/`relayConfig.ts` generate and
-  read SRS and relay config; `utils/srs.ts` is the SRS HTTP API client (streams, clients, kick,
+  read SRS and Goryu config; `utils/srs.ts` is the SRS HTTP API client (streams, clients, kick,
   summaries, version) and the pull/publish URLs, and its `SrsApi` is the slot the health poll
   takes, so a test says which streams and clients SRS has instead of faking `fetch`.
 - `src/db/` - SQLite schema and access (History lives in the `job_history` table keyed by
@@ -188,11 +188,11 @@ only: correct an entry when a change makes it stale, and add one only for a new 
   hints to what `/api/health` sends; there are no rules in the dashboard) and has the display
   helpers (colour, error line, bitrate to show); the Overview, the pipeline panel, the output
   cards and the Issues filter read `view.verdict`, which `parsePipelines` sets.
-  `core/relay-status.ts` is the same for a pipeline's SRT link into the relay (`relayHealth`: its
+  `core/relay-status.ts` is the same for a pipeline's SRT link (`relayHealth`: its
   status with the issues behind it, given the clock; the leg health colour and label).
   `core/problems.ts` is the one place that decides what is a Problem and what status a pipeline's
   dot shows (`pipelineProblems` per pipeline, `groupProblems`,
-  `outputProblem`): the input half is the verdict raised to the relay's warning or error, a
+  `outputProblem`): the input half is the verdict raised to the SRT link's warning or error, a
   Problem is a warning or error status (not advice, not the error a stopped output keeps),
   what the Issues filters keep (`hasIssue`, `outputHasIssue`: a Problem or advice) and what is
   Active (`active`, `outputIsActive`), and the sidebar, Status view, Overview and Outputs list only draw its answer;
@@ -270,7 +270,7 @@ only: correct an entry when a change makes it stale, and add one only for a new 
   `core/alert-sound.ts` decides which changes between polls beep;
   `features/sound-alerts.ts` is the navbar bell and volume and plays the beeps.
   `features/status-tooltip.ts` is the gradient of every two-half status dot and the hover text
-  of the pipeline list's (the relay card and a shared encode row list their problems on the card).
+  of the pipeline list's (the SRT input card and a shared encode row list their problems on the card).
   `core/hints.ts` maps known FFmpeg errors, warnings and alert codes to the
   one-line "Hint:" advice under them.
 - `test/*.test.ts` unit tests and `test/integration/` API tests (`npm test`). They are
@@ -281,7 +281,7 @@ only: correct an entry when a change makes it stale, and add one only for a new 
   request/response double for the API tests; `helpers/verdicts.ts` adds verdicts to fixtures.
 - `scripts/dev-ready.ts` - development stack preflight and control-plane readiness gate before SRS and Goryu start.
 - `Dockerfile`, `compose.yaml`, `docker/entrypoint.sh` - single-container image
-  for evaluation; the entrypoint supervises the app, SRS and the relay with the
+  for evaluation; the entrypoint supervises the app, SRS and Goryu with the
   same readiness ordering as the systemd units. Media binary pins mirror
   `scripts/server-install.sh`; bump both together. `docker/README.dockerhub.md`
   is the Docker Hub description (synced by `.github/workflows/docker.yml`).

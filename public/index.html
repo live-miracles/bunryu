@@ -248,7 +248,8 @@
           d="M12 9v3.75m-9.303 3.376c-.866 1.5.217 3.374 1.948 3.374h14.71c1.73 0 2.813-1.874 1.948-3.374L13.949 3.378c-.866-1.5-3.032-1.5-3.898 0L2.697 16.126zM12 15.75h.007v.008H12v-.008z"
         />
       </svg>
-      SRS media server is unreachable — streaming unavailable
+      SRS media server is unreachable — RTMP inputs, their outputs and shared
+      encodes are down
     </div>
 
     <!-- Goryu down banner -->
@@ -272,8 +273,8 @@
         />
       </svg>
       <span id="srt-relay-banner-text"
-        >SRT relay is not running — SRT inputs are down; RTMP is
-        unaffected</span
+        >SRT server is not running — SRT inputs and their outputs are down; RTMP
+        keeps running</span
       >
     </div>
 
@@ -1114,7 +1115,7 @@
                   aria-label="status"
                   class="split-dot"
                 ></div>
-                <span class="text-muted text-xs font-semibold">SRT Relay</span>
+                <span class="text-muted text-xs font-semibold">SRT input</span>
               </div>
               <div class="flex items-center gap-1">
                 <button
@@ -1206,7 +1207,7 @@
             <div id="shared-encodes-list" class="flex flex-col gap-2"></div>
           </div>
 
-          <!-- Publish: one input mode at a time (RTMP or SRT, which goes through the relay) -->
+          <!-- Publish: one input mode at a time (RTMP or SRT) -->
           <div
             id="publish-card"
             class="border-base-content/10 bg-base-100/50 rounded-lg border p-2.5"
@@ -1517,7 +1518,7 @@
                       </dd>
                     </div>
                     <div class="flex items-baseline justify-between gap-3">
-                      <dt class="text-muted shrink-0 text-xs">Relay</dt>
+                      <dt class="text-muted shrink-0 text-xs">Goryu</dt>
                       <dd
                         class="min-w-0 text-right font-mono text-xs break-words"
                       >

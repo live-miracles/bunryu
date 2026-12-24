@@ -100,7 +100,7 @@ async function takeShot(
       const title = {
         "ov-inputs": "Inputs",
         "ov-outputs": "Outputs",
-        "ov-relay": "SRT Relay",
+        "ov-relay": "SRT inputs",
         "ov-shared": "Pipeline processes",
       }[shot.kind];
       const sec = `(${sectionExpr(title)})`;
@@ -230,7 +230,7 @@ async function takeShot(
       };
     }
     case "relay-card": {
-      // The SRT Relay card in the second column: its problems are listed in it (no hover).
+      // The SRT input card in the second column: its problems are listed in it (no hover).
       await send("Input.dispatchMouseEvent", {
         type: "mouseMoved",
         x: 5,
@@ -246,7 +246,7 @@ async function takeShot(
       };
     }
     case "card-hint": {
-      // The hint behind the ⓘ on the first problem line of the input's or the relay's card.
+      // The hint behind the ⓘ on the first problem line of the input's or the SRT input card.
       const card =
         shot.card === "relay"
           ? `document.getElementById('srt-bonding-card')`

@@ -1,24 +1,26 @@
 #!/usr/bin/env python3
 """Measure the CPU and RAM cost of Bunryu outputs on this machine.
 
-Runs a private, loopback-only pair of SRS servers under --workdir (a hub that
-outputs pull from and a sink they push to), feeds the hub a generated stream
+Runs private, loopback-only servers under --workdir: a hub that outputs pull from
+(SRS for an RTMP origin, Goryu in serve mode for an SRT one) and an SRS sink they
+push to. Feeds the hub a generated stream
 (30 fps unless --fps) and runs FFmpeg commands built like src/utils/ffmpeg.ts buildFfmpegArgs().
 Prints one `RESULT {json}` line per case and `DONE` at the end. Linux only.
 
   python3 -I sizing-benchmark.py --origin rtmp|srt [--cases a,b] [--list]
                                  [--warm 15] [--run 45] [--fps 30] [--workdir /tmp/bench]
-                                 [--ffmpeg PATH] [--srs PATH] [--no-guard]
+                                 [--ffmpeg PATH] [--srs PATH] [--goryu PATH] [--no-guard]
 
 Safety guard (default on): aborts and kills everything if a production `ffmpeg`
-process is running or the production SRS API (127.0.0.1:1985) shows a live
-publisher, or cannot be read. Use --no-guard on a throwaway VM or a dev machine.
+process is running, or the production SRS API (127.0.0.1:1985) or Goryu status
+(127.0.0.1:8081) shows a live publisher or cannot be read. Use --no-guard on a throwaway VM or a dev machine.
 The benchmark's own binaries are copies named ffmpeg-bench and srs-bench and run
 at `nice 19`, so they never match the guard or outrank production processes.
 """
 import argparse, json, os, secrets, shutil, signal, subprocess, sys, time, urllib.request
 
-HUB, SINK, SRT = 29350, 29351, 29352
+HUB, SINK = 29350, 29351  # SRS, TCP
+SRT, SRT_READERS, SRT_STATUS = 29352, 29353, 29354  # Goryu: encoders (UDP), readers (UDP), status (TCP)
 CLK = os.sysconf('SC_CLK_TCK')
 started = []
 cfg = {}
@@ -108,6 +110,13 @@ def prod_busy():
         return 'cannot read the production SRS API: %s' % e
     if [s for s in streams if (s.get('publish') or {}).get('active')]:
         return 'production stream live'
+    try:
+        with urllib.request.urlopen('http://127.0.0.1:8081/status', timeout=2) as f:
+            active = json.load(f).get('activeStreamIds')
+    except Exception as e:
+        return 'cannot read the production Goryu status: %s' % e
+    if active != []:
+        return 'production SRT input live'
     return None
 
 
@@ -122,9 +131,9 @@ def guard():
         sys.exit(3)
 
 
-def spawn(args, out=None):
+def spawn(args, out=None, env=None):
     p = subprocess.Popen(['nice', '-n', '19'] + args, stdout=open(out, 'w') if out else subprocess.DEVNULL,
-                         stderr=subprocess.DEVNULL, cwd=cfg['dir'])
+                         stderr=subprocess.DEVNULL, cwd=cfg['dir'], env=env)
     started.append(p)
     return p
 
@@ -152,7 +161,7 @@ def host_busy():
 
 def udp_drops():
     # Kernel UDP receive drops: the host-wide RcvbufErrors counter and the drops of
-    # the hub's SRT listener (local port SRT). Either one moving during the window
+    # Goryu's encoder listener (local port SRT). Either one moving during the window
     # means datagrams were lost before SRT or SRS read them, which can stall the
     # pulls and shows up in the case as a low min_speed or a lost output.
     err = None
@@ -199,26 +208,30 @@ def gen_source(name):
 
 def srs_conf(port):
     path = '%s/srs_%d.conf' % (cfg['dir'], port)
-    hub_srt = port == HUB and cfg['origin'] == 'srt'
     with open(path, 'w') as f:
         f.write('listen 127.0.0.1:%d;\nmax_connections 2000;\ndaemon off;\nsrs_log_tank console;\n'
-                'srs_log_level error;\npid ./objs/srs_%d.pid;\n' % (port, port))
-        if hub_srt:
-            f.write('srt_server {\n enabled on;\n listen %d;\n passphrase %s;\n}\n' % (SRT, cfg['pass']))
-        f.write('vhost __defaultVhost__ {\n')
-        if hub_srt:
-            f.write(' srt {\n  enabled on;\n  srt_to_rtmp off;\n }\n')
-        f.write('}\n')
+                'srs_log_level error;\npid ./objs/srs_%d.pid;\nvhost __defaultVhost__ {\n}\n' % (port, port))
     return path
 
 
-def srt_url(mode):
-    # same options as srtPullUrl() in src/utils/srs.ts; publishes keep the explicit m=publish,
-    # so this SRS pair needs no default_mode
-    base = 'srt://127.0.0.1:%d?streamid=#!::r=live/in,m=%s' % (SRT, mode)
-    if mode == 'request':
-        base += '&latency=200000&transtype=live&timeout=600000000'
-    return '%s&passphrase=%s&pbkeylen=16' % (base, cfg['pass'])
+def start_goryu():
+    path = cfg['dir'] + '/goryu.json'
+    with open(path, 'w') as f:
+        json.dump({'input_host': '127.0.0.1', 'input_port': SRT, 'reader_port': SRT_READERS,
+                   'status_port': SRT_STATUS, 'passphrase': cfg['pass']}, f)
+    env = dict(os.environ)
+    if cfg['goryu_lib']:
+        env['LD_LIBRARY_PATH'] = cfg['goryu_lib']
+    return spawn([cfg['goryu'], path], cfg['dir'] + '/goryu.log', env)
+
+
+def srt_publish_url():
+    return 'srt://127.0.0.1:%d?streamid=in&passphrase=%s&pbkeylen=16' % (SRT, cfg['pass'])
+
+
+def srt_pull_url():
+    # same options as srtPullUrl() in src/utils/srs.ts
+    return 'srt://127.0.0.1:%d?streamid=in&latency=200000&transtype=live&timeout=600000000' % SRT_READERS
 
 
 pub = {'src': None, 'p': None}
@@ -233,7 +246,7 @@ def ensure_publisher(src):
         started.remove(pub['p'])
         time.sleep(3)
     sink = ['-f', 'flv', 'rtmp://127.0.0.1:%d/live/in' % HUB] if cfg['origin'] == 'rtmp' \
-        else ['-f', 'mpegts', srt_url('publish')]
+        else ['-f', 'mpegts', srt_publish_url()]
     pub['p'] = spawn([cfg['ffmpeg'], '-loglevel', 'error', '-re', '-stream_loop', '-1',
                       '-i', src_path(src), '-c', 'copy'] + sink)
     pub['src'] = src
@@ -243,7 +256,7 @@ def ensure_publisher(src):
 def out_cmd(tag, i, vargs, aargs, audio_track):
     # mirrors buildFfmpegArgs() for an RTMP destination
     pull = ['-i', 'rtmp://127.0.0.1:%d/live/in' % HUB] if cfg['origin'] == 'rtmp' \
-        else ['-readrate', '1', '-i', srt_url('request')]
+        else ['-readrate', '1', '-i', srt_pull_url()]
     maps = ['-map', '0:v:0?', '-map', '0:a:0' if audio_track else '0:a:0?']
     return [cfg['ffmpeg'], '-nostats', '-loglevel', 'warning', '-stats_period', '3',
             '-fflags', '+discardcorrupt', '-err_detect', 'crccheck+bitstream', '-rw_timeout', '600000000',
@@ -293,7 +306,7 @@ def run_case(case, hub_pid, sink_pid):
         'cpu_total_cores': round(sum(cpu), 3),
         'rss_mb_avg': round(sum(rss) / len(rss), 1) if rss else None,
         'hwm_mb_max': round(max(hwm), 1) if hwm else None,
-        'hub_srs_cores': round((ticks(hub_pid) - h0) / CLK / run, 3),
+        'hub_cores': round((ticks(hub_pid) - h0) / CLK / run, 3),
         'sink_srs_cores': round((ticks(sink_pid) - s0) / CLK / run, 3),
         'host_util_pct': round(100.0 * (dt - di) / dt, 1),
         # null means no progress data arrived: do not trust that case
@@ -333,6 +346,8 @@ def main():
     ap.add_argument('--workdir', default='/tmp/bench')
     ap.add_argument('--ffmpeg', default=shutil.which('ffmpeg'))
     ap.add_argument('--srs', default=shutil.which('srs'))
+    ap.add_argument('--goryu', default=shutil.which('goryu'), help='only for --origin srt')
+    ap.add_argument('--goryu-lib', help="directory of Goryu's libsrt, if it is not installed system-wide")
     ap.add_argument('--no-guard', action='store_true', help='skip the production-activity guard')
     a = ap.parse_args()
     if a.list:
@@ -343,9 +358,13 @@ def main():
         ap.error('--origin is required')
     if not a.ffmpeg or not a.srs:
         ap.error('ffmpeg and srs must be on PATH or given with --ffmpeg and --srs')
+    if a.origin == 'srt' and not a.goryu:
+        ap.error('goryu must be on PATH or given with --goryu')
     cases = select_cases(a.cases)
     cfg.update(origin=a.origin, dir=a.workdir, fps=a.fps, warm=a.warm, run=a.run, guard=not a.no_guard,
-               ffmpeg_src=a.ffmpeg, ffmpeg=a.workdir + '/ffmpeg-bench')
+               ffmpeg_src=a.ffmpeg, ffmpeg=a.workdir + '/ffmpeg-bench',
+               goryu=a.goryu and os.path.abspath(a.goryu),
+               goryu_lib=a.goryu_lib and os.path.abspath(a.goryu_lib))
     cfg['pass'] = secrets.token_hex(8)  # throwaway SRT passphrase for the private hub
     os.makedirs(a.workdir + '/objs', exist_ok=True)
     guard()
@@ -354,13 +373,17 @@ def main():
     shutil.copy(a.srs, srs_bench)
     for s in sorted({c[1] for c in cases}):
         gen_source(s)
-    hub = spawn([srs_bench, '-c', srs_conf(HUB)], '%s/srs_%d.log' % (a.workdir, HUB))
+    if a.origin == 'srt':
+        hub, hub_log = start_goryu(), a.workdir + '/goryu.log'
+    else:
+        hub_log = '%s/srs_%d.log' % (a.workdir, HUB)
+        hub = spawn([srs_bench, '-c', srs_conf(HUB)], hub_log)
     sink = spawn([srs_bench, '-c', srs_conf(SINK)], '%s/srs_%d.log' % (a.workdir, SINK))
     time.sleep(3)
-    for port, proc in ((HUB, hub), (SINK, sink)):
+    for name, proc, out in (('hub', hub, hub_log), ('sink', sink, '%s/srs_%d.log' % (a.workdir, SINK))):
         if proc.poll() is not None:
-            log('SRS on port %d exited at startup (is --srs the real binary, not a service wrapper?):' % port)
-            with open('%s/srs_%d.log' % (a.workdir, port)) as f:
+            log('the %s server exited at startup (is --srs or --goryu the real binary?):' % name)
+            with open(out) as f:
                 print(''.join(f.readlines()[-8:]), flush=True)
             kill_all()
             sys.exit(2)

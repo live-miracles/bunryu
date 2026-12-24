@@ -22,7 +22,7 @@ judgement applies there.
 
 ## Failures leave evidence
 
-- A process start, exit or restart, an input or output transition, an SRS or relay transition
+- A process start, exit or restart, an input or output transition, an SRS or Goryu transition
   and a watchdog action each write a structured, timestamped diagnostic with its context: the
   pipeline and output ids, exit status, reason, the threshold that fired, the FFmpeg stderr
   tail. Logs are private and not redacted.
@@ -55,7 +55,7 @@ absorbs the member added next month. Enforced by oxlint
 `any`, `as T` and `x!` switch the checker off where you are least sure. Write the type you
 mean: a named `interface` for a known shape; `unknown`, then narrowed, for input; a constrained
 generic for a value that varies by caller. `as const` and `satisfies` are fine. Narrow
-untrusted input (a request body, SRS or relay JSON, `bunryu.json`) once, at the edge, so the
+untrusted input (a request body, SRS or Goryu JSON, `bunryu.json`) once, at the edge, so the
 code behind it holds a real type. A non-null assertion on a DOM lookup the page always has is
 tolerated in `public/ts/features/`; a changed line elsewhere should not add one.
 
@@ -92,7 +92,7 @@ Enforced by oxlint (`no-floating-promises`, `no-misused-promises`, `await-thenab
 ## Tests
 
 - A test checks behaviour through a module's public interface and must be able to fail for a
-  real bug a caller would see. Mock at the boundaries only (FFmpeg, SRS, the relay, the clock,
+  real bug a caller would see. Mock at the boundaries only (FFmpeg, SRS, Goryu, the clock,
   the network); use the real module behind them.
 - A bug fix comes with a regression test seen failing for the intended reason first.
 - When behaviour changes or something is removed, the existing tests are updated. A test whose

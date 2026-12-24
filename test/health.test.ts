@@ -2830,7 +2830,7 @@ describe("createHealthService diagnostics and bonded-leg alerts", () => {
         assert.equal(lines.length, 1, "one line however often it repeats");
         assert.equal(
           lines[0].message,
-          "Relay error: Input error from peer 203.0.113.9:4003: Connection was broken (seen 3 times over 8 s)",
+          "SRT input error: Input error from peer 203.0.113.9:4003: Connection was broken (seen 3 times over 8 s)",
         );
         assert.doesNotMatch(lines[0].message, /key01/);
         const events = diagnostics.events.filter(
@@ -4651,7 +4651,7 @@ describe("SRS and Goryu are read each for itself", () => {
     await tickPoll(t);
     assert.deepEqual(
       h.db.logs.filter((l) => l.event === "publisher").map((l) => l.message),
-      ["Publisher: srt via relay from 203.0.113.7:9000"],
+      ["Publisher: srt from 203.0.113.7:9000"],
       "once per publisher; SRS's clients list names none here",
     );
     assert.deepEqual(h.took(), {

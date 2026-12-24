@@ -95,7 +95,7 @@ CPU, memory and network rates). This list can drift: `grep -rhoE "event\('[a-z-]
 1. Pin the time window and the object (pipeline / output id like `3-1`).
 2. Check what version is deployed (`git log`) - the VM often lags `master`, so a
    behaviour you see in logs may already be fixed or changed in the repo.
-3. Read the transitions around that window first (input, SRS, relay, output
+3. Read the transitions around that window first (input, SRS, SRT server, output
    start/exit/restart), then the `health-snapshot`s on either side.
 4. Separate what the logs show from what you infer; say what you could not see.
 5. If the finding should be written up, use `skills/write-fail-report`.

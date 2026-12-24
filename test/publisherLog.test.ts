@@ -20,7 +20,7 @@ describe("describePublisherSource", () => {
     const srt = { protocol: "srt", publisherIp: peer.ip } as const;
     assert.equal(
       describePublisherSource(srt, peer),
-      "srt via relay from 203.0.113.9:40123",
+      "srt from 203.0.113.9:40123",
     );
     assert.equal(
       describePublisherSource({ ...srt, publisherIp: null }, null),

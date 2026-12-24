@@ -76,7 +76,7 @@ export function readRelayConfig(): SrtBondingRelayConfig {
     return cachedConfig;
   } catch (err) {
     throw new Error(
-      `Failed to read relay config ${configPath}: ${String(err)}`,
+      `Failed to read Goryu config ${configPath}: ${String(err)}`,
       {
         cause: err,
       },

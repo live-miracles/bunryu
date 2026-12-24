@@ -14,7 +14,7 @@ Paths are relative to the repo root; the tools are in this folder. Nothing here 
 
 ## How it works
 
-Most states cannot happen on the isolated test stack (`run-bunryu`): relay legs, SRT alerts,
+Most states cannot happen on the isolated test stack (`run-bunryu`): SRT legs, SRT alerts,
 banners, host load. So `proxy.mts` sits between the browser and the stack (18090 to 18080),
 reads the scenario name from `$WORK/scenario.txt` on every request, edits the real
 `/api/health`, `/api/config`, `/api/metrics/system`, `/api/events` and
@@ -27,9 +27,9 @@ as data.
   `clears`, the `shots` to take, and `apply`, which edits the payloads). Shot kinds: `banner`,
   `topbar`, `ov-inputs|outputs|relay|shared` (Overview tables), `status-dot` (hover on the input
   dot or an output's dot), `status-card`, `status-top`, `sidebar-dot`, `out-card`, `out-hint`,
-  `pipeline-input` (the input's stats on the pipeline page), `backup-panel` (the header, Main/Backup tabs, input panel and Switcher card of a pipeline with backup on; `tab` picks the tab), `relay-card` (the SRT Relay card: its
+  `pipeline-input` (the input's stats on the pipeline page), `backup-panel` (the header, Main/Backup tabs, input panel and Switcher card of a pipeline with backup on; `tab` picks the tab), `relay-card` (the SRT input card: its
   problems are listed in it, the circle has no hover), `card-hint` (the hint behind the ⓘ on the
-  first problem line of the input's or the relay's card; skipped when there is none), `status-problems`,
+  first problem line of the input's or the SRT input card; skipped when there is none), `status-problems`,
   `sidebar-rejected`. The end of `scenarios.mts` adds `sidebar-dot` to every input, relay, output
   and advice entry, `relay-card` and `card-hint` to relay ones, `pipeline-input` and `card-hint` to input ones and `out-card` to output ones.
 - `capture.mts` drives headless Chrome over CDP (9333): per entry it sets the scenario, loads the

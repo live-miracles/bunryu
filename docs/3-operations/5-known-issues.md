@@ -46,6 +46,25 @@ output) are not interrupted on an RTMP input; on an SRT input they reconnect too
 because [Goryu ends their pulls](4-reliability.md#shared-encodes). Workaround: none needed;
 the history records are expected after an input outage.
 
+## Limits of the one SRT server
+
+- **No fallback SRT port.** Goryu is the only SRT server, so while it is down no SRT input
+  works. RTMP keeps running; an encoder that can do RTMP can use the same key, accepted
+  10 s after the SRT server stopped answering.
+- **An SRT encoder on a replaced key stays connected.** After a key is regenerated or a
+  pipeline deleted, Goryu cannot be told to disconnect it: it looks healthy on the encoder
+  until it drops by itself, then it is refused. Nothing reads its stream. An RTMP encoder
+  is disconnected at once. Workaround: restart the encoder with the new URL.
+- **A passphrase reset needs Bunryu restarted.** Restart `bunryu.service`, which takes Goryu
+  along (or reboot). If Goryu restarts alone it runs the new passphrase while the app keeps
+  the old one, and SRT Switchers fail with `Input/output error`.
+- **An automatic switch from a dead SRT input takes about 13 s** and may restart outputs: the
+  old Switcher's FFmpeg, blocked in its read, takes 5 s to end. A copy output keeps its
+  FFmpeg if the destination accepts the gap, but a shared encode is restarted, because SRS
+  cuts its publish after 5 s. An SRT encoder that dies without closing takes about 5 s more,
+  which can pass Goryu's 10 s wait for a publisher and restart the outputs too (calculated,
+  not observed).
+
 ## A switch from an SRT input is cut mid-GOP
 
 The Switcher republishes the input's packets without a GOP cache, and Goryu keeps none,
@@ -66,12 +85,11 @@ output, or wait for the first switch to settle before switching back.
 
 ## A standby input of a pipeline with backup on is checked less than the on-air one
 
-The Main and Backup tabs show each input's own probe, bitrate and health verdict, but the SRT
-relay's per-link health, relay link alerts and leg history are kept per pipeline, not per input:
+The Main and Backup tabs show each input's own probe, bitrate and health verdict, but the SRT per-link health, SRT link alerts and leg history are kept per pipeline, not per input:
 they follow the on-air input, so they describe it only, and the SRT details modal
 shows the on-air one. A standby input has no keyframe check and no re-probe button, and a
 standby input that stops or weakens is shown on its tab only, never as a pipeline alert.
-Workaround: switch to the input to see its relay links, or watch its tab's dot.
+Workaround: switch to the input to see its SRT links, or watch its tab's dot.
 
 ## A stream can be accepted by SRS and still deliver nothing to readers
 

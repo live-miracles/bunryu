@@ -152,8 +152,8 @@ async function fetchAndRender(): Promise<void> {
     srtRelayBannerText.textContent =
       state.health.srtRelay?.lastError &&
       state.health.srtRelay.status !== "running"
-        ? `SRT relay is not responding (${state.health.srtRelay.lastError}) — SRT inputs may be down; RTMP is unaffected`
-        : "SRT relay is not running — SRT inputs are down; RTMP is unaffected";
+        ? `SRT server is not responding (${state.health.srtRelay.lastError}) — SRT inputs and their outputs may be down; RTMP keeps running`
+        : "SRT server is not running — SRT inputs and their outputs are down; RTMP keeps running";
   }
   const showSrtPassphraseBanner =
     !isServerUnreachable() && !!state.config.srtPassphrasePending;

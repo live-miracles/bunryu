@@ -2,7 +2,7 @@
 
 Docker is the quickest way to try Bunryu. The image is for testing, demos
 and development; it is not a supported production deployment. Production servers
-use the [native install](3-install.md), which runs SRS and the relay as a separate,
+use the [native install](3-install.md), which runs SRS and Goryu as a separate,
 restricted user under systemd. The image runs on a laptop or a test machine; it does
 not get that hardening and the [security review](../3-operations/6-security-review.md)
 does not cover it.
@@ -74,7 +74,7 @@ Add `-e BUNRYU_DASHBOARD_PASSWORD='choose-a-long-password'` to choose the passwo
 
 - **Data**: everything persistent is in the `/data` volume: `db.sqlite`,
   `bunryu.json`, the generated `srs.conf` / `goryu.json`, HLS
-  previews and diagnostics. On every start the SRS and relay configs are
+  previews and diagnostics. On every start the SRS and Goryu configs are
   refreshed from the image and keep their SRT passphrase, like a reinstall;
   `bunryu.json` keeps any setting you added and gets only the port and paths
   set.
@@ -88,7 +88,7 @@ Add `-e BUNRYU_DASHBOARD_PASSWORD='choose-a-long-password'` to choose the passwo
   set yourself is never logged. The container also generates a random SRT passphrase.
 - **Public host**: set **Settings → Public Host** to the address encoders use,
   so the dashboard's publish URLs are correct.
-- **Limitations**: the dashboard's SRS/relay/app log viewers read journald, so
+- **Limitations**: the dashboard's SRS/Goryu/app log viewers read journald, so
   they are empty in Docker; use `docker compose logs`. A support bundle
   lacks those logs too, and the system parts whose command the image does not have; its
   manifest lists what is missing. The version panel

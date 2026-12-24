@@ -151,8 +151,7 @@ They start extra SRS instances as the destinations and remove them when they end
   up, that every output carries data again by itself, that FFmpeg starts stay under 3
   per output (measured: about 2 per output after 2 s, 1 after 40 s, because an output
   that loses SRS waits for the input to be ready) and that the process count, memory
-  and file handles return to normal. goryu is not part of the stack, so a relay crash
-  is not covered.
+  and file handles return to normal. This scenario does not crash Goryu.
 - `srt` runs three SRT outputs (the shim redirects `srt://192.0.2.<N>:<port>?...` like it
   does RTMP ones): a destination that never answers and a frozen SRS listener must end by
   themselves through libsrt's own timeouts (about 4 s and 6 s), and a receiver that stays

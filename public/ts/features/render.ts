@@ -906,13 +906,13 @@ function renderOverview(): void {
   const fmtProcRam = (bytes: number | null): string =>
     bytes != null ? formatBytes(bytes) : "—";
   const appColTitle =
-    "App = node + SRS + relay + every running ffmpeg output and shared encode (downlink: RTMP inputs + SRT links; uplink: every running ffmpeg output).";
+    "App = node + SRS + Goryu + every running ffmpeg output and shared encode (downlink: RTMP inputs + SRT links; uplink: every running ffmpeg output).";
   const systemColTitle =
     "System = whole-machine usage, including processes outside Bunryu.";
   const cpuRowTitle =
     "CPU is relative to one core: 100% = one full core, so it can exceed 100%.";
   const downlinkRowTitle =
-    "Per process: SRS = RTMP publishers; Relay = SRT links.";
+    "Per process: SRS = RTMP publishers; Goryu = SRT links.";
   const uplinkRowTitle =
     "Per process: Outs = every running ffmpeg output pushing to a destination (CPU and RAM also count shared encodes).";
   const cell = (value: string, title = ""): string =>
@@ -936,7 +936,7 @@ function renderOverview(): void {
                     <th class="tabular-nums text-xs font-normal text-muted" title="How long the dashboard process has been running">${usage.uptimeSeconds != null ? `Up ${formatUptime(usage.uptimeSeconds * 1000)}` : ""}</th>
                     <th>Node</th>
                     <th>SRS</th>
-                    <th>Relay</th>
+                    <th>Goryu</th>
                     <th>Outs</th>
                     <th title="${appColTitle}">App total</th>
                     <th title="${systemColTitle}">System</th>
@@ -985,7 +985,7 @@ function renderOverview(): void {
     model.relay.total === 0
       ? ""
       : `
-        <h2 class="mb-2 text-lg font-bold">SRT Relay <span class="badge badge-neutral badge-sm ml-1">${model.relay.total}</span></h2>
+        <h2 class="mb-2 text-lg font-bold">SRT inputs <span class="badge badge-neutral badge-sm ml-1">${model.relay.total}</span></h2>
         <div class="overflow-x-auto mb-6">
             <table class="table table-sm table-relay">
                 ${thead(["Pipeline", "Status", "Issues", "Uptime", '<span title="Over the last 10 minutes. Bonded group inputs show the packets still missing after the legs backed each other up (Drop); non-bonded inputs show Loss / Rexmit / Drop"><span class="whitespace-nowrap">In L / R / D</span> <span class="font-normal text-muted">10 min</span></span>', "State", model.relay.legIpHeader, '<span title="Loss / Rexmit / Drop on this link over the last 10 minutes"><span class="whitespace-nowrap">L / R / D</span> <span class="font-normal text-muted">10 min</span></span>', "RTT", "Rate", "Buffer", "Latency"])}
@@ -993,7 +993,7 @@ function renderOverview(): void {
             </table>
         </div>`;
 
-  // No pipeline processes at all: omit the section, like the SRT Relay's. The Outputs
+  // No pipeline processes at all: omit the section, like the SRT inputs'. The Outputs
   // search box filters it too, so it has none of its own.
   const processesSectionHtml =
     model.processes.total === 0

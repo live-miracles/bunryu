@@ -414,7 +414,7 @@ describe("buildStatusCards", () => {
           srtBonding: relay(false),
         }),
       ),
-      "Relay",
+      "SRT",
     );
   });
 });

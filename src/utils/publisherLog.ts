@@ -8,6 +8,6 @@ export function describePublisherSource(
   srtPeer: { ip: string; port: number } | null,
 ): string | null {
   if (stream.protocol === "srt")
-    return srtPeer ? `srt via relay from ${srtPeer.ip}:${srtPeer.port}` : null;
+    return srtPeer ? `srt from ${srtPeer.ip}:${srtPeer.port}` : null;
   return stream.publisherIp && `rtmp from ${stream.publisherIp}`;
 }

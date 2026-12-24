@@ -155,7 +155,7 @@ export function renderBondedLegs(input: SrtBondingStatus["input"]): string {
   const legSpanMs = Math.max(0, ...legs.map((leg) => leg.recent?.spanMs ?? 0));
   const heading = input.bonded
     ? `Bonded legs (${legs.length}${expected > legs.length ? ` of ${expected}` : ""})`
-    : "SRT input via relay";
+    : "SRT input";
   return `<div class="text-xs font-semibold text-muted mb-1">${heading}</div>
                    <div class="overflow-x-auto">
                    <table class="table table-xs">

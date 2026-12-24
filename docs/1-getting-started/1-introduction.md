@@ -47,7 +47,9 @@ the tested ceiling, not a target to exceed.
 
 Past these figures, expect host CPU/RAM/network and the number of concurrent
 FFmpeg processes (one per output, plus one per shared encode) to become the limiting factors well before the
-dashboard or API does.
+dashboard or API does. SRT inputs have a
+limit of their own: [about 1.2 Gbit/s to all SRT readers](4-sizing.md#srt-readers-have-a-ceiling)
+(measured on a laptop).
 
 **Keep almost all outputs in `copy` mode.** A `copy` output remuxes the input
 without decoding it, but sending still costs CPU in proportion to the bitrate: on

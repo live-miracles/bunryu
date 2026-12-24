@@ -69,7 +69,7 @@ function plural(n: number, one: string, many: string): string {
 }
 
 // The two-half dot, and under the row the problems behind each half (or that the encode is
-// idle), like the SRT Relay card: the text is on the card, not in a hover.
+// idle), like the SRT input card: the text is on the card, not in a hover.
 function renderStatus(
   rendition: OutputView,
   input: PipelineView["input"],
@@ -124,7 +124,7 @@ function renderRow(
       ? `<span class="tabular-nums text-xs text-muted whitespace-nowrap">${escapeHtml(formatUptime(uptimeMs))}</span>`
       : "";
   const badges: string[] = [outputMetricsBadge(rendition, input)];
-  const counts = `<span class="badge badge-sm badge-soft whitespace-nowrap" title="Outputs that pull this encode, and clients currently reading it from SRS">${sharedEncodeUsage(rendition)}</span>`;
+  const counts = `<span class="badge badge-sm badge-soft whitespace-nowrap" title="Outputs that pull this encode, and readers of it on SRS now">${sharedEncodeUsage(rendition)}</span>`;
   if (rendition.failures > 0) {
     badges.push(
       `<span class="badge badge-sm badge-error gap-1 shrink-0" title="${rendition.failures} retr${rendition.failures === 1 ? "y" : "ies"}">${ICON_ITERATION_CW}${rendition.failures}</span>`,

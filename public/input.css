@@ -498,7 +498,7 @@
     cursor: pointer;
   }
 
-  /* The two-half status dot of a pipeline and a shared encode (the SRT Relay's is one colour): a circle
+  /* The two-half status dot of a pipeline and a shared encode (the SRT input card's is one colour): a circle
        whose background-image is splitDotGradient. The gradient is painted once over the whole
        box: the default repeat tiles it into the 1px border, which then shows the other half's
        colour at the edge (a sliver of the right half's yellow on the left). */
