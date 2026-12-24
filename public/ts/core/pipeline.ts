@@ -36,7 +36,6 @@ const EMPTY_INPUT: InputHealth = {
 const EMPTY_BONDING: SrtBondingStatus = {
   inputActive: false,
   publishConflict: false,
-  srsPublisher: null,
   localSrtPublisherConflict: false,
   lastInputPacketAt: null,
   input: {

@@ -216,11 +216,6 @@ export interface SrtBondingInputStatus {
 export interface SrtBondingStatus {
   inputActive: boolean;
   publishConflict: boolean;
-  srsPublisher: {
-    id: string;
-    ip: string | null;
-    type: string | null;
-  } | null;
   localSrtPublisherConflict: boolean;
   lastInputPacketAt: number | null;
   input: SrtBondingInputStatus;

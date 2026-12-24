@@ -10,12 +10,7 @@ import type {
 import type { SrtRelayStreamStatus } from "../services/srtRelay.ts";
 import type { Output, PipelineInput } from "../types.ts";
 import { INPUT_LABELS, otherInput } from "./inputKeys.ts";
-import {
-  type SrsClient,
-  type SrsStream,
-  type SrsStreamVideo,
-  srtStreamIdOf,
-} from "./srs.ts";
+import { type SrsStream, type SrsStreamVideo, srtStreamIdOf } from "./srs.ts";
 import type { SrtRecentStats } from "./srtRecent.ts";
 
 // One pipeline's input and relay blocks of the health snapshot, put together from what the
@@ -23,23 +18,6 @@ import type { SrtRecentStats } from "./srtRecent.ts";
 // live over both protocols. Pure, with the config, the clock and the
 // trackers outside, so the rules here are tested with plain objects and the poll
 // (services/health.ts) keeps the order of every call that has a side effect.
-
-export interface SrsPublisherInfo {
-  id: string;
-  ip: string | null;
-  type: string | null;
-}
-
-export function srsPublisherInfo(
-  client: SrsClient | undefined,
-): SrsPublisherInfo | null {
-  if (!client) return null;
-  return {
-    id: client.id,
-    ip: client.ip ?? null,
-    type: client.type ?? null,
-  };
-}
 
 function isLoopbackHost(hostname: string): boolean {
   const host = hostname.toLowerCase().replace(/^\[|\]$/g, "");
@@ -124,8 +102,6 @@ export interface PipelineReadings {
   // The live stream of the input: null while nobody publishes or the server that carries it
   // cannot be read.
   stream: LiveStream | null;
-  // The SRS client that publishes the key over RTMP.
-  srsPublisher: SrsClient | undefined;
   // Whether the key is live over both protocols, a mistake: one of them is not used.
   publishConflict: boolean;
   // What the input lifecycle shows (false while that server cannot be read).
@@ -181,7 +157,6 @@ export function buildPipelineHealth(r: PipelineReadings): {
   const srtBonding: PipelineHealth["srtBonding"] = {
     ...raw,
     publishConflict: r.publishConflict,
-    srsPublisher: srsPublisherInfo(r.srsPublisher),
     localSrtPublisherConflict: r.localSrtPublisherConflict,
     input: {
       ...raw.input,

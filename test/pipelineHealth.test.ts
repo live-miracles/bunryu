@@ -200,7 +200,6 @@ describe("buildPipelineHealth", () => {
     over: Partial<PipelineReadings> = {},
   ): PipelineReadings => ({
     stream: null,
-    srsPublisher: undefined,
     publishConflict: false,
     connected: false,
     protocol: null,
@@ -301,31 +300,27 @@ describe("buildPipelineHealth", () => {
     assert.equal(input.mediaError, "x");
   });
 
-  test("the relay block says when the key is live over both protocols, and who publishes it to SRS", () => {
+  test("the relay block says when the key is live over both protocols", () => {
     const srt = buildPipelineHealth(
       readings({ connected: true, protocol: "srt" }),
     );
     assert.equal(srt.input.isSrt, true);
     assert.equal(srt.srtBonding.publishConflict, false);
-    assert.equal(srt.srtBonding.srsPublisher, null);
     const idle = buildPipelineHealth(
       readings({ connected: false, protocol: "srt" }),
     );
     assert.equal(idle.input.isSrt, false);
 
-    const srsPublisher = { id: "c1", ip: "203.0.113.9", type: "rtmp-publish" };
     const conflict = buildPipelineHealth(
       readings({
         connected: true,
         protocol: "rtmp",
-        srsPublisher,
         publishConflict: true,
         localSrtPublisherConflict: true,
       }),
     );
     assert.equal(conflict.srtBonding.publishConflict, true);
     assert.equal(conflict.srtBonding.localSrtPublisherConflict, true);
-    assert.deepEqual(conflict.srtBonding.srsPublisher, srsPublisher);
   });
 
   test("a leg's health is looked up by ip:port and its recent counters by ip", () => {

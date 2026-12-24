@@ -27,7 +27,6 @@ import {
   displayedMedia,
   hasLocalSrtConflict,
   localSrtTargets,
-  type SrsPublisherInfo,
   switchHint,
 } from "../utils/pipelineHealth.ts";
 import {
@@ -224,7 +223,6 @@ export interface PipelineHealth {
   switchHint: string | null;
   srtBonding: SrtRelayStreamStatus & {
     publishConflict: boolean;
-    srsPublisher: SrsPublisherInfo | null;
     localSrtPublisherConflict: boolean;
     input: {
       expectedLegs: number;
@@ -632,15 +630,6 @@ export function createHealthService(
         liveByPath.set(`${s.app}/${s.name}`, s);
       }
     }
-    const publisherByCid = new Map<string, SrsClient>();
-    for (const client of clients) {
-      if (client.publish && client.id) publisherByCid.set(client.id, client);
-    }
-    // The SRS client that publishes a key over RTMP.
-    const srsPublisherOf = (streamName: string): SrsClient | undefined =>
-      publisherByCid.get(
-        liveByPath.get(`live/${streamName}`)?.publish.cid ?? "",
-      );
     // One input of a pipeline with backup on, from its own stream (`<key>` or
     // `back_<key>`). The keyframe check runs for the on-air input only. Leg health and relay alerts are tracked for the
     // on-air input at the pipeline level (the relay stream of `onAirStreamName`), not here.
@@ -654,7 +643,6 @@ export function createHealthService(
       const raw = status.relay;
       return buildPipelineHealth({
         stream: liveStreams.input(streamName).stream,
-        srsPublisher: srsPublisherOf(streamName),
         publishConflict: liveStreams.isDoublePublished(streamName),
         connected: status.live && status.known,
         protocol: status.protocol,
@@ -831,7 +819,6 @@ export function createHealthService(
       );
       const { input, srtBonding } = buildPipelineHealth({
         stream: live,
-        srsPublisher: srsPublisherOf(inputName),
         publishConflict: liveStreams.isDoublePublished(inputName),
         connected: displayConnected,
         protocol: inputState.getProtocol(pipeline.id),
