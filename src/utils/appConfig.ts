@@ -62,10 +62,12 @@ const DEFAULT_WATCHDOG_CONFIG: OutputWatchdogConfig = {
   memoryLimitMb: 200,
   // libx264 transcode profiles run at a much higher legitimate baseline than
   // 'copy' (scale filter + encoder buffers), so they need their own limits —
-  // measured baselines on 2026-07-10: vertical_rotate ~254MB, 720p ~373MB,
-  // 1080p ~590MB. Each limit here is ~1.7-1.8x its measured baseline.
+  // measured baselines on 2026-07-10: 720p ~373MB, 1080p ~590MB, each limit
+  // ~1.7-1.8x its baseline. The 720x1280 vertical encodes were ~340MB on
+  // 2026-12-24 (development machine) and get the same limit as 720p.
   memoryLimitMbByEncoding: {
-    vertical_rotate: 450,
+    vertical_rotate: 650,
+    vertical_blur: 650,
     "720p": 650,
     "1080p": 950,
   },

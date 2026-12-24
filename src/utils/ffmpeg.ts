@@ -8,6 +8,41 @@ interface VideoEncodingPreset {
   args: string[];
 }
 
+// The vertical encodes halve a frame rate above 30 (50 to 25, 60 to 30) before any other
+// filtering, which saves their CPU. A rate FFmpeg could not tell (0) or misread from
+// timestamps (1000) becomes 30, so it can never multiply the frames to encode.
+const VERTICAL_FPS =
+  "fps='if(between(source_fps,1,31),source_fps,if(between(source_fps,31,61),source_fps/2,30))'";
+
+// 720x1280: the middle of the picture, 720x648 from a 16:9 input, over a blurred copy
+// that fills the frame. The copy is blurred at a quarter of the size and scaled up:
+// it looks the same as blurring at full size and costs much less.
+const VERTICAL_BLUR_FILTER = [
+  `${VERTICAL_FPS},split=2[bg][fg]`,
+  "[bg]crop='min(iw,ih*9/16)':'min(ih,iw*16/9)',scale=180:320:flags=fast_bilinear,boxblur=3:1,scale=720:1280:flags=fast_bilinear[bg]",
+  "[fg]crop='min(iw,ih*10/9)':ih,scale=720:-2:flags=fast_bilinear[fg]",
+  "[bg][fg]overlay=(W-w)/2:(H-h)/2,setsar=1",
+].join(";");
+
+// Capped bitrate, a keyframe about every 2 s (50 frames at 25-30 fps) and 8-bit 4:2:0,
+// which vertical platforms expect whatever the input is.
+const VERTICAL_X264_ARGS = [
+  "-c:v",
+  "libx264",
+  "-preset",
+  "veryfast",
+  "-pix_fmt",
+  "yuv420p",
+  "-g",
+  "50",
+  "-b:v",
+  "3000k",
+  "-maxrate",
+  "3000k",
+  "-bufsize",
+  "6000k",
+];
+
 export const ENCODINGS: Record<string, VideoEncodingPreset> = {
   copy: {
     args: ["-c:v", "copy"],
@@ -39,12 +74,13 @@ export const ENCODINGS: Record<string, VideoEncodingPreset> = {
   vertical_rotate: {
     args: [
       "-vf",
-      "scale=720:-2:flags=fast_bilinear,transpose=1",
-      "-c:v",
-      "libx264",
-      "-preset",
-      "veryfast",
+      // The longer side becomes 1280, so no input shape can make a larger picture.
+      `${VERTICAL_FPS},scale=1280:1280:force_original_aspect_ratio=decrease:force_divisible_by=2:flags=fast_bilinear,transpose=1`,
+      ...VERTICAL_X264_ARGS,
     ],
+  },
+  vertical_blur: {
+    args: ["-vf", VERTICAL_BLUR_FILTER, ...VERTICAL_X264_ARGS],
   },
 };
 

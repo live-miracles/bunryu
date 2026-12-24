@@ -217,6 +217,20 @@ describe("buildFfmpegArgs", () => {
     assert.ok(args.some((a) => String(a).includes("1920:1080")));
   });
 
+  test("the vertical encodes halve high frame rates first and cap the bitrate and GOP", () => {
+    for (const encoding of ["vertical_rotate", "vertical_blur"]) {
+      const args = buildFfmpegArgs("rtmp://in", "rtmp://out", "copy", encoding);
+      const argAfter = (flag: string) => args[args.indexOf(flag) + 1];
+      assert.match(
+        String(argAfter("-vf")),
+        /^fps='if\(between\(source_fps,1,31\)/,
+      );
+      assert.equal(argAfter("-pix_fmt"), "yuv420p");
+      assert.equal(argAfter("-g"), "50");
+      assert.equal(argAfter("-maxrate"), "3000k");
+    }
+  });
+
   test("always includes -progress pipe:1 for bitrate monitoring", () => {
     const args = buildFfmpegArgs("rtmp://in", "rtmp://out", "copy");
     assert.equal(args[args.indexOf("-progress") + 1], "pipe:1");

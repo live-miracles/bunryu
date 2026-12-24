@@ -33,6 +33,7 @@ CASES = [
     ('p720_x1', 'hard1080', 1, '720p', 'copy'),
     ('p1080_x1', 'hard1080', 1, '1080p', 'copy'),
     ('vertical_x1', 'hard1080', 1, 'vertical', 'copy'),
+    ('blur_x1', 'hard1080', 1, 'blur', 'copy'),
     ('p720_x4', 'hard1080', 4, '720p', 'copy'),
     ('p1080_x3', 'hard1080', 3, '1080p', 'copy'),
     ('p1080_x4', 'hard1080', 4, '1080p', 'copy'),
@@ -47,6 +48,7 @@ CASES = [
     ('p720_x1', 'hard2160', 1, '720p', 'copy'),
     ('p1080_x1', 'hard2160', 1, '1080p', 'copy'),
     ('vertical_x1', 'hard2160', 1, 'vertical', 'copy'),
+    ('blur_x1', 'hard2160', 1, 'blur', 'copy'),
 ]
 SOURCES = {  # name: (size, bitrate kbps, add noise, x264 preset used to generate it)
     'hard1080': ('1920x1080', 6000, True, 'medium'),
@@ -56,11 +58,21 @@ SOURCES = {  # name: (size, bitrate kbps, add noise, x264 preset used to generat
 }
 
 # Keep in sync with ENCODINGS in src/utils/ffmpeg.ts.
+VFPS = "fps='if(between(source_fps,1,31),source_fps,if(between(source_fps,31,61),source_fps/2,30))'"
+VX264 = ['-c:v', 'libx264', '-preset', 'veryfast', '-pix_fmt', 'yuv420p', '-g', '50',
+         '-b:v', '3000k', '-maxrate', '3000k', '-bufsize', '6000k']
+BLUR = ';'.join([
+    VFPS + ',split=2[bg][fg]',
+    "[bg]crop='min(iw,ih*9/16)':'min(ih,iw*16/9)',scale=180:320:flags=fast_bilinear,boxblur=3:1,scale=720:1280:flags=fast_bilinear[bg]",
+    "[fg]crop='min(iw,ih*10/9)':ih,scale=720:-2:flags=fast_bilinear[fg]",
+    '[bg][fg]overlay=(W-w)/2:(H-h)/2,setsar=1',
+])
 V = {
     'copy': ['-c:v', 'copy'],
     '720p': ['-vf', 'scale=1280:720', '-c:v', 'libx264', '-preset', 'veryfast', '-b:v', '3000k'],
     '1080p': ['-vf', 'scale=1920:1080', '-c:v', 'libx264', '-preset', 'veryfast', '-b:v', '5000k'],
-    'vertical': ['-vf', 'scale=720:-2:flags=fast_bilinear,transpose=1', '-c:v', 'libx264', '-preset', 'veryfast'],
+    'vertical': ['-vf', VFPS + ',scale=1280:1280:force_original_aspect_ratio=decrease:force_divisible_by=2:flags=fast_bilinear,transpose=1'] + VX264,
+    'blur': ['-vf', BLUR] + VX264,
 }
 A_COPY = ['-c:a', 'copy']
 A_AAC = ['-c:a', 'aac', '-b:a', '128k', '-ac', '2', '-ar', '48000']

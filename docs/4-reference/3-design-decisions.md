@@ -1086,6 +1086,34 @@ recognised.
 on another host) or SRS starts letting a second publisher take over a live stream,
 which would turn a failing output into a feedback loop.
 
+### The vertical encodes are 720×1280 at half the frame rate
+
+**Decision:** `vertical_rotate` and `vertical_blur` halve a frame rate above 30 fps
+before any other filtering, scale to 720×1280, and encode with `veryfast`, a 3 Mbps
+cap, a 50-frame GOP and 8-bit 4:2:0. `vertical_blur` blurs its background at 180×320
+and scales it up.
+
+**Why:**
+
+- The earlier `vertical_rotate` sent 406×720 from a 1080p input, with a keyframe only
+  every 5 s at 50 fps, no bitrate cap, and the input's pixel format.
+- 25 fps at 720×1280 costs about as much CPU as 50 fps at a little over half that
+  size, and vertical platforms take 25–30 fps.
+- Blurring at a quarter of the size looks the same as blurring at full size (the
+  MLS filter it is taken from, `boxblur=10:1` on 720×1280) and cost 1.31 against
+  1.83 vCPU.
+- The frame rate expression falls back to 30 when FFmpeg cannot tell the input's rate
+  or reads a timestamp rate such as 1000, so it can never multiply the frames. The
+  50-frame GOP is 2 s at 25 fps and 1.7 s at 30, without a time expression that a
+  timestamp jump could upset.
+
+**Evidence:** development machine (8 cores), pinned FFmpeg 7.1.4, generated 20 s
+1080p50 H.264 input, the application's arguments (2026-12-24): 1.45 vCPU and 340–350 MB
+for each; from 4K50 2.15 vCPU and about 600 MB. The old `vertical_rotate` measured
+1.06 there and 1.19 on the `n2`. Neither new one is measured on the `n2` yet.
+
+**Revisit when:** a platform needs 50–60 fps or 1080×1920 vertical.
+
 ## Sizing
 
 ### Sizing guidance is a measured table, not a calculator

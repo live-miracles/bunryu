@@ -31,18 +31,20 @@ with their own recipe; production did not have shared encodes yet.
 
 ### Video encodes
 
-`720p` down-converts a 1080p input, `1080p` a 4K input, and `vertical_rotate` is applied
-to a 1080p input. Both production feeds are 50 fps.
+`720p` down-converts a 1080p input, `1080p` a 4K input, and `vertical_rotate` and
+`vertical_blur` are applied to a 1080p input. Both production feeds are 50 fps.
 
 | Encode, with its usual input   |                                   vCPU |        RAM |
 | ------------------------------ | -------------------------------------: | ---------: |
 | `720p` from 1080p50            |                                   2.05 | 270–280 MB |
-| `vertical_rotate` from 1080p50 |                                   1.19 |     175 MB |
+| `vertical_rotate` from 1080p50 |                         about 1.5 (\*) |     340 MB |
+| `vertical_blur` from 1080p50   |                         about 1.5 (\*) |     350 MB |
 | `1080p` from 4K50              | 5.94 on 8 vCPUs; does not keep up on 4 | 930–940 MB |
 
-- The first two are one encode of the live feed, sent to YouTube for 60–90 s at 1.0x
-  speed. At 30 fps the benchmark gave 1.1–1.7 and 0.6–0.8, so the cost grows with the
-  frame rate.
+- `720p` is one encode of the live feed, sent to YouTube for 60 s at 1.0x speed. At 30
+  fps the benchmark gave 1.1–1.7, so the cost grows with the frame rate.
+- (\*) The vertical encodes were measured only on a development machine (1.45 vCPU from
+  a generated 1080p50 file, 2.15 from 4K50), not on the `n2`. They halve 50 fps to 25.
 - `1080p` from the 24 Mbps 4K50 feed ran at 1.0x on an 8-vCPU `n2`, which leaves that
   host about 90% busy, so plan on 10 or more vCPUs. On 4 vCPUs it ran at 0.53–0.58x and
   after about 20 s the SRT pull broke (`Packet corrupt`, `Input/output error`) because

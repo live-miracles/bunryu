@@ -36,8 +36,14 @@ const OUTPUT_VIDEO_PRESETS: Record<string, OutputVideoDisplayPreset> = {
   },
   vertical_rotate: {
     codec: "h264",
-    resolution: ({ input }) => rotatedScaleResolution(input.video, 720),
-    fps: "copy",
+    resolution: ({ input }) => rotatedScaleResolution(input.video, 1280),
+    fps: ({ input }) => verticalFps(input.video),
+    fieldOrder: "copy",
+  },
+  vertical_blur: {
+    codec: "h264",
+    resolution: { width: 720, height: 1280 },
+    fps: ({ input }) => verticalFps(input.video),
     fieldOrder: "copy",
   },
 };
@@ -62,16 +68,24 @@ export interface OutputMedia {
   > | null;
 }
 
+// The picture with its longer side scaled to `longSide`, then turned 90°.
 function rotatedScaleResolution(
   video: VideoInfo | null,
-  scaleWidth: number,
+  longSide: number,
 ): { width: number; height: number } | null {
   if (!video?.width || !video.height) return null;
-  const scaledHeight = Math.max(
-    2,
-    Math.round((video.height * scaleWidth) / video.width / 2) * 2,
-  );
-  return { width: scaledHeight, height: scaleWidth };
+  const factor = longSide / Math.max(video.width, video.height);
+  const even = (side: number) =>
+    Math.max(2, Math.round((side * factor) / 2) * 2);
+  return { width: even(video.height), height: even(video.width) };
+}
+
+// VERTICAL_FPS in src/utils/ffmpeg.ts.
+function verticalFps(video: VideoInfo | null): number | null {
+  const fps = video?.fps;
+  if (!fps) return null;
+  if (fps <= 31) return fps;
+  return fps <= 61 ? fps / 2 : 30;
 }
 
 function inputResolution(

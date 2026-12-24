@@ -69,6 +69,21 @@ describe("output media", () => {
     assert.equal(audioOf("", "copy"), null);
   });
 
+  test("a vertical encode keeps a source of 30 fps or below", () => {
+    for (const [source, sent] of [
+      [25, 25],
+      [30, 30],
+      [60, 30],
+      [120, 30],
+    ] as const) {
+      const media = deriveOutputMedia(
+        { ...input, video: { ...input.video!, fps: source } },
+        { url: RTMP, videoEncoding: "vertical_blur", audioEncoding: "copy" },
+      );
+      assert.equal(media.video?.fps, sent);
+    }
+  });
+
   test("copy video keeps the input video; an encode profile sets its own size", () => {
     const videoOf = (videoEncoding: string) =>
       deriveOutputMedia(input, {
@@ -86,7 +101,12 @@ describe("output media", () => {
       profile: "",
       level: "",
     });
-    assert.equal(videoOf("vertical_rotate")?.width, 406);
-    assert.equal(videoOf("vertical_rotate")?.height, 720);
+    // The vertical encodes are 720x1280 and halve a source above 30 fps.
+    for (const vertical of ["vertical_rotate", "vertical_blur"]) {
+      const video = videoOf(vertical);
+      assert.equal(video?.width, 720);
+      assert.equal(video?.height, 1280);
+      assert.equal(video?.fps, 25);
+    }
   });
 });

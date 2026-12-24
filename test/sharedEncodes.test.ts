@@ -30,7 +30,7 @@ import { buildHealthVerdicts } from "../src/utils/healthVerdicts.ts";
 import { sharedEncodeIssue } from "../src/utils/outputStatus.ts";
 import { noInputUrls } from "./helpers/inputUrls.ts";
 
-const ENCODINGS = ["copy", "720p", "1080p", "vertical_rotate"];
+const ENCODINGS = ["copy", "720p", "1080p", "vertical_rotate", "vertical_blur"];
 // A shared encode is the server's own process, not a stored output: it is only in the
 // health snapshot, under "<pipeline>:<recipe key>".
 const ENC = "1:720p_a1";

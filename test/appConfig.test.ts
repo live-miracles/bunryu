@@ -342,7 +342,8 @@ describe("readAppConfig: output_watchdog defaults and validation", () => {
     assert.equal(wd.socketGraceMs, 30_000);
     assert.equal(wd.memoryLimitMb, 200);
     assert.deepEqual(wd.memoryLimitMbByEncoding, {
-      vertical_rotate: 450,
+      vertical_rotate: 650,
+      vertical_blur: 650,
       "720p": 650,
       "1080p": 950,
     });
@@ -398,7 +399,7 @@ describe("readAppConfig: output_watchdog defaults and validation", () => {
     const byEncoding = readAppConfig().outputWatchdog.memoryLimitMbByEncoding;
     assert.equal(byEncoding["720p"], 999);
     // vertical_rotate/1080p weren't touched — still the shipped defaults.
-    assert.equal(byEncoding.vertical_rotate, 450);
+    assert.equal(byEncoding.vertical_rotate, 650);
     assert.equal(byEncoding["1080p"], 950);
   });
 
@@ -434,7 +435,7 @@ describe("readAppConfig: output_watchdog defaults and validation", () => {
     // === 'object'` guard and gets iterated as {0: '720p', 1: 999} —
     // document the real (slightly odd) resulting shape rather than assume.
     const byEncoding = readAppConfig().outputWatchdog.memoryLimitMbByEncoding;
-    assert.equal(byEncoding.vertical_rotate, 450);
+    assert.equal(byEncoding.vertical_rotate, 650);
     assert.equal(byEncoding["720p"], 650);
   });
 });

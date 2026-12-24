@@ -44,7 +44,7 @@ python3 -I sizing-benchmark.py --origin srt --no-guard --cases p720_x1@hard1080
 Run both origins: an SRT input makes copy outputs about four times costlier. Add
 `--fps 50` to match the production feeds: anything that decodes the video costs about
 `fps / 30` times the 30 fps default, and the encodes are meant for 1080p and 4K input
-(`720p` from 1080p, `1080p` from 4K, `vertical_rotate` from 1080p), so measure those
+(`720p` from 1080p, `1080p` from 4K, `vertical_rotate` and `vertical_blur` from 1080p), so measure those
 combinations. Check that `min_speed` stays near 1.0 and that the run does not end
 early with `alive` below the output count; a 4K to 1080p encode can fail to keep up
 and then breaks the SRT pull. Each

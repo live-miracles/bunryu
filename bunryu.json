@@ -14,7 +14,8 @@
     "socket_grace_ms": 30000,
     "memory_limit_mb": 200,
     "memory_limit_mb_by_encoding": {
-      "vertical_rotate": 450,
+      "vertical_rotate": 650,
+      "vertical_blur": 650,
       "720p": 650,
       "1080p": 950
     }

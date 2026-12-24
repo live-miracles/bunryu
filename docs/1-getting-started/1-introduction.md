@@ -55,10 +55,11 @@ without decoding it, but sending still costs CPU in proportion to the bitrate: o
 production about 4% of a vCPU per 8 Mbps output, so 100 outputs take around 4 vCPUs
 and 800 Mbps of egress (more with an SRT input). Selecting an audio track
 re-encodes the audio and roughly doubles that per output, unless outputs share the
-encode. A custom video encoding (`720p`, `1080p`, `vertical_rotate`) transcodes
-the video, which is CPU-intensive: on a GCP `n2` with 50 fps feeds about 2 vCPUs
-for `720p` and 1.2 for `vertical_rotate` from a 1080p input, and `1080p` from a 4K
-input needs about 6 and does not keep up on 4. Outputs of a pipeline with the same
+encode. A custom video encoding (`720p`, `1080p`, `vertical_rotate`,
+`vertical_blur`) transcodes the video, which is CPU-intensive: on a GCP `n2` with 50
+fps feeds about 2 vCPUs for `720p` and an estimated 1.5 for either vertical encode
+from a 1080p input, and `1080p` from a 4K input needs about 6 and does not keep up
+on 4. Outputs of a pipeline with the same
 encode share **one** [shared encode](../2-usage/2-outputs.md#shared-encodes), so
 CPU is counted once per distinct encode per pipeline, not once per output. Only a
 handful of distinct custom encodes should run at once: more would saturate the CPU
