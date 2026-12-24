@@ -62,7 +62,9 @@ api GET /api/health | jq '.pipelines | map_values({connected: .input.connected, 
   alerts: [.alerts[].code], outputs: (.outputs | map_values({status, warningReason, failures}))})'
 ```
 
-- `input.connected` is true while a publisher is connected to SRS; `input.mediaOk`
+- `input.connected` is true while an encoder publishes over the input's type (`mainType`,
+  `backupType`: `srt` or `rtmp`); one on the other protocol is accepted but ignored, and shows in
+  `input.ignoredPublisher`. `input.mediaOk`
   is the ffprobe result (`null` until probed, `false` with `mediaError` set).
 - An output's `status` is `running`, `stopped` or `failed`. `desiredState` in
   `/api/config` is what the user wants; `status` in `/api/health` is what is
@@ -77,20 +79,21 @@ api GET /api/health | jq '.pipelines | map_values({connected: .input.connected, 
 
 ## Common tasks
 
-| Task                                       | Call                                                                                                                                               |
-| ------------------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Create a pipeline                          | `api POST /api/pipelines` → `{ id, name, streamKey, … }` (a key of its own, 32 hex)                                                                |
-| Rename it                                  | `api POST /api/pipelines/<id> '{"name":"Main"}'`                                                                                                   |
-| Replace its stream key                     | `api POST /api/pipelines/<id>/regenerate-key` (409 while an output is running; disconnects the old key's publisher, so ask first)                  |
-| Publish URLs                               | `api GET /api/config`, the pipeline's `rtmpPublishUrl`, `srtPublishUrl` (contain the key: give them to the user, don't log them)                   |
-| Add one output                             | `api POST /api/pipelines/<id>/outputs '{"name":"YouTube","url":"rtmp://…","videoEncoding":"copy","audioEncoding":"copy"}'` → `201` with the output |
-| Add many outputs                           | `api POST /api/pipelines/<id>/outputs/bulk '{"outputs":[{…},{…}]}'` (all validated before any is created)                                          |
-| Rename a running output                    | `api POST /api/pipelines/<id>/outputs/<outId> '{"name":"New"}'`                                                                                    |
-| Start / stop one                           | `api POST /api/pipelines/<id>/outputs/<outId>/start` (or `/stop`)                                                                                  |
-| Start / stop all                           | `api POST /api/pipelines/<id>/outputs/start-all` (or `/stop-all`); start-all returns at once and staggers the starts, so poll `/api/health`        |
-| Restart a running output                   | `api POST /api/pipelines/<id>/outputs/<outId>/restart`                                                                                             |
-| Change an output's destination or encoding | stop it, `api POST …/outputs/<outId> '{…fields to change…}'`, start it                                                                             |
-| Delete an output / pipeline                | `api DELETE …/outputs/<outId>` / `api DELETE /api/pipelines/<id>`                                                                                  |
+| Task                                       | Call                                                                                                                                                     |
+| ------------------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Create a pipeline                          | `api POST /api/pipelines '{"name":"Main","mainType":"rtmp"}'` → `{ id, name, streamKey, … }` (a key of its own, 32 hex); without `mainType` it is SRT    |
+| Rename it                                  | `api POST /api/pipelines/<id> '{"name":"Main"}'`                                                                                                         |
+| Change an input's type                     | `api POST /api/pipelines/<id> '{"name":"Main","mainType":"srt"}'` (`backupType` for the backup input; `name` is required); 409 while an output is in use |
+| Replace its stream key                     | `api POST /api/pipelines/<id>/regenerate-key` (409 while an output is running; disconnects the old key's publisher, so ask first)                        |
+| Publish URLs                               | `api GET /api/config`, the pipeline's `rtmpPublishUrl`, `srtPublishUrl` (contain the key: give them to the user, don't log them)                         |
+| Add one output                             | `api POST /api/pipelines/<id>/outputs '{"name":"YouTube","url":"rtmp://…","videoEncoding":"copy","audioEncoding":"copy"}'` → `201` with the output       |
+| Add many outputs                           | `api POST /api/pipelines/<id>/outputs/bulk '{"outputs":[{…},{…}]}'` (all validated before any is created)                                                |
+| Rename a running output                    | `api POST /api/pipelines/<id>/outputs/<outId> '{"name":"New"}'`                                                                                          |
+| Start / stop one                           | `api POST /api/pipelines/<id>/outputs/<outId>/start` (or `/stop`)                                                                                        |
+| Start / stop all                           | `api POST /api/pipelines/<id>/outputs/start-all` (or `/stop-all`); start-all returns at once and staggers the starts, so poll `/api/health`              |
+| Restart a running output                   | `api POST /api/pipelines/<id>/outputs/<outId>/restart`                                                                                                   |
+| Change an output's destination or encoding | stop it, `api POST …/outputs/<outId> '{…fields to change…}'`, start it                                                                                   |
+| Delete an output / pipeline                | `api DELETE …/outputs/<outId>` / `api DELETE /api/pipelines/<id>`                                                                                        |
 
 Output fields: `videoEncoding` is `copy` (default, almost always right) or one of
 the encodings in `/api/config` `.encodings`; `audioEncoding` is `copy`, a track
@@ -111,7 +114,7 @@ Check `input.connected` before concluding anything is broken.
 ## Constraints that return 409 or 400
 
 - Updating a **running** output allows only `{ name }`; stop it first.
-- Deleting a pipeline, clearing its outputs or regenerating its stream key is
+- Deleting a pipeline, clearing its outputs, changing its input settings or regenerating its stream key is
   refused while any of its outputs is running.
 - `restart` needs a running output and at least 5 s since its last restart.
 - A shared encode can't be created, edited, started, stopped or deleted; only

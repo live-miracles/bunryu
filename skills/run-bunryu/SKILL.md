@@ -40,8 +40,8 @@ $H start          # builds the dashboard, starts SRS+app, logs in, creates pipel
 $H status         # per-output status/warning, shared encodes (status, ready, readers)
                   # and pipeline alerts from /api/health
 K=$(cat $WORK/key)                 # the pipeline's stream key
-$H unpublish $K                    # stop the test encoder, wait for the health poll (~7 s)
-$H publish $K srt testsrc2         # publish again over SRT, another lavfi pattern
+$H unpublish $K                    # stop the test encoder
+$H publish $K rtmp testsrc2        # publish again, another lavfi pattern
 $H flood on       # fake ffmpeg starts emitting ~80 discontinuity lines/s/output
 $H flood off
 $H shot $WORK/shot.png "history.replaceState({},'','/?p=1')" 1500
@@ -91,6 +91,7 @@ the real Switcher (the shim runs the real `objs/ffmpeg` for the Switcher's comma
 $H start
 node scripts/test-switch.mjs switch --switches 8   # outputs keep their FFmpeg across switches both ways
 node scripts/test-switch.mjs mismatch             # another resolution: advice, 409, confirmRestart, one restart
+node scripts/test-switch.mjs ignored              # encoders on the protocol that is not the input's type: shown, nothing restarts
 node scripts/test-switch.mjs srt                  # an SRT backup next to an RTMP main, and back
 node scripts/test-switch.mjs srtswap --switches 20 # both inputs SRT (its own pipeline): outputs keep their FFmpeg
 node scripts/test-switch.mjs both                 # SRT and another resolution at once: one restart each
@@ -230,7 +231,10 @@ Run the repo's own tests separately with `npm test` (not part of this harness).
   sustained flood pushed the machine into thrashing (load average >80, the
   publisher died). Check `free -m` first, keep floods to a few minutes, and
   `stop` when done.
-- The test input is RTMP. To exercise the SRT _pull_ path, `unpublish` it and `publish <key> srt`;
+- The stack's inputs are of type RTMP, so `publish <key> srt` is an ignored publisher (a way to see
+  that warning). To exercise the SRT _pull_ path, stop the outputs, set the type
+  (`curl -b $WORK/cj -H 'content-type: application/json' -d '{"name":"Test_Live","mainType":"srt"}' $B/api/pipelines/1`,
+  `B=http://127.0.0.1:18080`) and `publish <key> srt`;
   that uses the pinned `objs/ffmpeg` (7.1; the system ffmpeg 8 can stall on SRT pulls).
 
 ## Troubleshooting

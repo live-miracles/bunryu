@@ -9,7 +9,10 @@
 //             the pipeline log has the switches and no input offline/online lines
 //   mismatch  a backup input of another resolution: the Advice shows, a switch is refused
 //             until confirmRestart, and the running outputs restart once
-//   srt       a backup input over SRT while main is RTMP: the same, for a protocol mismatch
+//   srt       a backup input of type SRT while main is RTMP: the same, for a protocol mismatch
+//   ignored   an encoder on the protocol that is not the input's type, on the on-air input and
+//             on the standby one, connecting, leaving and returning: shown and recorded, and
+//             nothing restarts
 //   drop      the on-air encoder stops and starts again: the Switcher idles (no failure) and
 //             runs again when the input publishes; the standby input doing the same changes nothing
 //   crash     the Switcher's FFmpeg is killed while the input is live: only it restarts
@@ -24,7 +27,7 @@
 //             each running output restarts once, not once for each rule
 //
 // Usage:  scripts/test-stack.sh start
-//         node scripts/test-switch.mjs [switch|mismatch|srt|srtswap|both|drop|crash|toggle|all] [--switches N]
+//         node scripts/test-switch.mjs [switch|mismatch|ignored|srt|srtswap|both|drop|crash|toggle|all] [--switches N]
 //         scripts/test-stack.sh stop
 //
 // The stack's own pipeline 1 is left alone; this creates its own. Exits 1 if a check fails, 2 if the setup never comes up.
@@ -163,8 +166,7 @@ function encoder(name, { size = "640x360", pattern = "testsrc", srt = false }) {
   return proc;
 }
 
-// Ends an encoder and waits for the health poll to see its input gone: until then the hook
-// still counts the input live, and refuses a publisher that arrives by another protocol.
+// Ends an encoder and waits for the health poll to see its input gone.
 async function stopEncoder(proc) {
   if (proc.exitCode === null) {
     const exited = new Promise((resolve) => proc.once("exit", resolve));
@@ -190,6 +192,8 @@ process.on("SIGINT", () => process.exit(130));
 
 let pipelineId = 0;
 let streamKey = "";
+// Whether the backup input's type is SRT, as last set.
+let backupSrt = false;
 
 async function pipelineHealth() {
   const { body } = await api("GET", "/api/health");
@@ -316,8 +320,10 @@ async function setUp({ srt = false } = {}) {
   await login();
   const created = await api("POST", "/api/pipelines", {
     name: `Switch_Test${srt ? "_SRT" : ""}_${Date.now() % 100000}`,
+    mainType: srt ? "srt" : "rtmp",
     backup: true,
   });
+  backupSrt = srt;
   pipelineId = created.body.id;
   streamKey = created.body.streamKey;
   // Every output runs the real FFmpeg and reads the Switcher stream (the shim discards its output).
@@ -554,6 +560,100 @@ async function returnToMain() {
   await sleep(POLL_WAIT_MS);
 }
 
+// Changes the backup input's type, which needs the outputs stopped, and runs them again.
+async function setBackupType(srt) {
+  const { name } = (await api("GET", `/api/pipelines/${pipelineId}`)).body;
+  const save = () =>
+    api(
+      "POST",
+      `/api/pipelines/${pipelineId}`,
+      { name, backupType: srt ? "srt" : "rtmp" },
+      [409],
+    );
+  check(
+    "a change of the input type is refused while outputs run",
+    (await save()).status === 409,
+  );
+  await api("POST", `/api/pipelines/${pipelineId}/outputs/stop-all`);
+  // A shared encode stops 15 s after its last output.
+  const saved = await waitFor(
+    async () => (await save()).status === 200,
+    60_000,
+    2000,
+  );
+  check("it is saved once they are stopped", !!saved);
+  backupSrt = srt;
+  await api("POST", `/api/pipelines/${pipelineId}/outputs/start-all`);
+  check("the outputs run again on the main input", !!(await allRunning()));
+}
+
+async function scenarioIgnored(backup) {
+  console.log("\n== encoders on the protocol that is not the input's type ==");
+  await returnToMain();
+  const since = Date.now();
+  const before = outputSnapshot(await allRunning());
+  const issueOf = async (input) => {
+    const { body } = await api("GET", "/api/health");
+    const verdict = body.verdicts.backupInputs[pipelineId][input];
+    return verdict.issues.find((i) => i.code === "ignored-publisher");
+  };
+  const shows = (input, severity) =>
+    waitFor(
+      async () => ((await issueOf(input))?.severity ?? null) === severity,
+      20_000,
+    );
+  const say = async (input) => (await issueOf(input))?.message ?? "nothing";
+
+  const onMain = () => encoder(streamKey, { pattern: "smptebars", srt: true });
+  let stray = onMain();
+  check(
+    "beside the on-air encoder it is a warning",
+    !!(await shows("main", "warning")),
+    await say("main"),
+  );
+  await stopEncoder(stray);
+  check("which ends when it leaves", !!(await shows("main", null)));
+  stray = onMain();
+  check("and returns with it", !!(await shows("main", "warning")));
+  await stopEncoder(stray);
+
+  await stopEncoder(backup);
+  stray = encoder(`back_${streamKey}`, {
+    pattern: "smptebars",
+    srt: !backupSrt,
+  });
+  check(
+    "alone on the standby input it is an error of that input",
+    !!(await shows("backup", "error")),
+    await say("backup"),
+  );
+  check(
+    "which does not become live, so there is nothing to switch to",
+    (await pipelineHealth()).inputs.backup.input.connected === false,
+  );
+  await stopEncoder(stray);
+  const again = encoder(`back_${streamKey}`, {
+    pattern: "testsrc2",
+    srt: backupSrt,
+  });
+  await sleep(POLL_WAIT_MS * 2);
+  const health = await pipelineHealth();
+  check(
+    "every output and the shared encode kept the same FFmpeg",
+    sameFfmpegs(before, outputSnapshot(health)) && !health.input.isSrt,
+  );
+  const count = (event) =>
+    diagnosticsEvents(event, since).filter((e) => e.pipelineId === pipelineId)
+      .length;
+  check(
+    "each episode is one start and one end in the diagnostics",
+    count("ignored-publisher-started") === 3 &&
+      count("ignored-publisher-ended") === 3,
+    `${count("ignored-publisher-started")} started, ${count("ignored-publisher-ended")} ended`,
+  );
+  return again;
+}
+
 async function scenarioMismatch(backup) {
   console.log("\n== backup input of another resolution ==");
   await returnToMain();
@@ -561,6 +661,7 @@ async function scenarioMismatch(backup) {
   const other = encoder(`back_${streamKey}`, {
     size: "320x180",
     pattern: "testsrc2",
+    srt: backupSrt,
   });
   await mismatchSwitch("format mismatch", /differ in format/);
   return other;
@@ -570,6 +671,7 @@ async function scenarioSrt(backup) {
   console.log("\n== backup input over SRT while main is RTMP ==");
   await returnToMain();
   await stopEncoder(backup);
+  if (!backupSrt) await setBackupType(true);
   const other = encoder(`back_${streamKey}`, {
     pattern: "testsrc2",
     srt: true,
@@ -595,6 +697,7 @@ async function scenarioBoth(backup) {
   console.log("\n== backup input over SRT and of another resolution ==");
   await returnToMain();
   await stopEncoder(backup);
+  if (!backupSrt) await setBackupType(true);
   const other = encoder(`back_${streamKey}`, {
     size: "320x180",
     pattern: "testsrc2",
@@ -641,7 +744,10 @@ async function scenarioStandby(backup) {
   const before = outputSnapshot(await allRunning());
   const { pid } = (await pipelineHealth()).switcher;
   await stopEncoder(backup);
-  const again = encoder(`back_${streamKey}`, { pattern: "testsrc2" });
+  const again = encoder(`back_${streamKey}`, {
+    pattern: "testsrc2",
+    srt: backupSrt,
+  });
   await sleep(POLL_WAIT_MS * 2);
   const health = await pipelineHealth();
   check(
@@ -766,6 +872,8 @@ if (scenario === "srtswap") await setUp({ srt: true });
 if (scenario === "switch" || scenario === "all") await scenarioSwitch();
 if (scenario === "mismatch" || scenario === "all")
   backup = await scenarioMismatch(backup);
+if (scenario === "ignored" || scenario === "all")
+  backup = await scenarioIgnored(backup);
 if (scenario === "srt" || scenario === "all")
   backup = await scenarioSrt(backup);
 if (scenario === "both" || scenario === "all")
