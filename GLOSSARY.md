@@ -40,6 +40,14 @@ _Avoid_: forwarder, program feed, shared encode (it encodes nothing)
 The stream a pipeline's Switcher publishes and its outputs read while backup is on, named by its stream key with `swch_` in front.
 _Avoid_: program feed, internal stream, output stream
 
+**Input type**:
+The protocol a pipeline reads an input over, SRT or RTMP, chosen by the operator. The main input and the backup input each have their own.
+_Avoid_: input protocol, publish mode
+
+**Ignored publisher**:
+An encoder sending to an input over the protocol that is not its input type. It stays connected, but nothing reads its stream.
+_Avoid_: conflicting publisher, rejected publisher (that one was refused)
+
 **SRT input**:
 An input an encoder publishes over SRT, to the SRT server. It is either one link or a bonded group, and has link statistics.
 _Avoid_: relay input, direct SRT, bonding input
