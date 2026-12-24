@@ -163,15 +163,6 @@ export const updateGeneralSettings = (name: string, publicHost: string) =>
     },
   );
 
-export const updateBackupInputOption = (enabled: boolean) =>
-  apiRequest<{ backupInputOption: boolean }>(
-    "/api/settings/backup-input-option",
-    {
-      method: "POST",
-      body: { enabled },
-    },
-  );
-
 export interface KeyVaultSettingsInput {
   url: string;
   // Empty keeps the saved one.

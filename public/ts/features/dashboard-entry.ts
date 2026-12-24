@@ -20,7 +20,6 @@ import {
   pasteOutputs,
   regeneratePipelineKeyBtn,
   resetSrtPassphraseBtn,
-  saveBackupInputOption,
   showSrsLogs,
   startAllOutputs,
   stopAllOutputs,
@@ -268,8 +267,6 @@ const CHANGE: Record<string, Handler> = {
     ),
   "srt-mode": () => syncSrtHostVisibility(),
   "pipeline-backup": () => onBackupToggle(),
-  "settings-backup-input-option": (el) =>
-    saveBackupInputOption(el as HTMLInputElement),
   "out-audio": () => onOutAudioChange(),
   "out-server": (el) => onOutServerChange(el as HTMLSelectElement),
 };

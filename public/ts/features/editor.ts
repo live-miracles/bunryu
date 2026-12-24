@@ -88,9 +88,6 @@ export function openSettings(): void {
   (
     document.getElementById("settings-public-host-input") as HTMLInputElement
   ).value = state.config.publicHost ?? "";
-  (
-    document.getElementById("settings-backup-input-option") as HTMLInputElement
-  ).checked = state.config.backupInputOption !== false;
   renderKeyVaultForm();
   void refreshKeyVaultStatus();
   (
@@ -136,21 +133,6 @@ export function openSettings(): void {
     (document.getElementById("v-cpu-model") as HTMLElement).textContent =
       v.cpuModel && v.cpuModel !== "unknown" ? ` · ${v.cpuModel}` : "";
   });
-}
-
-// Saves the toggle as it is flipped, and flips it back when the save fails.
-export async function saveBackupInputOption(
-  box: HTMLInputElement,
-): Promise<void> {
-  box.disabled = true;
-  const result = await api.updateBackupInputOption(box.checked);
-  box.disabled = false;
-  if (!result) {
-    box.checked = !box.checked;
-    return;
-  }
-  state.config.backupInputOption = result.backupInputOption;
-  await refreshAfterMutation();
 }
 
 export async function submitGeneralSettingsForm(
@@ -361,14 +343,6 @@ function showBackupSettings(
   const boxes = backupBoxes();
   boxes.backup.checked = settings.backup;
   boxes.autoSwitch.checked = settings.backup && settings.autoSwitch;
-  // With the option off in Settings, only a pipeline that has backup on still shows the
-  // section, so that it can be turned off.
-  document
-    .getElementById("pipe-backup-fieldset")
-    ?.classList.toggle(
-      "hidden",
-      state.config.backupInputOption === false && !settings.backup,
-    );
   syncBackupBoxes(busyReason);
 }
 

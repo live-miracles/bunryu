@@ -84,7 +84,6 @@ describe("Config API integration", () => {
     assert.deepEqual(res.body.groups, []);
     assert.equal(res.body.serverName, "Bunryu");
     assert.equal(res.body.publicHost, "");
-    assert.equal(res.body.backupInputOption, true);
     assert.deepEqual(res.body.layoutOrder, []);
     assert.ok(
       Array.isArray(res.body.encodings) && res.body.encodings.includes("copy"),
@@ -208,14 +207,6 @@ describe("Config API integration", () => {
     db.createPipeline();
     const after = await get();
     assert.ok(after.body.configRev > before.body.configRev);
-  });
-
-  test("the backup input option is off once turned off in Settings", async () => {
-    const { db, get } = await loadHarness();
-    db.setSetting("backupInputOption", "false");
-
-    const res = await get();
-    assert.equal(res.body.backupInputOption, false);
   });
 
   test("valid layoutOrder JSON round-trips through the config response", async () => {
