@@ -126,7 +126,7 @@ timestamp-discontinuity flood) that does not touch a developer's own
 `npm run dev` (`PORT_OFFSET` runs several side by side); use it to exercise these paths and the dashboard end to end.
 `scripts/test-faults.mjs` runs fault scenarios on it with real destinations (a frozen
 one, one that never reads, one that refuses connections, output churn, a publisher
-outage, an SRS crash, SRT destinations that fail, a CPU-saturated host, and a soak with 50 healthy outputs).
+outage, an SRS or Goryu crash, a full restart, SRT destinations that fail, a CPU-saturated host, and a soak with 50 healthy outputs).
 `skills/run-bunryu/SKILL.md` documents both.
 
 Prefer small, reversible changes. For parallel or long work, take your own branch and

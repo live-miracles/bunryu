@@ -252,7 +252,7 @@ done
 SHIM
     chmod +x "$WORK/ffmpeg-shim.sh"
     rm -f "$WORK/flood" "$WORK/real-outputs" "$WORK/db.sqlite"* \
-      "$WORK"/{app,goryu,chrome,pub*}.log "$WORK/srs.out"
+      "$WORK"/{app,goryu,chrome,pub*,enc-*}.log "$WORK/srs.out"
     serve app
     # As in production, SRS and Goryu take publishers only once the app is ready.
     for _ in $(seq 40); do

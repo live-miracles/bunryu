@@ -282,7 +282,8 @@ only: correct an entry when a change makes it stale, and add one only for a new 
   `test/helpers/http.ts` is the shared
   request/response double for the API tests; `helpers/verdicts.ts` adds verdicts to fixtures.
 - `scripts/stack-env.ts` - the test stack's ports and work directory (`PORT_OFFSET`, `WORK`), read by `scripts/test-stack.sh`,
-  the scenario scripts and the review-dashboard-messages tools.
+  the scenario scripts and the review-dashboard-messages tools. `scripts/build-bonded-caller.sh` builds the
+  bonded SRT test encoder that `scripts/test-faults.mjs` uses.
 - `scripts/dev-ready.ts` - development stack preflight and control-plane readiness gate before SRS and Goryu start.
 - `Dockerfile`, `compose.yaml`, `docker/entrypoint.sh` - single-container image
   for evaluation; the entrypoint supervises the app, SRS and Goryu with the
