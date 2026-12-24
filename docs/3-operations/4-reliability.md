@@ -9,13 +9,13 @@ the failure modes they handle.
 
 The app runs these recovery loops:
 
-| Watchdog                     | Scope                                                                                                                                                     | Restart condition                                                                                                                     | Notes                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                             |
-| ---------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Health poll / input recovery | SRS reachability, live pipeline inputs, desired running outputs                                                                                           | When SRS and the pipeline input become ready, outputs whose desired state is `running` are started or restarted with staggered timing | Computed once every 5s and shared by dashboard clients. Inputs become live from SRS publisher presence; ffprobe fills in media/track metadata and retries every `FFPROBE_FAILED_REFRESH_MS` until it succeeds, then stops for that publisher.                                                                                                                                                                                                                                                                                                                                                                                                                     |
-| Output progress watchdog     | Every running FFmpeg output process                                                                                                                       | After warmup, if the input is ready but FFmpeg `total_size` / `out_time_ms` stop advancing for the configured stall window            | Protocol-agnostic backstop; covers SRT outputs and local RTMP relays                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                              |
-| Remote RTMP socket watchdog  | Running outputs with a remote RTMP/RTMPS destination                                                                                                      | After socket warmup and grace, if the destination socket is missing or remains in a closing state such as `CLOSE-WAIT`                | Uses one `ss -H -tanp` snapshot per watchdog interval; a local RTMP/RTMPS destination is ignored because local input/output sockets are ambiguous. A missing socket on an output that has written nothing yet is reported as "No input data" instead (see below)                                                                                                                                                                                                                                                                                                                                                                                                  |
-| Output memory watchdog       | Every running FFmpeg output process                                                                                                                       | After warmup, if process RSS crosses `memory_limit_mb` (or its per-encoding override)                                                 | Reads `/proc/<pid>/status`; unconditional — a leaking process can still show advancing `total_size`/healthy sockets, so this doesn't wait on the other two. Once RSS crosses 70% of the limit the output surfaces a yellow "High memory usage" warning in the dashboard, before the watchdog actually restarts it at 100%. The limit is doubled for outputs on a 4K (≥3840px on either dimension) input — the 2x multiplier was checked against measured 4K baselines (RSS: copy with AAC audio 56 MB and 129 MB at start, `vertical_rotate` 472 MB, `720p` 608 MB, `1080p` 940 MB), so the doubled limits sit about 3x above copy and 1.9–2.1x above the encodes |
-| Shared encode owner          | One encode per recipe (video encoding + single audio selection) that at least two outputs of a pipeline are configured with, while one of them is running | Every second (the Job runner's reconcile): starts a wanted encode, stops it 15 s after the last demand                                | See [Shared encodes](#shared-encodes) below. It is a Job like an output, so it has the same retry back-off and watchdogs; a failing start is retried at most every 30 s                                                                                                                                                                                                                                                                                                                                                                                                                                                                                           |
+| Watchdog                     | Scope                                                                                                                                                     | Restart condition                                                                                                              | Notes                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                             |
+| ---------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Health poll / input recovery | Whether SRS and Goryu can be read, live pipeline inputs, desired running outputs                                                                          | When the pipeline input becomes ready, outputs whose desired state is `running` are started or restarted with staggered timing | Computed once every 5s and shared by dashboard clients. Inputs become live from publisher presence, in SRS for RTMP and in Goryu for SRT ([below](#one-server-down)); ffprobe fills in media/track metadata and retries every `FFPROBE_FAILED_REFRESH_MS` until it succeeds, then stops for that publisher.                                                                                                                                                                                                                                                                                                                                                       |
+| Output progress watchdog     | Every running FFmpeg output process                                                                                                                       | After warmup, if the input is ready but FFmpeg `total_size` / `out_time_ms` stop advancing for the configured stall window     | Protocol-agnostic backstop; covers SRT outputs and local RTMP restreams                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                           |
+| Remote RTMP socket watchdog  | Running outputs with a remote RTMP/RTMPS destination                                                                                                      | After socket warmup and grace, if the destination socket is missing or remains in a closing state such as `CLOSE-WAIT`         | Uses one `ss -H -tanp` snapshot per watchdog interval; a local RTMP/RTMPS destination is ignored because local input/output sockets are ambiguous. A missing socket on an output that has written nothing yet is reported as "No input data" instead (see below)                                                                                                                                                                                                                                                                                                                                                                                                  |
+| Output memory watchdog       | Every running FFmpeg output process                                                                                                                       | After warmup, if process RSS crosses `memory_limit_mb` (or its per-encoding override)                                          | Reads `/proc/<pid>/status`; unconditional — a leaking process can still show advancing `total_size`/healthy sockets, so this doesn't wait on the other two. Once RSS crosses 70% of the limit the output surfaces a yellow "High memory usage" warning in the dashboard, before the watchdog actually restarts it at 100%. The limit is doubled for outputs on a 4K (≥3840px on either dimension) input — the 2x multiplier was checked against measured 4K baselines (RSS: copy with AAC audio 56 MB and 129 MB at start, `vertical_rotate` 472 MB, `720p` 608 MB, `1080p` 940 MB), so the doubled limits sit about 3x above copy and 1.9–2.1x above the encodes |
+| Shared encode owner          | One encode per recipe (video encoding + single audio selection) that at least two outputs of a pipeline are configured with, while one of them is running | Every second (the Job runner's reconcile): starts a wanted encode, stops it 15 s after the last demand                         | See [Shared encodes](#shared-encodes) below. It is a Job like an output, so it has the same retry back-off and watchdogs; a failing start is retried at most every 30 s                                                                                                                                                                                                                                                                                                                                                                                                                                                                                           |
 
 All output watchdogs above use the same restart path: they write a detailed
 History entry, kill the stuck FFmpeg process, and let the normal retry loop start a
@@ -28,7 +28,7 @@ input. An output that has written nothing and never connected to its destination
 is therefore waiting for its input, not blocked by the destination, and the socket
 watchdog says so: "No input data: ffmpeg has written nothing and never connected to
 the destination". Before the socket or progress watchdog restarts an output, it reads
-that output's stream from SRS (waiting at most 2 s) and adds `input_source`,
+that output's stream from the server that carries it (waiting at most 2 s) and adds `input_source`,
 `srs_stream` (publisher, reader count, bitrate, frames, codecs), `srs_readers` (each
 reader of the stream with how long it has been connected and how many bytes SRS has
 sent it; up to 10, the ones sent least first) and, for a shared output, `shared_encode` (process state,
@@ -38,8 +38,10 @@ readers, so only `srs_readers` shows whether SRS sent the stuck reader anything.
 Readers all connect from this host and cannot be matched to an output: the stuck one
 is usually the youngest or the one with the least sent. SRS is asked once for
 everything (streams and connections) and the answer is reused for 3 s, so many
-outputs found stuck together cost SRS one request pair. If SRS does not answer, the
-line says so and the restart goes ahead. Why:
+outputs found stuck together cost SRS one request pair. An output that reads an SRT input gets
+`goryu_stream` (publisher, bonded legs, bitrate, age of the last packet) and `goryu_readers` (the
+same list, with the packets Goryu dropped for each reader, the ones that lost most first) instead. If
+the server does not answer, the line says so and the restart goes ahead. Why:
 [the 2026-10-25 shared-encode incident](../4-reference/3-design-decisions.md#an-output-that-never-connected-is-reported-as-waiting-for-input-and-restarts-record-the-input-source).
 
 **Blocked destinations.** Every RTMP/RTMPS output carries `-rw_timeout 10000000`
@@ -110,7 +112,6 @@ succeeds:
 | --------------------------------- | --------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Media validation                  | Connected RTMP/SRT inputs without a successful probe yet for this publisher                                           | Immediate probe (staggered across pipelines), then retried every `FFPROBE_FAILED_REFRESH_MS` (30s) while it keeps failing | Stops re-probing once a probe succeeds for the current publisher, except for the re-check below; a new probe cycle starts on the next publisher change. Every failed probe is written to diagnostics as `media-probe-failed` (reason `timeout`/`exit`/`parse`/`unusable`, elapsed time, exit status, ffprobe stderr tail) and the first failure and the later recovery per publisher are added to the pipeline log (`probe_failed` / `probe_recovered`). Input liveness and output recovery do not wait for a valid ffprobe result — ffprobe fills in media/track details when available. |
 | Re-check after an output watchdog | An input whose last probe passed, when one of its outputs is killed for getting no input data or for a progress stall | One ffprobe at once, at most one per pipeline per 5 minutes (`media-probe-requested` with `reason: output-watchdog`)      | An encoder that lost its source (an SDI feed switched off) keeps sending at the same bitrate with nothing decodable, so the connect-time probe stays green. A failing re-check turns the input red and the 30 s retry above watches for its recovery; outputs keep retrying meanwhile. Needs a running output. Why: [Re-probe an input when an output's watchdog finds it stuck](../4-reference/3-design-decisions.md#re-probe-an-input-when-an-outputs-watchdog-finds-it-stuck-not-on-a-timer).                                                                                          |
-| Streams not served                | Every live input, Switcher stream and running shared encode                                                           | Every 5 s poll, from SRS's clients list (no extra process)                                                                | Reconnects the publisher, at most once per 10 minutes and 3 times in a row. See [Streams SRS receives but does not serve](#streams-srs-receives-but-does-not-serve).                                                                                                                                                                                                                                                                                                                                                                                                                      |
 | Keyframe interval                 | Each publisher, once, 60 s after its first successful probe                                                           | One more ffprobe that reads the video packets for 12 s, at most 4 at a time (the rest queue)                              | Never retried: a failed check is a `keyframe-probe-failed` diagnostics event and leaves the media state alone. See [Input keyframe interval](#input-keyframe-interval).                                                                                                                                                                                                                                                                                                                                                                                                                   |
 
 **Control-plane errors.** The health poll and the output watchdog
@@ -140,10 +141,10 @@ The exception is a failure that needs an operator. If the database was written b
 build with another schema version (`PRAGMA user_version`; see
 [Configuration](3-configuration.md#database-schema-version)), `bunryu.service` prints
 why and exits with status 78, and `RestartPreventExitStatus=78` leaves it failed
-instead of restarting it every 2 s. SRS and the relay `Require` it, so they do not
+instead of restarting it every 2 s. SRS and Goryu `Require` it, so they do not
 start either, which keeps the server from accepting publishes it cannot authorize. The
 installer catches this before it restarts anything. The Docker supervisor stops the same
-way: it logs the error once, starts neither SRS nor the relay, and leaves the container
+way: it logs the error once, starts neither SRS nor Goryu, and leaves the container
 running but unhealthy until it is stopped; remove `/data/db.sqlite` and start it again.
 
 The same applies to the three config files. At startup, before anything else, the app
@@ -153,7 +154,7 @@ so it is fixed or restored before the next start. Any other read error (an I/O e
 not treated that way: the process crashes and is restarted after 2 s like any crash.
 
 **SRT encoders while the app is down.** Goryu asks the app before it accepts an encoder
-([publish hook](1-security.md#srt-encoders-are-checked-at-the-relay)), so new ones are refused
+([publish hook](1-security.md#srt-encoders-are-checked-at-the-srt-server)), so new ones are refused
 until the app answers again. Streams already live carry on while the app is not answering, or
 when its process alone is restarted (the Docker image does that after a crash). Under systemd,
 `srs.service` and `goryu.service` have `Requires=bunryu.service`, so a restart of
@@ -168,6 +169,36 @@ missing. Unlike a schema mismatch this is not fatal: ingest, the dashboard and e
 output that does not need the missing piece keep working. Without the check, a missing
 or incomplete build (an OS package replacing the pinned one, or a wrong `ffmpeg_path`)
 would show up only as each affected output failing with its own error.
+
+### One server down
+
+SRS carries the RTMP inputs, the shared encodes' streams and the RTMP Switcher streams; Goryu
+carries the SRT inputs. Each poll reads both, each on its own: it waits at most 1.5 s, and a server
+that has not answered by then counts as it last answered, so a slow one does not delay the other's
+inputs. The rules, the same for both servers (`services/liveStreams.ts`):
+
+- **An input is judged only by the server that carries it.** While that server cannot be read, the
+  input keeps its last known state: no disconnect line, no restart, no automatic switch. The
+  dashboard shows it as not connected, and nothing that reads it is started; what runs is left to
+  its watchdogs, which pause. A bonded input's lost legs stay counted too, until Goryu can be
+  read again (or a restarted Goryu forms the group anew). An input whose stream key was replaced
+  meanwhile is disconnected: the last known state was the old key's.
+- **The other server's inputs are unaffected.** With SRS down an SRT input stays live and its
+  direct outputs run and start; with Goryu down RTMP inputs do.
+- **A shared encode of an SRT input needs both**, as do the outputs that read it: it pulls from
+  Goryu and publishes to SRS.
+- **After a restart** a server answers before its encoders are back, with no streams. That is a
+  disconnect of its inputs, and each encoder's return is one connect that starts the outputs
+  that stopped, staggered.
+- **When the app starts** while a server cannot be read, its inputs have no known state and wait
+  for the first answer. Goryu starts after the app, so it is reported as unreachable (Server
+  events, log, `relay-transition`) once it has not answered for 30 s.
+- **An encoder can move to the other protocol while its server is down.** A server that has
+  been unreadable for 10 s no longer holds its keys: the other server's hook accepts a publish
+  on them, and that stream becomes the input. When the first server returns, the key stays
+  with the protocol now on air and the other is refused.
+- **A key live over both protocols** keeps the one that was on air first (RTMP if both appear at
+  once) and is shown as a conflict.
 
 ## Key Vault status reporting
 
@@ -341,11 +372,10 @@ from it, and their Job waits for the encode's Job to be ready.
 - **While the input is down** the encode and its outputs are left running, as for
   direct outputs, and their watchdogs do not act: an output's watchdog also pauses
   while its shared encode is not ready, because a missing feed is then not that
-  output's fault. An **SRT input** differs: SRS 7.0 ends an SRT pull 10 to 15 s after the publisher
-  has gone (6.0 kept it open and resumed it), so an encode or a direct output reading such
+  output's fault. An **SRT input** differs: Goryu ends an SRT pull 10 s after the publisher
+  has gone, so an encode or a direct output reading such
   an input exits during a longer outage, records it as a failure, and waits for the input
-  on the normal retry path (measured: an SRT copy output ran again within 5 s of the
-  encoder's return after a 30 s outage). One consequence: SRS closes an RTMP publisher that sends
+  on the normal retry path. A shorter outage restarts no direct output. One consequence for encodes: SRS closes an RTMP publisher that sends
   nothing for 5 s
   (`rtmp: publish timeout 5000ms`), so an input outage longer than that makes SRS
   drop the shared encode's internal publish. The FFmpeg process stays up and fails
@@ -404,7 +434,7 @@ diagnostics events still record it). Longer ones are shown and recorded.
 
 Warnings stay output warnings: there is deliberately no pipeline-level "input is
 unstable" alert, and nothing is written to the pipeline **Log** (which is for
-input and pipeline issues only), because the cause (encoder, network, relay or the
+input and pipeline issues only), because the cause (encoder, network, SRT server or the
 output itself) cannot be told from the warnings alone. Each finished burst (a
 timestamp burst, or a decode-only burst of 10 s or more; stopped after 30 s of
 quiet, or ended with the ffmpeg exit) is recorded in the output's own **History**
@@ -452,43 +482,8 @@ about 5 s and starts counting roughly 20 s after the publish begins (measured on
 minutes), which is why the window is long and the band is ±10 %; a shorter window or a
 tighter band would raise false alarms on a steady encoder. The first alert can come
 about 2 minutes after the publish, and a new publisher restarts the measurement. SRT
-inputs are not checked: SRS counts their frames in larger batches, which this window has
-not been measured against. An SRT input through Goryu has loss, drop and retransmission
-alerts from the relay; one sent straight to SRS port 10080 has no link-quality alerts
-today.
-
-## Streams SRS receives but does not serve
-
-SRS can list a stream as publishing at its normal rate while sending nothing to
-anything that plays it (a [known issue](5-known-issues.md#a-stream-can-be-accepted-by-srs-and-still-deliver-nothing-to-readers)
-with a race in SRS as its cause). A new publisher session cures it, and readers already
-waiting on the stream are then served without a restart. The pinned SRS has fixed the race
-[except for SRT under a slow publish hook](../4-reference/3-design-decisions.md#a-stream-srs-receives-but-does-not-serve-is-found-from-srss-byte-counts-and-its-publisher-reconnected).
-This check is also a safety net: it detects the symptom, so it covers any other cause that
-leaves a publisher and its players apart.
-
-The health poll checks every live input, every Switcher stream and every running shared encode's
-internal stream against SRS's clients list, which it already reads. It counts the **readers** that
-joined during the current publisher session and are at least 10 s old: outputs, the input
-probe, a shared encode, a preview. A reader SRS has sent less than 64 KB is starved (a stuck
-one stays at about 4.4 KB; a healthy one has megabytes). When two different readers have
-been starved and none was fed, while the publisher sends at least 100 kbps, the stream is
-not served:
-
-- on an input or its Switcher stream, a `stream-not-served` error alert, which turns the input red;
-- the publisher's SRS connection is ended (`DELETE /api/v1/clients/<id>`), so it publishes
-  again: an RTMP encoder or an output reconnects by itself, the relay publishes an SRT input
-  again, and a shared encode's FFmpeg exits and is restarted with its outputs. A stuck Switcher
-  stream has the Switcher restarted instead; a stuck encoder stream has the encoder reconnected,
-  whether or not the pipeline has backup on;
-- a `stream-not-served` diagnostics event with the starved readers and the result, and a
-  `stream_not_served` pipeline-log line.
-
-Bounds: at most one reconnect per stream every 10 minutes, and at most 3 in a row for
-publisher sessions that were stuck again; the count starts over once a reader is fed or a
-session ends without being stuck. Nothing is done while SRS's clients list cannot be
-read. Detection takes about 15-20 s with outputs, about a minute with only the input probe.
-Why: [the design decision](../4-reference/3-design-decisions.md#a-stream-srs-receives-but-does-not-serve-is-found-from-srss-byte-counts-and-its-publisher-reconnected).
+inputs are not checked: they have loss, drop and retransmission alerts from the SRT server
+instead.
 
 ## Input keyframe interval
 
@@ -530,17 +525,16 @@ than 3 disconnects remain inside the window. Each disconnect is still its own li
 the pipeline log; the alert is what makes a pattern visible without reading it.
 
 Input alerts (`input-flapping`, `input-low-framerate`, `input-high-framerate`,
-`input-keyframe-interval`, `input-interlaced`, `stream-not-served`, `input-auto-switched`, `switcher-failing`) belong
+`input-keyframe-interval`, `input-interlaced`, `input-auto-switched`, `switcher-failing`) belong
 to the input itself, so they show on every input, RTMP included: the pipeline's
 status icon and the Inputs table's status and Issues column turn to warning (error for
-`stream-not-served` and `switcher-failing`), with the time the alert began. The SRT link-quality alerts (loss, drops, retransmissions,
-belated packets, latency, a bitrate collapse, forwarding) stay with the SRT relay views, and
-they set its status too: the relay's input half (its forward to SRS for the forwarding alert)
-turns to a warning, or an error for 5% or 1000 dropped packets in one 5 s interval, 10% loss, or
+`switcher-failing`), with the time the alert began. The SRT link-quality alerts (loss, drops, retransmissions,
+belated packets, latency, a bitrate collapse) stay with the SRT input views, and
+they set its status too: it turns to a warning, or an error for 5% or 1000 dropped packets in one 5 s interval, 10% loss, or
 a bitrate down to a fifth. They come from one interval, so each stays in the payload for 30 s
 after it was last raised and the status does not blink with every poll.
 
-Two of the thresholds follow from what the counters mean. The latency the relay reports is
+Two of the thresholds follow from what the counters mean. The latency the SRT server reports is
 the one **negotiated** for the connection, the encoder's setting, so it neither fluctuates
 nor measures delay; SRT's guidance is about four times the round-trip time, which puts a
 long or lossy link at 2 s or more on purpose. The `srt-high-latency` alert (and a leg's
@@ -609,13 +603,10 @@ failures and NAT remapping were not covered) and **no deterministic signal exist
   a network loss is only detected after about 18 s.) By its source, SRS 7.0 waits 10 s
   for a silent SRT publisher instead of 5 s; this and the other SRT times here were not
   measured again.
-- **Behind Goryu SRS sees nothing useful.** The relay always closes its
-  downstream side gracefully, so SRS logs the same `6001 SrtIo` for every end of a
-  bonded stream. Only the relay's own data differs.
 
 Only weak, heuristic signals exist: a graceful stop closes within about a second
 whereas a network loss or kill closes after about 5 s (SRT) or about 18 s (RTMP) of
-silence, and on a bonded input a single leg disappearing from the relay's `/status`
+silence, and on a bonded input a single leg disappearing from Goryu's `/status`
 while the group stays up points to a network problem on that leg rather than a
 restart. These are not reliable enough to trigger an output restart on. A more
 dependable basis for any future automatic restart would be the media timeline itself
@@ -669,9 +660,7 @@ after 5 s, and a new process starts only after the old one has exited: a switch 
 wait for exit and a start of the one Job, so two of them never share the Switcher stream. An
 input that does not deliver for 10 s ends the process (`-rw_timeout`), so a dead input does
 not leave it hanging. A start that fails (the process cannot be spawned) is not retried at
-once; the Job's backstop starts it within about a minute. When SRS receives the Switcher stream
-but does not serve it, the Switcher is restarted
-([below](#streams-srs-receives-but-does-not-serve)). Its CPU, RAM and bitrate are measured like an output's, a stall or a high CPU is
+once; the Job's backstop starts it within about a minute. Its CPU, RAM and bitrate are measured like an output's, a stall or a high CPU is
 the Switcher's warning (`warningReason`), and its History is stored like an output's
 (`GET /api/pipelines/:id/switcher/history`), so it survives a restart of the server and is
 deleted with the pipeline. The Overview lists it in the Pipeline processes table. Starting and
@@ -680,7 +669,7 @@ crashed server is killed at startup. Timestamps: the Switcher shifts the input's
 `-output_ts_offset` by the seconds since the pipeline's first Switcher start, so the Switcher stream's
 timeline continues across a switch (the epoch restarts after 60 s without a process).
 
-A switch from an SRT input is cut anywhere in the GOP (SRS keeps no GOP cache for SRT), so
+A switch from an SRT input is cut anywhere in the GOP (Goryu keeps no GOP cache), so
 the first seconds can show decoder errors until the next keyframe. See
 [known issues](5-known-issues.md#a-switch-from-an-srt-input-is-cut-mid-gop).
 
@@ -691,8 +680,8 @@ What it switches on and the bounds a pipeline sees are in
 [design decision](../4-reference/3-design-decisions.md#automatic-switch-from-the-health-poll-on-a-missing-publisher-only).
 A pipeline with `autoSwitch` on (backup on too) is looked at once per health poll
 (`services/autoSwitch.ts`); with either off it costs one comparison. Its state is in memory: a
-restart of the server forgets the minute's bound and how long an input has been down. SRS
-being unreachable restarts the 4 s wait.
+restart of the server forgets the minute's bound and how long an input has been down. The server
+that carries the on-air input being unreadable restarts the 4 s wait.
 
 - **Evidence, bounded.** A switch raises the `input-auto-switched` warning alert for 5 minutes
   (an alert episode, ended after 6 quiet polls like the others), a `switched_auto` pipeline
@@ -736,7 +725,7 @@ include the pid, stall duration, last ffmpeg progress values, and stderr tail.
 **Limitation:** the watchdog monitors aggregate ffmpeg output progress and
 pid-level TCP socket state for the process. Local RTMP/RTMPS outputs are excluded
 from the TCP socket check because ffmpeg's local input pull and local output push
-both connect to local SRS and are ambiguous in `ss`; those relays are still
+both connect to local SRS and are ambiguous in `ss`; those restreams are still
 covered by the output-progress watchdog.
 
 ## FFmpeg memory leaks on corrupt input

@@ -94,8 +94,9 @@ export function createLegTracker(options: LegTrackerOptions) {
     pipelineMaps.map<Map<string, { ts: number; growth: LinkGrowth }[]>>();
   // The relay drops a failed leg from its legs[] instead of reporting it broken,
   // so a lost leg shows only as a smaller count than the group has had. Keyed by
-  // pipeline; reset when the input goes away or the group has no legs left. `count` is the
-  // leg count of the last poll and `countSinceMs` when it last changed.
+  // pipeline; reset when the input goes away or the group has no legs left, not while Goryu
+  // cannot be read. `count` is the leg count of the last poll and `countSinceMs` when it
+  // last changed.
   const groups = pipelineMaps.map<{
     expected: number;
     shortSinceMs: number | null;
@@ -198,6 +199,24 @@ export function createLegTracker(options: LegTrackerOptions) {
     }
   };
 
+  const forgetGroup = (pipelineId: number): void => {
+    groups.delete(pipelineId);
+    logs.delete(pipelineId);
+  };
+
+  const groupAlerts = (pipelineId: number): RaisedAlert[] => {
+    const group = groups.get(pipelineId);
+    if (!group || group.shortSinceMs === null) return [];
+    const down = group.expected - group.count;
+    return [
+      {
+        severity: "warning",
+        code: "bonded-leg-down",
+        message: `${down} of ${group.expected} bonded legs ${down === 1 ? "is" : "are"} down.`,
+      },
+    ];
+  };
+
   return {
     observe(
       pipelineId: number,
@@ -232,17 +251,9 @@ export function createLegTracker(options: LegTrackerOptions) {
         groups.set(pipelineId, group);
         noteLegChanges(pipelineId, input.legs, now);
         expectedLegs = Math.max(group.expected, input.legs.length);
-        if (group.shortSinceMs !== null) {
-          const down = group.expected - input.legs.length;
-          alerts.push({
-            severity: "warning",
-            code: "bonded-leg-down",
-            message: `${down} of ${group.expected} bonded legs ${down === 1 ? "is" : "are"} down.`,
-          });
-        }
+        alerts.push(...groupAlerts(pipelineId));
       } else {
-        groups.delete(pipelineId);
-        logs.delete(pipelineId);
+        forgetGroup(pipelineId);
       }
       const previousLegs =
         samples.get(pipelineId) ?? new Map<string, LegSample>();
@@ -402,6 +413,20 @@ export function createLegTracker(options: LegTrackerOptions) {
       noteLegHealthChanges(pipelineId, input.bonded, finalHealth, now);
       return { expectedLegs, legHealth, alerts };
     },
+
+    // Instead of `observe` while Goryu cannot be read: the group as last known, with
+    // nothing recorded about its links.
+    lastKnown(pipelineId: number): LegObservation {
+      return {
+        expectedLegs: groups.get(pipelineId)?.expected ?? 0,
+        legHealth: new Map(),
+        alerts: groupAlerts(pipelineId),
+      };
+    },
+
+    // The pipeline's next group starts from the legs it has: another stream is on air, or
+    // another Goryu process serves it.
+    forgetGroup,
 
     // The per-link history of a pipeline, for the SRT details chart.
     history(pipelineId: number): LegHistorySeries[] {

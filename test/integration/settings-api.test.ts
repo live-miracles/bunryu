@@ -14,20 +14,17 @@ import { dispatch } from "../helpers/http.ts";
 
 const require = createRequire(import.meta.url);
 
-// The reset route rewrites srs.conf and goryu.json, so point the app config at a
+// The reset route rewrites goryu.json, so point the app config at a
 // temporary copy before any module reads it (never the repository's own files).
 const confDir = fs.mkdtempSync(path.join(os.tmpdir(), "bunryu-settings-api-"));
-const SRS_CONF_PATH = path.join(confDir, "srs.conf");
 const RELAY_CONF_PATH = path.join(confDir, "goryu.json");
-const SRS_CONF =
-  "srt_server {\n    listen 10080;\n    passphrase      old-passphrase-value;\n}\n";
 const RELAY_CONF = `${JSON.stringify({ passphrase: "old-passphrase-value" }, null, 4)}\n`;
 fs.writeFileSync(
   path.join(confDir, "bunryu.json"),
   JSON.stringify({
     port: 8080,
     database_path: path.join(confDir, "db.sqlite"),
-    srs_config_path: SRS_CONF_PATH,
+    srs_config_path: path.join(confDir, "srs.conf"),
     ffmpeg_path: "ffmpeg",
     ffprobe_path: "ffprobe",
   }),
@@ -89,7 +86,6 @@ function createHarness() {
     diagnostics,
     keyVault,
   );
-  fs.writeFileSync(SRS_CONF_PATH, SRS_CONF);
   fs.writeFileSync(RELAY_CONF_PATH, RELAY_CONF);
 
   return {
@@ -475,12 +471,10 @@ describe("Settings API integration", () => {
   });
 
   describe("POST /api/settings/reset-srt-passphrase", () => {
-    const unchanged = () => {
-      assert.equal(fs.readFileSync(SRS_CONF_PATH, "utf8"), SRS_CONF);
+    const unchanged = () =>
       assert.equal(fs.readFileSync(RELAY_CONF_PATH, "utf8"), RELAY_CONF);
-    };
 
-    test("writes the same new passphrase to srs.conf and goryu.json", async () => {
+    test("writes a new passphrase to goryu.json", async () => {
       const harness = createHarness();
       const res = await harness.request(
         "POST",
@@ -488,21 +482,12 @@ describe("Settings API integration", () => {
       );
 
       assert.equal(res.status, 200);
-      // The new value never leaves the server in the response; it is in the files.
+      // The new value never leaves the server in the response; it is in the file.
       assert.deepEqual(res.body, { ok: true });
       const srtPassphrase = JSON.parse(
         fs.readFileSync(RELAY_CONF_PATH, "utf8"),
       ).passphrase;
       assert.match(srtPassphrase, /^[A-Za-z0-9]{32}$/);
-      assert.ok(
-        fs
-          .readFileSync(SRS_CONF_PATH, "utf8")
-          .includes(`passphrase      ${srtPassphrase};`),
-      );
-      assert.equal(
-        JSON.parse(fs.readFileSync(RELAY_CONF_PATH, "utf8")).passphrase,
-        srtPassphrase,
-      );
       assert.deepEqual(harness.events, [
         { type: "srt-passphrase-reset", pendingRestart: true },
       ]);
@@ -553,7 +538,7 @@ describe("Settings API integration", () => {
 
     test("reports a config it cannot edit as 500 and changes nothing", async () => {
       const harness = createHarness();
-      fs.writeFileSync(SRS_CONF_PATH, "srt_server {\n    listen 10080;\n}\n");
+      fs.writeFileSync(RELAY_CONF_PATH, "[]");
 
       const res = await harness.request(
         "POST",
@@ -561,8 +546,8 @@ describe("Settings API integration", () => {
       );
 
       assert.equal(res.status, 500);
-      assert.match(res.body.error, /no "passphrase" directive/);
-      assert.equal(fs.readFileSync(RELAY_CONF_PATH, "utf8"), RELAY_CONF);
+      assert.match(res.body.error, /not a JSON object/);
+      assert.equal(fs.readFileSync(RELAY_CONF_PATH, "utf8"), "[]");
       assert.equal(harness.events[0].type, "srt-passphrase-reset-failed");
     });
   });

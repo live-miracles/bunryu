@@ -5,8 +5,7 @@
 // few seconds. A stream key is masked whole, except the `back_` in front of
 // the backup input's name; the passphrase is masked whole.
 
-// SRT means the SRT relay (single link or bonded): it gives link statistics and alerts,
-// which SRT sent straight to SRS cannot, so that port is not offered here.
+// SRT means the SRT server (single link or bonded).
 export type PublishMode = "rtmp" | "srt";
 
 export const PUBLISH_MODES: { mode: PublishMode; label: string }[] = [
@@ -32,7 +31,7 @@ export interface PublishContext {
   streamKey: string;
   passphrase: string;
   relayPort: number;
-  // The SRT publish URL (through the relay) for a single link, and for a bonded group (it
+  // The SRT publish URL for a single link, and for a bonded group (it
   // adds `grouptype=broadcast`).
   relayUrl: string;
   relayBondedUrl: string;
@@ -40,23 +39,12 @@ export interface PublishContext {
 
 interface LiveInput {
   input: { connected: boolean; isSrt: boolean };
-  srtBonding: { inputActive: boolean };
 }
 
-// The tab the connected input belongs to, or null while nothing is connected: SRT sent
-// straight to SRS opens the SRT tab too, since that is where its input card points.
+// The tab the connected input belongs to, or null while nothing is connected.
 export function livePublishMode(pipeline: LiveInput): PublishMode | null {
-  if (pipeline.srtBonding.inputActive) return "srt";
   if (!pipeline.input.connected) return null;
   return pipeline.input.isSrt ? "srt" : "rtmp";
-}
-
-// The tab that gets the green "live" dot: the same, except for SRT sent straight to SRS,
-// which is not the SRT mode the tab offers (the relay).
-export function liveDotMode(pipeline: LiveInput): PublishMode | null {
-  return pipeline.input.isSrt && !pipeline.srtBonding.inputActive
-    ? null
-    : livePublishMode(pipeline);
 }
 
 // A stream key masked whole, keeping the `back_` that names a pipeline's backup input.

@@ -188,19 +188,12 @@ const SRT_STAT_DESCRIPTIONS: Record<string, string> = {
     "Packets that were never recovered in time and were dropped. These cause visible glitches or audio/video artefacts.",
   "Retransmit Total":
     "Packets that had to be sent again because the receiver reported them missing. High values indicate a lossy network.",
-  "Sent Packets Total":
-    "Total SRT data packets sent to the destination, including retransmissions.",
-  "Send Loss Total":
-    "Packets the destination reported as lost and requested again (NAK). Indicates loss on the path to the destination.",
-  "Send Drop Total":
-    "Packets dropped on the sender because they were too late to be delivered within the latency window.",
   RTT: "Round-Trip Time: how long a packet takes to travel to the peer and back. Higher RTT needs a larger latency setting to allow retransmissions.",
   Latency:
     "Negotiated SRT latency: the buffer window that lets SRT retransmit lost packets before playout. Larger is safer on bad networks but adds delay.",
   Bandwidth:
     "Estimated link capacity measured by SRT packet probing. If the stream rate approaches this, expect loss.",
   "Recv Rate": "Current incoming data rate on this link.",
-  "Send Rate": "Current outgoing data rate to the destination.",
   "Belated Total":
     "Packets that arrived after their scheduled delivery time and were too late to use.",
   "Belated Avg":
@@ -211,8 +204,6 @@ const SRT_STAT_DESCRIPTIONS: Record<string, string> = {
     "Largest observed out-of-order gap, in packets. High values point to multi-path or heavily jittered delivery.",
   "Recv Buffer":
     "Amount of media currently held in the receive buffer waiting to be played out.",
-  "Send Buffer":
-    "Amount of media currently queued in the send buffer awaiting delivery or acknowledgement.",
 };
 
 const ICON_INFO = `<svg xmlns="http://www.w3.org/2000/svg" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="10"/><path d="M12 16v-4"/><path d="M12 8h.01"/></svg>`;
@@ -245,15 +236,15 @@ function fmtRawCount(n: number | null | undefined): string {
 }
 
 // Full, unabbreviated dump of every field the relay reports for a stream's
-// input/output/legs — the compact stats row and bonded-legs table only
+// input and legs — the compact stats row and bonded-legs table only
 // surface a curated subset, this is the "show me everything" escape hatch.
 // Split from showSrtBondingDetails so the modal's refresh button can re-pull
 // the latest polled state.pipelines snapshot without reopening the dialog.
 function renderSrtStatsSections(pipelineId: string): string {
   const pipeline = state.pipelines.find((p) => p.id === pipelineId);
-  if (!pipeline) return '<p class="text-muted text-sm">No SRT relay data.</p>';
+  if (!pipeline) return '<p class="text-muted text-sm">No SRT input data.</p>';
 
-  const { input, output } = pipeline.srtBonding;
+  const { input } = pipeline.srtBonding;
 
   const inputRows = (
     input.legs.length > 0
@@ -292,19 +283,6 @@ function renderSrtStatsSections(pipelineId: string): string {
           srtDetailRow("Recv Buffer", fmtMs(input.rcvBufMs)),
         ]
   ).join("");
-
-  const outputRows = [
-    srtDetailRow("Sent Packets Total", fmtRawCount(output.sentPacketsTotal)),
-    srtDetailRow("Send Loss Total", fmtRawCount(output.sendLossTotal)),
-    srtDetailRow("Send Drop Total", fmtRawCount(output.sendDropTotal)),
-    srtDetailRow("Retransmit Total", fmtRawCount(output.retransTotal)),
-    srtDetailRow("RTT", fmtMs(output.rttMs)),
-    srtDetailRow("Latency", fmtMs(output.latencyMs)),
-    srtDetailRow("Bandwidth", fmtMbpsValue(output.bandwidthMbps)),
-    srtDetailRow("Send Rate", fmtMbpsValue(output.sendRateMbps)),
-    srtDetailRow("Undecrypt Total", fmtRawCount(output.undecryptTotal)),
-    srtDetailRow("Send Buffer", fmtMs(output.sndBufMs)),
-  ].join("");
 
   const legsHtml =
     input.legs.length === 0
@@ -350,7 +328,7 @@ function renderSrtStatsSections(pipelineId: string): string {
           })
           .join("");
 
-  return `<div class="srt-stat-grid">${srtDetailSection("Input", inputRows)}${legsHtml}${srtDetailSection("Output", outputRows)}</div>`;
+  return `<div class="srt-stat-grid">${srtDetailSection("Input", inputRows)}${legsHtml}</div>`;
 }
 
 function renderSrtBondingDetailsContent(
@@ -363,10 +341,10 @@ function renderSrtBondingDetailsContent(
 
   const pipeline = state.pipelines.find((p) => p.id === pipelineId);
   if (titleEl)
-    titleEl.textContent = `SRT Relay Details — ${pipeline?.name ?? pipelineId}`;
+    titleEl.textContent = `SRT input details — ${pipeline?.name ?? pipelineId}`;
   if (!pipeline) {
     contentEl.innerHTML =
-      '<p class="text-muted text-sm">No SRT relay data.</p>';
+      '<p class="text-muted text-sm">No SRT input data.</p>';
     return;
   }
 

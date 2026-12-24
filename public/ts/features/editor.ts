@@ -301,7 +301,7 @@ export async function resetSrtPassphraseBtn(
   const confirmed = await confirmDialog({
     title: "Reset the SRT passphrase?",
     message:
-      "A new random passphrase is written to the SRS and Goryu config files. It applies only after both restart, so reboot the server (or restart the container) afterwards, then update the SRT URL in every encoder. Until then the dashboard and the services keep the old one.",
+      "A new random passphrase is written to Goryu's config file. It applies only after a restart, so reboot the server (or restart the container) afterwards, then update the SRT URL in every encoder. Until then the dashboard and Goryu keep the old one.",
     confirmLabel: "Reset",
     danger: true,
   });
@@ -1376,7 +1376,7 @@ export function showRelayError(pipelineId: string): void {
 
   const pipeline = state.pipelines.find((p) => p.id === pipelineId);
   if (titleEl)
-    titleEl.textContent = `History — ${pipeline?.name ?? pipelineId} SRT relay`;
+    titleEl.textContent = `History — ${pipeline?.name ?? pipelineId} SRT input`;
 
   const message = pipeline?.srtBonding.lastError;
   if (!message) {
@@ -1414,7 +1414,7 @@ const LOG_TERMINALS: {
 }[] = [
   { label: "Dashboard", elId: "dashboard-log-tail", key: "dashboard" },
   { label: "SRS", elId: "srs-log-tail", key: "srs" },
-  { label: "Relay", elId: "relay-log-tail", key: "relay" },
+  { label: "Goryu", elId: "relay-log-tail", key: "relay" },
 ];
 
 // The Events table: what happened across every pipeline (GET /api/events), oldest at the

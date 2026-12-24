@@ -3,21 +3,23 @@
 # three processes that the native install runs as systemd units.
 #
 # - bunryu (Node.js control plane) starts first.
-# - SRS starts only after http://127.0.0.1:8080/api/ready answers, on every
-#   (re)start, like srs.service's ExecStartPre gate.
-# - goryu starts after SRS.
+# - SRS and goryu each start only after http://127.0.0.1:8080/api/ready answers, on
+#   every (re)start, like their units' ExecStartPre gate.
 # Each process is restarted 2 s after it exits (RestartSec=2 in systemd), and
-# every start/exit is logged with its status. On SIGTERM the relay and SRS are
+# every start/exit is logged with its status. On SIGTERM Goryu and SRS are
 # stopped before the control plane, which stops its FFmpeg outputs.
 #
 # Exit status 78 from the control plane means a failure only an operator can fix
 # (a database of another schema version), as in bunryu.service's
-# RestartPreventExitStatus=78: it is not restarted, SRS and the relay are not
+# RestartPreventExitStatus=78: it is not restarted, SRS and Goryu are not
 # started, and the container stays up (unhealthy) with the message in its log.
 set -uo pipefail
 # Files the app creates (database, HLS previews, diagnostics) are private, as
 # with UMask=0077 in the systemd units.
 umask 077
+# SRS refuses to start when max_connections (srs.conf) does not fit the open file limit, and
+# newer Docker versions give a container 1024 (the systemd units raise it too).
+ulimit -n 65536 || echo "[entrypoint] could not raise the open file limit from $(ulimit -n); SRS may refuse to start" >&2
 
 DATA_DIR=/data
 APP_DIR=/app
@@ -68,26 +70,17 @@ prepare_data() {
   # SRT passphrase: generated on first start, kept afterwards. The configs are
   # refreshed from the image on every start (like a reinstall) so an image
   # upgrade picks up config changes; only the passphrase carries over.
-  local srs_pass relay_pass new_pass
-  new_pass="$(random_secret)"
-  srs_pass="$new_pass"
-  relay_pass="$new_pass"
-  if [[ -f srs.conf ]]; then
-    srs_pass="$(sed -n 's/^[[:space:]]*passphrase[[:space:]]\{1,\}\(.*\);[[:space:]]*$/\1/p' srs.conf | head -1)"
-  fi
+  local srt_pass=""
   if [[ -f goryu.json ]]; then
-    relay_pass="$(node -e 'const c=JSON.parse(require("fs").readFileSync(process.argv[1],"utf8"));process.stdout.write(c.passphrase||"");' goryu.json)"
+    srt_pass="$(node -e 'const c=JSON.parse(require("fs").readFileSync(process.argv[1],"utf8"));process.stdout.write(c.passphrase||"");' goryu.json)"
   fi
-  if [[ "$srs_pass" == bunryu-default-srt-passphrase || "$relay_pass" == bunryu-default-srt-passphrase ]]; then
-    srs_pass="$new_pass"
-    relay_pass="$new_pass"
+  if [[ ! -f goryu.json || "$srt_pass" == bunryu-default-srt-passphrase ]]; then
+    srt_pass="$(random_secret)"
   fi
   cp "$APP_DIR/srs.conf" srs.conf
   cp "$APP_DIR/goryu.json" goryu.json
-  node -e 'const fs=require("fs");const [p,pass]=process.argv.slice(1);fs.writeFileSync(p,fs.readFileSync(p,"utf8").replace(/^([ \t]*passphrase[ \t]+).*;/m,(_,prefix)=>prefix+pass+";"));' \
-    srs.conf "$srs_pass"
   node -e 'const fs=require("fs");const [p,pass]=process.argv.slice(1);const c=JSON.parse(fs.readFileSync(p,"utf8"));c.passphrase=pass;fs.writeFileSync(p,JSON.stringify(c,null,4)+"\n");' \
-    goryu.json "$relay_pass"
+    goryu.json "$srt_pass"
 
   # The entrypoint owns only the port and the paths; any other key already in the
   # volume's bunryu.json stays. A dashboard_password left by an older image is
@@ -201,7 +194,7 @@ supervise goryu wait_ready env -u BUNRYU_DASHBOARD_PASSWORD LD_LIBRARY_PATH=/usr
 relay_pid=$!
 
 shutdown() {
-  log "shutdown requested; stopping relay and SRS, then the control plane"
+  log "shutdown requested; stopping Goryu and SRS, then the control plane"
   kill -TERM "$relay_pid" "$srs_pid" 2> /dev/null
   wait "$relay_pid" "$srs_pid" 2> /dev/null
   kill -TERM "$app_pid" 2> /dev/null

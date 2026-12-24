@@ -4,6 +4,7 @@ import { describe, test } from "node:test";
 import type { InputAlertSources } from "../src/services/inputLifecycle.ts";
 import { createInputLifecycle } from "../src/services/inputLifecycle.ts";
 import { createInputState } from "../src/services/inputState.ts";
+import type { LiveStream } from "../src/services/liveStreams.ts";
 import type { ProbeResult } from "../src/services/mediaProbe.ts";
 import type { ProbeScheduler } from "../src/services/probeScheduler.ts";
 import type { SwitcherStream } from "../src/services/switcher.ts";
@@ -26,7 +27,22 @@ interface FormatRestart {
   since: number;
 }
 
-function stream(over: Partial<SrsStream> = {}): SrsStream {
+function stream(over: Partial<LiveStream> = {}): LiveStream {
+  return {
+    protocol: "rtmp",
+    publisherId: "cid-1",
+    publisherIp: null,
+    publisherType: null,
+    recvBitrateKbps: 0,
+    sendBitrateKbps: 0,
+    readers: 0,
+    srs: null,
+    ...over,
+  };
+}
+
+// What SRS reports for the stream, for the frame counter.
+function srsStream(over: Partial<SrsStream> = {}): SrsStream {
   return {
     id: "stream-1",
     app: "live",
@@ -143,11 +159,15 @@ function setup(t: TestContext) {
     },
   });
   const staggers = { ffprobe: 0, restart: 0 };
-  const observe = (s: SrsStream | undefined, reachable = true) =>
-    lifecycle.observe(pipeline, s, reachable, staggers);
+  const observe = (s: LiveStream | null, known = true) =>
+    lifecycle.observe(pipeline, { known, stream: s }, staggers);
   // A poll of the same pipeline with backup on: `s` is the stream of the input on air.
-  const observeOn = (onAir: PipelineInput, s: SrsStream | undefined) =>
-    lifecycle.observe({ ...pipeline, backup: true, onAir }, s, true, staggers);
+  const observeOn = (onAir: PipelineInput, s: LiveStream | null) =>
+    lifecycle.observe(
+      { ...pipeline, backup: true, onAir },
+      { known: true, stream: s },
+      staggers,
+    );
   const alerts = (over: Partial<InputAlertSources> = {}) =>
     lifecycle.alerts(
       1,
@@ -224,9 +244,9 @@ describe("input lifecycle: transitions", () => {
     assert.equal(staggers.ffprobe, 1);
   });
 
-  test("an SRT stream is recognised from its tcUrl", (t) => {
+  test("an SRT stream is an SRT input", (t) => {
     const { observe, logs } = setup(t);
-    const seen = observe(stream({ tcUrl: "srt://x:10080" }));
+    const seen = observe(stream({ protocol: "srt" }));
     assert.equal(seen.isSrt, true);
     assert.equal(logs[0].message, "Input media detected (srt)");
   });
@@ -235,7 +255,7 @@ describe("input lifecycle: transitions", () => {
     const { observe, logs, probeCalls, inputState, tick } = setup(t);
     observe(stream());
     tick(90 * SEC);
-    const seen = observe(undefined);
+    const seen = observe(null);
     assert.deepEqual(seen, { connected: false, isSrt: false });
     assert.equal(logs.at(-1)?.event, "offline");
     assert.match(
@@ -246,18 +266,18 @@ describe("input lifecycle: transitions", () => {
     assert.equal(inputState.isLive(1), false);
   });
 
-  test("while SRS is unreachable the last state stands and nothing is logged", (t) => {
+  test("while its server cannot be read the last state stands and nothing is logged", (t) => {
     const { observe, logs, restarts, inputState } = setup(t);
     observe(stream());
     const before = logs.length;
-    const seen = observe(undefined, false);
+    const seen = observe(null, false);
     // Shown as not live, but not treated as a disconnect.
     assert.deepEqual(seen, { connected: false, isSrt: false });
     assert.equal(logs.length, before);
     assert.equal(restarts.length, 1);
     assert.equal(inputState.isLive(1), true);
 
-    // SRS back with the stream still there: no second online transition.
+    // Readable again with the stream still there: no second online transition.
     observe(stream());
     assert.equal(logs.length, before);
   });
@@ -266,7 +286,7 @@ describe("input lifecycle: transitions", () => {
     const { observe, events, probeCalls, alerts, tick } = setup(t);
     observe(stream());
     tick(5 * SEC);
-    observe(stream({ publish: { active: true, cid: "cid-2" } }));
+    observe(stream({ publisherId: "cid-2" }));
     // The old publisher's probe is dropped, then the new one is scheduled.
     assert.deepEqual(
       probeCalls.slice(-2).map((c) => c[0]),
@@ -290,7 +310,7 @@ describe("input lifecycle: transitions", () => {
     const { observe, lifecycle, events } = setup(t);
     observe(stream());
     lifecycle.keepOnly(new Set());
-    observe(stream({ publish: { active: true, cid: "cid-2" } }));
+    observe(stream({ publisherId: "cid-2" }));
     assert.equal(
       events.filter((e) => e.event === "input-publisher-transition").length,
       0,
@@ -328,7 +348,7 @@ describe("input lifecycle: output watchdog faults", () => {
     const { observe, probeCalls, inputFaults } = setup(t);
 
     inputFaults.add(1);
-    observe(undefined);
+    observe(null);
     assert.equal(
       probeCalls.some((c) => c[0] === "suspect"),
       false,
@@ -342,7 +362,7 @@ describe("input lifecycle: alerts", () => {
     for (let i = 0; i < 3; i++) {
       observe(stream());
       tick(10 * SEC);
-      observe(undefined);
+      observe(null);
       tick(10 * SEC);
     }
     const flap = alerts().find((a) => a.code === "input-flapping");
@@ -360,7 +380,7 @@ describe("input lifecycle: alerts", () => {
     for (let i = 0; i < 2; i++) {
       observe(stream());
       tick(10 * SEC);
-      observe(undefined);
+      observe(null);
     }
     assert.deepEqual(alerts(), []);
   });
@@ -369,7 +389,7 @@ describe("input lifecycle: alerts", () => {
     const { alerts, tick } = setup(t);
     const nominalFps = 50;
     const at = (frames: number) =>
-      alerts({ fpsStream: stream({ video_frames: frames }), nominalFps });
+      alerts({ fpsStream: srsStream({ video_frames: frames }), nominalFps });
     assert.deepEqual(at(1000), []); // window not full yet
     tick(60 * SEC);
     assert.deepEqual(at(1000 + 60 * 25), []);
@@ -392,11 +412,11 @@ describe("input lifecycle: alerts", () => {
 
   test("a frame rate within tolerance, or no stream to measure, does not alert", (t) => {
     const { alerts, tick } = setup(t);
-    alerts({ fpsStream: stream({ video_frames: 1000 }), nominalFps: 50 });
+    alerts({ fpsStream: srsStream({ video_frames: 1000 }), nominalFps: 50 });
     tick(120 * SEC);
     assert.deepEqual(
       alerts({
-        fpsStream: stream({ video_frames: 1000 + 120 * 52 }),
+        fpsStream: srsStream({ video_frames: 1000 + 120 * 52 }),
         nominalFps: 50,
       }),
       [],
@@ -547,8 +567,7 @@ describe("input lifecycle: format changes", () => {
 
   test("a second change within a minute restarts the outputs once the minute is over", (t) => {
     const { lifecycle, observe, formatRestarts, logs, events, tick } = setup(t);
-    const publisher = (cid: string) =>
-      stream({ publish: { active: true, cid } });
+    const publisher = (cid: string) => stream({ publisherId: cid });
     observe(publisher("cid-1"));
     lifecycle.noteProbe(1, probeResult(1920));
     tick(10 * SEC);
@@ -597,7 +616,7 @@ describe("input lifecycle: format changes", () => {
     tick(30 * SEC);
     lifecycle.noteProbe(1, probeResult(1920));
     // Going live again restarts every output (restartPipelineOutputs).
-    observe(undefined);
+    observe(null);
     tick(40 * SEC);
     observe(stream());
     assert.equal(formatRestarts.length, 1);
@@ -616,12 +635,11 @@ describe("input lifecycle: format changes", () => {
 });
 
 describe("input lifecycle: a pipeline with backup on", () => {
-  const main = (over: Partial<SrsStream> = {}) =>
-    stream({ publish: { active: true, cid: "main-1" }, ...over });
-  const back = (over: Partial<SrsStream> = {}) =>
+  const main = (over: Partial<LiveStream> = {}) =>
+    stream({ publisherId: "main-1", ...over });
+  const back = (over: Partial<LiveStream> = {}) =>
     stream({
-      name: "back_key01",
-      publish: { active: true, cid: "back-1" },
+      publisherId: "back-1",
       ...over,
     });
   // A Switcher carrying `input` since `startedAtMs`.
@@ -668,7 +686,7 @@ describe("input lifecycle: a pipeline with backup on", () => {
     const h = setup(t);
     h.observeOn("main", main());
     h.lifecycle.noteProbe(1, probeResult());
-    h.observeOn("main", undefined);
+    h.observeOn("main", null);
     assert.equal(h.logs.at(-1)?.event, "offline");
     h.restarts.length = 0;
 
@@ -690,7 +708,7 @@ describe("input lifecycle: a pipeline with backup on", () => {
     // The Switcher is still being replaced, then starts, then publishes.
     h.tick(5 * SEC);
     h.switcher.stream = carrying("main", START, { ready: false });
-    h.observeOn("backup", back({ tcUrl: "srt://x:10080" }));
+    h.observeOn("backup", back({ protocol: "srt" }));
     h.switcher.stream = carrying("backup", Date.now(), {
       protocol: "srt",
       ready: false,
@@ -705,7 +723,7 @@ describe("input lifecycle: a pipeline with backup on", () => {
     const switcherStart = Date.now();
     h.tick(5 * SEC);
     h.switcher.stream = carrying("backup", switcherStart, { protocol: "srt" });
-    h.observeOn("backup", back({ tcUrl: "srt://x:10080" }));
+    h.observeOn("backup", back({ protocol: "srt" }));
     const restarted = h.formatRestarts as FormatRestart[];
     assert.equal(restarted.length, 1, "once for both differences");
     assert.equal(
@@ -715,7 +733,7 @@ describe("input lifecycle: a pipeline with backup on", () => {
     );
     assert.match(restarted[0].why, /protocol changed.*; .*format changed/);
     h.tick(5 * SEC);
-    h.observeOn("backup", back({ tcUrl: "srt://x:10080" }));
+    h.observeOn("backup", back({ protocol: "srt" }));
     assert.equal(restarted.length, 1);
   });
 
@@ -740,9 +758,9 @@ describe("input lifecycle: a pipeline with backup on", () => {
     const h = setup(t);
     h.switcher.stream = carrying("main", START);
     h.observeOn("main", main());
-    h.observeOn("main", undefined);
+    h.observeOn("main", null);
     h.switcher.stream = carrying("backup", Date.now(), { protocol: "srt" });
-    h.observeOn("backup", back({ tcUrl: "srt://x:10080" }));
+    h.observeOn("backup", back({ protocol: "srt" }));
     assert.equal(h.formatRestarts.length, 1);
   });
 
@@ -752,7 +770,7 @@ describe("input lifecycle: a pipeline with backup on", () => {
     h.observeOn("main", main());
     h.lifecycle.noteProbe(1, probeResult(1920));
     h.tick(5 * SEC);
-    const again = main({ publish: { active: true, cid: "main-2" } });
+    const again = main({ publisherId: "main-2" });
     h.observeOn("main", again);
     h.lifecycle.noteProbe(1, probeResult(1280));
     assert.equal(h.switcher.restarts.length, 1);
@@ -775,8 +793,8 @@ describe("input lifecycle: protocol change under a live input", () => {
     const changedAt = Date.now();
     observe(
       stream({
-        tcUrl: "srt://x:10080",
-        publish: { active: true, cid: "cid-2" },
+        protocol: "srt",
+        publisherId: "cid-2",
       }),
     );
     assert.equal(formatRestarts.length, 1);
@@ -786,8 +804,8 @@ describe("input lifecycle: protocol change under a live input", () => {
 
     observe(
       stream({
-        tcUrl: "srt://x:10080",
-        publish: { active: true, cid: "cid-2" },
+        protocol: "srt",
+        publisherId: "cid-2",
       }),
     );
     assert.equal(formatRestarts.length, 1, "only on the change");
@@ -804,8 +822,8 @@ describe("input lifecycle: protocol change under a live input", () => {
     const changedAt = Date.now();
     observe(
       stream({
-        tcUrl: "srt://x:10080",
-        publish: { active: true, cid: "cid-2" },
+        protocol: "srt",
+        publisherId: "cid-2",
       }),
     );
     // The outputs the first rule restarted are running again from here on.
@@ -823,11 +841,11 @@ describe("input lifecycle: protocol change under a live input", () => {
 
   test("a first connect, or the same protocol again, restarts nothing", (t) => {
     const { observe, formatRestarts } = setup(t);
-    observe(stream({ tcUrl: "srt://x:10080" }));
+    observe(stream({ protocol: "srt" }));
     observe(
       stream({
-        tcUrl: "srt://x:10080",
-        publish: { active: true, cid: "cid-2" },
+        protocol: "srt",
+        publisherId: "cid-2",
       }),
     );
     assert.equal(formatRestarts.length, 0);

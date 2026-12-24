@@ -213,38 +213,12 @@ export interface SrtBondingInputStatus {
   expectedLegs: number;
 }
 
-export interface SrtBondingOutputStatus {
-  sentPacketsTotal: number;
-  sendLossTotal: number;
-  sendDropTotal: number;
-  retransTotal: number;
-  rttMs: number | null;
-  latencyMs: number | null;
-  bandwidthMbps: number | null;
-  sendRateMbps: number | null;
-  undecryptTotal: number | null;
-  sndBufMs: number | null;
-  recent: SrtRecent | null;
-}
-
 export interface SrtBondingStatus {
   inputActive: boolean;
-  outputConnected: boolean;
-  acceptedBySrs: boolean;
   publishConflict: boolean;
-  srsPublisher: {
-    id: string;
-    ip: string | null;
-    type: string | null;
-  } | null;
   localSrtPublisherConflict: boolean;
-  retryFailures: number;
-  forwardedPackets: number;
-  forwardedBytes: number;
-  lastPacketAt: number | null;
   lastInputPacketAt: number | null;
   input: SrtBondingInputStatus;
-  output: SrtBondingOutputStatus;
   lastErrorAt: number | null;
   lastError: string | null;
 }

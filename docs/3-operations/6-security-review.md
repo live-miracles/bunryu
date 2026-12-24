@@ -7,7 +7,7 @@ themselves are described in [Security](1-security.md); this page links to them i
 repeating them.
 
 Scope: the Node.js control plane (REST API and dashboard), its use of SRS, the Goryu SRT
-relay and FFmpeg, and the native installer, which is the supported production deployment.
+server and FFmpeg, and the native installer, which is the supported production deployment.
 Version 3.1.0, reviewed November 2026.
 
 Out of scope: the Docker image (`Dockerfile`, `compose.yaml`, `docker/`). It is for
@@ -17,14 +17,15 @@ defaults, such as publishing the dashboard port on every interface, are not find
 
 ## System and trust boundaries
 
-| Listener                                | Exposure                                                                                                           | Protection                                                                   |
-| --------------------------------------- | ------------------------------------------------------------------------------------------------------------------ | ---------------------------------------------------------------------------- |
-| Dashboard and API, `8080/tcp`           | Not opened by the installer. Meant to be reached through a zero-trust tunnel ([Remote access](2-remote-access.md)) | Tunnel identity check, then the dashboard password and a session cookie      |
-| RTMP ingest, `21935/tcp`                | Reachable by encoders; the recommended setup allows only their IPs in the cloud firewall                           | Per-pipeline stream key checked by SRS's `on_publish` hook; playback refused |
-| SRT ingest, `10080/udp` and `10081/udp` | Reachable by encoders; allowlisted like RTMP where the encoders' IPs are fixed                                     | Passphrase checked at the handshake, then the same stream key check          |
-| SRS HTTP API, `1985/tcp`                | Loopback only                                                                                                      | Bound to `127.0.0.1` in `srs.conf`                                           |
-| SRS and Goryu hooks, `8082/tcp`         | Loopback only                                                                                                      | Bound to `127.0.0.1`; a separate listener from the dashboard                 |
-| Relay status, `8081/tcp`                | Loopback only                                                                                                      | Goryu binds it to `127.0.0.1`; read by the app only                          |
+| Listener                        | Exposure                                                                                                           | Protection                                                                   |
+| ------------------------------- | ------------------------------------------------------------------------------------------------------------------ | ---------------------------------------------------------------------------- |
+| Dashboard and API, `8080/tcp`   | Not opened by the installer. Meant to be reached through a zero-trust tunnel ([Remote access](2-remote-access.md)) | Tunnel identity check, then the dashboard password and a session cookie      |
+| RTMP ingest, `21935/tcp`        | Reachable by encoders; the recommended setup allows only their IPs in the cloud firewall                           | Per-pipeline stream key checked by SRS's `on_publish` hook; playback refused |
+| SRT ingest, `10081/udp`         | Reachable by encoders; allowlisted like RTMP where the encoders' IPs are fixed                                     | Passphrase checked at the handshake, then the same stream key check          |
+| Goryu's readers, `10008/udp`    | Loopback only                                                                                                      | Goryu binds it to `127.0.0.1`; no passphrase                                 |
+| SRS HTTP API, `1985/tcp`        | Loopback only                                                                                                      | Bound to `127.0.0.1` in `srs.conf`                                           |
+| SRS and Goryu hooks, `8082/tcp` | Loopback only                                                                                                      | Bound to `127.0.0.1`; a separate listener from the dashboard                 |
+| Goryu status, `8081/tcp`        | Loopback only                                                                                                      | Goryu binds it to `127.0.0.1`; read by the app only                          |
 
 Outbound connections: one FFmpeg per output to the destinations the operator configures,
 and, if set up, one HTTPS report a minute to Key Vault.
@@ -94,7 +95,7 @@ HTML, so the policy is a second line of defence, not the only one.
 ### Defaults in the repository
 
 `npm run dev` seeds a fresh development database with the password `admin`, and
-`srs.conf` and `goryu.json` ship a public SRT passphrase. They exist so a first run from a checkout works without
+`goryu.json` ships a public SRT passphrase. They exist so a first run from a checkout works without
 setup, and the password can be changed straight away in Settings. Neither reaches a
 production system:
 
@@ -126,15 +127,6 @@ to one pipeline and goes away with it; a pipeline created later gets a new rando
 a deleted one's. Regenerating is refused while the pipeline's outputs run, so the operator
 chooses the moment, and the encoder has to be given the new key. The recommended setup also
 accepts publishes only from the encoders' IPs ([Denial of service](#denial-of-service)).
-
-### A publisher chooses the protocol it is labelled with
-
-SRS's publish hook tells SRT from RTMP by the client's `tcUrl`, which an RTMP client sets
-itself. A wrong label changes only the protocol shown in the logs and the rejected
-publishers list, and whether a second publish on a pipeline that is already live is refused
-as a change of protocol, which is a reliability guard: that publisher already holds the key.
-It grants nothing, since the shared-encode app accepts only an RTMP publish from this host,
-and claiming SRT only gets such a publish refused.
 
 ### RTMPS output certificates are not verified
 
@@ -213,36 +205,32 @@ trusted.
 
 ### Secrets in process arguments
 
-An FFmpeg process receives the input URL (with the SRT passphrase when the input is SRT)
-and the destination URL as arguments, so any local account on the host can read them from
+An FFmpeg process receives the input URL and the destination URL as arguments (the Switcher of an
+SRT pipeline and an SRT destination include the SRT passphrase), so any local account on the host can read them from
 the process list. There is no way to pass them through an option file or environment
 variable to FFmpeg's network protocols without losing the URL-based configuration, and the
 server is meant to be a dedicated machine with no untrusted local users. The installer
 also passes the SRT passphrase to short-lived helper commands, for
 seconds. The dashboard password only ever travels in the environment, never in arguments.
 
-### Connections through the relay reach SRS from loopback
+### SRT streams can be read by any process on this host
 
-SRS allows playback only from this host, and a connection that arrives through the Goryu
-relay comes from loopback, so the play check would let it through. The relay only carries
-streams into SRS, never out, and connecting to it needs the SRT passphrase, so no stream
-can be read through it.
+Goryu serves SRT inputs on `127.0.0.1:10008` without a passphrase, so a local process that
+knows a stream key can read that input. It is not reachable from outside, and the public
+SRT port takes publishers only. SRS, for RTMP, likewise allows playback from this host only.
 
 ### With backup on, the Switcher stream is accepted from loopback, not from the Switcher alone
 
 With backup on, the process that copies the on-air input (the Switcher, an FFmpeg of the
 dashboard's user) publishes it over loopback as `swch_<key>`, and the pipeline's outputs read that
-stream. SRS's publish hook accepts the name only from this host and only while the pipeline has backup
-on. SRS gives the hook the connection's address and nothing else, so it cannot tell the Switcher
-from any other publisher on this host. An outside encoder coming through the Goryu relay reaches
-SRS from loopback too, so Goryu's own [publish hook](1-security.md#srt-encoders-are-checked-at-the-relay),
-which sees the encoder's address, refuses it. What remains is a publisher on this host, such as an
-output that restreams into this server on `localhost`; with a Goryu that does not ask its publish hook, also
-anyone holding the stream key and the SRT passphrase, through the relay. Such a publisher can take
-the name while no Switcher is publishing it. This limitation is accepted.
+stream. The publish hooks of SRS and Goryu accept the name only from this host and only while the
+pipeline has backup on. A hook gets the connection's address and nothing else, so it cannot tell the
+Switcher from any other publisher on this host, such as an output that restreams into this server on
+`localhost`. An outside encoder is refused. Such a local publisher can take the name while no
+Switcher is publishing it. This limitation is accepted.
 
 What such a publisher can do is what the holder of any stream key can do: feed that one pipeline.
-The key is shown only in the dashboard behind its login, and the relay requires the passphrase.
+The key is shown only in the dashboard behind its login, and outside encoders need the passphrase.
 While another publisher holds the name, the Switcher fails and the pipeline shows a
 `switcher-failing` error. The hook's rule against a second protocol on a live stream does not apply
 to the Switcher stream, because the Switcher republishes it in the other protocol at a switch.

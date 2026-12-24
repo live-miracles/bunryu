@@ -7,15 +7,13 @@ import { describe, test } from "node:test";
 import express from "express";
 import { jsonErrorHandler } from "../../src/api/errors.ts";
 import {
+  registerPublishHooks,
   registerRejectedPublishesApi,
-  registerSrsHooks,
   registerSrsLogsApi,
 } from "../../src/api/srs.ts";
 import type { SrsEvent } from "../../src/services/health.ts";
-import { createInputState } from "../../src/services/inputState.ts";
-import type { PipelineInputs } from "../../src/services/pipelineInputs.ts";
 import { createRejectedPublishes } from "../../src/services/rejectedPublishes.ts";
-import type { Db, PipelineInput } from "../../src/types.ts";
+import type { Db } from "../../src/types.ts";
 import { createBoundedKicker } from "../../src/utils/boundedKick.ts";
 import { kickSrsClientsByStreams } from "../../src/utils/srs.ts";
 import { dispatch } from "../helpers/http.ts";
@@ -68,13 +66,8 @@ function createHarness(
       }));
     },
   };
-  const inputState = createInputState();
-  // What the health poll saw of each pipeline's main and backup inputs: a test sets it.
-  const liveInputs = new Map<string, "rtmp" | "srt">();
-  const pipelineInputs: Pick<PipelineInputs, "isLive" | "getProtocol"> = {
-    isLive: (id, input) => liveInputs.has(`${id}/${input}`),
-    getProtocol: (id, input) => liveInputs.get(`${id}/${input}`) ?? null,
-  };
+  // The protocol the health poll saw each stream name live over: a test sets it.
+  const live = new Map<string, "rtmp" | "srt">();
   const rejectedPublishes = createRejectedPublishes();
   // `why` is the one field a test reads as text.
   const events: Array<
@@ -93,11 +86,10 @@ function createHarness(
     await kickGate;
   };
   // The fake has the three methods the hooks call; the rest of Db is not needed.
-  registerSrsHooks(
+  registerPublishHooks(
     app,
     db as unknown as Db,
-    inputState,
-    pipelineInputs,
+    { heldBy: (name) => live.get(name) ?? null },
     createBoundedKicker(kick),
     {
       servesStream: (name) => {
@@ -122,12 +114,7 @@ function createHarness(
     publish: (body: Body) => dispatch(app, "POST", "/api/srs/on_publish", body),
     play: (body: Body) => dispatch(app, "POST", "/api/srs/on_play", body),
     ready: () => dispatch(app, "GET", "/api/ready"),
-    inputState,
-    setInputLive: (
-      pipelineId: number,
-      input: PipelineInput,
-      protocol: "rtmp" | "srt",
-    ) => liveInputs.set(`${pipelineId}/${input}`, protocol),
+    live,
     events,
     kicks,
     holdKicks: () => {
@@ -234,7 +221,6 @@ describe("SRS publish hook integration", () => {
       await harness.publish({
         app: "live",
         stream: OLD,
-        tcUrl: "srt://127.0.0.1/live",
         ip: "127.0.0.1",
       });
       await harness.publish({
@@ -300,10 +286,7 @@ describe("SRS publish hook integration", () => {
     console.log = (...args: unknown[]) => logs.push(args.join(" "));
     let res;
     try {
-      res = await harness.publish({
-        app: "live",
-        tcUrl: "srt://127.0.0.1/live",
-      });
+      res = await harness.publish({ app: "live" });
     } finally {
       console.log = origLog;
     }
@@ -312,7 +295,6 @@ describe("SRS publish hook integration", () => {
     assert.ok(logs.some((l) => l.includes("missing stream name")));
     const { rejected } = (await harness.rejected()).body;
     assert.equal(rejected.length, 1);
-    assert.equal(rejected[0].protocol, "srt");
     assert.equal(rejected[0].reason, "unrecognized");
   });
 
@@ -327,7 +309,7 @@ describe("SRS publish hook integration", () => {
     });
   });
 
-  test("records a rejected outside play (e.g. SRT id missing m=publish) apart from publishes", async () => {
+  test("records a rejected outside play apart from publishes", async () => {
     const harness = createHarness([GOOD]);
     const logs: string[] = [];
     const origLog = console.log;
@@ -338,13 +320,11 @@ describe("SRS publish hook integration", () => {
         app: "live",
         stream: GOOD,
         ip: "203.0.113.5",
-        tcUrl: "srt://203.0.113.9/live",
       });
       await harness.play({
         app: "live",
         stream: "abc",
         ip: "203.0.113.5",
-        tcUrl: "srt://x/live",
       });
     } finally {
       console.log = origLog;
@@ -356,7 +336,6 @@ describe("SRS publish hook integration", () => {
     const keyed = rejected.find((r: RejectedEntry) => r.label === "a1a1…");
     assert.equal(keyed.kind, "play");
     assert.equal(keyed.reason, "assigned");
-    assert.equal(keyed.protocol, "srt");
     const aggregate = rejected.find(
       (r: RejectedEntry) => r.reason === "unrecognized",
     );
@@ -474,48 +453,6 @@ describe("SRS publish hook integration", () => {
     assert.equal(omitted, 15);
   });
 
-  test("rejects a cross-protocol publish to an already-live pipeline", async () => {
-    const harness = createHarness([GOOD]);
-    harness.inputState.setPipelineState(1, true, "rtmp");
-
-    const res = await harness.publish({
-      app: "live",
-      stream: GOOD,
-      tcUrl: "srt://10.0.0.1/live",
-    });
-
-    assert.equal(res.status, 403);
-    assert.deepEqual(res.body, { code: 403 });
-  });
-
-  test("a retried cross-protocol publish is logged once per window, with diagnostics", async (t) => {
-    const harness = createHarness([GOOD]);
-    harness.inputState.setPipelineState(1, true, "rtmp");
-    const lines: string[] = [];
-    t.mock.method(console, "log", (line: unknown) => lines.push(String(line)));
-
-    for (let i = 0; i < 5; i += 1) {
-      await harness.publish({
-        app: "live",
-        stream: GOOD,
-        tcUrl: "srt://10.0.0.1/live",
-        ip: "127.0.0.1",
-      });
-    }
-
-    assert.equal(
-      lines.filter((l) => l.includes("already live via rtmp")).length,
-      1,
-    );
-    const rejected = harness.events.filter(
-      (e) => e.event === "publish-rejected",
-    );
-    assert.equal(rejected.length, 1);
-    assert.equal(rejected[0].pipelineId, 1);
-    assert.equal(rejected[0].protocol, "srt");
-    assert.match(rejected[0].why ?? "", /already live via rtmp/);
-  });
-
   test("repeated allowed publishes on one pipeline are logged once per window, with a count", async (t) => {
     t.mock.timers.enable({ apis: ["Date"], now: 1_000_000 });
     const harness = createHarness([GOOD]);
@@ -538,49 +475,6 @@ describe("SRS publish hook integration", () => {
       harness.events.filter((e) => e.event === "publish-allowed").length,
       2,
     );
-  });
-
-  test("an allowed publish is recorded in diagnostics", async () => {
-    const harness = createHarness([GOOD]);
-
-    await harness.publish({
-      app: "live",
-      stream: GOOD,
-      ip: "203.0.113.5",
-    });
-
-    const allowed = harness.events.filter((e) => e.event === "publish-allowed");
-    assert.equal(allowed.length, 1);
-    assert.equal(allowed[0].pipelineId, 1);
-    assert.equal(allowed[0].protocol, "rtmp");
-    assert.equal(allowed[0].ip, "203.0.113.5");
-  });
-
-  test("allows a same-protocol republish to an already-live pipeline (reconnect)", async () => {
-    const harness = createHarness([GOOD]);
-    harness.inputState.setPipelineState(1, true, "rtmp");
-
-    const res = await harness.publish({
-      app: "live",
-      stream: GOOD,
-      tcUrl: "rtmp://10.0.0.1/live",
-    });
-
-    assert.equal(res.status, 200);
-    assert.deepEqual(res.body, { code: 0 });
-  });
-
-  test("allows a publish to a currently-idle pipeline regardless of protocol", async () => {
-    const harness = createHarness([GOOD]);
-
-    const res = await harness.publish({
-      app: "live",
-      stream: GOOD,
-      tcUrl: "srt://10.0.0.1/live",
-    });
-
-    assert.equal(res.status, 200);
-    assert.deepEqual(res.body, { code: 0 });
   });
 
   test("rejects a publish with no stream field at all", async () => {
@@ -666,8 +560,7 @@ describe("SRS publish hook integration", () => {
   });
 });
 
-// Every stream name x backup setting x where it comes from x protocol. The relay forwards
-// SRT from loopback, so `loopback` is also how a bonded encoder arrives.
+// Every stream name x backup setting x where it comes from.
 describe("SRS publish hook: backup input keys", () => {
   const KEY = GOOD;
   const FROM = {
@@ -678,81 +571,69 @@ describe("SRS publish hook: backup input keys", () => {
   const BACKUP_OFF_WHY = /backup is off for this pipeline/;
   const SWITCHER_WHY = /this name is the Switcher's/;
 
-  function body(
-    stream: string,
-    from: keyof typeof FROM,
-    protocol: "rtmp" | "srt",
-  ) {
-    return {
-      app: "live",
-      stream,
-      ip: FROM[from],
-      tcUrl: protocol === "srt" ? "srt://127.0.0.1/live" : "rtmp://x/live",
-    };
-  }
+  const body = (stream: string, from: keyof typeof FROM) => ({
+    app: "live",
+    stream,
+    ip: FROM[from],
+  });
 
-  for (const protocol of ["rtmp", "srt"] as const) {
-    for (const from of ["outside", "loopback", "loopback6"] as const) {
-      const where = `${protocol} from ${from}`;
+  for (const from of ["outside", "loopback", "loopback6"] as const) {
+    const where = `from ${from}`;
 
-      test(`the plain key is the main input, backup on or off (${where})`, async () => {
-        for (const backupKeys of [[], [KEY]]) {
-          const harness = createHarness([KEY], [], backupKeys);
-          const res = await harness.publish(body(KEY, from, protocol));
+    test(`the plain key is the main input, backup on or off (${where})`, async () => {
+      for (const backupKeys of [[], [KEY]]) {
+        const harness = createHarness([KEY], [], backupKeys);
+        const res = await harness.publish(body(KEY, from));
+        assert.equal(res.status, 200);
+        assert.deepEqual(res.body, { code: 0 });
+      }
+    });
+
+    test(`the back_ name is accepted only while backup is on (${where})`, async () => {
+      const on = createHarness([KEY], [], [KEY]);
+      const accepted = await on.publish(body(`back_${KEY}`, from));
+      assert.equal(accepted.status, 200);
+
+      const off = createHarness([KEY]);
+      const refused = await off.publish(body(`back_${KEY}`, from));
+      assert.equal(refused.status, 403);
+      assert.match(
+        off.events.find((e) => e.event === "publish-rejected")?.why ?? "",
+        BACKUP_OFF_WHY,
+      );
+      const [entry] = (await off.rejected()).body.rejected;
+      assert.deepEqual(
+        [entry.label, entry.reason],
+        ["back_a1a1…", "backup-off"],
+      );
+    });
+
+    test(`the swch_ name is accepted only from loopback while backup is on (${where})`, async () => {
+      for (const backupKeys of [[], [KEY]]) {
+        const harness = createHarness([KEY], [], backupKeys);
+        const res = await harness.publish(body(`swch_${KEY}`, from));
+        if (backupKeys.length > 0 && from !== "outside") {
           assert.equal(res.status, 200);
-          assert.deepEqual(res.body, { code: 0 });
+          assert.deepEqual((await harness.rejected()).body.rejected, []);
+          continue;
         }
-      });
-
-      test(`the back_ name is accepted only while backup is on (${where})`, async () => {
-        const on = createHarness([KEY], [], [KEY]);
-        const accepted = await on.publish(body(`back_${KEY}`, from, protocol));
-        assert.equal(accepted.status, 200);
-
-        const off = createHarness([KEY]);
-        const refused = await off.publish(body(`back_${KEY}`, from, protocol));
-        assert.equal(refused.status, 403);
+        assert.equal(res.status, 403);
         assert.match(
-          off.events.find((e) => e.event === "publish-rejected")?.why ?? "",
-          BACKUP_OFF_WHY,
+          harness.events.find((e) => e.event === "publish-rejected")?.why ?? "",
+          SWITCHER_WHY,
         );
-        const [entry] = (await off.rejected()).body.rejected;
+        const [entry] = (await harness.rejected()).body.rejected;
         assert.deepEqual(
           [entry.label, entry.reason],
-          ["back_a1a1…", "backup-off"],
+          ["swch_a1a1…", "switcher"],
         );
-      });
-
-      test(`the swch_ name is accepted only from loopback while backup is on (${where})`, async () => {
-        for (const backupKeys of [[], [KEY]]) {
-          const harness = createHarness([KEY], [], backupKeys);
-          const res = await harness.publish(
-            body(`swch_${KEY}`, from, protocol),
-          );
-          if (backupKeys.length > 0 && from !== "outside") {
-            assert.equal(res.status, 200);
-            assert.deepEqual((await harness.rejected()).body.rejected, []);
-            continue;
-          }
-          assert.equal(res.status, 403);
-          assert.match(
-            harness.events.find((e) => e.event === "publish-rejected")?.why ??
-              "",
-            SWITCHER_WHY,
-          );
-          const [entry] = (await harness.rejected()).body.rejected;
-          assert.deepEqual(
-            [entry.label, entry.reason],
-            ["swch_a1a1…", "switcher"],
-          );
-          // A kick goes by name: with backup on it would hit the pipeline's own Switcher.
-          assert.deepEqual(
-            harness.kicks,
-            backupKeys.length > 0 ? [] : [[`live/swch_${KEY}`]],
-          );
-        }
-      });
-    }
+        // A kick goes by name: with backup on it would hit the pipeline's own Switcher.
+        assert.deepEqual(
+          harness.kicks,
+          backupKeys.length > 0 ? [] : [[`live/swch_${KEY}`]],
+        );
+      }
+    });
   }
 
   test("a publish with no ip is not loopback (fail closed)", async () => {
@@ -775,7 +656,7 @@ describe("SRS publish hook: backup input keys", () => {
       `backup_${KEY}`,
       `${KEY}_back`,
     ]) {
-      const res = await harness.publish(body(stream, "outside", "rtmp"));
+      const res = await harness.publish(body(stream, "outside"));
       assert.equal(res.status, 403, stream);
     }
     const [entry] = (await harness.rejected()).body.rejected;
@@ -785,7 +666,7 @@ describe("SRS publish hook: backup input keys", () => {
   test("another pipeline's key with a prefix is not accepted for this one", async () => {
     const harness = createHarness([KEY, OTHER], [], [KEY]);
 
-    const res = await harness.publish(body(`back_${OTHER}`, "outside", "rtmp"));
+    const res = await harness.publish(body(`back_${OTHER}`, "outside"));
 
     assert.equal(res.status, 403, "pipeline 2 has backup off");
   });
@@ -793,46 +674,10 @@ describe("SRS publish hook: backup input keys", () => {
   test("a refused backup publish is kicked like any other refused key", async () => {
     const harness = createHarness([KEY]);
 
-    await harness.publish(body(`back_${KEY}`, "outside", "rtmp"));
+    await harness.publish(body(`back_${KEY}`, "outside"));
     await settleKicks();
 
     assert.deepEqual(harness.kicks, [[`live/back_${KEY}`]]);
-  });
-
-  test("the protocol rule applies to each input on its own", async () => {
-    const harness = createHarness([KEY], [], [KEY]);
-    harness.setInputLive(1, "main", "rtmp");
-    // The pipeline's own state is the on-air input's: here the backup's, over SRT.
-    harness.inputState.setPipelineState(1, true, "srt");
-
-    const crossed = await harness.publish(body(KEY, "outside", "srt"));
-    const sameProtocol = await harness.publish(body(KEY, "outside", "rtmp"));
-    const otherInput = await harness.publish(
-      body(`back_${KEY}`, "outside", "srt"),
-    );
-
-    assert.equal(crossed.status, 403);
-    assert.equal(sameProtocol.status, 200);
-    assert.equal(otherInput.status, 200, "backup is not live: any protocol");
-    const refused = harness.events.filter(
-      (e) => e.event === "publish-rejected",
-    );
-    assert.match(refused[0].why ?? "", /^already live via rtmp/);
-  });
-
-  test("the Switcher may publish its stream over another protocol than the last time; a live key may not change it", async () => {
-    // A switch to an input that publishes the other protocol: the 5 s poll still shows the
-    // old state, and refusing the publish would leave the outputs without a stream.
-    const on = createHarness([KEY], [], [KEY]);
-    on.setInputLive(1, "main", "rtmp");
-    on.inputState.setPipelineState(1, true, "rtmp");
-    const swapped = await on.publish(body(`swch_${KEY}`, "loopback", "srt"));
-    assert.equal(swapped.status, 200);
-
-    const off = createHarness([KEY]);
-    off.inputState.setPipelineState(1, true, "rtmp");
-    const crossed = await off.publish(body(KEY, "loopback", "srt"));
-    assert.equal(crossed.status, 403);
   });
 
   test("a play of an input stream name from outside is listed against its pipeline's label", async () => {
@@ -855,16 +700,111 @@ describe("SRS publish hook: backup input keys", () => {
     const lines: string[] = [];
     t.mock.method(console, "log", (line: unknown) => lines.push(String(line)));
 
-    await harness.publish(body(KEY, "outside", "rtmp"));
-    await harness.publish(body(`back_${KEY}`, "outside", "rtmp"));
+    await harness.publish(body(KEY, "outside"));
+    await harness.publish(body(`back_${KEY}`, "outside"));
 
     const allowed = lines.filter((l) => l.includes("allowed publish"));
     assert.equal(allowed.length, 2);
   });
 });
 
-// What Goryu asks before it accepts an encoder, and again before it reconnects a stream.
-// It reads the status alone: 200 allows, 403 refuses (and ends a running session).
+// One key, two protocols: each server's hook refuses a key that is live on the other one.
+describe("a key is live over one protocol at a time", () => {
+  const HOOKS = {
+    rtmp: {
+      other: "srt",
+      log: "[srs-hook]",
+      ask: (h: ReturnType<typeof createHarness>, stream: string, ip?: string) =>
+        h.publish({ app: "live", stream, ip }),
+    },
+    srt: {
+      other: "rtmp",
+      log: "[goryu-hook]",
+      ask: (h: ReturnType<typeof createHarness>, stream: string, ip?: string) =>
+        h.goryu({ streamid: stream, ip }),
+    },
+  } as const;
+
+  for (const protocol of ["rtmp", "srt"] as const) {
+    const { other, log, ask } = HOOKS[protocol];
+
+    test(`${protocol}: refused while ${other} holds the key, and never kicked`, async () => {
+      const harness = createHarness([GOOD]);
+      harness.live.set(GOOD, other);
+
+      assert.equal((await ask(harness, GOOD)).status, 403);
+      await settleKicks();
+      assert.deepEqual(harness.kicks, [], "a kick would hit the live stream");
+
+      harness.live.set(GOOD, protocol);
+      assert.equal((await ask(harness, GOOD)).status, 200, "a reconnect");
+      harness.live.clear();
+      assert.equal((await ask(harness, GOOD)).status, 200, "nothing live");
+    });
+
+    test(`${protocol}: a retried refusal is logged once per window, with diagnostics`, async (t) => {
+      const harness = createHarness([GOOD]);
+      harness.live.set(GOOD, other);
+      const lines: string[] = [];
+      t.mock.method(console, "log", (line: unknown) =>
+        lines.push(String(line)),
+      );
+
+      for (let i = 0; i < 5; i += 1) await ask(harness, GOOD, "203.0.113.5");
+
+      assert.equal(lines.length, 1);
+      assert.ok(lines[0].startsWith(log));
+      assert.match(lines[0], new RegExp(`already live via ${other}`));
+      const [rejected, ...more] = harness.events;
+      assert.deepEqual(more, []);
+      assert.deepEqual(
+        [rejected.event, rejected.pipelineId, rejected.protocol, rejected.ip],
+        ["publish-rejected", 1, protocol, "203.0.113.5"],
+      );
+    });
+
+    test(`${protocol}: the rule applies to each input on its own`, async () => {
+      const harness = createHarness([GOOD], [], [GOOD]);
+      harness.live.set(GOOD, other);
+      harness.live.set(`back_${GOOD}`, protocol);
+
+      assert.equal((await ask(harness, GOOD)).status, 403);
+      assert.equal((await ask(harness, `back_${GOOD}`)).status, 200);
+    });
+
+    // A switch to an input of the other protocol: the 5 s poll still shows the old state, and
+    // refusing the publish would leave the outputs without a stream.
+    test(`${protocol}: the Switcher may publish over another protocol than the last time`, async () => {
+      const harness = createHarness([GOOD], [], [GOOD]);
+      harness.live.set(`swch_${GOOD}`, other);
+
+      const res = await ask(harness, `swch_${GOOD}`, "127.0.0.1");
+
+      assert.equal(res.status, 200);
+    });
+
+    test(`${protocol}: an allowed publish is logged and recorded in diagnostics`, async (t) => {
+      const harness = createHarness([GOOD]);
+      const lines: string[] = [];
+      t.mock.method(console, "log", (line: unknown) =>
+        lines.push(String(line)),
+      );
+
+      await ask(harness, GOOD, "203.0.113.5");
+
+      assert.equal(lines.length, 1);
+      assert.ok(lines[0].startsWith(`${log} allowed publish from 203.0.113.5`));
+      const [allowed] = harness.events;
+      assert.deepEqual(
+        [allowed.event, allowed.pipelineId, allowed.protocol, allowed.ip],
+        ["publish-allowed", 1, protocol, "203.0.113.5"],
+      );
+    });
+  }
+});
+
+// What Goryu asks before it accepts an encoder. It reads the status alone: 200 allows,
+// anything else refuses.
 describe("Goryu publish hook", () => {
   const ask = (streamid: string, ip = "203.0.113.5") => ({ streamid, ip });
 
@@ -929,26 +869,13 @@ describe("Goryu publish hook", () => {
     const on = createHarness([GOOD], [], [GOOD]);
     assert.equal((await on.goryu(ask(id, "127.0.0.1"))).status, 200);
     assert.equal((await on.goryu(ask(id, "203.0.113.5"))).status, 403);
+    assert.equal((await on.goryu({ streamid: id })).status, 403, "no ip");
 
     const off = createHarness([GOOD]);
     assert.equal((await off.goryu({ streamid: id })).status, 403, "no ip");
     assert.equal((await off.goryu(ask(id, "127.0.0.1"))).status, 403);
     await settleKicks();
     assert.deepEqual(off.kicks, []);
-  });
-
-  // Without the address the rule cannot be applied, and 403 would end a running session.
-  test("answers swch_ without a usable ip with 400 while backup is on", async (t) => {
-    t.mock.method(console, "log", () => {});
-    const id = `swch_${GOOD}`;
-    const harness = createHarness([GOOD], [], [GOOD]);
-
-    for (const body of [{ streamid: id }, { streamid: id, ip: "relay" }]) {
-      assert.equal((await harness.goryu(body)).status, 400);
-    }
-    // No other name needs the address.
-    const res = await harness.goryu({ streamid: GOOD });
-    assert.equal(res.status, 200);
   });
 
   test("names itself in the log line of a refusal", async (t) => {
@@ -965,13 +892,6 @@ describe("Goryu publish hook", () => {
     );
   });
 
-  test("leaves the cross-protocol rule to SRS's hook", async () => {
-    const harness = createHarness([GOOD]);
-    harness.inputState.setPipelineState(1, true, "rtmp");
-
-    assert.equal((await harness.goryu(ask(GOOD))).status, 200);
-  });
-
   test("throttles the log of a retrying encoder and cuts a long name", async (t) => {
     const lines: string[] = [];
     t.mock.method(console, "log", (line: unknown) => lines.push(String(line)));
@@ -985,18 +905,11 @@ describe("Goryu publish hook", () => {
     assert.ok(lines[0].length < 500 && !lines[0].includes("forged"));
   });
 
-  // Anything but 403: Goryu refuses a new publisher, and keeps a running one.
-  test("answers a body it cannot use with 400, never 403", async (t) => {
+  test("answers a body it cannot use with 400", async (t) => {
     const lines: string[] = [];
     t.mock.method(console, "log", (line: unknown) => lines.push(String(line)));
     const harness = createHarness([GOOD], [], [GOOD]);
-    for (const body of [
-      {},
-      { streamid: 5 },
-      { ip: "127.0.0.1" },
-      { streamid: `swch_${GOOD}` },
-      { streamid: `swch_${GOOD}` },
-    ]) {
+    for (const body of [{}, { streamid: 5 }, { ip: "127.0.0.1" }]) {
       assert.equal((await harness.goryu(body)).status, 400);
     }
 
@@ -1012,12 +925,12 @@ describe("Goryu publish hook", () => {
     assert.equal(res.status, 400);
 
     // One line per kind of fault however often it repeats, and never the key.
-    assert.equal(lines.length, 3, lines.join("\n"));
+    assert.equal(lines.length, 2, lines.join("\n"));
     assert.ok(lines.every((l) => l.startsWith("[goryu-hook]")));
     assert.ok(lines.every((l) => !l.includes(GOOD)));
   });
 
-  test("answers an internal error with 500, never 403", async (t) => {
+  test("answers an internal error with 500", async (t) => {
     const errors = t.mock.method(console, "error", () => {});
     const harness = createHarness([GOOD]);
     t.mock.method(harness.db, "listPipelines", () => {
@@ -1132,14 +1045,6 @@ describe("SRS publish hook: internal app (shared encodes)", () => {
     const harness = createHarness([GOOD], SERVED);
 
     const res = await publish(harness, { stream: GOOD });
-
-    assert.equal(res.status, 403);
-  });
-
-  test("rejects an SRT publish into the internal app even from loopback", async () => {
-    const harness = createHarness([GOOD], SERVED);
-
-    const res = await publish(harness, { tcUrl: "srt://127.0.0.1:10080" });
 
     assert.equal(res.status, 403);
   });

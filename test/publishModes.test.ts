@@ -2,7 +2,6 @@ import assert from "node:assert/strict";
 import { describe, test } from "node:test";
 
 import {
-  liveDotMode,
   livePublishMode,
   MASK,
   maskKey,
@@ -29,24 +28,15 @@ function row(rows: PublishRow[], label: string): PublishRow {
   return found;
 }
 
-const pipeline = (connected: boolean, isSrt: boolean, relayActive = false) => ({
+const pipeline = (connected: boolean, isSrt: boolean) => ({
   input: { connected, isSrt },
-  srtBonding: { inputActive: relayActive },
 });
 
 describe("livePublishMode", () => {
-  test("follows the protocol of the connected input; SRT sent straight to SRS opens the SRT tab without a dot", () => {
+  test("follows the protocol of the connected input", () => {
     assert.equal(livePublishMode(pipeline(false, false)), null);
     assert.equal(livePublishMode(pipeline(true, false)), "rtmp");
     assert.equal(livePublishMode(pipeline(true, true)), "srt");
-    assert.equal(liveDotMode(pipeline(true, false)), "rtmp");
-    assert.equal(liveDotMode(pipeline(true, true)), null);
-  });
-
-  test("an input arriving through the relay is the SRT mode, even before SRS accepts it", () => {
-    assert.equal(livePublishMode(pipeline(false, false, true)), "srt");
-    assert.equal(livePublishMode(pipeline(true, true, true)), "srt");
-    assert.equal(liveDotMode(pipeline(true, true, true)), "srt");
   });
 });
 

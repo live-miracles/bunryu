@@ -26,8 +26,8 @@ import {
 } from "./api/securityHeaders.ts";
 import { registerSettingsApi } from "./api/settings.ts";
 import {
+  registerPublishHooks,
   registerRejectedPublishesApi,
-  registerSrsHooks,
   registerSrsLogsApi,
 } from "./api/srs.ts";
 import { registerSupportBundleApi } from "./api/supportBundle.ts";
@@ -54,7 +54,7 @@ import { createSupportBundles } from "./services/supportBundle.ts";
 import {
   createSwitcher,
   killOrphanedSwitchers,
-  srsSwitcherUrls,
+  localSwitcherUrls,
 } from "./services/switcher.ts";
 import type { Db } from "./types.ts";
 import { readAppConfig } from "./utils/appConfig.ts";
@@ -68,12 +68,12 @@ import {
   readStoredKeyVault,
 } from "./utils/keyVaultConfig.ts";
 import { readUdpBufferCeilings } from "./utils/procStats.ts";
+import { readRelayConfig } from "./utils/relayConfig.ts";
 import {
   fetchSrsClientsForHealth,
   fetchSrsStreams,
   httpSrsApi,
 } from "./utils/srs.ts";
-import { readSrsConfigValues } from "./utils/srsConfig.ts";
 
 const app = express();
 const PORT = readAppConfig().port;
@@ -158,12 +158,14 @@ const rejectedPublishes = createRejectedPublishes();
 const pipelineSource = createPipelineSource(inputState, (pipelineId) =>
   switcher.stream(pipelineId),
 );
+const srtRelayService = createSrtRelayService(diagnostics);
 const jobs = createJobRunner({
   db,
   pipelineSource,
   diagnostics,
   fetchStreams: fetchSrsStreams,
   fetchClients: fetchSrsClientsForHealth,
+  srtRelay: srtRelayService,
 });
 const sharedEncodes = createSharedEncodes(
   db,
@@ -178,7 +180,6 @@ const outputService = createOutputService(
   sharedEncodes,
   diagnostics,
 );
-const srtRelayService = createSrtRelayService(diagnostics);
 const resourceUsage = createResourceUsage({
   relayPid: () => srtRelayService.getStats().pid,
 });
@@ -195,11 +196,13 @@ const switcher = createSwitcher({
   inputs: {
     isLive: (pipelineId, input) =>
       healthService.pipelineInputs.isLive(pipelineId, input),
+    isReady: (pipelineId, input) =>
+      healthService.pipelineInputs.isReady(pipelineId, input),
     getProtocol: (pipelineId, input) =>
       healthService.pipelineInputs.getProtocol(pipelineId, input),
     mismatch: (pipeline) => healthService.pipelineInputs.mismatch(pipeline),
   },
-  urls: srsSwitcherUrls,
+  urls: localSwitcherUrls,
   jobs,
   diagnostics,
 });
@@ -240,7 +243,7 @@ const supportBundles = createSupportBundles({
   env: ffmpegEnv(),
 });
 
-// SRS hooks are unauthenticated and trusted, so they live on their own
+// The publish hooks are unauthenticated and trusted, so they live on their own
 // loopback-only listener (see main()) — never on the public dashboard port.
 const hookApp = express();
 hookApp.disable("x-powered-by");
@@ -248,11 +251,10 @@ hookApp.use(express.json());
 // One bounded kicker for the hooks (a refused publisher) and the pipeline routes (a key
 // that was replaced or deleted), so they share its cooldown and its single sweep at a time.
 const kickStream = createBoundedKicker();
-registerSrsHooks(
+registerPublishHooks(
   hookApp,
   db,
-  inputState,
-  healthService.pipelineInputs,
+  healthService.liveStreams,
   kickStream,
   sharedEncodes,
   rejectedPublishes,
@@ -260,7 +262,7 @@ registerSrsHooks(
 );
 hookApp.use(jsonErrorHandler);
 
-// Readiness only: the installer's SRS unit waits on this before starting.
+// Readiness only: the SRS and Goryu units wait on this before starting.
 app.get("/api/ready", (_req, res) => {
   res.json({ ok: true });
 });
@@ -359,10 +361,10 @@ app.use(jsonErrorHandler);
 function warnOnWeakSrtPassphrase(): void {
   if (process.env.NODE_ENV !== "production") return;
   try {
-    const passphrase = readSrsConfigValues().srtPassphrase;
+    const passphrase = readRelayConfig().passphrase;
     if (!passphrase || passphrase === "bunryu-default-srt-passphrase") {
       console.warn(
-        `[security] SRT passphrase in srs.conf is ${passphrase ? "the public default" : "empty"}: anyone can publish SRT to this server if they guess a stream key`,
+        `[security] SRT passphrase in goryu.json is ${passphrase ? "the public default" : "empty"}: anyone can publish SRT to this server if they guess a stream key`,
       );
       diagnostics.event("weak-srt-passphrase", { empty: !passphrase });
     }
@@ -401,7 +403,6 @@ async function main(): Promise<void> {
   void enforceDestinationPolicy(db, outputService, diagnostics);
   warnOnWeakSrtPassphrase();
   void reportFfmpegCheck();
-  srtRelayService.start();
   healthService.start();
   // After the health service: a Switcher runs on what its polls see publishing. One a previous
   // instance left would hold its pipeline's key, so those are asked to end first.
@@ -409,13 +410,13 @@ async function main(): Promise<void> {
   // After the health service: a report needs its first poll. Off until Key Vault is set up in Settings.
   keyVaultReporter.start();
 
-  // Hooks first: /api/ready (what SRS waits for) must not answer before the
-  // hook listener can. A hook-port failure is fatal on purpose — without it SRS
+  // Hooks first: /api/ready (what SRS and Goryu wait for) must not answer before the
+  // hook listener can. A hook-port failure is fatal on purpose — without it both
   // would reject every publish.
   await new Promise<void>((resolve, reject) => {
     const server = hookApp.listen(HOOK_PORT, "127.0.0.1", () => {
       console.log(
-        `[server] SRS hooks listening on http://127.0.0.1:${HOOK_PORT}`,
+        `[server] publish hooks listening on http://127.0.0.1:${HOOK_PORT}`,
       );
       resolve();
     });

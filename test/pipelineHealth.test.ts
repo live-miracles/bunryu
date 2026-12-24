@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { describe, test } from "node:test";
+import type { LiveStream } from "../src/services/liveStreams.ts";
 import type { ProbeResult } from "../src/services/mediaProbe.ts";
 import type {
   KeyframeResult,
@@ -8,7 +9,6 @@ import type {
 import type {
   SrtRelayInputStatus,
   SrtRelayLegStatus,
-  SrtRelayOutputStatus,
   SrtRelayStreamStatus,
 } from "../src/services/srtRelay.ts";
 import type { Output } from "../src/types.ts";
@@ -16,75 +16,39 @@ import {
   buildPipelineHealth,
   displayedMedia,
   hasLocalSrtConflict,
-  isLoopbackIp,
-  isSrtStream,
-  localSrtTargetResource,
+  localSrtTargetName,
   localSrtTargets,
   type PipelineReadings,
-  relayAdmission,
   switchHint,
 } from "../src/utils/pipelineHealth.ts";
 import type {
-  SrsClient,
   SrsStream,
   SrsStreamAudio,
   SrsStreamVideo,
 } from "../src/utils/srs.ts";
 import type { SrtRecentStats } from "../src/utils/srtRecent.ts";
 
-const SRT_PORT = 10080;
+const SRT_PORT = 10081;
 
 // The cases set only the fields they read of SRS's and the probe's larger records; this
 // gives such a partial record its type, in one place.
 const fake = <T>(fields: Partial<T>) => fields as T;
-const srtStream = () => fake<SrsStream>({ tcUrl: "srt://127.0.0.1:10080" });
 
-describe("isLoopbackIp", () => {
-  test("accepts IPv4 and IPv6 loopback forms", () => {
-    assert.equal(isLoopbackIp("127.0.0.1"), true);
-    assert.equal(isLoopbackIp("::1"), true);
-    assert.equal(isLoopbackIp("::ffff:127.0.0.1"), true);
-  });
+describe("localSrtTargetName", () => {
+  const resource = (url: string) => localSrtTargetName(url, SRT_PORT);
 
-  test("rejects non-loopback, malformed, and empty values", () => {
-    assert.equal(isLoopbackIp("127.0.0.2"), false);
-    assert.equal(isLoopbackIp("10.0.0.1"), false);
-    assert.equal(isLoopbackIp(""), false);
-    assert.equal(isLoopbackIp(null), false);
-    assert.equal(isLoopbackIp(undefined), false);
-  });
-});
-
-describe("localSrtTargetResource", () => {
-  const resource = (url: string) => localSrtTargetResource(url, SRT_PORT);
-
-  test("names the stream a local SRS SRT destination publishes into", () => {
+  test("names the stream a local SRT destination publishes into", () => {
+    assert.equal(resource("srt://127.0.0.1:10081?streamid=key01"), "key01");
     assert.equal(
-      resource("srt://127.0.0.1:10080?streamid=#!::r=live/key01,m=publish"),
-      "live/key01",
-    );
-    assert.equal(
-      resource("srt://localhost:10080?streamid=%23!::r=live/key01,m=publish"),
-      "live/key01",
-    );
-    assert.equal(
-      resource(
-        "srt://localhost:10080?streamid=%23%21%3A%3Ar%3Dlive%2Fkey01%2Cm%3Dpublish",
-      ),
-      "live/key01",
+      resource("srt://localhost:10081?latency=200&streamid=back%5Fkey01"),
+      "back_key01",
     );
   });
 
   test("ignores non-local hosts, other ports, other protocols and unparsable URLs", () => {
-    assert.equal(
-      resource("srt://192.0.2.10:10080?streamid=#!::r=live/key01,m=publish"),
-      null,
-    );
-    assert.equal(
-      resource("srt://127.0.0.1:10081?streamid=#!::r=live/key01,m=publish"),
-      null,
-    );
-    assert.equal(resource("rtmp://127.0.0.1:10080/live/key01"), null);
+    assert.equal(resource("srt://192.0.2.10:10081?streamid=key01"), null);
+    assert.equal(resource("srt://127.0.0.1:10008?streamid=key01"), null);
+    assert.equal(resource("rtmp://127.0.0.1:10081/live/key01"), null);
     assert.equal(resource("srt://[::1"), null);
   });
 });
@@ -103,7 +67,7 @@ describe("localSrtTargets and hasLocalSrtConflict", () => {
     id,
     pipelineId,
     desiredState: "running",
-    url: `srt://127.0.0.1:${SRT_PORT}?streamid=#!::r=live/${key},m=publish`,
+    url: `srt://127.0.0.1:${SRT_PORT}?streamid=${key}`,
     ...over,
   });
   const build = (
@@ -144,7 +108,7 @@ describe("localSrtTargets and hasLocalSrtConflict", () => {
       out(4, 2, "key01"),
       out(1, 1, "key01"),
     ]);
-    assert.deepEqual([...(index.get("live/key01") ?? [])].sort(), [1, 2]);
+    assert.deepEqual([...(index.get("key01") ?? [])].sort(), [1, 2]);
     assert.equal(hasLocalSrtConflict(index, 1, "key01"), true);
     assert.equal(hasLocalSrtConflict(index, 2, "key01"), true);
   });
@@ -182,69 +146,6 @@ describe("localSrtTargets and hasLocalSrtConflict", () => {
   });
 });
 
-describe("relayAdmission", () => {
-  const relayClient: SrsClient = {
-    id: "c1",
-    ip: "127.0.0.1",
-    type: "srt-publish",
-  };
-  const admit = (over: Partial<Parameters<typeof relayAdmission>[0]> = {}) =>
-    relayAdmission({
-      srtStream: true,
-      clientsKnown: true,
-      publisher: relayClient,
-      localSrtPublisherConflict: false,
-      inputConnected: true,
-      relayInputActive: true,
-      ...over,
-    });
-
-  test("SRS accepts an SRT stream published from loopback by the relay", () => {
-    assert.deepEqual(admit(), { acceptedBySrs: true, publishConflict: false });
-    assert.equal(
-      admit({ publisher: { ...relayClient, type: undefined } }).acceptedBySrs,
-      true,
-    );
-  });
-
-  test("it does not when the stream is not SRT or the publisher is not the relay", () => {
-    assert.equal(admit({ srtStream: false }).acceptedBySrs, false);
-    assert.equal(
-      admit({ publisher: { ...relayClient, ip: "203.0.113.9" } }).acceptedBySrs,
-      false,
-    );
-    assert.equal(
-      admit({ publisher: { ...relayClient, type: "rtmp-publish" } })
-        .acceptedBySrs,
-      false,
-    );
-    assert.equal(admit({ publisher: undefined }).acceptedBySrs, false);
-  });
-
-  test("without the clients list the publisher is not judged", () => {
-    const unknown = admit({ clientsKnown: false, publisher: undefined });
-    assert.deepEqual(unknown, { acceptedBySrs: true, publishConflict: false });
-  });
-
-  test("another pipeline's output into the same key stops SRS taking the relay", () => {
-    const result = admit({ localSrtPublisherConflict: true });
-    assert.deepEqual(result, { acceptedBySrs: false, publishConflict: true });
-  });
-
-  test("a live relay input SRS does not take is a conflict only while the input is connected", () => {
-    const refused = { publisher: { ...relayClient, ip: "203.0.113.9" } };
-    assert.equal(admit(refused).publishConflict, true);
-    assert.equal(
-      admit({ ...refused, inputConnected: false }).publishConflict,
-      false,
-    );
-    assert.equal(
-      admit({ ...refused, relayInputActive: false }).publishConflict,
-      false,
-    );
-  });
-});
-
 describe("what the dashboard shows of the media", () => {
   const probed = fake<ProbeStatus>({
     ok: true,
@@ -272,21 +173,10 @@ describe("what the dashboard shows of the media", () => {
         video: stream.video,
       },
     );
-    assert.deepEqual(displayedMedia(null, undefined), {
+    assert.deepEqual(displayedMedia(null, null), {
       probed: null,
       video: null,
     });
-  });
-
-  test("a stream is an SRT stream only while live and published over SRT", () => {
-    const srt = srtStream();
-    assert.equal(isSrtStream(true, srt), true);
-    assert.equal(isSrtStream(false, srt), false);
-    assert.equal(
-      isSrtStream(true, fake<SrsStream>({ tcUrl: "rtmp://x/live" })),
-      false,
-    );
-    assert.equal(isSrtStream(true, undefined), false);
   });
 });
 
@@ -295,30 +185,22 @@ describe("buildPipelineHealth", () => {
     over: Partial<SrtRelayStreamStatus> = {},
   ): SrtRelayStreamStatus => ({
     inputActive: false,
-    outputConnected: false,
-    retryFailures: 0,
-    forwardedPackets: 0,
-    forwardedBytes: 0,
-    lastPacketAt: null,
     lastInputPacketAt: null,
     lastError: null,
     lastErrorAt: null,
     input: fake<SrtRelayInputStatus>({ bonded: false, peer: null, legs: [] }),
-    output: fake<SrtRelayOutputStatus>({}),
     ...over,
   });
   const recent = (over: Partial<SrtRecentStats> = {}): SrtRecentStats => ({
     input: null,
-    output: null,
     legs: new Map(),
     ...over,
   });
   const readings = (
     over: Partial<PipelineReadings> = {},
   ): PipelineReadings => ({
-    stream: undefined,
-    publisher: undefined,
-    clientsKnown: true,
+    stream: null,
+    publishConflict: false,
     connected: false,
     protocol: null,
     uptimeMs: 5000,
@@ -346,17 +228,26 @@ describe("buildPipelineHealth", () => {
   });
 
   test("a live RTMP input carries its stream figures, probe and publisher", () => {
-    const stream = fake<SrsStream>({
-      clients: 3,
-      kbps: { recv_30s: 4000, send_30s: 8000 },
-      video: fake<SrsStreamVideo>({ codec: "h264", width: 1280, height: 720 }),
-      audio: fake<SrsStreamAudio>({ codec: "aac" }),
+    const stream = fake<LiveStream>({
+      protocol: "rtmp",
+      publisherIp: "203.0.113.9",
+      publisherType: "rtmp-publish",
+      recvBitrateKbps: 4000,
+      sendBitrateKbps: 8000,
+      readers: 2,
+      srs: fake<SrsStream>({
+        video: fake<SrsStreamVideo>({
+          codec: "h264",
+          width: 1280,
+          height: 720,
+        }),
+        audio: fake<SrsStreamAudio>({ codec: "aac" }),
+      }),
     });
     const keyframes = fake<KeyframeResult>({ checkedAt: 1 });
     const { input } = buildPipelineHealth(
       readings({
         stream,
-        publisher: { id: "c1", ip: "203.0.113.9", type: "rtmp-publish" },
         connected: true,
         protocol: "rtmp",
         probe: {
@@ -409,49 +300,25 @@ describe("buildPipelineHealth", () => {
     assert.equal(input.mediaError, "x");
   });
 
-  test("an SRT input is told by its stream or, while connected, by the protocol", () => {
-    const viaStream = buildPipelineHealth(
-      readings({ connected: true, stream: srtStream() }),
-    );
-    assert.equal(viaStream.input.isSrt, true);
-    const viaProtocol = buildPipelineHealth(
+  test("the relay block says when the key is live over both protocols", () => {
+    const srt = buildPipelineHealth(
       readings({ connected: true, protocol: "srt" }),
     );
-    assert.equal(viaProtocol.input.isSrt, true);
+    assert.equal(srt.input.isSrt, true);
+    assert.equal(srt.srtBonding.publishConflict, false);
     const idle = buildPipelineHealth(
       readings({ connected: false, protocol: "srt" }),
     );
     assert.equal(idle.input.isSrt, false);
-  });
-
-  test("the relay block says whether SRS accepted the stream and who publishes it", () => {
-    const publisher = { id: "c1", ip: "127.0.0.1", type: "srt-publish" };
-    const accepted = buildPipelineHealth(
-      readings({
-        stream: srtStream(),
-        publisher,
-        connected: true,
-        relay: { ...readings().relay, status: rawRelay({ inputActive: true }) },
-      }),
-    );
-    assert.equal(accepted.srtBonding.acceptedBySrs, true);
-    assert.equal(accepted.srtBonding.publishConflict, false);
-    assert.deepEqual(accepted.srtBonding.srsPublisher, {
-      id: "c1",
-      ip: "127.0.0.1",
-      type: "srt-publish",
-    });
 
     const conflict = buildPipelineHealth(
       readings({
-        stream: srtStream(),
-        publisher,
         connected: true,
+        protocol: "rtmp",
+        publishConflict: true,
         localSrtPublisherConflict: true,
-        relay: { ...readings().relay, status: rawRelay({ inputActive: true }) },
       }),
     );
-    assert.equal(conflict.srtBonding.acceptedBySrs, false);
     assert.equal(conflict.srtBonding.publishConflict, true);
     assert.equal(conflict.srtBonding.localSrtPublisherConflict, true);
   });
@@ -518,18 +385,18 @@ describe("buildPipelineHealth", () => {
 describe("switchHint", () => {
   test("names the other input when the on-air one is down and the other is live", () => {
     assert.equal(
-      switchHint("main", { main: false, backup: true }),
+      switchHint("main", false, true),
       "Backup is live: switch in the Backup tab",
     );
     assert.equal(
-      switchHint("backup", { main: true, backup: false }),
+      switchHint("backup", false, true),
       "Main is live: switch in the Main tab",
     );
   });
 
   test("says nothing while the on-air input is live, or when both are down", () => {
-    assert.equal(switchHint("main", { main: true, backup: true }), null);
-    assert.equal(switchHint("main", { main: true, backup: false }), null);
-    assert.equal(switchHint("main", { main: false, backup: false }), null);
+    assert.equal(switchHint("main", true, true), null);
+    assert.equal(switchHint("main", true, false), null);
+    assert.equal(switchHint("main", false, false), null);
   });
 });

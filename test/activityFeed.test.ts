@@ -142,7 +142,6 @@ describe("buildActivityFeed", () => {
       assert.equal(pipelineSeverity("keyframe_interval"), "warning");
       assert.equal(pipelineSeverity("probe_failed"), "error");
       assert.equal(pipelineSeverity("relay_error"), "error");
-      assert.equal(pipelineSeverity("stream_not_served"), "error");
     });
 
     test("bonded leg health events", () => {

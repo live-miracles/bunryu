@@ -40,9 +40,9 @@ export interface SharedEncodeIndicator {
   idle: boolean;
 }
 
-// The status dot of a shared encode is split like the SRT Relay's: the left half is
+// The status dot of a shared encode is split: the left half is
 // the encode's own FFmpeg (its process, progress and errors), the right half is the
-// pipeline's input as SRS has it (no publisher, a failed probe, input alerts), which
+// pipeline's input (no publisher, a failed probe, input alerts), which
 // is what the encode reads. The two have different causes and fixes, so one colour
 // would hide which side to look at.
 export function sharedEncodeIndicator(
@@ -69,7 +69,7 @@ function plural(n: number, one: string, many: string): string {
 }
 
 // The two-half dot, and under the row the problems behind each half (or that the encode is
-// idle), like the SRT Relay card: the text is on the card, not in a hover.
+// idle), like the SRT input card: the text is on the card, not in a hover.
 function renderStatus(
   rendition: OutputView,
   input: PipelineView["input"],
@@ -84,7 +84,7 @@ function renderStatus(
     statusColor(indicator.ffmpeg.status),
     statusColor(indicator.input.status),
   );
-  const dot = `<div aria-label="status" title="Left half: this encode's FFmpeg. Right half: the pipeline's input in SRS." class="split-dot mx-1" style="background-image: ${gradient}"></div>`;
+  const dot = `<div aria-label="status" title="Left half: this encode's FFmpeg. Right half: the pipeline's input." class="split-dot mx-1" style="background-image: ${gradient}"></div>`;
   const lines = indicator.idle
     ? '<div class="text-xs leading-snug text-muted">Idle: it starts with the first output that uses it.</div>'
     : issueLinesHtml(
@@ -124,7 +124,7 @@ function renderRow(
       ? `<span class="tabular-nums text-xs text-muted whitespace-nowrap">${escapeHtml(formatUptime(uptimeMs))}</span>`
       : "";
   const badges: string[] = [outputMetricsBadge(rendition, input)];
-  const counts = `<span class="badge badge-sm badge-soft whitespace-nowrap" title="Outputs that pull this encode, and clients currently reading it from SRS">${sharedEncodeUsage(rendition)}</span>`;
+  const counts = `<span class="badge badge-sm badge-soft whitespace-nowrap" title="Outputs that pull this encode, and readers of it on SRS now">${sharedEncodeUsage(rendition)}</span>`;
   if (rendition.failures > 0) {
     badges.push(
       `<span class="badge badge-sm badge-error gap-1 shrink-0" title="${rendition.failures} retr${rendition.failures === 1 ? "y" : "ies"}">${ICON_ITERATION_CW}${rendition.failures}</span>`,

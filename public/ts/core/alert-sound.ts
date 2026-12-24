@@ -35,7 +35,7 @@ export interface AttentionState {
 const BEEPING_HOST_ALERTS = new Set(["memory", "disk"]);
 
 // Conditions that need an operator while they last: the server or SRS is
-// unreachable, the SRT relay is down, the host is low on memory or disk space, a
+// unreachable, the SRT server is down, the host is low on memory or disk space, a
 // pipeline has an error-level alert, or an input is offline while its outputs are
 // meant to be running.
 export function attentionConditions(snapshot: AttentionSnapshot): Set<string> {

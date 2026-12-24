@@ -147,7 +147,6 @@ describe("relay stats row", () => {
   const status = (inputOver: Partial<SrtBondingInputStatus> = {}) =>
     ({
       inputActive: true,
-      outputConnected: true,
       input: {
         recvUniquePacketsTotal: 31_691_658,
         recvPacketsTotal: null,
@@ -159,19 +158,11 @@ describe("relay stats row", () => {
         legs: [],
         ...inputOver,
       },
-      output: {
-        sentPacketsTotal: 1,
-        sendLossTotal: 5,
-        retransTotal: 6,
-        sendDropTotal: 7,
-        recent: recent({ loss: 0, retrans: 1, drop: 0 }),
-      },
     }) as SrtBondingStatus;
 
   test("labels the window and shows only drops for a bonded group", () => {
     const html = renderBondingStats(status(), true);
     assert.match(html, />In L \/ R \/ D 10 min</);
-    assert.match(html, />Out L \/ R \/ D 10 min</);
     assert.match(html, /input-meta-value[^>]*title="Last 10 min: 0 dropped"/);
     assert.doesNotMatch(html, />286</, "the session total is not on the card");
   });
@@ -182,11 +173,7 @@ describe("relay stats row", () => {
     const labels = [...html.matchAll(/input-meta-label[^>]*>([^<]+)</g)].map(
       (m) => m[1],
     );
-    assert.deepEqual(labels, [
-      "In L / R / D 10 min",
-      "Out L / R / D 10 min",
-      "Latency",
-    ]);
+    assert.deepEqual(labels, ["In L / R / D 10 min", "Latency"]);
   });
 
   test("marks packets missing from the delivered stream", () => {
@@ -204,25 +191,24 @@ describe("relay stats row", () => {
 describe("relay error history", () => {
   const T = 1_000_000;
   const status = (over = {}) => ({
-    lastError: "srt_connect target=127.0.0.1:10080: Connection setup failure",
+    lastError: "Input error from peer 203.0.113.9:4000: Connection was broken",
     lastErrorAt: T,
     inputActive: true,
-    outputConnected: false,
-    lastPacketAt: null,
+    lastInputPacketAt: null,
     ...over,
   });
 
-  test("is current while the stream is up and nothing was forwarded since the error", () => {
+  test("is current while the stream is up and no packet arrived since the error", () => {
     assert.equal(hasCurrentRelayError(status()), true);
     assert.equal(
-      hasCurrentRelayError(status({ lastPacketAt: T - 5000 })),
+      hasCurrentRelayError(status({ lastInputPacketAt: T - 5000 })),
       true,
     );
   });
 
-  test("is resolved once packets were forwarded after the error", () => {
+  test("is resolved once packets arrived after the error", () => {
     assert.equal(
-      hasCurrentRelayError(status({ lastPacketAt: T + 1000 })),
+      hasCurrentRelayError(status({ lastInputPacketAt: T + 1000 })),
       false,
     );
   });
@@ -237,7 +223,7 @@ describe("relay error history", () => {
 
   test("an error without a time is current while the stream is up", () => {
     assert.equal(
-      hasCurrentRelayError(status({ lastErrorAt: null, lastPacketAt: T })),
+      hasCurrentRelayError(status({ lastErrorAt: null, lastInputPacketAt: T })),
       true,
     );
   });

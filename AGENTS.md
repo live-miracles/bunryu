@@ -8,8 +8,8 @@ multiple RTMP and/or SRT destinations.
 
 The system is built around:
 
-- SRS for RTMP/SRT ingest and publish authorization hooks.
-- `goryu` for bonded SRT ingress.
+- SRS for RTMP ingest and publish authorization hooks.
+- `goryu` as the SRT server, plain and bonded.
 - A Node.js + TypeScript control plane with a REST API and dashboard.
 - FFmpeg processes for output forwarding, previews, media probing, and
   optional audio/video processing.
@@ -105,11 +105,10 @@ their retention and size caps.
 
 ## Operational boundaries
 
-The production deployment uses three systemd services: SRS, the shared Goryu
-relay, and the Node.js dashboard/API. The Docker image runs the same
+The production deployment uses three systemd services: SRS, the SRT server (Goryu), and the Node.js dashboard/API. The Docker image runs the same
 three processes in one container for evaluation. Keep service boundaries and
 loopback-only internal endpoints intact. Public ingest is provided through
-RTMP/SRT ports; internal SRS and relay status APIs should not be exposed.
+RTMP/SRT ports; internal SRS and Goryu status APIs should not be exposed.
 
 Changes to process supervision, startup, shutdown, watchdog behavior,
 configuration, or diagnostics are high-risk and should be tested for:

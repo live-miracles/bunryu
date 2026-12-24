@@ -35,15 +35,8 @@ const EMPTY_INPUT: InputHealth = {
 
 const EMPTY_BONDING: SrtBondingStatus = {
   inputActive: false,
-  outputConnected: false,
-  acceptedBySrs: false,
   publishConflict: false,
-  srsPublisher: null,
   localSrtPublisherConflict: false,
-  retryFailures: 0,
-  forwardedPackets: 0,
-  forwardedBytes: 0,
-  lastPacketAt: null,
   lastInputPacketAt: null,
   input: {
     bonded: true,
@@ -65,19 +58,6 @@ const EMPTY_BONDING: SrtBondingStatus = {
     legs: [],
     recent: null,
     expectedLegs: 0,
-  },
-  output: {
-    sentPacketsTotal: 0,
-    sendLossTotal: 0,
-    sendDropTotal: 0,
-    retransTotal: 0,
-    rttMs: null,
-    latencyMs: null,
-    bandwidthMbps: null,
-    sendRateMbps: null,
-    undecryptTotal: null,
-    sndBufMs: null,
-    recent: null,
   },
   lastErrorAt: null,
   lastError: null,
@@ -147,7 +127,6 @@ export const INPUT_ALERT_CODES = new Set([
   "input-high-framerate",
   "input-interlaced",
   "input-keyframe-interval",
-  "stream-not-served",
   "input-auto-switched",
   "switcher-failing",
 ]);

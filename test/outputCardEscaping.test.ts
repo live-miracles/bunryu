@@ -59,7 +59,7 @@ describe("output card escaping", () => {
         {
           name: "<img src=x onerror=alert(1)>",
           rtmpPublishUrlLocal: "rtmp://localhost:21935/live/key01_x",
-          srtPublishUrlLocal: "srt://localhost:10080?x",
+          srtPublishUrlLocal: "srt://localhost:10081?x",
           backup: false,
           inputs: noInputUrls,
         } as Pipeline,

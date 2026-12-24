@@ -4,7 +4,7 @@ import { describe, test } from "node:test";
 import { createInputState } from "../src/services/inputState.ts";
 
 describe("input state", () => {
-  test("requires both SRS reachability and live media for readiness", () => {
+  test("an input is ready while it is live and the server that carries it can be read", () => {
     const state = createInputState();
 
     state.setPipelineState(1, true, "srt");
@@ -12,7 +12,10 @@ describe("input state", () => {
     assert.equal(state.isReady(1), false);
     assert.equal(state.getProtocol(1), "srt");
 
-    state.setSrsReachable(true);
+    state.setReadable("rtmp", true);
+    assert.equal(state.isReady(1), false, "an SRT input is not SRS's");
+    state.setReadable("rtmp", false);
+    state.setReadable("srt", true);
     assert.equal(state.isReady(1), true);
 
     state.setPipelineState(1, false, "rtmp");
@@ -74,7 +77,7 @@ describe("input state", () => {
 
   test("keepOnly forgets the pipelines that no longer exist, whatever was recorded for them", () => {
     const state = createInputState();
-    state.setSrsReachable(true);
+    state.setReadable("srt", true);
     for (const id of [1, 2]) {
       state.setPipelineState(id, true, "srt");
       state.setInputResolution(id, 3840, 2160);

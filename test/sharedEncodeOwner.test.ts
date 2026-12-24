@@ -14,11 +14,12 @@ import {
   test,
 } from "node:test";
 import { createDb } from "../src/db/index.ts";
-import type { InputState } from "../src/services/inputState.ts";
+import { createInputState } from "../src/services/inputState.ts";
 import type { JobRunner } from "../src/services/jobs.ts";
 import { createPipelineSource } from "../src/services/pipelineSource.ts";
 import type { SharedEncodes } from "../src/services/renditions.ts";
 import { RENDITION_IDLE_GRACE_MS } from "../src/utils/renditions.ts";
+import { fakeSrtRelay } from "./helpers/fakeSrtRelay.ts";
 import { freshImport } from "./helpers/freshImport.ts";
 
 // The shared-encode owner through the Job module: which encode Jobs exist for a set of
@@ -99,11 +100,9 @@ async function setup(t: TestContext) {
 
   const db = createDb(":memory:");
   const events: Array<{ event: string } & Record<string, unknown>> = [];
-  const inputState = {
-    isReady: () => true,
-    isHighRes: () => false,
-    getProtocol: () => "rtmp",
-  } as unknown as InputState;
+  const inputState = createInputState();
+  inputState.setReadable("rtmp", true);
+  inputState.setReadable("srt", true);
   const diagnostics = {
     event: (event: string, fields: Record<string, unknown>) =>
       events.push({ event, ...fields }),
@@ -122,6 +121,7 @@ async function setup(t: TestContext) {
     diagnostics,
     fetchStreams: () => Promise.reject(new Error("no SRS")),
     fetchClients: () => Promise.reject(new Error("no SRS")),
+    srtRelay: fakeSrtRelay(),
   });
   const encodes: SharedEncodes = createSharedEncodes(
     db,
@@ -132,6 +132,7 @@ async function setup(t: TestContext) {
   t.after(() => jobs.shutdown());
 
   const pipeline = db.createPipeline();
+  inputState.setPipelineState(pipeline.id, true, "rtmp");
   // The runner's first pass only learns what is declared; later ones start it.
   jobs.reconcile();
   // An output; a recipe is only shared once two outputs have it.
@@ -152,7 +153,18 @@ async function setup(t: TestContext) {
     await sleep(30);
   };
   const live = () => procs.filter((p) => !p.exited);
-  return { db, jobs, encodes, procs, events, addOutput, settle, live };
+  return {
+    db,
+    inputState,
+    pipeline,
+    jobs,
+    encodes,
+    procs,
+    events,
+    addOutput,
+    settle,
+    live,
+  };
 }
 
 describe("shared encode owner", () => {
@@ -221,6 +233,30 @@ describe("shared encode owner", () => {
     await h.settle();
 
     assert.equal(h.procs.length, 1, "never restarted");
+    assert.deepEqual(h.procs[0].killSignals, []);
+  });
+
+  test("an encode of an SRT input waits for both servers, and runs on when one cannot be read", async (t) => {
+    const h = await setup(t);
+    h.inputState.setPipelineState(h.pipeline.id, true, "srt");
+    h.addOutput("running");
+    h.addOutput("running");
+    for (const down of ["rtmp", "srt"] as const) {
+      h.inputState.setReadable(down, false);
+      await h.settle();
+      await h.settle();
+      assert.equal(h.procs.length, 0, `${down} server down`);
+      h.inputState.setReadable(down, true);
+    }
+    // What its recheck does within 5 s.
+    await h.jobs.start(JOB);
+    assert.equal(h.procs.length, 1);
+
+    h.inputState.setReadable("rtmp", false);
+    await h.settle();
+    h.inputState.setReadable("rtmp", true);
+    await h.settle();
+    assert.equal(h.procs.length, 1);
     assert.deepEqual(h.procs[0].killSignals, []);
   });
 

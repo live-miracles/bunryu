@@ -21,6 +21,7 @@ import type { SharedEncodes } from "../src/services/renditions.ts";
 import type { Db, Output, OutputErrorKind } from "../src/types.ts";
 import type { DiagnosticsLogger } from "../src/utils/diagnostics.ts";
 import type { SrsClient, SrsStream } from "../src/utils/srs.ts";
+import { fakeSrtRelay } from "./helpers/fakeSrtRelay.ts";
 import { freshImport } from "./helpers/freshImport.ts";
 
 const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), "bunryu-outputs-"));
@@ -186,6 +187,7 @@ interface LoadOptions {
   ssOutput?: string;
   fetchStreams?: () => Promise<SrsStream[]>;
   fetchClients?: () => Promise<SrsClient[]>;
+  srtRelay?: ReturnType<typeof fakeSrtRelay>;
 }
 
 async function loadOutputService(
@@ -280,6 +282,7 @@ async function loadOutputService(
       diagnostics,
       fetchStreams: fetchStreams ?? options.fetchStreams ?? unreachable,
       fetchClients: fetchClients ?? options.fetchClients ?? unreachable,
+      srtRelay: options.srtRelay ?? fakeSrtRelay(),
     });
     const encodes = createSharedEncodes(db, pipelineSource, jobs, diagnostics);
     const service = createOutputService(
@@ -298,6 +301,9 @@ function makeReadyInputState(
 ): InputState {
   return {
     isReady() {
+      return true;
+    },
+    isReadable() {
       return true;
     },
     isHighRes() {
@@ -940,6 +946,59 @@ describe("output watchdog", () => {
     service.shutdown();
   });
 
+  test("the source of an SRT input is described by Goryu, the reader that lost most first", async (t) => {
+    const reader = (secAgo: number, bytesSent: number, dropped: number) => ({
+      connectedAt: Date.now() - secAgo * 1000,
+      bytesSent,
+      packetsDropped: dropped,
+    });
+    const restarted = async (srtRelay: ReturnType<typeof fakeSrtRelay>) => {
+      const proc = new FakeFfmpeg();
+      const db = makeDb();
+      const diagnostics = makeDiagnosticsSpy();
+      const createOutputService = await loadOutputService(t, proc, {
+        progressStallMs: 1e9,
+        socketWarmupMs: 10,
+        socketGraceMs: 20,
+        ssOutput: INPUT_ONLY_SS,
+        srtRelay,
+      });
+      const service = createOutputService(
+        db,
+        makeReadyInputState({ srt: true }),
+        diagnostics,
+      );
+      await service.start(1);
+      await sleep(100);
+      service.shutdown();
+      t.mock.restoreAll();
+      const event = diagnostics.events.find(
+        (e) => e.event === "ffmpeg-restart",
+      );
+      return { text: String(db.lastError), source: event?.inputSource };
+    };
+
+    const up = await restarted(
+      fakeSrtRelay({ readers: [reader(50, 4096, 0), reader(20, 2048, 7)] }),
+    );
+    assert.match(up.text, /input_source: live\/stream-key/);
+    assert.match(
+      up.text,
+      /goryu_stream: publish=active legs=2 recv=6012kbps last_packet_age=0s/,
+    );
+    assert.match(
+      up.text,
+      /goryu_readers: 2 attached\n {2}reader alive=20s sent=2\.0KB dropped=7\n {2}reader alive=50s sent=4\.0KB dropped=0/,
+    );
+    assert.doesNotMatch(up.text, /srs_/);
+    assert.equal(up.source.goryu.recvKbps, 6012);
+    assert.equal(up.source.readers.count, 2);
+
+    const down = await restarted(fakeSrtRelay({ error: "ECONNREFUSED" }));
+    assert.match(down.text, /goryu_stream: unavailable \(ECONNREFUSED\)/);
+    assert.equal(down.source.goryu.error, "ECONNREFUSED");
+  });
+
   test("an output stopped while the watchdog waits for SRS is not killed again", async (t) => {
     const proc = new FakeFfmpeg();
     const db = makeDb();
@@ -1310,7 +1369,7 @@ describe("output stop/start race", () => {
 
   test("an audio transcode logs how FFmpeg read its input once; a copy logs nothing", async (t) => {
     const block = [
-      "Input #0, mpegts, from 'srt://127.0.0.1:10080?streamid=#!::r=live/key08_secret':\n",
+      "Input #0, mpegts, from 'srt://127.0.0.1:10008?streamid=key08_secret':\n",
       "  Stream #0:1[0x101]: Audio: aac (LC), 48000 Hz, stereo, fltp, 130 kb/s\n",
       "Stream mapping:\n",
       "Press [q] to stop, [?] for help\n",
@@ -3460,7 +3519,7 @@ describe("shared renditions", async () => {
         "-rw_timeout",
         "600000000",
         "-i",
-        "srt://127.0.0.1:10080?streamid=#!::r=live/stream-key,m=request&latency=200000&transtype=live&timeout=600000000&passphrase=bunryu-default-srt-passphrase&pbkeylen=16",
+        "srt://127.0.0.1:10008?streamid=stream-key&latency=200000&transtype=live&timeout=600000000",
         "-progress",
         "pipe:1",
         "-map",
@@ -3560,7 +3619,7 @@ describe("shared renditions", async () => {
       assert.deepEqual(
         args,
         buildFfmpegArgs(
-          "srt://127.0.0.1:10080?streamid=#!::r=live/stream-key,m=request&latency=200000&transtype=live&timeout=600000000&passphrase=bunryu-default-srt-passphrase&pbkeylen=16",
+          "srt://127.0.0.1:10008?streamid=stream-key&latency=200000&transtype=live&timeout=600000000",
           RENDITION_URL,
           "1",
           "720p",

@@ -8,7 +8,7 @@ Prerequisites: Node.js 26+ plus `curl`, `unzip`, `tar`, and `xz-utils`.
 npm install
 npm run dev-install   # downloads SRS and pinned FFmpeg into ./objs
 ```
-The relay lives in the sibling `../goryu` repo in development (and in
+Goryu, the SRT server, lives in the sibling `../goryu` repo in development (and in
 `live-miracles/goryu` releases for production installs). Rerunning
 `npm run dev-install` refreshes that repo when it has no local changes and
 rebuilds `./objs/goryu`.
@@ -33,8 +33,8 @@ if the media binaries are missing. The control plane uses `bunryu.json`'s `port`
 
 For separate terminals, `npm run srs` and `npm run goryu` still start the media
 servers individually. `npm run goryu:update` pulls the latest `../goryu` source
-and rebuilds `./objs/goryu`. The relay exposes a local status endpoint on the default
-`status_port` (`127.0.0.1:8081`), which the dashboard polls for relay health and
+and rebuilds `./objs/goryu`. Goryu exposes a local status endpoint on the default
+`status_port` (`127.0.0.1:8081`), which the dashboard polls for its health and
 bonded-input status.
 
 `npm run dev` seeds a fresh database with the password `admin`, or
@@ -76,11 +76,11 @@ instead of passing quietly. Build a partial fake in one typed factory with a sin
 Express app in an API test.
 
 `test/malformedInput.test.ts` feeds seeded random mutations of `ss` output,
-destination URLs, names, the relay config and the relay `/status` JSON to their
+destination URLs, names, the Goryu config and its `/status` JSON to their
 parsers and asserts they never throw, hang or return a malformed value. A failure
 prints the seed and input; turn it into a regression test next to the parser's own.
 Add a parser that reads text from outside the process (a new `ss`, FFmpeg, SRS or
-relay output) to that file.
+Goryu output) to that file.
 
 `scripts/test-stack.sh` starts an isolated local stack (its own SRS, control
 plane and fresh database, with a fake output FFmpeg) that does not touch a

@@ -47,8 +47,7 @@ describe("normalizeRelayConfig", () => {
     const input = {
       input_host: "0.0.0.0",
       input_port: 12345,
-      output_host: "10.0.0.5",
-      output_port: 54321,
+      reader_port: 54321,
       status_port: 9999,
       passphrase: "secret",
       publish_hook: "http://127.0.0.1:9999/api/goryu/on_publish",
@@ -68,11 +67,11 @@ describe("normalizeRelayConfig", () => {
   test("an out-of-range port falls back to the default for that field only", () => {
     const result = normalizeRelayConfig({
       input_port: 0,
-      output_port: 70000,
+      reader_port: 70000,
       status_port: -1,
     });
     assert.equal(result.input_port, DEFAULT_RELAY_CONFIG.input_port);
-    assert.equal(result.output_port, DEFAULT_RELAY_CONFIG.output_port);
+    assert.equal(result.reader_port, DEFAULT_RELAY_CONFIG.reader_port);
     assert.equal(result.status_port, DEFAULT_RELAY_CONFIG.status_port);
   });
 
@@ -97,7 +96,7 @@ describe("normalizeRelayConfig", () => {
     const result = normalizeRelayConfig({ passphrase: "only-this" });
     assert.equal(result.passphrase, "only-this");
     assert.equal(result.input_host, DEFAULT_RELAY_CONFIG.input_host);
-    assert.equal(result.output_port, DEFAULT_RELAY_CONFIG.output_port);
+    assert.equal(result.reader_port, DEFAULT_RELAY_CONFIG.reader_port);
   });
 
   // The hook is always on: there is no setting that turns it off.
@@ -138,13 +137,13 @@ describe("readRelayConfig", () => {
   test("throws when the file does not exist, naming the file", async () => {
     fs.rmSync(relayPath(), { force: true });
     const read = await freshReadRelayConfig();
-    assert.throws(() => read(), /Failed to read relay config .*goryu\.json/);
+    assert.throws(() => read(), /Failed to read Goryu config .*goryu\.json/);
   });
 
   test("throws on malformed JSON", async () => {
     fs.writeFileSync(relayPath(), "{ not valid json", "utf8");
     const read = await freshReadRelayConfig();
-    assert.throws(() => read(), /Failed to read relay config/);
+    assert.throws(() => read(), /Failed to read Goryu config/);
   });
 
   test("fills the defaults for fields a valid file leaves out", async () => {
@@ -161,7 +160,7 @@ describe("readRelayConfig", () => {
     const cfg = (await freshReadRelayConfig())();
     assert.equal(cfg.input_port, 55555);
     assert.equal(cfg.passphrase, "hunter2");
-    assert.equal(cfg.output_port, DEFAULT_RELAY_CONFIG.output_port);
+    assert.equal(cfg.reader_port, DEFAULT_RELAY_CONFIG.reader_port);
   });
 
   test("keeps the first successful read until the next start", async () => {
@@ -175,7 +174,7 @@ describe("readRelayConfig", () => {
   test("does not cache a failed read: a file that appears later is used", async () => {
     fs.rmSync(relayPath(), { force: true });
     const read = await freshReadRelayConfig();
-    assert.throws(() => read(), /Failed to read relay config/);
+    assert.throws(() => read(), /Failed to read Goryu config/);
     fs.writeFileSync(relayPath(), JSON.stringify({ input_port: 3333 }), "utf8");
     assert.equal(read().input_port, 3333);
   });

@@ -10,8 +10,8 @@ export interface PipelineAlert {
 // An alert as a rule raises it, before alertEpisodes gives it its episode's start.
 export type RaisedAlert = Omit<PipelineAlert, "sinceMs">;
 
-// One health interval of an SRT input, as the relay reports it: counters since the
-// relay stream started (they only grow, and restart from zero when it does).
+// One health interval of an SRT input, as Goryu reports it: counters since the
+// encoder connected (they only grow, and restart from zero when it does).
 export interface RelayInputSample {
   recvLossTotal: number | null;
   recvDropTotal: number | null;
@@ -20,10 +20,9 @@ export interface RelayInputSample {
   belatedTotal: number | null;
   latencyMs: number | null;
   recvBitrateKbps: number | null;
-  forwardedPackets: number;
 }
 
-// The latency the relay reports is the one negotiated for the connection: the encoder's
+// The latency Goryu reports is the one negotiated for the connection: the encoder's
 // setting (the larger of the two sides'), fixed for its life, not a measured delay. SRT's
 // guidance is about four times the round trip, so a long or lossy link (a satellite hop,
 // a congested mobile uplink) legitimately needs two seconds or more. Warn only when it is
@@ -43,7 +42,7 @@ const SRT_LOSS_ERROR_RATIO = 0.1;
 const BITRATE_COLLAPSE_ERROR_FRACTION = 0.2;
 
 // How much a counter grew since the last sample. A counter that went down was
-// reset (the relay stream restarted), so its new value is the growth.
+// reset (the encoder reconnected), so its new value is the growth.
 export function counterDelta(
   current: number | null,
   previous: number | null | undefined,
@@ -54,7 +53,7 @@ export function counterDelta(
 }
 
 // The counters of one SRT link (a bonded leg, a plain connection, or the whole input) at
-// one poll. A counter the relay does not report for the link is null.
+// one poll. A counter Goryu does not report for the link is null.
 export interface LinkCounters {
   received: number | null;
   loss: number | null;
@@ -64,7 +63,7 @@ export interface LinkCounters {
 }
 
 // What each counter grew by since the previous poll of the same link. Null when there is no
-// previous poll or the relay does not report the counter. The one place that turns two
+// previous poll or Goryu does not report the counter. The one place that turns two
 // polls into growth, for the interval alerts, a leg's history and its one-minute health.
 export type LinkGrowth = LinkCounters;
 
@@ -81,7 +80,7 @@ export function linkGrowth(
   };
 }
 
-// Whether a counter went back down between two polls (the relay stream restarted), so a
+// Whether a counter went back down between two polls (the encoder reconnected), so a
 // total that spans both polls would be wrong. Counters that are null in either poll say
 // nothing.
 export function anyCounterReset(
@@ -113,9 +112,9 @@ function formatKbps(kbps: number): string {
 }
 
 // The alerts for what an SRT input did between two health polls: packets dropped
-// or lost, retransmissions, belated packets, a latency spike, a collapsing bitrate,
-// and a relay that receives but forwards nothing. Pure, so every threshold can be
-// tested with two samples. Call it only while the input is active.
+// or lost, retransmissions, belated packets, a latency spike and a collapsing bitrate.
+// Pure, so every threshold can be tested with two samples. Call it only while the input
+// is active.
 export function srtIntervalAlerts(
   previous: RelayInputSample,
   current: RelayInputSample,
@@ -140,8 +139,6 @@ export function srtIntervalAlerts(
   const { drop: dropped, loss: lost, retrans: retransmitted } = growth;
   const received = growth.received ?? 0;
   const lossRatio = received > 0 && lost !== null ? lost / received : 0;
-  const forwarded =
-    counterDelta(current.forwardedPackets, previous.forwardedPackets) ?? 0;
   if (dropped !== null && dropped > 0) {
     alerts.push({
       // The same line as a leg's one-minute error: 5 % or 1000 packets of media gone.
@@ -211,14 +208,6 @@ export function srtIntervalAlerts(
           : "warning",
       code: "input-bitrate-collapse",
       message: `Input bitrate dropped from ${formatKbps(previous.recvBitrateKbps)} to ${formatKbps(current.recvBitrateKbps)}.`,
-    });
-  }
-  if (received > 0 && forwarded === 0) {
-    alerts.push({
-      severity: "warning",
-      code: "relay-forwarding-stalled",
-      message:
-        "Relay is receiving SRT packets but forwarding no packets to SRS.",
     });
   }
   return alerts;

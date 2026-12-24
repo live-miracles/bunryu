@@ -16,13 +16,13 @@ import {
 import { currentCrashRecord } from "../utils/lastError.ts";
 import { appendPipelineLogSafe } from "../utils/pipelineLog.ts";
 import { findPidsByExecutable } from "../utils/procStats.ts";
+import { readRelayConfig } from "../utils/relayConfig.ts";
 import {
   rtmpPublishUrl,
   rtmpPullUrl,
   srtPublishUrl,
   srtPullUrl,
 } from "../utils/srs.ts";
-import { readSrsConfigValues } from "../utils/srsConfig.ts";
 import type { InputProtocol } from "./inputState.ts";
 import type {
   JobDecl,
@@ -34,16 +34,16 @@ import type {
 import type { PipelineInputs } from "./pipelineInputs.ts";
 
 // The Switcher of a pipeline with backup on: one copy-mode FFmpeg that reads the on-air input
-// (`<key>` or `back_<key>`) from SRS and publishes it onto the Switcher stream, `swch_<key>`,
-// over the same protocol. Outputs, shared encodes and the default preview read that stream
-// whichever input is on air (services/pipelineSource.ts), so a switch is, to them, an encoder
-// reconnecting (ADR 0012).
+// (`<key>` or `back_<key>`) from the server that carries it, SRS or Goryu, and publishes it to
+// the same one onto the Switcher stream, `swch_<key>`. Outputs, shared encodes and the default
+// preview read that stream whichever input is on air (services/pipelineSource.ts), so a switch
+// is, to them, an encoder reconnecting (ADR 0012).
 //
 // It is not an output: no row, no desired state. It is a Job of the Job module (ADR 0010),
 // `switcher:<pipelineId>`, and this owner only says what should run: backup on and the on-air
 // input publishing, whether or not outputs run. The spec is the input and its protocol, so a
 // switch is a spec change, which the runner carries out as stop, wait for the exit, start:
-// never two publishers on the stream (SRS refuses a second one). Retries with back-off, the
+// never two publishers on the stream (both servers refuse a second one). Retries with back-off, the
 // stall, socket and memory watchdogs, History and the stats are the Job module's.
 
 // The timestamp offset counts from the pipeline's epoch, the start of its first process. With
@@ -120,7 +120,10 @@ export interface SwitcherDeps {
     | "appendPipelineLog"
     | "getJobHistory"
   >;
-  inputs: Pick<PipelineInputs, "isLive" | "getProtocol" | "mismatch">;
+  inputs: Pick<
+    PipelineInputs,
+    "isLive" | "isReady" | "getProtocol" | "mismatch"
+  >;
   urls: SwitcherUrls;
   jobs: JobRunner;
   diagnostics?: DiagnosticsLogger;
@@ -240,11 +243,12 @@ export function createSwitcher({
   }
 
   // Nothing waits for the runner's next pass after a switch or a restart: a Job that is
-  // not running starts now, a retrying one does not wait out its back-off.
+  // not running starts now, a retrying one does not wait out its back-off, nor one that
+  // waits for its old input's server the re-check. The runner still starts one process.
   function nudge(pipelineId: number): void {
     const id = switcherJobId(pipelineId);
     const state = jobs.state(id);
-    if (state === "retrying") jobs.kick(id, 0);
+    if (state === "retrying" || state === "waiting") jobs.kick(id, 0);
     else if (state === null) jobs.reconcile();
   }
 
@@ -282,8 +286,9 @@ export function createSwitcher({
       const pipeline = db.getPipeline(switcherPipelineIdOf(id));
       return pipeline?.backup ? declOf(pipeline) : null;
     },
-    source(): JobSource {
-      return { kind: "direct" };
+    source(decl: JobDecl): JobSource {
+      const input = decl.spec.input as PipelineInput;
+      return { kind: "direct", ready: inputs.isReady(decl.pipelineId, input) };
     },
     plan(decl: JobDecl): JobPlan {
       const pipeline = db.getPipeline(decl.pipelineId);
@@ -378,6 +383,13 @@ export function createSwitcher({
     }
     if (!inputs.isLive(pipelineId, to)) {
       return refuse("not-publishing", `The ${to} input is not publishing`);
+    }
+    // The Switcher would leave the input it reads and could not start on the other one.
+    if (!inputs.isReady(pipelineId, to)) {
+      return refuse(
+        "not-publishing",
+        `The server that carries the ${to} input cannot be read now`,
+      );
     }
     const differ = inputs.mismatch(pipeline);
     const running = db
@@ -513,16 +525,14 @@ export function createSwitcher({
   };
 }
 
-// The Switcher with SRS on this host.
-export const srsSwitcherUrls: SwitcherUrls = {
+// The Switcher with this host's servers: SRS for RTMP, Goryu for SRT.
+export const localSwitcherUrls: SwitcherUrls = {
   pull: (name, protocol) =>
     protocol === "srt" ? srtPullUrl(name) : rtmpPullUrl(name),
-  publish: (name, protocol) => {
-    const srs = readSrsConfigValues();
-    return protocol === "srt"
-      ? srtPublishUrl(name, srs.rtmpHost, srs.srtPassphrase)
-      : rtmpPublishUrl(name, srs.rtmpHost);
-  },
+  publish: (name, protocol) =>
+    protocol === "srt"
+      ? srtPublishUrl(name, "127.0.0.1", readRelayConfig().passphrase)
+      : rtmpPublishUrl(name, "127.0.0.1"),
 };
 
 // A Switcher a previous instance of the server left running would hold its pipeline's Switcher stream

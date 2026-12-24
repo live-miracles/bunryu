@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Isolated Bunryu test stack: own SRS, own control plane, fresh DB, fake
+# Isolated Bunryu test stack: own SRS and Goryu, own control plane, fresh DB, fake
 # output ffmpeg. Never touches a developer's own `npm run dev` (8080/1985).
 # Usage: scripts/test-stack.sh start | status | publish <key> [rtmp|srt] [pattern] | unpublish <key>
 #        | flood on|off | shot <png> [js] [waitMs] | eval <js> [waitMs] | stop
@@ -8,7 +8,7 @@ set -euo pipefail
 HERE=$(cd "$(dirname "$0")" && pwd)
 REPO=$(cd "$HERE/.." && pwd)
 WORK=${WORK:-${TMPDIR:-/tmp}/bunryu-ui}
-APP_PORT=18080 HOOK_PORT=18082 RTMP_PORT=31935 API_PORT=31985 SRT_PORT=31080 CDP_PORT=9333
+APP_PORT=18080 HOOK_PORT=18082 RTMP_PORT=31935 API_PORT=31985 SRT_PORT=31080 SRT_READER_PORT=31008 GORYU_STATUS_PORT=31088 CDP_PORT=9333
 B=http://127.0.0.1:$APP_PORT
 # start overwrites bunryu.json/srs.conf/goryu.json and deletes db.sqlite* in $WORK, so it
 # must never point at the repo (that would wipe a developer's real config and DB).
@@ -32,8 +32,9 @@ bg() {
 }
 
 listener() { lsof -ti:"$1" -sTCP:LISTEN 2> /dev/null || true; }
+udp_listener() { lsof -ti "udp:$1" 2> /dev/null || true; }
 
-# A test encoder publishing to <key> on the stack's SRS, tracked by $WORK/<name>.pid so `stop`
+# A test encoder publishing to <key> on the stack's SRS or Goryu, tracked by $WORK/<name>.pid so `stop`
 # (and `unpublish`) end it by pid. Args: name key [rtmp|srt] [lavfi pattern].
 publish() {
   local name=$1 key=$2 proto=${3:-rtmp} pattern=${4:-testsrc} fmt=flv
@@ -101,13 +102,17 @@ for pid,p in d['pipelines'].items():
 
 case "${1:-}" in
   start)
-    for port in $APP_PORT $HOOK_PORT $RTMP_PORT $API_PORT $SRT_PORT $CDP_PORT; do
-      [ -z "$(listener "$port")" ] || {
+    for port in $APP_PORT $HOOK_PORT $RTMP_PORT $API_PORT $SRT_PORT $SRT_READER_PORT $GORYU_STATUS_PORT $CDP_PORT; do
+      [ -z "$(listener "$port")$(udp_listener "$port")" ] || {
         echo "port $port already in use - run 'stop' first"
         exit 1
       }
     done
     avail=$(awk '/MemAvailable/ {print int($2/1024)}' /proc/meminfo)
+    [ -x "$REPO/objs/goryu" ] || {
+      echo "objs/goryu is missing: run npm run dev-install"
+      exit 1
+    }
     [ "$avail" -ge 1500 ] || [ -n "${FORCE:-}" ] || {
       echo "only ${avail}MB available; the stack needs ~1GB (FORCE=1 to override)"
       exit 1
@@ -128,14 +133,14 @@ case "${1:-}" in
 JSON
     sed -e "s/listen              21935;/listen              $RTMP_PORT;/" \
       -e "s/listen          127.0.0.1:1985;/listen          127.0.0.1:$API_PORT;/" \
-      -e "s/listen          10080;/listen          $SRT_PORT;/" \
       -e "s#127.0.0.1:8082#127.0.0.1:$HOOK_PORT#g" "$REPO/srs.conf" > "$WORK/srs.conf"
-    # The app refuses to start without goryu.json beside srs.conf (no relay runs here).
-    cp "$REPO/goryu.json" "$WORK/goryu.json"
+    sed -e "s/10081/$SRT_PORT/" -e "s/10008/$SRT_READER_PORT/" -e "s/8081/$GORYU_STATUS_PORT/" \
+      -e "s#127.0.0.1:8082#127.0.0.1:$HOOK_PORT#" "$REPO/goryu.json" > "$WORK/goryu.json"
     # Fake output ffmpeg: destination URL as last arg => healthy copy output
     # (progress on stdout, discontinuity flood on stderr while $WORK/flood exists);
     # anything else (preview) runs the real ffmpeg. Shared encodes are real too:
-    # - a shared encode publishes to the internal app, so it runs the real ffmpeg;
+    # - a shared encode, or a restream into another pipeline, publishes to this stack's own
+    #   SRS or Goryu, so it runs the real ffmpeg;
     # - an output that reads one (its input is an internal stream) runs the real
     #   ffmpeg with the destination replaced by /dev/null, so it really reads the
     #   shared encode from SRS (readers, fan-out, restarts are real);
@@ -156,7 +161,8 @@ for a in "\$@"; do
   [ "\$a" = -output_ts_offset ] && exec -a \$0 $REPO/objs/ffmpeg "\$@"
 done
 case "\$last" in
-  rtmp://127.0.0.1:$RTMP_PORT/internal/*) exec -a \$0 $REPO/objs/ffmpeg "\$@" ;;
+  rtmp://127.0.0.1:$RTMP_PORT/* | rtmp://localhost:$RTMP_PORT/* | srt://127.0.0.1:$SRT_PORT\?* | srt://localhost:$SRT_PORT\?*)
+    exec -a \$0 $REPO/objs/ffmpeg "\$@" ;;
   rtmp://*|rtmps://*|srt://*) ;;
   *) exec -a \$0 $REPO/objs/ffmpeg "\$@" ;;
 esac
@@ -210,11 +216,13 @@ SHIM
     chmod +x "$WORK/ffmpeg-shim.sh"
     rm -f "$WORK/flood" "$WORK/real-outputs" "$WORK/db.sqlite"*
     PORT=$APP_PORT DATABASE_PATH="$WORK/db.sqlite" BUNRYU_DASHBOARD_PASSWORD=admin bg "$WORK/app.log" node "$REPO/src/index.ts"
-    bg "$WORK/srs.out" "$REPO/objs/srs" -c "$WORK/srs.conf"
+    # As in production, SRS and Goryu take publishers only once the app is ready.
     for _ in $(seq 40); do
-      curl -sf "$B/login.html" > /dev/null && break
+      curl -sf "$B/api/ready" > /dev/null && break
       sleep 1
     done
+    bg "$WORK/srs.out" "$REPO/objs/srs" -c "$WORK/srs.conf"
+    bg "$WORK/goryu.log" env LD_LIBRARY_PATH="$REPO/objs/lib" "$REPO/objs/goryu" "$WORK/goryu.json"
     curl -s -c "$WORK/cj" -H 'content-type: application/json' -d '{"password":"admin"}' "$B/api/auth/login"
     echo
     curl -s -b "$WORK/cj" -X POST "$B/api/pipelines" > "$WORK/pipe.json"
@@ -261,7 +269,7 @@ SHIM
   eval) cdp - "${2:?js}" "${3:-3000}" ;;
   stop)
     rm -f "$WORK/flood" "$WORK/real-outputs"
-    for port in $APP_PORT $API_PORT $CDP_PORT; do
+    for port in $APP_PORT $API_PORT $GORYU_STATUS_PORT $CDP_PORT; do
       pids=$(listener "$port")
       # shellcheck disable=SC2086 # one PID per word
       [ -z "$pids" ] || kill $pids
@@ -270,7 +278,7 @@ SHIM
       [ ! -f "$f" ] || unpublish "$(basename "$f" .pid)"
     done
     sleep 4
-    ss -ltn | grep -E ":($APP_PORT|$RTMP_PORT|$API_PORT|$SRT_PORT|$CDP_PORT)\b" || echo "all test ports closed"
+    ss -lntu | grep -E ":($APP_PORT|$RTMP_PORT|$API_PORT|$SRT_PORT|$SRT_READER_PORT|$GORYU_STATUS_PORT|$CDP_PORT)\b" || echo "all test ports closed"
     ;;
   *)
     echo "usage: $0 start|status|publish <key> [rtmp|srt] [pattern]|unpublish <key>|flood on|off|shot <png> [js] [waitMs]|eval <js> [waitMs]|stop"

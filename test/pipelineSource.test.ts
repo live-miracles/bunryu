@@ -9,7 +9,8 @@ const withBackup = { ...plain, backup: true };
 
 function setup(switcherStream: SwitcherStream | null) {
   const inputState = createInputState();
-  inputState.setSrsReachable(true);
+  inputState.setReadable("rtmp", true);
+  inputState.setReadable("srt", true);
   return {
     inputState,
     pipelineSource: createPipelineSource(inputState, () => switcherStream),
@@ -25,8 +26,17 @@ describe("pipeline source", () => {
 
     inputState.setPipelineState(1, true, "srt");
     assert.equal(pipelineSource.isReady(1), true);
-    assert.match(pipelineSource.stream(plain).url, /^srt:.*live\/key01,/);
+    assert.match(pipelineSource.stream(plain).url, /^srt:.*streamid=key01&/);
     assert.equal(pipelineSource.waitsForSwitcher(1), false);
+  });
+
+  test("a shared encode of an SRT input also needs SRS, where it publishes", () => {
+    const { inputState, pipelineSource } = setup(null);
+    inputState.setPipelineState(1, true, "srt");
+    assert.equal(pipelineSource.isReadyForSharedEncode(1), true);
+    inputState.setReadable("rtmp", false);
+    assert.equal(pipelineSource.isReady(1), true, "what reads it directly");
+    assert.equal(pipelineSource.isReadyForSharedEncode(1), false);
   });
 
   test("with backup they read the Switcher stream, over what the Switcher publishes", () => {
@@ -40,7 +50,7 @@ describe("pipeline source", () => {
     assert.equal(pipelineSource.stream(withBackup).name, "swch_key01");
     assert.match(
       pipelineSource.stream(withBackup).url,
-      /^srt:.*live\/swch_key01,/,
+      /^srt:.*streamid=swch_key01&/,
     );
     assert.equal(pipelineSource.isReady(1), true);
   });

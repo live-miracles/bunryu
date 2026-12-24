@@ -20,7 +20,7 @@ function entry(overrides: Partial<RejectedPublish>): RejectedPublish {
 }
 
 describe("rejected attempt source", () => {
-  test("names the remote address of an RTMP or direct SRT encoder", () => {
+  test("names the protocol and the remote address", () => {
     assert.equal(
       rejectedVia(entry({ ip: "203.0.113.7" })),
       "RTMP from 203.0.113.7",
@@ -30,15 +30,7 @@ describe("rejected attempt source", () => {
       "SRT from 203.0.113.7",
     );
     assert.equal(rejectedVia(entry({ ip: null })), "RTMP");
-  });
-
-  test("SRT from loopback is reported as coming via the relay", () => {
-    for (const ip of ["127.0.0.1", "::1", "::ffff:127.0.0.1", null]) {
-      assert.equal(
-        rejectedVia(entry({ protocol: "srt", ip })),
-        "SRT (via relay)",
-      );
-    }
+    assert.equal(rejectedVia(entry({ protocol: "srt", ip: null })), "SRT");
   });
 
   test("returns plain text; escaping is left to the renderer", () => {
@@ -72,14 +64,7 @@ describe("rejected attempt explanation", () => {
 
   test("an SRT attempt that sent no stream key says what an encoder should send", () => {
     const hint = /SRT stream ID is the stream key alone/;
-    const play = rejectedWhy(
-      entry({ kind: "play", protocol: "srt", reason: "unknown" }),
-    );
-    assert.match(play, hint);
-    // The relay's hook refuses too, before SRS sees anything.
-    assert.doesNotMatch(play, /SRS/);
-    assert.match(play, /wrong secret/);
-    // What the relay refuses for its form is listed as unrecognized.
+    // An id of another form is listed as unrecognized.
     assert.match(
       rejectedWhy(entry({ protocol: "srt", reason: "unrecognized" })),
       hint,
@@ -88,5 +73,12 @@ describe("rejected attempt explanation", () => {
       rejectedWhy(entry({ protocol: "rtmp", reason: "unrecognized" })),
       hint,
     );
+  });
+
+  test("a refused play is told apart from a publish", () => {
+    const play = rejectedWhy(entry({ kind: "play", reason: "unknown" }));
+    assert.match(play, /play request, not a publish/);
+    assert.match(play, /wrong secret/);
+    assert.doesNotMatch(play, /SRT/);
   });
 });

@@ -22,8 +22,9 @@ before(async () => {
   );
   fs.writeFileSync(
     path.join(tempDir, "srs.conf"),
-    "listen 21935;\nhttp_api {\n    listen 127.0.0.1:1985;\n}\nsrt_server {\n    listen 10080;\n}\n",
+    "listen 21935;\nhttp_api {\n    listen 127.0.0.1:1985;\n}\n",
   );
+  fs.writeFileSync(path.join(tempDir, "goryu.json"), "{}");
   process.chdir(tempDir);
   destination = await freshImport<typeof import("../src/utils/destination.ts")>(
     "../src/utils/destination.ts",
@@ -125,10 +126,10 @@ describe("checkOutputDestination", () => {
     assert.equal(await check("rtmp://a@b@192.168.1.50:1935/live/k"), null);
   });
 
-  test("loopback is allowed only on the server’s own RTMP and SRT ports", async () => {
+  test("loopback is allowed only on the server’s own publish port of the protocol", async () => {
     assert.equal(await check("rtmp://127.0.0.1:21935/live/key01_x"), null);
     assert.equal(await check("rtmp://localhost:21935/live/key01_x"), null);
-    assert.equal(await check("srt://127.0.0.1:10080?streamid=x"), null);
+    assert.equal(await check("srt://127.0.0.1:10081?streamid=x"), null);
     assert.match(
       await refusal("rtmp://127.0.0.1:1985/live/k"),
       /own RTMP\/SRT ports/,
@@ -137,7 +138,15 @@ describe("checkOutputDestination", () => {
       await refusal("rtmp://127.0.0.1/live/k"),
       /own RTMP\/SRT ports/,
     );
-    assert.match(await refusal("srt://localhost:8080"), /own RTMP\/SRT ports/);
+    for (const url of [
+      "srt://localhost:8080",
+      // Goryu's reader port, and each server's port with the other's protocol.
+      "srt://127.0.0.1:10008?streamid=x",
+      "srt://127.0.0.1:21935?streamid=x",
+      "rtmp://127.0.0.1:10081/live/k",
+    ]) {
+      assert.match(await refusal(url), /own RTMP\/SRT ports/, url);
+    }
   });
 
   // FFmpeg resolves an empty host to this machine, so a URL without one is refused
@@ -346,7 +355,7 @@ describe("isInternalAppDestination", () => {
       "rtmp://127.0.0.1:21935/?x=/internal/y",
       "rtmp://192.168.1.10:1935/internal/x",
       "rtmp://8.8.8.8/internal/x",
-      "srt://127.0.0.1:10080?streamid=#!::r=internal/x,m=publish",
+      "srt://127.0.0.1:10081?streamid=internal/x",
     ]) {
       assert.equal(await is(url), false, url);
     }

@@ -303,7 +303,7 @@ export function createSharedEncodes(
       );
     },
     source(): JobSource {
-      return { kind: "input" };
+      return { kind: "encode" };
     },
     plan(decl: JobDecl): JobPlan {
       const parsed = recipeOf(encodeIdOf(decl.id));

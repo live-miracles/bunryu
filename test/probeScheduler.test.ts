@@ -30,6 +30,7 @@ fs.writeFileSync(
   path.join(tempDir, "srs.conf"),
   "listen 1935;\nhttp_api {\n    listen 1985;\n}\n",
 );
+fs.writeFileSync(path.join(tempDir, "goryu.json"), "{}");
 process.chdir(tempDir);
 const { createProbeScheduler } =
   require("../src/services/probeScheduler.ts") as typeof import("../src/services/probeScheduler.ts");

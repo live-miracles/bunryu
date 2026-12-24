@@ -195,11 +195,11 @@ export function registerSettingsApi(
     return res.json({ groups: saved });
   });
 
-  // Rewrites the passphrase in srs.conf and goryu.json only: SRS and Goryu read
-  // them at startup, so the new value is enforced after both restart (a reboot or
-  // container restart), and the app keeps showing the value they run with until
-  // then. The app never signals either service. Refused while anything is live or
-  // running so that a restart done soon after cannot cut a stream unannounced.
+  // Rewrites the passphrase in goryu.json only: Goryu reads it at startup, so the new
+  // value is enforced after it restarts (a reboot or container restart), and the app keeps
+  // showing the value it runs with until then. The app never signals the service. Refused
+  // while anything is live or running so that a restart done soon after cannot cut a stream
+  // unannounced.
   app.post("/api/settings/reset-srt-passphrase", (_req, res) => {
     const liveInputs = db
       .listPipelines()
@@ -219,7 +219,7 @@ export function registerSettingsApi(
       const srtPassphrase = generateSrtPassphrase();
       writeSrtPassphrase(srtPassphrase);
       console.log(
-        "[settings] SRT passphrase reset in srs.conf and goryu.json; it applies after SRS and Goryu restart",
+        "[settings] SRT passphrase reset in goryu.json; it applies after Goryu restarts",
       );
       diagnostics.event("srt-passphrase-reset", { pendingRestart: true });
       return res.json({ ok: true });

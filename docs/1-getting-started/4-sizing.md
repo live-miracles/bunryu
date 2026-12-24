@@ -29,6 +29,19 @@ Outputs of one pipeline with the same encode
 0.004 vCPU each for reading it. Count the audio re-encode per output only for outputs
 with their own recipe; production did not have shared encodes yet.
 
+**The SRT figures, here and below, were measured with outputs reading the input from SRS.**
+Outputs now read it from Goryu, the SRT server, and that has not been measured on the `n2`.
+
+### SRT readers have a ceiling
+
+Goryu sends to all readers, of all SRT inputs, from **one thread**: about **1.2 Gbit/s in
+total** on a laptop (Intel i5-10210U), and past that every reader of every SRT input loses
+packets ([Goryu's load test](https://github.com/live-miracles/goryu/blob/master/docs/3-operations/1-reliability.md#how-many-readers):
+100 readers on one 10 Mbit/s stream, 1.4 cores). A reader is each output that reads an SRT
+input directly (about 150 such outputs at 8 Mbit/s reach that figure), plus the preview, probes
+and Switcher. Outputs that use a [shared encode](../2-usage/2-outputs.md#shared-encodes) read
+it from SRS over RTMP and do not count; the encode itself is one reader.
+
 ### Video encodes
 
 `720p` down-converts a 1080p input, `1080p` a 4K input, and `vertical_rotate` and
@@ -52,11 +65,11 @@ with their own recipe; production did not have shared encodes yet.
 
 ### Fixed and ingest
 
-- The Node process uses about 1% of a vCPU and 140–220 MB, SRS 44–85 MB and the relay
+- The Node process uses about 1% of a vCPU and 140–220 MB, SRS 44–85 MB and Goryu
   12–25 MB. The 24 hours of SRT charts add about 1.3 MB to Node for each SRT link (a bonded
   input has one per leg).
 - Ingest costs about **0.01 vCPU per Mbps**: a 4K (19.9 Mbps) and a 1080p (9.1 Mbps)
-  SRT feed cost SRS 0.10 and the relay 0.20.
+  SRT feed cost SRS 0.10 and Goryu 0.20 (when Goryu still forwarded them into SRS).
 - A pipeline with [backup on](../2-usage/1-publishing.md#backup-input) adds one copy FFmpeg, the
   Switcher: about 30 MB of RAM and a few percent of a vCPU for an 8 Mbps input (an
   estimate from the spike runs, not a benchmark), plus about 200 ms of latency on SRT inputs.

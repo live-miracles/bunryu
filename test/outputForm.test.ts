@@ -20,7 +20,7 @@ const targets: RestreamTarget[] = [
     name: "Plain",
     backup: false,
     rtmpPublishUrlLocal: "rtmp://127.0.0.1/live/key07",
-    srtPublishUrlLocal: "srt://127.0.0.1:10080?streamid=key07",
+    srtPublishUrlLocal: "srt://127.0.0.1:10081?streamid=key07",
     inputs: noInputUrls,
   },
 ];

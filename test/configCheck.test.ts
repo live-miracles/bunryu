@@ -76,7 +76,7 @@ describe("startup config check", () => {
   for (const [name, label] of [
     ["bunryu.json", "app config"],
     ["srs.conf", "SRS config"],
-    ["goryu.json", "relay config"],
+    ["goryu.json", "Goryu config"],
   ]) {
     test(`${name}: missing is permanent and names the file`, async () => {
       fs.rmSync(file(name));

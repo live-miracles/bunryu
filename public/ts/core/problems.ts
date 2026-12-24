@@ -1,10 +1,6 @@
 import type { OutputView, PipelineView } from "../types.ts";
 import { pipelineNotices } from "./backup-input.ts";
-import {
-  type RelayHealth,
-  relayHealth,
-  relayIssueList,
-} from "./relay-status.ts";
+import { type RelayHealth, relayHealth } from "./relay-status.ts";
 import {
   type InputStatus,
   lastErrorLine,
@@ -152,11 +148,6 @@ export interface PipelineProblems {
     status: InputStatus;
     issues: StatusIssue[];
     message: string;
-    // The same issues in two parts, for a tooltip that names where each is: what is wrong
-    // with the input itself or the link to the relay, and what is wrong with the relay's
-    // forward to SRS (without its "Output: " prefix).
-    inputSide: StatusIssue[];
-    forwardSide: StatusIssue[];
   };
   // One entry per output of the pipeline, in order, and per shared encode (not counted
   // among the outputs).
@@ -188,20 +179,8 @@ export function pipelineProblems(
   const verdict = pipeline.input.verdict;
   const relay = relayHealth(pipeline, ctx.relayProcessRunning, ctx.nowMs);
   let status: InputStatus = verdict.status;
-  for (const half of [relay.input, relay.output]) {
-    if (isProblem(half)) status = worstStatus(status, half);
-  }
-  const issues = [...verdict.issues, ...relayIssueList(relay)];
-  const forwardSide = relay.issues
-    .filter((i) => i.side === "output")
-    .map(({ issue }) => issue);
-  const inputSide = [
-    ...verdict.issues,
-    ...relayIssueList({
-      ...relay,
-      issues: relay.issues.filter((i) => i.side === "input"),
-    }),
-  ];
+  if (isProblem(relay.status)) status = worstStatus(status, relay.status);
+  const issues = [...verdict.issues, ...relay.issues];
   const wanted = status === "error" ? "error" : "warning";
   const message =
     (issues.find((i) => i.severity === wanted) ?? issues[0])?.message ?? "";
@@ -228,7 +207,7 @@ export function pipelineProblems(
   return {
     pipeline,
     relay,
-    input: { status, issues, message, inputSide, forwardSide },
+    input: { status, issues, message },
     outputs,
     renditions,
     tally: tallyStatuses(outputs.map((o) => o.status)),

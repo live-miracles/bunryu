@@ -281,7 +281,7 @@ describe("malformed input", () => {
   test("normalizeRelayConfig always returns a complete config", () => {
     const sample = {
       input_port: 10081,
-      output_host: "127.0.0.1",
+      input_host: "0.0.0.0",
       passphrase: "x",
     };
     fuzz(
@@ -291,7 +291,7 @@ describe("malformed input", () => {
         const config = normalizeRelayConfig(raw);
         for (const key of [
           "input_port",
-          "output_port",
+          "reader_port",
           "status_port",
         ] as const) {
           assert.ok(
@@ -300,11 +300,7 @@ describe("malformed input", () => {
               config[key] <= 65535,
           );
         }
-        for (const key of [
-          "input_host",
-          "output_host",
-          "passphrase",
-        ] as const) {
+        for (const key of ["input_host", "passphrase"] as const) {
           assert.equal(typeof config[key], "string");
         }
       },
@@ -340,11 +336,6 @@ const STATUS = {
     {
       streamId: "#!::r=live/key01,m=publish",
       inputActive: true,
-      outputConnected: true,
-      retryFailures: 0,
-      forwardedPackets: 42,
-      forwardedBytes: 65536,
-      lastPacketAt: 2,
       lastInputPacketAt: 2,
       input: {
         bonded: true,
@@ -352,12 +343,6 @@ const STATUS = {
         recvPacketsTotal: 120,
         latencyMs: 240,
         legs: [LEG, LEG],
-      },
-      output: {
-        sentPacketsTotal: 40,
-        sendLossTotal: 1,
-        rttMs: 5.1,
-        sndBufMs: 1,
       },
       lastError: null,
     },
@@ -386,8 +371,7 @@ describe("malformed relay status", () => {
       global.fetch = async () => new Response(body, { status: 200 });
       const service = createSrtRelayService();
       try {
-        service.start();
-        await new Promise((resolve) => setTimeout(resolve, 2));
+        await service.refresh();
         const stats = service.getStats();
         assert.ok(
           ["running", "stopped"].includes(stats.status),
@@ -403,8 +387,10 @@ describe("malformed relay status", () => {
           "boolean",
           `body: ${body.slice(0, 500)}`,
         );
-        assert.equal(typeof status.outputConnected, "boolean");
         assert.ok(Array.isArray(status.input.legs));
+        const publisher = service.getPublisher("live/key01");
+        assert.ok(publisher === null || typeof publisher.id === "string");
+        assert.ok(Array.isArray(service.getReaders("live/key01")));
       } finally {
         service.shutdown();
       }

@@ -41,29 +41,20 @@ function status({
   drop = 0,
   legs = [],
   active = true,
-  output = {},
 }: {
   packets?: number;
   drop?: number;
   legs?: RelayLeg[];
   active?: boolean;
-  output?: Totals & { connected?: boolean };
 } = {}): SrtRelayStreamStatus {
   return {
     inputActive: active,
-    outputConnected: output.connected ?? false,
     input: {
       recvUniquePacketsTotal: packets,
       recvLossTotal: null,
       retransTotal: null,
       recvDropTotal: drop,
       legs,
-    },
-    output: {
-      sentPacketsTotal: output.packets ?? 0,
-      sendLossTotal: output.loss ?? 0,
-      retransTotal: output.retrans ?? 0,
-      sendDropTotal: output.drop ?? 0,
     },
   } as unknown as SrtRelayStreamStatus;
 }
@@ -187,19 +178,12 @@ describe("SRT recent counters", () => {
     assert.equal(recent.legs.get("b")!.loss, 2);
   });
 
-  test("tracks the output and each pipeline on its own", () => {
+  test("tracks each pipeline on its own", () => {
     const tracker = createSrtRecentTracker();
-    const out = (t: number, drop: number) =>
-      tracker.update(
-        1,
-        t,
-        status({ output: { connected: true, packets: t, drop } }),
-      );
-    out(0, 0);
-    const recent = out(5 * SECOND, 4);
-    assert.equal(recent.output!.drop, 4);
-    assert.equal(recent.output!.packets, 5 * SECOND);
-    assert.equal(tracker.update(2, 5 * SECOND, status()).output, null);
+    tracker.update(1, 0, status());
+    const recent = tracker.update(1, 5 * SECOND, status({ drop: 4 }));
+    assert.equal(recent.input!.drop, 4);
+    assert.equal(tracker.update(2, 5 * SECOND, status()).input, null);
   });
 
   test("forgets deleted pipelines", () => {

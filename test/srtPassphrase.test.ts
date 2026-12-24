@@ -29,34 +29,19 @@ after(() => {
 
 const {
   generateSrtPassphrase,
-  replaceSrsPassphrase,
   replaceRelayPassphrase,
   writeSrtPassphrase,
   srtPassphrasePending,
 } =
   require("../src/utils/srtPassphrase.ts") as typeof import("../src/utils/srtPassphrase.ts");
 
-const SRS_CONF = `listen 1935;
-srt_server {
-    enabled on;
-    listen          10080;
-    # Must match "passphrase" in goryu.json; '#' starts a comment.
-    passphrase      old-passphrase-value;
-}
-vhost __defaultVhost__ {
-    srt { enabled on; }
-}
-`;
 const RELAY_JSON = JSON.stringify(
   { input_port: 10081, passphrase: "old-passphrase-value" },
   null,
   4,
 );
 
-function writeConfigs(srs = SRS_CONF, relay = RELAY_JSON) {
-  fs.writeFileSync(path.join(tempDir, "srs.conf"), srs);
-  fs.writeFileSync(path.join(tempDir, "goryu.json"), relay);
-}
+const relayPath = path.join(tempDir, "goryu.json");
 
 describe("generateSrtPassphrase", () => {
   test("is 32 alphanumeric characters and differs per call", () => {
@@ -64,40 +49,6 @@ describe("generateSrtPassphrase", () => {
     const b = generateSrtPassphrase();
     assert.match(a, /^[A-Za-z0-9]{32}$/);
     assert.notEqual(a, b);
-  });
-});
-
-describe("replaceSrsPassphrase", () => {
-  test("changes only the directive in the srt_server block", () => {
-    const out = replaceSrsPassphrase(SRS_CONF, "NewPassphrase1234");
-    assert.equal(
-      out,
-      SRS_CONF.replace("old-passphrase-value;", "NewPassphrase1234;"),
-    );
-  });
-
-  test("also sets an empty (disabled) passphrase", () => {
-    const out = replaceSrsPassphrase(
-      "srt_server {\n    passphrase ;\n}\n",
-      "NewPassphrase1234",
-    );
-    assert.match(out, /passphrase {1}NewPassphrase1234;/);
-  });
-
-  test("keeps a $-pattern in the value literal", () => {
-    const out = replaceSrsPassphrase(SRS_CONF, "a$&b$1cdefghij");
-    assert.ok(out.includes("passphrase      a$&b$1cdefghij;"));
-  });
-
-  test("throws without a srt_server block or a passphrase directive", () => {
-    assert.throws(
-      () => replaceSrsPassphrase("listen 1935;\n", "x"),
-      /no srt_server block/,
-    );
-    assert.throws(
-      () => replaceSrsPassphrase("srt_server {\n    listen 10080;\n}\n", "x"),
-      /no "passphrase" directive/,
-    );
   });
 });
 
@@ -130,11 +81,11 @@ describe("replaceRelayPassphrase", () => {
 });
 
 describe("writeSrtPassphrase", () => {
-  // The service runs with UMask=0077, which must not strip the group read that SRS and
-  // Goryu (another user, same group) need to read their file at the next start.
-  test("writes both files, keeps their mode under the service umask and leaves no temp file", () => {
-    writeConfigs();
-    fs.chmodSync(path.join(tempDir, "srs.conf"), 0o640);
+  // The service runs with UMask=0077, which must not strip the group read that Goryu
+  // (another user, same group) needs to read its file at the next start.
+  test("writes the file, keeps its mode under the service umask and leaves no temp file", () => {
+    fs.writeFileSync(relayPath, RELAY_JSON);
+    fs.chmodSync(relayPath, 0o640);
     const umask = process.umask(0o077);
     try {
       writeSrtPassphrase("NewPassphrase1234");
@@ -142,68 +93,27 @@ describe("writeSrtPassphrase", () => {
       process.umask(umask);
     }
 
-    assert.match(
-      fs.readFileSync(path.join(tempDir, "srs.conf"), "utf8"),
-      /NewPassphrase1234;/,
-    );
     assert.equal(
-      JSON.parse(fs.readFileSync(path.join(tempDir, "goryu.json"), "utf8"))
-        .passphrase,
+      JSON.parse(fs.readFileSync(relayPath, "utf8")).passphrase,
       "NewPassphrase1234",
     );
-    assert.equal(
-      fs.statSync(path.join(tempDir, "srs.conf")).mode & 0o777,
-      0o640,
-    );
+    assert.equal(fs.statSync(relayPath).mode & 0o777, 0o640);
     assert.deepEqual(
       fs.readdirSync(tempDir).filter((f) => f.endsWith(".tmp")),
       [],
     );
   });
 
-  test("changes neither file when goryu.json cannot be parsed", () => {
-    writeConfigs(SRS_CONF, "{broken");
+  test("changes nothing when goryu.json cannot be parsed or written", (t) => {
+    fs.writeFileSync(relayPath, "{broken");
     assert.throws(() => writeSrtPassphrase("NewPassphrase1234"));
-    assert.equal(
-      fs.readFileSync(path.join(tempDir, "srs.conf"), "utf8"),
-      SRS_CONF,
-    );
-    assert.equal(
-      fs.readFileSync(path.join(tempDir, "goryu.json"), "utf8"),
-      "{broken",
-    );
-  });
+    assert.equal(fs.readFileSync(relayPath, "utf8"), "{broken");
 
-  test("changes neither file when srs.conf has no passphrase directive", () => {
-    writeConfigs("srt_server {\n    listen 10080;\n}\n");
-    assert.throws(
-      () => writeSrtPassphrase("NewPassphrase1234"),
-      /no "passphrase" directive/,
-    );
-    assert.equal(
-      JSON.parse(fs.readFileSync(path.join(tempDir, "goryu.json"), "utf8"))
-        .passphrase,
-      "old-passphrase-value",
-    );
-  });
-
-  test("puts srs.conf back when the goryu.json write fails", () => {
-    writeConfigs();
-    const relayPath = path.join(tempDir, "goryu.json");
-    const realRename = fs.renameSync;
-    fs.renameSync = (from, to) => {
-      if (to === relayPath) throw new Error("disk full");
-      return realRename(from, to);
-    };
-    try {
-      assert.throws(() => writeSrtPassphrase("NewPassphrase1234"), /disk full/);
-    } finally {
-      fs.renameSync = realRename;
-    }
-    assert.equal(
-      fs.readFileSync(path.join(tempDir, "srs.conf"), "utf8"),
-      SRS_CONF,
-    );
+    fs.writeFileSync(relayPath, RELAY_JSON);
+    t.mock.method(fs, "renameSync", () => {
+      throw new Error("disk full");
+    });
+    assert.throws(() => writeSrtPassphrase("NewPassphrase1234"), /disk full/);
     assert.equal(fs.readFileSync(relayPath, "utf8"), RELAY_JSON);
     assert.deepEqual(
       fs.readdirSync(tempDir).filter((f) => f.endsWith(".tmp")),
@@ -213,37 +123,22 @@ describe("writeSrtPassphrase", () => {
 });
 
 describe("srtPassphrasePending", () => {
-  // The first call caches the passphrases on disk, like the app does at startup.
-  test("is false until a file differs from what the app read at startup, and again once they match", () => {
-    writeConfigs();
+  // The first call caches the passphrase on disk, like the app does at startup.
+  test("is true while the file differs from what the app read at startup", () => {
+    fs.writeFileSync(relayPath, RELAY_JSON);
     assert.equal(srtPassphrasePending(), false);
 
     writeSrtPassphrase("NewPassphrase1234");
     assert.equal(srtPassphrasePending(), true);
 
-    writeConfigs();
+    fs.writeFileSync(relayPath, RELAY_JSON);
     assert.equal(srtPassphrasePending(), false);
   });
 
-  test("is true when only one of the two files changed", () => {
-    writeConfigs(
-      SRS_CONF.replace("old-passphrase-value", "other-passphrase-1"),
-      RELAY_JSON,
-    );
-    assert.equal(srtPassphrasePending(), true);
-    writeConfigs(
-      SRS_CONF,
-      RELAY_JSON.replace("old-passphrase-value", "other-passphrase-1"),
-    );
-    assert.equal(srtPassphrasePending(), true);
-  });
-
-  test("reports false, with a warning, when a file cannot be read", (t) => {
+  test("reports false, with a warning, when the file cannot be read", (t) => {
     const warn = t.mock.method(console, "warn", () => {});
-    writeConfigs();
-    fs.rmSync(path.join(tempDir, "goryu.json"));
+    fs.rmSync(relayPath);
     assert.equal(srtPassphrasePending(), false);
     assert.equal(warn.mock.callCount(), 1);
-    writeConfigs();
   });
 });

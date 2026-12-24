@@ -31,7 +31,7 @@ import type { Switcher } from "./switcher.ts";
 
 // How long the on-air input must have been seen down. A little under the 5 s health poll, so
 // the switch is made at the second poll that sees it down: 5 to 10 s after the drop, or after
-// SRS's publish timeout (5 s RTMP, 10 s SRT) for a connected encoder that sends nothing. The wait
+// the server's publish timeout (SRS 5 s, Goryu 10 s) for a connected encoder that sends nothing. The wait
 // is what lets an encoder reconnect (a few seconds for RTMP) without a switch. Under 5 s on
 // purpose: a poll's own jitter must not push the switch to the third poll.
 export const AUTO_SWITCH_DOWN_MS = 4_000;
@@ -46,7 +46,7 @@ const MAX_REPORT_KEYS = 500;
 
 export const AUTO_SWITCH_ALERT_CODE = "input-auto-switched";
 
-type InputView = Pick<PipelineInputStatus, "live" | "probe">;
+type InputView = Pick<PipelineInputStatus, "live" | "known" | "probe">;
 
 export interface AutoSwitchDeps {
   db: Pick<Db, "appendPipelineLog">;
@@ -70,7 +70,6 @@ export interface AutoSwitch {
       Pipeline,
       "id" | "streamKey" | "backup" | "autoSwitch" | "onAir"
     >,
-    srsReachable: boolean,
   ): boolean;
   // The warning for a pipeline that was switched lately; empty otherwise.
   alerts(pipelineId: number, now: number): RaisedAlert[];
@@ -136,7 +135,9 @@ export function createAutoSwitch({
     const from = pipeline.onAir;
     const to = otherInput(from);
     const onAir = inputs.status(pipeline, from);
-    if (onAir.live) {
+    // While the server that carries the on-air input cannot be read, nothing is known about
+    // it. Once it is back its encoders reconnect on their own, and the wait starts over.
+    if (onAir.live || !onAir.known) {
       downSince.delete(id);
       return false;
     }
@@ -144,8 +145,9 @@ export function createAutoSwitch({
     downSince.set(id, since);
     if (at - since < AUTO_SWITCH_DOWN_MS) return false;
     const other = inputs.status(pipeline, to);
-    // Both down, or the other one not proven yet: the usual input-down state, nothing more.
-    if (!other.live || !other.probe?.ok) return false;
+    // Both down, or the other one not proven yet (or not readable now): the usual input-down
+    // state, nothing more.
+    if (!other.known || !other.live || !other.probe?.ok) return false;
 
     const differs = inputs.mismatch(pipeline);
     if (differs !== null) {
@@ -197,15 +199,9 @@ export function createAutoSwitch({
   }
 
   return {
-    evaluate(pipeline, srsReachable) {
+    evaluate(pipeline) {
       if (!pipeline.backup || !pipeline.autoSwitch) {
         forget(pipeline.id);
-        return false;
-      }
-      // With SRS out of reach nothing is known about the inputs; once it is back, they
-      // reconnect on their own, and the wait starts over.
-      if (!srsReachable) {
-        downSince.delete(pipeline.id);
         return false;
       }
       try {

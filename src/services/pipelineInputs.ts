@@ -12,13 +12,13 @@ import {
   inputFormatOf,
 } from "../utils/inputShape.ts";
 import { createPipelineMaps } from "../utils/pipelineMaps.ts";
-import type { SrsStream } from "../utils/srs.ts";
 import type { PollStaggers } from "./inputLifecycle.ts";
 import type { InputProtocol } from "./inputState.ts";
+import type { LiveStreams } from "./liveStreams.ts";
 import type { ProbeScheduler, ProbeStatus } from "./probeScheduler.ts";
 import type { SrtRelayService, SrtRelayStreamStatus } from "./srtRelay.ts";
 
-// What is known about one input of a pipeline that has backup on: whether SRS has a
+// What is known about one input of a pipeline that has backup on: whether it has a
 // publisher on its stream name, how it publishes, what ffprobe says about it and what the
 // SRT relay sees of its stream id. Kept per (pipeline, input).
 //
@@ -26,6 +26,8 @@ import type { SrtRelayService, SrtRelayStreamStatus } from "./srtRelay.ts";
 // is on air and are what restarts, verdicts and alerts go by. Nothing here restarts an output or sets a verdict.
 export interface PipelineInputStatus {
   live: boolean;
+  // False while the server that carries it cannot be read: `live` is the last known state.
+  known: boolean;
   protocol: InputProtocol | null;
   // When this input's current publisher was first seen (ms since epoch); null while not live.
   liveSinceMs: number | null;
@@ -34,14 +36,13 @@ export interface PipelineInputStatus {
 }
 
 export interface PipelineInputs {
-  // One call per pipeline per health poll. `liveStreams` holds the SRS streams with an
-  // active publisher, by `app/name`. A pipeline with backup off holds nothing and probes
-  // nothing. While SRS is unreachable the last known state stands. A probe launch moves
+  // One call per pipeline per health poll. A pipeline with backup off holds
+  // nothing and probes nothing. While the server that carries an input cannot be read, that
+  // input's last known state stands. A probe launch moves
   // `staggers.ffprobe` on, like the lifecycle's.
   observe(
     pipeline: { id: number; streamKey: string; backup: boolean },
-    liveStreams: ReadonlyMap<string, SrsStream>,
-    srsReachable: boolean,
+    streams: Pick<LiveStreams, "input">,
     staggers: Pick<PollStaggers, "ffprobe">,
   ): void;
   // Why switching to the pipeline's other input would change what the outputs read (the inputs
@@ -50,6 +51,8 @@ export interface PipelineInputs {
   // counts as it was when it last published, so the answer holds while it is down.
   mismatch(pipeline: { id: number; onAir: PipelineInput }): string | null;
   isLive(pipelineId: number, input: PipelineInput): boolean;
+  // Live, and the server that carries it can be read: it can be pulled now.
+  isReady(pipelineId: number, input: PipelineInput): boolean;
   getProtocol(pipelineId: number, input: PipelineInput): InputProtocol | null;
   status(
     pipeline: { id: number; streamKey: string },
@@ -74,6 +77,8 @@ export interface PipelineInputsDeps {
 }
 
 interface Publisher {
+  // The stream name it publishes.
+  name: string;
   cid: string | null;
   protocol: InputProtocol;
   sinceMs: number;
@@ -88,6 +93,11 @@ export function createPipelineInputs({
   const publishers: Record<PipelineInput, Map<number, Publisher>> = {
     main: pipelineMaps.map<Publisher>(),
     backup: pipelineMaps.map<Publisher>(),
+  };
+  // Whether each input's state was known at the last poll (InputReading.known).
+  const known: Record<PipelineInput, Map<number, boolean>> = {
+    main: pipelineMaps.map<boolean>(),
+    backup: pipelineMaps.map<boolean>(),
   };
   // How each input last looked while it published, kept after it goes away: what a switch
   // away from a dead on-air input is compared with.
@@ -113,22 +123,27 @@ export function createPipelineInputs({
   }
 
   return {
-    observe(pipeline, liveStreams, srsReachable, staggers) {
+    observe(pipeline, streams, staggers) {
       const { id } = pipeline;
       if (!pipeline.backup) {
         for (const input of PIPELINE_INPUTS) {
           lastShapes[input].delete(id);
+          known[input].delete(id);
           if (publishers[input].has(id) || probes[input].status(id)) {
             forget(id, input);
           }
         }
         return;
       }
-      if (!srsReachable) return;
       for (const input of PIPELINE_INPUTS) {
         const name = inputStreamName(pipeline.streamKey, input);
-        const stream = liveStreams.get(`live/${name}`);
+        const reading = streams.input(name);
+        known[input].set(id, reading.known);
         const previous = publishers[input].get(id);
+        // The last known state is that of the name: after its key was replaced the input is
+        // not live until it is seen on the new one.
+        if (!reading.known && (!previous || previous.name === name)) continue;
+        const { stream } = reading;
         if (!stream) {
           if (previous) {
             forget(id, input);
@@ -142,10 +157,7 @@ export function createPipelineInputs({
           }
           continue;
         }
-        const protocol: InputProtocol = stream.tcUrl?.startsWith("srt://")
-          ? "srt"
-          : "rtmp";
-        const cid = stream.publish.cid ?? null;
+        const { protocol, publisherId: cid } = stream;
         // A different publisher on the stream name: what was probed belongs to the old one.
         const publisherChanged =
           previous !== undefined &&
@@ -163,6 +175,7 @@ export function createPipelineInputs({
           });
         }
         publishers[input].set(id, {
+          name,
           cid: cid ?? previous?.cid ?? null,
           protocol,
           sinceMs: previous?.sinceMs ?? Date.now(),
@@ -198,6 +211,10 @@ export function createPipelineInputs({
 
     isLive: (pipelineId, input) => publishers[input].has(pipelineId),
 
+    isReady: (pipelineId, input) =>
+      publishers[input].has(pipelineId) &&
+      known[input].get(pipelineId) === true,
+
     getProtocol: (pipelineId, input) =>
       publishers[input].get(pipelineId)?.protocol ?? null,
 
@@ -205,6 +222,7 @@ export function createPipelineInputs({
       const publisher = publishers[input].get(pipeline.id);
       return {
         live: publisher !== undefined,
+        known: known[input].get(pipeline.id) ?? false,
         protocol: publisher?.protocol ?? null,
         liveSinceMs: publisher?.sinceMs ?? null,
         probe: probes[input].status(pipeline.id),

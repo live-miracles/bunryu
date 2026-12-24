@@ -43,7 +43,7 @@ function makeFakeSrtRelayService() {
       return { status: "running", pid: 4242 };
     },
     getStreamStatus(streamId: string) {
-      return { streamId, acceptedBySrs: false };
+      return { streamId };
     },
   };
 }

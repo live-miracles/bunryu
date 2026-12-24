@@ -76,7 +76,12 @@ const NO_INPUTS = { inputProtocol: () => null };
 // `carries`: the protocol of the Switcher stream, for a pipeline with backup on.
 function makePipelineSource(carries: "rtmp" | "srt" = "rtmp"): PipelineSource {
   return createPipelineSource(
-    { getProtocol: () => "rtmp", isReady: () => true, isHighRes: () => false },
+    {
+      getProtocol: () => "rtmp",
+      isReady: () => true,
+      isReadable: () => true,
+      isHighRes: () => false,
+    },
     () => ({ input: "main", protocol: carries, startedAtMs: 1, ready: true }),
   );
 }
@@ -321,10 +326,8 @@ describe("preview lifecycle", () => {
       spawned.push(args);
       return new FakeFfmpeg();
     });
-    fs.writeFileSync(
-      path.join(tempDir, "srs.conf"),
-      "listen 1935;\nsrt_server {\n  enabled on;\n  listen 10080;\n}\n",
-    );
+    fs.writeFileSync(path.join(tempDir, "srs.conf"), "listen 1935;\n");
+    fs.writeFileSync(path.join(tempDir, "goryu.json"), "{}");
     const protocols: Record<string, "rtmp" | "srt" | null> = {
       main: "rtmp",
       backup: "srt",

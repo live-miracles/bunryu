@@ -42,8 +42,8 @@ manage many inputs and outputs from one place.
 
 ## Design approach
 
-Bunryu has no media code of its own. SRS accepts RTMP and SRT, libsrt carries SRT
-(inside SRS and in [Goryu](https://github.com/live-miracles/goryu)), and FFmpeg does
+Bunryu has no media code of its own. SRS accepts RTMP,
+[Goryu](https://github.com/live-miracles/goryu) accepts SRT over libsrt, and FFmpeg does
 everything to the stream after that: the outputs, previews, probing and audio
 processing. What Bunryu adds is a control plane of about 11,000 lines of TypeScript
 (38 files, four runtime dependencies), a dashboard of about 8,600 more, and Goryu,
@@ -70,7 +70,7 @@ and we chose it over writing our own.
 | Forward to many destinations | RTMP, RTMPS and SRT, one FFmpeg process per output                                                 | RTMP, SRT and other protocols through its UI                                        | `forward` entries in its config file                            | The `forward` feature, set per path in its config file |
 | Dashboard and API            | Dashboard and REST API                                                                             | Web UI and Swagger-documented REST API                                              | HTTP API and config files                                       | Control API and config file                            |
 | Bonded SRT ingest            | Yes, through [Goryu](https://github.com/live-miracles/goryu)                                       | Not documented                                                                      | No ([ossrs/srs#4771](https://github.com/ossrs/srs/issues/4771)) | Not found in its docs or code                          |
-| SRT library                  | libsrt (Haivision), through SRS, FFmpeg and Goryu                                                  | gosrt (datarhei's Go implementation) in its built-in SRT server                     | libsrt                                                          | gosrt                                                  |
+| SRT library                  | libsrt (Haivision), through Goryu and FFmpeg                                                       | gosrt (datarhei's Go implementation) in its built-in SRT server                     | libsrt                                                          | gosrt                                                  |
 | Recovery                     | Per-output watchdogs, bounded retries, History                                                     | Restart after a fixed delay, progress stall timeout, optional CPU and memory limits | Not compared                                                    | Not compared                                           |
 | Viewer-facing playback       | Dashboard preview only                                                                             | Built-in player and publication page                                                | HLS, WebRTC and more                                            | WebRTC, HLS, RTSP and more                             |
 | Where it runs                | Linux x86_64 (ARM only emulated, for development)                                                  | Docker on AMD64, ARMv7 and ARM64                                                    | Linux and macOS on many CPU types                               | Linux, Windows and macOS, one binary                   |
@@ -108,9 +108,9 @@ and to explain their failures. This comes from reading Core's process supervisor
 
 ## SRS
 
-**Core trade-off:** SRS is Bunryu's ingest, and its own forwarding is static.
+**Core trade-off:** SRS is Bunryu's RTMP ingest, and its own forwarding is static.
 
-Bunryu runs on official SRS for RTMP and SRT ingest. For outputs it does not use
+Bunryu runs on official SRS for RTMP ingest. For outputs it does not use
 SRS's `forward`: a destination cannot be added or removed on a live stream
 without disconnecting the publisher, and a forward runs inside the SRS process, so a
 fault there can affect every stream. See

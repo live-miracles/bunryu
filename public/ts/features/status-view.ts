@@ -2,7 +2,7 @@ import * as api from "../core/api.ts";
 import { chartWindow, LIVE_CHART_VIEW } from "../core/chart-view.ts";
 import { summarizeEventMessage } from "../core/events.ts";
 import { healthNowMs, state } from "../core/state.ts";
-import type { OutStatus, StatusIssue } from "../core/status.ts";
+import type { StatusIssue } from "../core/status.ts";
 import {
   buildStatusCards,
   groupStatusCards,
@@ -98,14 +98,9 @@ function dotHtml(
   return `<span class="js-tooltip inline-flex shrink-0" tabindex="0"><span class="${sizeClass} inline-block ${shape}" style="${style}"></span><div class="js-tooltip-content hidden">${tooltip}</div></span>`;
 }
 
-// The input dot: the input and the link in under "Input", and the relay's forward to SRS under
-// its own heading, so an output-side problem is not listed under "Input".
+// The input dot: the input and the link in, and the advice under its own heading.
 function inputTooltipHtml(c: StatusCard): string {
-  const word = (status: OutStatus): string => INPUT_WORD[status];
-  let html = tooltipHtml(`Input: ${word(c.inputStatus)}`, c.inputIssues);
-  if (c.forwardIssues.length > 0) {
-    html += `<div class="mt-1">${tooltipHtml(`Relay to SRS: ${word(c.forwardStatus)}`, c.forwardIssues)}</div>`;
-  }
+  let html = tooltipHtml(`Input: ${INPUT_WORD[c.inputStatus]}`, c.inputIssues);
   if (c.notices.length > 0) {
     const lines = c.notices.map((message) => ({
       severity: "warning" as const,
@@ -188,13 +183,13 @@ function cardHtml(c: StatusCard): string {
     </a>`;
 }
 
-// One red card above the pipelines when SRS refused publishers lately: how many, and a click
+// One red card above the pipelines when the servers refused publishers lately: how many, and a click
 // opens the Overview, where the list is under the pipelines.
 function rejectedCardHtml(count: number): string {
   if (count === 0) return "";
   return `<div class="columns-[19rem] gap-2"><a href="/" data-open-overview class="border-base-content/10 bg-base-100/50 hover:border-primary mb-2 block break-inside-avoid rounded-xl border px-3 py-2" style="border-color:color-mix(in oklab,var(--dot-bad) 70%,transparent)">
         <span class="flex flex-wrap items-center gap-x-2 gap-y-1">
-            ${dotHtml("error", tooltipHtml("Rejected publishers", [{ severity: "warning", message: "SRS refused these. Nothing is being forwarded from them." }]), "h-3.5 w-3.5")}
+            ${dotHtml("error", tooltipHtml("Rejected publishers", [{ severity: "warning", message: "The server refused these. Nothing is being forwarded from them." }]), "h-3.5 w-3.5")}
             <span class="min-w-0 truncate font-semibold">Rejected publishers</span>
             <span class="badge badge-sm badge-error">${count}</span>
             <span class="text-muted ml-auto text-xs">Open the Overview to see them</span>

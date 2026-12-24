@@ -30,15 +30,12 @@ export interface StatusCard {
   id: string;
   name: string;
   groupId: number | null;
-  // "RTMP", "SRT", "Relay" or "Bonded" while the input is connected, else ''.
+  // "RTMP", "SRT" or "Bonded" (an SRT input of one link or several) while the input is connected, else ''.
   type: string;
   inputStatus: InputStatus;
   inputMessage: string;
-  // The input dot's tooltip: what is wrong with the input and the link in, and what is
-  // wrong with the relay's forward to SRS and its status.
+  // The input dot's tooltip: what is wrong with the input and the link in.
   inputIssues: StatusIssue[];
-  forwardIssues: StatusIssue[];
-  forwardStatus: OutStatus;
   dots: StatusDot[];
   // The pipeline's shared encodes, drawn apart from the outputs: not counted in `tally` or
   // the totals, and not a Problem of their own (the outputs reading one show its failure).
@@ -56,14 +53,13 @@ export interface StatusCard {
   active: boolean;
 }
 
-function inputTypeLabel(p: PipelineView): string {
+export function inputTypeLabel(p: PipelineView): string {
   if (!p.input.connected) return "";
-  if (p.srtBonding.acceptedBySrs)
-    return p.srtBonding.input.bonded ? "Bonded" : "Relay";
-  return p.input.isSrt ? "SRT" : "RTMP";
+  if (!p.input.isSrt) return "RTMP";
+  return p.srtBonding.input.bonded ? "Bonded" : "SRT";
 }
 
-// What the relay path needs to be judged: whether the relay process runs, and the time.
+// What an SRT input needs to be judged: whether the SRT server runs, and the time.
 export interface RelayContext {
   relayProcessRunning: boolean;
   nowMs: number;
@@ -83,9 +79,7 @@ export function buildStatusCards(
       type: inputTypeLabel(p),
       inputStatus: rolled.input.status,
       inputMessage: rolled.input.message,
-      inputIssues: rolled.input.inputSide,
-      forwardIssues: rolled.input.forwardSide,
-      forwardStatus: rolled.relay.output,
+      inputIssues: rolled.input.issues,
       dots: rolled.outputs.map(
         ({ output, status, message, issues, notices }): StatusDot => ({
           id: output.id,
@@ -116,7 +110,7 @@ export function buildStatusCards(
   });
 }
 
-// The rejected publishers (what SRS refused: a key that is no pipeline's, a play request) as the
+// The rejected publishers (what the servers refused: a key that is no pipeline's, a play request) as the
 // one red card the Status view shows, so a refused encoder is not missed there. `omitted` are
 // the entries beyond the API's row cap. 0 when nothing was refused lately (the server
 // forgets an entry five minutes after its last attempt).

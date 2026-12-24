@@ -313,42 +313,6 @@ describe("renderInputStats", () => {
     assert.equal(html.match(/Waiting for ffprobe/g)?.length, 1);
   });
 
-  test("prefers the relay-reported source IP", () => {
-    const html = renderInputStats(
-      input({ publisherIp: "127.0.0.1", recvBitrateKbps: 900 }),
-      {
-        sourceIp: "203.0.113.9",
-      },
-    );
-    assert.match(html, /203\.0\.113\.9/);
-    assert.ok(!/127\.0\.0\.1/.test(html));
-  });
-
-  test("tells a direct SRT input that it has no loss stats, naming the relay port", () => {
-    const html = renderInputStats(input({}), {
-      directSrt: true,
-      relayPort: 10081,
-    });
-    assert.match(
-      html,
-      /Sent straight to SRS: no packet loss or retransmit stats/,
-    );
-    assert.match(html, /SRT mode of the Publish card \(port 10081\)/);
-  });
-
-  test("shows no direct-SRT hint otherwise", () => {
-    assert.ok(
-      !/straight to SRS/.test(
-        renderInputStats(input({ recvBitrateKbps: 900 }), {}),
-      ),
-    );
-    assert.ok(
-      !/straight to SRS/.test(
-        renderInputStats(input({}), { directSrt: false, relayPort: 10081 }),
-      ),
-    );
-  });
-
   test("still shows the probe notice instead of stats while ffprobe has not finished", () => {
     const html = renderInputStats(input({ mediaOk: null }), {});
     assert.match(html, /Waiting for ffprobe/);

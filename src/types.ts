@@ -40,7 +40,6 @@ export type PipelineLogEvent =
   | "probe_recovered"
   | "probe_failed"
   | "relay_error"
-  | "stream_not_served"
   | "legs"
   | "leg_health"
   | "leg_degraded"

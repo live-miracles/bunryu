@@ -74,13 +74,8 @@ const warning = (id: string) =>
 
 const idleBonding = () => ({
   inputActive: false,
-  outputConnected: false,
-  acceptedBySrs: false,
   publishConflict: false,
   localSrtPublisherConflict: false,
-  retryFailures: 0,
-  forwardedPackets: 0,
-  lastPacketAt: null,
   lastInputPacketAt: null,
   lastError: null,
   input: {
@@ -126,7 +121,7 @@ const leg = (over: Record<string, unknown> = {}) => ({
   ...over,
 });
 
-// A relay input that is flowing into SRS; `bonded` makes it a two-leg group.
+// A relay input whose packets arrive; `bonded` makes it a two-leg group.
 const relayPipeline = (
   id: number,
   {
@@ -144,13 +139,10 @@ const relayPipeline = (
     srtBonding: {
       ...base,
       inputActive: true,
-      outputConnected: true,
-      acceptedBySrs: true,
-      forwardedPackets: 500,
-      lastPacketAt: NOW - 1000,
       lastInputPacketAt: NOW - 1000,
       input: {
         ...base.input,
+        recvUniquePacketsTotal: 500,
         bonded,
         expectedLegs: bonded ? 2 : 1,
         legs: legs ?? (bonded ? [leg(), leg({ ip: "203.0.113.11" })] : [leg()]),
@@ -414,7 +406,7 @@ describe("the Inputs table", () => {
   });
 });
 
-describe("the SRT Relay table", () => {
+describe("the SRT inputs table", () => {
   test("is left out when no pipeline has used the relay", () => {
     const { relay } = build([pipeline(1, liveInput(), [])]);
     assert.equal(relay.total, 0);
@@ -426,7 +418,7 @@ describe("the SRT Relay table", () => {
   test("lists a flowing relay input as healthy and active", () => {
     const { relay } = build([relayPipeline(1)]);
     assert.equal(relay.total, 1);
-    assert.equal(relay.rows[0].relay.input, "good");
+    assert.equal(relay.rows[0].relay.status, "good");
     assert.equal(relay.issues, 0);
     assert.equal(relay.active, 1);
   });
@@ -440,15 +432,15 @@ describe("the SRT Relay table", () => {
     assert.equal(stale.relay.issues, 1);
     const fresh = build([relayPipeline(1)], { filter: "issues" });
     assert.deepEqual(fresh.relay.rows, []);
-    assert.equal(fresh.relay.empty, "No relay issues.");
+    assert.equal(fresh.relay.empty, "No SRT input issues.");
   });
 
-  test("Active drops a session that is idle on both sides", () => {
+  test("Active drops a session that is idle", () => {
     // The relay saw packets once, but the input is not active now.
     const idle = relayPipeline(1, { bondingOver: { inputActive: false } });
     const { relay } = build([idle], { filter: "active" });
     assert.deepEqual(relay.rows, []);
-    assert.equal(relay.empty, "No active relay sessions.");
+    assert.equal(relay.empty, "No active SRT inputs.");
     assert.equal(relay.total, 1);
     assert.equal(relay.active, 0);
   });
@@ -730,7 +722,7 @@ describe("the System usage figures", () => {
     assert.equal(usage.uptimeSeconds, 90);
   });
 
-  test("downlink leaves out publishers on loopback, which the relay or a restream feeds", () => {
+  test("downlink leaves out publishers on loopback, which a restream feeds", () => {
     const pipelines = [
       pipeline(
         1,
@@ -760,10 +752,15 @@ describe("the System usage figures", () => {
         leg({ ip: "203.0.113.11", recvRateMbps: 3 }),
       ],
     });
+    Object.assign(relay.input, {
+      isSrt: true,
+      recvBitrateKbps: 4900,
+      publisherIp: "203.0.113.10",
+    });
     const direct = pipeline(2, liveInput({ recvBitrateKbps: 1000 }), []);
     const { downlinkKbps } = build([relay, direct]).usage;
     assert.equal(downlinkKbps.relay, 5000);
-    // The relay input reaches SRS over loopback, so only the direct one counts there.
+    // The SRT input counts once, by its legs.
     assert.equal(downlinkKbps.srs, 1000);
     assert.equal(downlinkKbps.app, 6000);
   });

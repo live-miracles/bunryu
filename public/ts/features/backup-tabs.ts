@@ -171,7 +171,7 @@ function rowHtml(pipeline: PipelineView, row: SwitcherRow): string {
   parts.push(
     badge(
       `${readers} ${readers === 1 ? "read" : "reads"}`,
-      "Clients reading the pipeline's stream from SRS: its outputs, shared encodes and previews",
+      "Readers of the pipeline's stream: its outputs, shared encodes and previews",
     ),
   );
   if (row.failures > 0) {

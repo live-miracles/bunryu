@@ -22,6 +22,7 @@ import type { JobRunner } from "../src/services/jobs.ts";
 import { createPipelineSource } from "../src/services/pipelineSource.ts";
 import type { Switcher } from "../src/services/switcher.ts";
 import type { PipelineInput } from "../src/types.ts";
+import { fakeSrtRelay } from "./helpers/fakeSrtRelay.ts";
 import { freshImport } from "./helpers/freshImport.ts";
 
 // The Switcher as a Job (ADR 0010): which Switcher process exists for a pipeline, what a
@@ -162,6 +163,8 @@ async function setup(
     ["main", "rtmp"],
     ["backup", "rtmp"],
   ]);
+  // Inputs whose server cannot be read: `live` is then their last known state.
+  const unreadable = new Set<PipelineInput>();
   const { createJobRunner } = await freshImport<
     typeof import("../src/services/jobs.ts")
   >("../src/services/jobs.ts", import.meta.url);
@@ -174,7 +177,7 @@ async function setup(
   // What the outputs read, for the tests that run some. The health poll's part is the test's:
   // until it sets the input live nothing but the Switcher runs.
   const inputState = createInputState();
-  inputState.setSrsReachable(true);
+  inputState.setReadable("rtmp", true);
   const pipelineSource = createPipelineSource(inputState, (id) =>
     switcher.stream(id),
   );
@@ -184,6 +187,7 @@ async function setup(
     diagnostics,
     fetchStreams: () => Promise.reject(new Error("no SRS")),
     fetchClients: () => Promise.reject(new Error("no SRS")),
+    srtRelay: fakeSrtRelay(),
   });
   const switcher: Switcher = createSwitcher({
     db: {
@@ -192,6 +196,7 @@ async function setup(
     },
     inputs: {
       isLive: (_id, input) => live.has(input),
+      isReady: (_id, input) => live.has(input) && !unreadable.has(input),
       getProtocol: (_id, input) => live.get(input) ?? null,
       mismatch: () => mismatch,
     },
@@ -245,6 +250,7 @@ async function setup(
     events,
     procs,
     live,
+    unreadable,
     warnings,
     advance,
     outputs,
@@ -344,6 +350,22 @@ describe("Switcher: what runs", () => {
     down.live.set("main", "rtmp");
     await down.settle();
     assert.equal(down.procs.length, 1, "starts when the input appears");
+  });
+
+  test("waits while the server of its input cannot be read, and runs on through that once started", async (t) => {
+    const h = await setup(t);
+    h.unreadable.add("main");
+    await h.settle();
+    assert.equal(h.procs.length, 0);
+    h.unreadable.clear();
+    await h.advance(5 * SEC);
+    assert.equal(h.procs.length, 1);
+    h.unreadable.add("main");
+    await h.settle();
+    h.unreadable.clear();
+    await h.settle();
+    assert.equal(h.procs.length, 1);
+    assert.deepEqual(h.procs[0].signals, []);
   });
 
   test("runs nothing, and has no status, while backup is off", async (t) => {
@@ -480,6 +502,28 @@ describe("Switcher: switching", () => {
     assert.equal(h.alive().length, 1);
   });
 
+  test("a switch away from an input whose server is down starts at once, and only one process", async (t) => {
+    const h = await setup(t);
+    await h.running();
+    // The server of the main input goes down and takes the Switcher's process along; its
+    // retry then waits for the source.
+    h.unreadable.add("main");
+    h.procs[0].exit(1);
+    await h.advance(2 * SEC);
+    assert.equal(h.alive().length, 0);
+    assert.equal(h.jobs.state("switcher:1"), "waiting");
+
+    h.switcher.requestSwitch(1, "backup", false);
+    await h.advance(10);
+    assert.equal(h.alive().length, 1);
+    assert.equal(h.alive()[0].inputUrl, `rtmp://pull/back_${h.key}`);
+    // Neither the re-check it did not wait for nor another nudge starts a second one.
+    h.switcher.requestSwitch(1, "backup", false);
+    await h.advance(10 * SEC);
+    assert.equal(h.procs.length, 2);
+    assert.deepEqual(h.procs[1].signals, []);
+  });
+
   test("the new Switcher dying right after a switch is restarted with back-off, never in parallel", async (t) => {
     const h = await setup(t);
     await h.settle();
@@ -577,6 +621,15 @@ describe("Switcher: the switch request", () => {
       outputsRestart: false,
     });
     assert.equal(down.onAir(), "main");
+  });
+
+  test("refuses an input whose server cannot be read, so the working one stays on air", async (t) => {
+    const h = await setup(t);
+    h.unreadable.add("backup");
+    const result = h.switcher.requestSwitch(1, "backup", false);
+    assert.equal(result.ok, false);
+    assert.equal(!result.ok && result.reason, "not-publishing");
+    assert.equal(h.onAir(), "main");
   });
 
   test("asking for the input already on air changes nothing", async (t) => {

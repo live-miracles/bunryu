@@ -142,7 +142,7 @@ are not counted among your outputs.
 
 **In the dashboard.** The pipeline's side column has a **Shared encodes** card
 with one row per encode, laid out like an output card: a status dot split like the SRT
-Relay's (the left half is the encode's FFmpeg, the right half the pipeline's SRS input; what is
+input card's (the left half is the encode's FFmpeg, the right half the pipeline's input; what is
 wrong on either side is listed under the row, and the dot is grey, with a note, while no output uses the encode), a restart button
 (after a confirmation; its outputs reconnect), the encoding as badges (the video
 encoding unless it is `copy`, and the audio track as `T1`, `T2`, …, where `T1` is
@@ -307,7 +307,7 @@ show it as a grey dot with a yellow outline.
 Under a known error or warning (connection refused, a rejected stream key, an
 unresolvable host, a failed SRT handshake, an output falling behind realtime) the card
 adds an info icon to the line; hover or focus it for a "Hint:" with what to check first.
-The input's and the relay's problems on the pipeline page, and the Overview's Issues column, get the same info icon. An error
+The input's and the SRT input card's problems on the pipeline page, and the Overview's Issues column, get the same info icon. An error
 it has no advice for is shown as is.
 The card's status dot says the same on hover: every error and warning on the card,
 without the advice (the dot only gets the yellow outline). A yellow dot always has a line on the card (for example "Output bitrate is
@@ -322,14 +322,13 @@ pipeline list. Each pipeline is a card in the sidebar's groups and order, with a
 for its input and a small dot for each of its outputs: green is running, yellow a warning,
 red with a ring failed, and hollow stopped. A yellow outline round a dot means the output has
 advice (see above), including one stopped after repeated failures, which is then a filled grey
-dot. The input dot also shows the SRT relay's warning
-or error (an unstable or lost leg, interval alerts such as dropped packets or loss, or the
-relay unable to reach SRS), even while no stream is live yet. Hover a dot for its name and
-every error and warning on it, as the pipeline list's hover does; the relay's
-forward to SRS is listed under its own heading on the input dot. A card with a warning or an error has a coloured border, and a pipeline with
+dot. The input dot also shows the SRT link's warning
+or error (an unstable or lost leg, interval alerts such as dropped packets or loss), even
+while no stream is live yet. Hover a dot for its name and
+every error and warning on it, as the pipeline list's hover does. A card with a warning or an error has a coloured border, and a pipeline with
 many outputs shows them as a block with its warning and failure counts.
 
-When SRS has refused publishers in the last five minutes, one red **Rejected publishers**
+When SRS or the SRT server has refused publishers in the last five minutes, one red **Rejected publishers**
 card with their number sits above the pipelines (on both tabs); click it to open the Overview,
 where the list is under the pipelines. The top line counts inputs and outputs across every
 pipeline. The **All**, **Active** and **Issues** tabs narrow the cards, as on the Overview:
@@ -345,7 +344,7 @@ set scrolls.
 ### Events
 
 The clock icon in the navbar opens **Server Logs**. Its **Events** table lists what just
-happened across every pipeline: inputs going online or offline, probe and relay errors,
+happened across every pipeline: inputs going online or offline, probe and SRT input errors,
 each output's crashes, watchdog restarts, warnings, starts and stops, and the Server
 events (SRS, Goryu and host alerts). Like the log tails below it, it reads from the oldest
 event at the top to the newest at the bottom, opens scrolled to the newest, and scrolls
@@ -355,7 +354,7 @@ the server, and a pipeline's name opens that pipeline. It shows the latest 50 ev
 server still has (an output keeps its last 10 History records and a pipeline its last 100
 lines), loads when you open the page or press Refresh, and does not update itself.
 
-Below the events are the log tails of the dashboard, SRS and the relay, and **Refused RTMP
+Below the events are the log tails of the dashboard, SRS and Goryu, and **Refused RTMP
 connections**: what the
 [per-source connection limit](../4-reference/3-design-decisions.md#limit-rtmp-connections-per-source-address-with-nftables)
 turned away since the server booted, with the time and the source address (`SRC=`). At most
@@ -365,7 +364,7 @@ empty.
 ### Support bundle
 
 **Download support bundle**, at the top of Server Logs, saves one `.tar.gz` for the developers to
-explain a failure: the diagnostics, the logs of the dashboard, SRS, the relay and the kernel, the
+explain a failure: the diagnostics, the logs of the dashboard, SRS, Goryu and the kernel, the
 pipelines and outputs with their Histories and pipeline logs, a snapshot of the server
 and the last 24 hours of its CPU, memory and network and of the SRT links' losses
 ([full contents](../4-reference/1-api.md#support-bundle)). It can be downloaded while streams
@@ -382,7 +381,7 @@ breaks off saves nothing: press the button again.
 
 The dashboard beeps for 5 s when something goes wrong that needs attention: an output
 crashes or is restarted by a watchdog, an input goes offline while its outputs are
-running, a pipeline raises an error alert, the server, SRS or the SRT relay becomes
+running, a pipeline raises an error alert, the server, SRS or the SRT server becomes
 unreachable, or the host's memory or disk reaches 90%. It beeps when the problem appears, not while it lasts, and an output that
 keeps failing beeps only when it starts failing. Warnings and the host CPU alert do not
 beep (nor does a host warning at 70%); the host alerts are banners across the top and rows in

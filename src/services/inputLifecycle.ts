@@ -8,6 +8,7 @@ import { createPipelineMaps } from "../utils/pipelineMaps.ts";
 import type { SrsStream, SrsStreamVideo } from "../utils/srs.ts";
 import type { RaisedAlert } from "../utils/srtLinkAlerts.ts";
 import type { InputProtocol, InputState } from "./inputState.ts";
+import type { InputReading } from "./liveStreams.ts";
 import {
   interlacedScan,
   type KeyframeStats,
@@ -65,8 +66,8 @@ export interface PollStaggers {
 }
 
 export interface InputObservation {
-  // What the dashboard shows: false while SRS is unreachable, even though the
-  // lifecycle keeps its last known state for restart and logging decisions.
+  // What the dashboard shows: false while the server that carries it cannot be read, even
+  // though the lifecycle keeps its last known state for restart and logging decisions.
   connected: boolean;
   isSrt: boolean;
 }
@@ -107,9 +108,11 @@ export function createInputLifecycle({
     why: string;
     startedBeforeMs: number;
   }>();
-  // The input each pipeline was last seen to have on air, and whether a Switcher carries it.
+  // The input each pipeline was last seen to have on air, on which key, and whether a
+  // Switcher carries it.
   const followed = pipelineMaps.map<{
     onAir: PipelineInput;
+    streamKey: string;
     viaSwitcher: boolean;
   }>();
   // Pipelines switched to their other input since the last successful probe.
@@ -215,32 +218,38 @@ export function createInputLifecycle({
       : `restarting ${restarted} running ${restarted === 1 ? "output" : "outputs"}`;
 
   return {
-    // Records this poll's view of a pipeline's input. `stream` is its live SRS
-    // stream (onAirStreamName), none when it is not publishing or SRS is unreachable (then the
-    // last known state stands, so an API failure is not a mass disconnect).
+    // Records this poll's reading of a pipeline's input (LiveStreams.input of its
+    // onAirStreamName). While it is not known the last state stands, so a server's status that
+    // cannot be read is not a mass disconnect.
     observe(
       pipeline: Pick<Pipeline, "id" | "streamKey" | "backup" | "onAir">,
-      stream: SrsStream | undefined,
-      srsReachable: boolean,
+      reading: InputReading,
       staggers: PollStaggers,
     ): InputObservation {
       const id = pipeline.id;
       const streamName = onAirStreamName(pipeline);
+      const { stream } = reading;
+      const before = followed.get(id);
+      // The last known state is that of the key: once it was replaced, the input is not live
+      // until it is seen on the new one.
+      const known =
+        reading.known ||
+        (before !== undefined && before.streamKey !== pipeline.streamKey);
       const prevConnected = connected.get(id) ?? false;
       const prevLive = inputState.isLive(id);
-      const nowConnected = srsReachable ? !!stream : prevConnected;
-      const isSrt = !!stream?.tcUrl?.startsWith("srt://");
+      const nowConnected = known ? stream !== null : prevConnected;
+      const isSrt = stream?.protocol === "srt";
       // A switch: the pipeline follows its other input from now on. That input's encoder has
       // been publishing all along, so it is neither a disconnect nor a reconnect, only another
       // publisher to probe.
-      if (srsReachable) {
-        const before = followed.get(id);
+      if (known) {
         const switched =
           pipeline.backup &&
           before !== undefined &&
           before.onAir !== pipeline.onAir;
         followed.set(id, {
           onAir: pipeline.onAir,
+          streamKey: pipeline.streamKey,
           viaSwitcher: pipeline.backup,
         });
         if (switched) {
@@ -251,7 +260,7 @@ export function createInputLifecycle({
         }
       }
       const prevPublisherCid = publisherCid.get(id) ?? null;
-      const nowPublisherCid = stream?.publish?.cid ?? null;
+      const nowPublisherCid = stream?.publisherId ?? null;
       const publisherChanged =
         nowConnected &&
         nowPublisherCid !== null &&
@@ -267,19 +276,15 @@ export function createInputLifecycle({
           protocol: isSrt ? "srt" : "rtmp",
         });
       }
-      const nowProtocol: InputProtocol | null = nowConnected
-        ? isSrt
-          ? "srt"
-          : "rtmp"
-        : null;
-      // The dashboard reflects whether the input is currently usable through SRS. The
-      // lifecycle's own state (inputState) stays as it was during an SRS outage, but a stale
-      // green input is not presented while SRS is down.
+      const nowProtocol: InputProtocol | null = stream?.protocol ?? null;
+      // The dashboard reflects whether the input is currently usable. The lifecycle's own
+      // state (inputState) stays as it was while the server's status cannot be read, but a
+      // stale green input is not presented then.
       const observation = {
-        connected: srsReachable ? nowConnected : false,
+        connected: known && nowConnected,
         isSrt,
       };
-      if (!srsReachable) return observation;
+      if (!known) return observation;
 
       connected.set(id, nowConnected);
       if (nowConnected && stream) {

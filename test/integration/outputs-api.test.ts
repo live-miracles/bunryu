@@ -483,7 +483,7 @@ describe("Outputs API integration", () => {
 
   describe("restream loops", () => {
     const own = (key: string) => `rtmp://127.0.0.1:21935/live/${key}`;
-    const ownSrt = (key: string) => `srt://127.0.0.1:10080?streamid=${key}`;
+    const ownSrt = (key: string) => `srt://127.0.0.1:10081?streamid=${key}`;
 
     // The server does not refuse a destination that loops back into its own pipeline:
     // the dashboard marks it on the card (output-advice.ts), and the startup re-check

@@ -28,16 +28,7 @@ before(() => {
   );
   fs.writeFileSync(
     path.join(tempDir, "srs.conf"),
-    [
-      "listen 1935;",
-      "http_api {",
-      "    listen 1985;",
-      "}",
-      "srt_server {",
-      "    listen 10080;",
-      "    passphrase srs-secret-pass;",
-      "}",
-    ].join("\n"),
+    ["listen 1935;", "http_api {", "    listen 1985;", "}"].join("\n"),
     "utf8",
   );
   fs.writeFileSync(
@@ -46,8 +37,7 @@ before(() => {
       {
         input_host: "0.0.0.0",
         input_port: 10081,
-        output_host: "127.0.0.1",
-        output_port: 10080,
+        reader_port: 10008,
         status_port: 8081,
         passphrase: "relay-secret-pass",
       },
@@ -167,16 +157,13 @@ describe("Config API integration", () => {
           `^rtmp://stream\\.example\\.com:\\d+/live/${prefix}${p.streamKey}$`,
         ),
       );
-      assert.match(urls.srtPublishUrl, /^srt:\/\/stream\.example\.com:/);
-      assert.ok(
-        urls.srtPublishUrl.includes(`streamid=${prefix}${p.streamKey}&`),
-      );
-      assert.match(urls.srtPublishUrl, /srs-secret-pass/);
+      const srt = `streamid=${prefix}${p.streamKey}&passphrase=relay-secret-pass&pbkeylen=16`;
+      assert.equal(urls.srtPublishUrl, `srt://stream.example.com:10081?${srt}`);
+      assert.equal(urls.srtPublishUrlLocal, `srt://localhost:10081?${srt}`);
       assert.equal(
         urls.rtmpPublishUrlLocal,
         `rtmp://localhost:${new URL(urls.rtmpPublishUrl).port}/live/${prefix}${p.streamKey}`,
       );
-      assert.match(urls.srtPublishUrlLocal, /^srt:\/\/localhost:/);
     }
     assert.ok(
       pipeline.rtmpPublishUrl.endsWith(`/live/${p.streamKey}`),
@@ -194,40 +181,24 @@ describe("Config API integration", () => {
     assert.match(res.body.pipelines[0].srtPublishUrl, /^srt:\/\/localhost:/);
   });
 
-  test("srtPublishUrl carries the SRS-side srt_server passphrase from srs.conf", async () => {
-    const { db, get } = await loadHarness();
-    db.createPipeline();
-
-    const res = await get();
-    assert.match(res.body.pipelines[0].srtPublishUrl, /srs-secret-pass/);
-  });
-
-  test("srtPassphrase in the response comes from the relay config, not the SRS config", async () => {
-    const { get } = await loadHarness();
-    const res = await get();
-    // The relay listener passphrase (used for the relay URL) is a
-    // separate value from SRS's own srt_server passphrase.
-    assert.equal(res.body.srtPassphrase, "relay-secret-pass");
-  });
-
-  test("srtPassphrasePending turns true once a file holds another passphrase than the one read at startup", async () => {
+  test("srtPassphrasePending turns true once goryu.json holds another passphrase than the one read at startup", async () => {
     const { get } = await loadHarness();
     const first = await get();
     assert.equal(first.body.srtPassphrasePending, false);
 
-    const srsConf = path.join(tempDir, "srs.conf");
-    const original = fs.readFileSync(srsConf, "utf8");
+    const relayConf = path.join(tempDir, "goryu.json");
+    const original = fs.readFileSync(relayConf, "utf8");
     fs.writeFileSync(
-      srsConf,
-      original.replace("srs-secret-pass", "reset-pass-1234"),
+      relayConf,
+      original.replace("relay-secret-pass", "reset-pass-1234"),
     );
     try {
       const res = await get();
       assert.equal(res.body.srtPassphrasePending, true);
-      // Still the value SRS and Goryu run with until they restart.
+      // Still the value Goryu runs with until it restarts.
       assert.equal(res.body.srtPassphrase, "relay-secret-pass");
     } finally {
-      fs.writeFileSync(srsConf, original);
+      fs.writeFileSync(relayConf, original);
     }
   });
 

@@ -1,11 +1,14 @@
 import type { DiagnosticsLogger } from "../utils/diagnostics.ts";
 import { readRelayConfig } from "../utils/relayConfig.ts";
-import { extractStreamResource } from "../utils/srs.ts";
 
-const SRT_RELAY_POLL_MS = 5000;
 const SRT_RELAY_FETCH_TIMEOUT_MS = 2000;
+// Goryu starts once the app is ready, which it checks every second. Not reached for this
+// long after the app started, it is lost like one that was reached before.
+const STARTUP_GRACE_MS = 30_000;
 
 export interface SrtRelayStats {
+  // stopped: not reached yet since the app started a moment ago; failed: lost, or still not
+  // reached after STARTUP_GRACE_MS.
   status: "running" | "stopping" | "stopped" | "failed";
   pid: number | null;
   startedAtMs: number | null;
@@ -69,37 +72,40 @@ export interface SrtRelayInputStatus {
   legs: SrtRelayLegStatus[];
 }
 
-export interface SrtRelayOutputStatus {
-  sentPacketsTotal: number;
-  sendLossTotal: number;
-  sendDropTotal: number;
-  retransTotal: number;
-  rttMs: number | null;
-  latencyMs: number | null;
-  bandwidthMbps: number | null;
-  sendRateMbps: number | null;
-  undecryptTotal: number | null;
-  sndBufMs: number | null;
-}
-
 export interface SrtRelayStreamStatus {
   inputActive: boolean;
-  outputConnected: boolean;
-  retryFailures: number;
-  forwardedPackets: number;
-  forwardedBytes: number;
-  lastPacketAt: number | null;
   lastInputPacketAt: number | null;
   input: SrtRelayInputStatus;
-  output: SrtRelayOutputStatus;
   lastErrorAt: number | null;
   lastError: string | null;
 }
 
+// The encoder on a stream now.
+export interface SrtPublisher {
+  // Another id is another session (see samePublisher).
+  id: string;
+  // What it sent over the last RECV_RATE_WINDOW_MS; null until two reads span enough time.
+  recvKbps: number | null;
+}
+
+// A process that pulls a stream from Goryu.
+export interface SrtReader {
+  connectedAt: number;
+  bytesSent: number;
+  packetsDropped: number;
+}
+
 export interface SrtRelayService {
+  // Reads Goryu's status once (a call during a read waits for that one) and never rejects:
+  // the others answer from the last read, and `getStats().status` is "running" only when it
+  // succeeded.
+  refresh(): Promise<void>;
   getStats(): SrtRelayStats;
   getStreamStatus(streamId: string): SrtRelayStreamStatus;
-  start(): void;
+  // Null when nobody publishes the stream, or Goryu could not be read.
+  getPublisher(streamId: string): SrtPublisher | null;
+  // The stream's readers, also those that wait for a publisher.
+  getReaders(streamId: string): SrtReader[];
   shutdown(): void;
 }
 
@@ -143,17 +149,11 @@ interface RelayStatusResponseInput {
   legs?: RelayStatusResponseLeg[];
 }
 
-interface RelayStatusResponseOutput {
-  sentPacketsTotal?: number;
-  sendLossTotal?: number;
-  sendDropTotal?: number;
-  retransTotal?: number;
-  rttMs?: number | null;
-  latencyMs?: number | null;
-  bandwidthMbps?: number | null;
-  sendRateMbps?: number | null;
-  undecryptTotal?: number | null;
-  sndBufMs?: number | null;
+interface RelayStatusResponseReader {
+  streamId?: unknown;
+  connectedAt?: unknown;
+  bytesSent?: unknown;
+  packetsDropped?: unknown;
 }
 
 interface RelayStatusResponse {
@@ -165,17 +165,13 @@ interface RelayStatusResponse {
   streamStates?: Array<{
     streamId?: string;
     inputActive?: boolean;
-    outputConnected?: boolean;
-    retryFailures?: number;
-    forwardedPackets?: number;
-    forwardedBytes?: number;
-    lastPacketAt?: number;
     lastInputPacketAt?: number;
     input?: RelayStatusResponseInput;
-    output?: RelayStatusResponseOutput;
     lastErrorAt?: number;
     lastError?: string | null;
+    readers?: RelayStatusResponseReader[];
   }>;
+  waitingReaders?: RelayStatusResponseReader[];
 }
 
 const VALID_LEG_STATES: readonly SrtRelayLegState[] = [
@@ -247,29 +243,10 @@ const EMPTY_INPUT_STATUS: SrtRelayInputStatus = {
   legs: [],
 };
 
-const EMPTY_OUTPUT_STATUS: SrtRelayOutputStatus = {
-  sentPacketsTotal: 0,
-  sendLossTotal: 0,
-  sendDropTotal: 0,
-  retransTotal: 0,
-  rttMs: null,
-  latencyMs: null,
-  bandwidthMbps: null,
-  sendRateMbps: null,
-  undecryptTotal: null,
-  sndBufMs: null,
-};
-
 const EMPTY_STREAM_STATUS: SrtRelayStreamStatus = {
   inputActive: false,
-  outputConnected: false,
-  retryFailures: 0,
-  forwardedPackets: 0,
-  forwardedBytes: 0,
-  lastPacketAt: null,
   lastInputPacketAt: null,
   input: EMPTY_INPUT_STATUS,
-  output: EMPTY_OUTPUT_STATUS,
   lastErrorAt: null,
   lastError: null,
 };
@@ -307,28 +284,6 @@ function parseInputStatus(
     reorderDistance: numOrNull(input.reorderDistance),
     rcvBufMs: numOrNull(input.rcvBufMs),
     legs: Array.isArray(input.legs) ? input.legs.map(parseLeg) : [],
-  };
-}
-
-function parseOutputStatus(
-  output: RelayStatusResponseOutput | undefined,
-): SrtRelayOutputStatus {
-  if (!output) return { ...EMPTY_OUTPUT_STATUS };
-  return {
-    sentPacketsTotal:
-      typeof output.sentPacketsTotal === "number" ? output.sentPacketsTotal : 0,
-    sendLossTotal:
-      typeof output.sendLossTotal === "number" ? output.sendLossTotal : 0,
-    sendDropTotal:
-      typeof output.sendDropTotal === "number" ? output.sendDropTotal : 0,
-    retransTotal:
-      typeof output.retransTotal === "number" ? output.retransTotal : 0,
-    rttMs: numOrNull(output.rttMs),
-    latencyMs: numOrNull(output.latencyMs),
-    bandwidthMbps: numOrNull(output.bandwidthMbps),
-    sendRateMbps: numOrNull(output.sendRateMbps),
-    undecryptTotal: numOrNull(output.undecryptTotal),
-    sndBufMs: numOrNull(output.sndBufMs),
   };
 }
 
@@ -371,19 +326,65 @@ function parseStreamStatus(
   }
   return {
     inputActive: !!s.inputActive,
-    outputConnected: !!s.outputConnected,
-    retryFailures: typeof s.retryFailures === "number" ? s.retryFailures : 0,
-    forwardedPackets:
-      typeof s.forwardedPackets === "number" ? s.forwardedPackets : 0,
-    forwardedBytes: typeof s.forwardedBytes === "number" ? s.forwardedBytes : 0,
-    lastPacketAt: typeof s.lastPacketAt === "number" ? s.lastPacketAt : null,
     lastInputPacketAt:
       typeof s.lastInputPacketAt === "number" ? s.lastInputPacketAt : null,
     input,
-    output: parseOutputStatus(s.output),
     lastErrorAt: typeof s.lastErrorAt === "number" ? s.lastErrorAt : null,
     lastError: s.lastError ?? null,
   };
+}
+
+function parseReader(r: RelayStatusResponseReader): SrtReader {
+  return {
+    connectedAt: numOrNull(r.connectedAt) ?? 0,
+    bytesSent: numOrNull(r.bytesSent) ?? 0,
+    packetsDropped: numOrNull(r.packetsDropped) ?? 0,
+  };
+}
+
+// SRT carries MPEG-TS seven packets at a time.
+const TS_PAYLOAD_BYTES = 7 * 188;
+// As long as the 30 s rate SRS reports for an RTMP input.
+const RECV_RATE_WINDOW_MS = 30_000;
+const RECV_RATE_MIN_SPAN_MS = 4_000;
+
+interface PublisherSession {
+  id: string;
+  input: SrtRelayInputStatus;
+  packets: { at: number; total: number }[];
+}
+
+// Whether two reads of a stream saw the same encoder connection. Goryu does not number
+// them, but a new one starts its counters again, and comes from other ports: the encoder's,
+// or every leg's of a bonded group.
+function samePublisher(
+  before: SrtRelayInputStatus,
+  now: SrtRelayInputStatus,
+): boolean {
+  if (before.bonded !== now.bonded) return false;
+  if (now.recvUniquePacketsTotal < before.recvUniquePacketsTotal) return false;
+  if (!now.bonded)
+    return (
+      before.peer?.ip === now.peer?.ip && before.peer?.port === now.peer?.port
+    );
+  // A group between legs says nothing.
+  if (before.legs.length === 0 || now.legs.length === 0) return true;
+  return now.legs.some((leg) =>
+    before.legs.some((old) => old.ip === leg.ip && old.port === leg.port),
+  );
+}
+
+// The rate from the packets counted. Goryu's own `recvRateMbps` is libsrt's average since
+// the encoder connected, which hides a collapse, and a bonded group has none.
+function recvKbpsOf({ packets }: PublisherSession): number | null {
+  const first = packets[0];
+  const last = packets.at(-1);
+  if (!first || !last || last.at - first.at < RECV_RATE_MIN_SPAN_MS)
+    return null;
+  // Bits per millisecond are kilobits per second.
+  return (
+    ((last.total - first.total) * TS_PAYLOAD_BYTES * 8) / (last.at - first.at)
+  );
 }
 
 export function createSrtRelayService(
@@ -397,11 +398,73 @@ export function createSrtRelayService(
     port: readRelayConfig().input_port,
   };
   let streamStates = new Map<string, SrtRelayStreamStatus>();
-  let pollTimer: NodeJS.Timeout | null = null;
+  let readers = new Map<string, SrtReader[]>();
+  // The encoders of the last successful read, kept while Goryu cannot be read, so one that
+  // was there all along is not a new one afterwards.
+  let publishers = new Map<string, PublisherSession>();
+  let publishersOf: number | null = null;
+  let nextPublisher = 1;
   let everReachedRelay = false;
+  const createdAtMs = Date.now();
   let refreshInFlight: Promise<void> | null = null;
   let previousStatus: SrtRelayStats["status"] = stats.status;
-  const previousStreamStates = new Map<string, SrtRelayStreamStatus>();
+  // The streams with an encoder at the last successful read.
+  let activeStreams = new Set<string>();
+
+  function trackPublishers(startedAtMs: number | null): void {
+    const at = Date.now();
+    // Another Goryu process has no connection of the old one's.
+    const known =
+      startedAtMs === publishersOf
+        ? publishers
+        : new Map<string, PublisherSession>();
+    publishersOf = startedAtMs;
+    publishers = new Map();
+    for (const [streamId, { inputActive, input }] of streamStates) {
+      if (!inputActive) continue;
+      const before = known.get(streamId);
+      const session =
+        before && samePublisher(before.input, input)
+          ? before
+          : { id: `srt-${nextPublisher++}`, input, packets: [] };
+      session.input = input;
+      session.packets = session.packets.filter(
+        (p) => at - p.at <= RECV_RATE_WINDOW_MS,
+      );
+      session.packets.push({ at, total: input.recvUniquePacketsTotal });
+      publishers.set(streamId, session);
+    }
+  }
+
+  function trackReaders(data: RelayStatusResponse): void {
+    readers = new Map();
+    const add = (streamId: unknown, reader: RelayStatusResponseReader) => {
+      if (typeof streamId !== "string") return;
+      const list = readers.get(streamId);
+      if (list) list.push(parseReader(reader));
+      else readers.set(streamId, [parseReader(reader)]);
+    };
+    for (const s of data.streamStates ?? [])
+      for (const reader of s.readers ?? []) add(s.streamId, reader);
+    for (const reader of data.waitingReaders ?? [])
+      add(reader.streamId, reader);
+  }
+
+  function logInputTransitions(): void {
+    const before = activeStreams;
+    activeStreams = new Set(
+      [...streamStates].filter(([, s]) => s.inputActive).map(([id]) => id),
+    );
+    for (const streamId of new Set([...before, ...activeStreams])) {
+      const inputActive = activeStreams.has(streamId);
+      if (inputActive === before.has(streamId)) continue;
+      diagnostics?.event("relay-input-transition", {
+        streamId,
+        inputActive,
+        error: streamStates.get(streamId)?.lastError ?? null,
+      });
+    }
+  }
 
   async function refresh(): Promise<void> {
     if (refreshInFlight) return refreshInFlight;
@@ -413,7 +476,7 @@ export function createSrtRelayService(
           signal: AbortSignal.timeout(SRT_RELAY_FETCH_TIMEOUT_MS),
           headers: { Connection: "close" },
         });
-        if (!res.ok) throw new Error(`Relay status HTTP ${res.status}`);
+        if (!res.ok) throw new Error(`Goryu status HTTP ${res.status}`);
         const data = (await res.json()) as RelayStatusResponse;
         const pid = typeof data.pid === "number" ? data.pid : null;
         const startedAtMs =
@@ -426,6 +489,8 @@ export function createSrtRelayService(
             )
             .map((s) => [s.streamId, parseStreamStatus(s)]),
         );
+        trackPublishers(startedAtMs);
+        trackReaders(data);
         everReachedRelay = true;
         stats = {
           status: "running",
@@ -443,39 +508,16 @@ export function createSrtRelayService(
           });
           previousStatus = stats.status;
         }
-        for (const [streamId, next] of streamStates) {
-          const previous = previousStreamStates.get(streamId);
-          if (!previous) {
-            diagnostics?.event("relay-input-transition", {
-              streamId,
-              inputActive: next.inputActive,
-              outputConnected: next.outputConnected,
-            });
-            continue;
-          }
-          if (
-            previous.inputActive !== next.inputActive ||
-            previous.outputConnected !== next.outputConnected
-          ) {
-            diagnostics?.event("relay-input-transition", {
-              streamId,
-              fromInputActive: previous.inputActive,
-              toInputActive: next.inputActive,
-              fromOutputConnected: previous.outputConnected,
-              toOutputConnected: next.outputConnected,
-              retryFailures: next.retryFailures,
-              error: next.lastError,
-            });
-          }
-        }
-        previousStreamStates.clear();
-        for (const [streamId, value] of streamStates)
-          previousStreamStates.set(streamId, value);
+        logInputTransitions();
       } catch (err) {
         const relayConfig = readRelayConfig();
         streamStates = new Map();
+        readers = new Map();
         stats = {
-          status: everReachedRelay ? "failed" : "stopped",
+          status:
+            everReachedRelay || Date.now() - createdAtMs >= STARTUP_GRACE_MS
+              ? "failed"
+              : "stopped",
           pid: null,
           startedAtMs: null,
           lastError: err instanceof Error ? err.message : String(err),
@@ -496,41 +538,26 @@ export function createSrtRelayService(
     return refreshInFlight;
   }
 
-  function start(): void {
-    void refresh();
-    pollTimer = setInterval(() => void refresh(), SRT_RELAY_POLL_MS);
-    pollTimer.unref?.();
-  }
-
-  function getStreamStatus(streamId: string): SrtRelayStreamStatus {
-    const exact = streamStates.get(streamId);
-    if (exact) return exact;
-
-    const wantedResource = extractStreamResource(streamId);
-    if (wantedResource) {
-      for (const [rawStreamId, status] of streamStates) {
-        if (extractStreamResource(rawStreamId) === wantedResource)
-          return status;
-      }
-    }
-
-    return { ...EMPTY_STREAM_STATUS };
-  }
-
   return {
+    refresh,
+
     getStats(): SrtRelayStats {
       return stats;
     },
 
     getStreamStatus(streamId: string): SrtRelayStreamStatus {
-      return getStreamStatus(streamId);
+      return streamStates.get(streamId) ?? { ...EMPTY_STREAM_STATUS };
     },
 
-    start,
+    getPublisher(streamId: string): SrtPublisher | null {
+      if (!streamStates.get(streamId)?.inputActive) return null;
+      const session = publishers.get(streamId);
+      return session ? { id: session.id, recvKbps: recvKbpsOf(session) } : null;
+    },
+
+    getReaders: (streamId: string) => readers.get(streamId) ?? [],
 
     shutdown(): void {
-      if (pollTimer) clearInterval(pollTimer);
-      pollTimer = null;
       stats = {
         status: "stopping",
         pid: stats.pid,

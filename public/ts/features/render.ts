@@ -43,7 +43,6 @@ import {
   worstOfTally,
 } from "../core/problems.ts";
 import {
-  liveDotMode,
   livePublishMode,
   PUBLISH_MODES,
   type PublishMode,
@@ -54,7 +53,6 @@ import {
   legHealthColor,
   legHealthLabel,
   relayHealth,
-  relayIssueList,
 } from "../core/relay-status.ts";
 import { healthNowMs, saveCollapsedGroups, state } from "../core/state.ts";
 import {
@@ -66,6 +64,7 @@ import {
   type StatusIssue,
   statusColor,
 } from "../core/status.ts";
+import { inputTypeLabel } from "../core/status-grid.ts";
 import {
   copyText,
   escapeHtml,
@@ -79,7 +78,6 @@ import {
   formatUptime,
   getUrlParam,
   STATUS_COLOR_GOOD,
-  STATUS_COLOR_OFF,
   setBadgeCount,
   setHtmlKeepScroll,
   setInnerText,
@@ -138,14 +136,8 @@ declare global {
 function statusBadge(n: number, cls: string): string {
   return n > 0 ? `<div class="badge badge-sm ${cls} px-2">${n}</div>` : "";
 }
-type OverviewIssue = StatusIssue;
-type BondingIndicator = {
-  leftColor: string;
-  rightColor: string;
-  // What is wrong with the relay path, listed in its card.
-  issues: OverviewIssue[];
-};
 
+type OverviewIssue = StatusIssue;
 const pendingOutputs: PendingOutputs = new Set();
 // Pipelines whose Probe again was clicked, with the probe time the card showed then. The card
 // is redrawn every poll, so the click is remembered here: the button stays disabled until
@@ -306,39 +298,6 @@ function renderOverviewIssues(
   return issueLinesHtml(issues, true) + advice;
 }
 
-// SRS only sees the relay on loopback for a relay-fed input, so the encoder's
-// own address (known for a plain input) is what the input stats should show.
-function relaySourceIp(pipeline: PipelineView): string | null {
-  const { acceptedBySrs, input } = pipeline.srtBonding;
-  return acceptedBySrs && !input.bonded ? (input.peer?.ip ?? null) : null;
-}
-
-function relayTypeLabel(pipeline: PipelineView): string {
-  return pipeline.srtBonding.input.bonded ? "Bonded" : "Relay";
-}
-
-// A failed leg leaves the relay's legs[] instead of being reported as broken, so
-// legs that are down are the ones the group had (`expectedLegs`) and no longer has.
-function getBondingIndicator(
-  pipeline: PipelineView,
-  relayProcessRunning: boolean,
-): BondingIndicator {
-  if (!relayProcessRunning || !pipeline.srtBonding.inputActive) {
-    return {
-      leftColor: STATUS_COLOR_OFF,
-      rightColor: STATUS_COLOR_OFF,
-      issues: [],
-    };
-  }
-
-  const health = relayHealth(pipeline, relayProcessRunning, healthNowMs());
-  return {
-    leftColor: statusColor(health.input),
-    rightColor: statusColor(health.output),
-    issues: relayIssueList(health),
-  };
-}
-
 // ── Pipeline list (left column) ───────────────────────
 
 function renderPipelineList(): void {
@@ -393,8 +352,8 @@ function renderPipelineList(): void {
     const inColor = statusColor(problems.input.status);
     const outColor = statusColor(worstOfTally(problems.tally));
     const selected = p.id === selectedId ? "bg-base-100" : "";
-    // Same halves as the dot: everything on the way in (the input and, for SRT through
-    // the relay, the relay), then the outputs.
+    // Same halves as the dot: everything on the way in (the input and, for SRT, its
+    // links), then the outputs.
     const statusTooltip = renderStatusTooltip(
       {
         label: "Input",
@@ -430,7 +389,7 @@ function renderPipelineList(): void {
         ? `<span class="tabular-nums text-xs text-muted shrink-0">${formatUptime(p.input.uptimeMs)}</span>`
         : "";
     const inputTypeBadge = p.input.connected
-      ? `<span class="badge badge-sm badge-outline shrink-0">${p.srtBonding.acceptedBySrs ? relayTypeLabel(p) : p.input.isSrt ? "SRT" : "RTMP"}</span>`
+      ? `<span class="badge badge-sm badge-outline shrink-0">${inputTypeLabel(p)}</span>`
       : "";
 
     // History, edit and delete show while the row is hovered or has keyboard focus (like
@@ -781,22 +740,17 @@ function renderOverview(): void {
   };
 
   // ── Goryu ───────────────────────────────
-  const relayRows = tableRows(model.relay, 13, ({ pipeline: p, relay }) => {
-    const inputSt = relay.input;
-    const outputSt = relay.output;
-    const rowWarn = inputSt === "warn" || outputSt === "warn";
-    const rowError = inputSt === "error" || outputSt === "error";
+  const relayRows = tableRows(model.relay, 12, ({ pipeline: p, relay }) => {
     const legs = p.srtBonding.input.legs;
     const rowspan = legs.length > 1 ? ` rowspan="${legs.length}"` : "";
-    const rowAttr = `class="hover" ${statusBg(rowError, rowWarn)}`;
+    const rowAttr = `class="hover" ${statusBg(relay.status === "error", relay.status === "warn")}`;
     const aggregateStatsAreDropOnly = inputAggregateStatsAreDropOnly(
       p.srtBonding.input,
     );
     const sharedCells = `
             <td class="font-semibold cursor-pointer hover:underline js-select-pipeline" data-id="${p.id}"${rowspan}>${escapeHtml(p.name)}</td>
-            <td${rowspan}>${overviewStatusBadge(inputSt)}</td>
-            <td${rowspan}>${overviewStatusBadge(outputSt)}</td>
-            <td${rowspan}>${renderOverviewIssues(relayIssueList(relay))}</td>
+            <td${rowspan}>${overviewStatusBadge(relay.status)}</td>
+            <td${rowspan}>${renderOverviewIssues(relay.issues)}</td>
             <td class="tabular-nums text-xs"${rowspan}>${p.input.connected ? formatUptime(p.input.uptimeMs) : "—"}</td>`;
     const inputFigure = recentFigure(
       p.srtBonding.input.recent,
@@ -835,13 +789,7 @@ function renderOverview(): void {
           const affectedHere = line.onAir ? affected : 0;
           const isWarn = line.status === "warn" || affectedHere > 0;
           const isError = line.status === "error";
-          const protocolLabel = inp.connected
-            ? line.view.srtBonding.acceptedBySrs
-              ? relayTypeLabel(line.view)
-              : inp.isSrt
-                ? "SRT"
-                : "RTMP"
-            : null;
+          const protocolLabel = inputTypeLabel(line.view) || null;
           const audioTracks =
             inp.audioTracks.length > 0 ? inp.audioTracks : null;
           const spec = streamSpec(inp.video, audioTracks, inp.audio);
@@ -958,13 +906,13 @@ function renderOverview(): void {
   const fmtProcRam = (bytes: number | null): string =>
     bytes != null ? formatBytes(bytes) : "—";
   const appColTitle =
-    "App = node + SRS + relay + every running ffmpeg output and shared encode (downlink: SRS direct inputs + SRT relay links; uplink: every running ffmpeg output).";
+    "App = node + SRS + Goryu + every running ffmpeg output and shared encode (downlink: RTMP inputs + SRT links; uplink: every running ffmpeg output).";
   const systemColTitle =
     "System = whole-machine usage, including processes outside Bunryu.";
   const cpuRowTitle =
     "CPU is relative to one core: 100% = one full core, so it can exceed 100%.";
   const downlinkRowTitle =
-    "Per process: SRS = publishers sending directly to SRS; Relay = SRT links pulled in by the relay.";
+    "Per process: SRS = RTMP publishers; Goryu = SRT links.";
   const uplinkRowTitle =
     "Per process: Outs = every running ffmpeg output pushing to a destination (CPU and RAM also count shared encodes).";
   const cell = (value: string, title = ""): string =>
@@ -988,7 +936,7 @@ function renderOverview(): void {
                     <th class="tabular-nums text-xs font-normal text-muted" title="How long the dashboard process has been running">${usage.uptimeSeconds != null ? `Up ${formatUptime(usage.uptimeSeconds * 1000)}` : ""}</th>
                     <th>Node</th>
                     <th>SRS</th>
-                    <th>Relay</th>
+                    <th>Goryu</th>
                     <th>Outs</th>
                     <th title="${appColTitle}">App total</th>
                     <th title="${systemColTitle}">System</th>
@@ -1037,15 +985,15 @@ function renderOverview(): void {
     model.relay.total === 0
       ? ""
       : `
-        <h2 class="mb-2 text-lg font-bold">SRT Relay <span class="badge badge-neutral badge-sm ml-1">${model.relay.total}</span></h2>
+        <h2 class="mb-2 text-lg font-bold">SRT inputs <span class="badge badge-neutral badge-sm ml-1">${model.relay.total}</span></h2>
         <div class="overflow-x-auto mb-6">
             <table class="table table-sm table-relay">
-                ${thead(["Pipeline", "Input", "Output", "Issues", "Uptime", '<span title="Over the last 10 minutes. Bonded group inputs show the packets still missing after the legs backed each other up (Drop); non-bonded inputs show Loss / Rexmit / Drop"><span class="whitespace-nowrap">In L / R / D</span> <span class="font-normal text-muted">10 min</span></span>', "State", model.relay.legIpHeader, '<span title="Loss / Rexmit / Drop on this link over the last 10 minutes"><span class="whitespace-nowrap">L / R / D</span> <span class="font-normal text-muted">10 min</span></span>', "RTT", "Rate", "Buffer", "Latency"])}
+                ${thead(["Pipeline", "Status", "Issues", "Uptime", '<span title="Over the last 10 minutes. Bonded group inputs show the packets still missing after the legs backed each other up (Drop); non-bonded inputs show Loss / Rexmit / Drop"><span class="whitespace-nowrap">In L / R / D</span> <span class="font-normal text-muted">10 min</span></span>', "State", model.relay.legIpHeader, '<span title="Loss / Rexmit / Drop on this link over the last 10 minutes"><span class="whitespace-nowrap">L / R / D</span> <span class="font-normal text-muted">10 min</span></span>', "RTT", "Rate", "Buffer", "Latency"])}
                 <tbody>${relayRows}</tbody>
             </table>
         </div>`;
 
-  // No pipeline processes at all: omit the section, like the SRT Relay's. The Outputs
+  // No pipeline processes at all: omit the section, like the SRT inputs'. The Outputs
   // search box filters it too, so it has none of its own.
   const processesSectionHtml =
     model.processes.total === 0
@@ -1335,9 +1283,6 @@ function renderPipelineInfo(selectedId: string | null): void {
   const statsContainer = document.getElementById("input-stats-container");
   const statsEl = document.getElementById("input-stats");
   const inputHtml = renderInputStats(tabView.input, {
-    sourceIp: relaySourceIp(tabView),
-    directSrt: tabView.input.isSrt && !tabView.srtBonding.acceptedBySrs,
-    relayPort: state.health.srtRelay?.port,
     reprobing: isReprobing(pipeline),
     // The probe button asks for a new probe of the pipeline's own stream.
     noReprobe: pipeline.backup,
@@ -1364,9 +1309,6 @@ function renderPipelineInfo(selectedId: string | null): void {
     "srt-bonding-history-btn",
   ) as HTMLButtonElement | null;
   const bondingInputActive = tabView.srtBonding.inputActive;
-  const bondingOutputConnected = tabView.srtBonding.outputConnected;
-  const hasActiveBondingConnection =
-    bondingInputActive || bondingOutputConnected;
   const relayProcessRunning = state.health.srtRelay?.status === "running";
   const bondingHost = state.config.publicHost || "localhost";
   const bondingPortValue = state.health.srtRelay?.port ?? 10081;
@@ -1379,7 +1321,7 @@ function renderPipelineInfo(selectedId: string | null): void {
   const bondingDetailsToggle = document.getElementById(
     "srt-bonding-details-toggle",
   ) as HTMLButtonElement | null;
-  bondingDetailsToggle?.classList.toggle("hidden", !hasActiveBondingConnection);
+  bondingDetailsToggle?.classList.toggle("hidden", !bondingInputActive);
   if (bondingDetailsToggle) {
     bondingDetailsToggle.onclick = () =>
       void import("../features/srt-bonding-details.ts").then((ed) =>
@@ -1396,16 +1338,13 @@ function renderPipelineInfo(selectedId: string | null): void {
   bondingCard?.classList.toggle("hidden", !bondingInputActive);
   bondingCard?.classList.remove("text-muted");
   if (bondingDot) {
-    const indicator = getBondingIndicator(tabView, relayProcessRunning);
-    bondingDot.style.backgroundImage = splitDotGradient(
-      indicator.leftColor,
-      indicator.rightColor,
-    );
+    const link = relayHealth(tabView, relayProcessRunning, healthNowMs());
+    bondingDot.style.backgroundColor = statusColor(link.status);
     // The relay's problems are listed in the card, like the input's in its own, each with
     // its hint behind an info icon; a healthy relay lists nothing.
     if (bondingIssues)
-      bondingIssues.innerHTML = issueLinesHtml(indicator.issues, true);
-    bondingIssues?.classList.toggle("hidden", indicator.issues.length === 0);
+      bondingIssues.innerHTML = issueLinesHtml(link.issues, true);
+    bondingIssues?.classList.toggle("hidden", link.issues.length === 0);
   }
   if (bondingStats) {
     bondingStats.innerHTML = renderBondingStats(
@@ -1479,7 +1418,6 @@ function renderPublishCard(
   publishCardPipelineId = pipeline.id;
   publishCardName = pipeline.streamKey;
   const live = livePublishMode(pipeline);
-  const dotMode = liveDotMode(pipeline);
   if (live && live !== publishModeLive.get(pipeline.streamKey))
     publishModeChoice.set(pipeline.streamKey, live);
   publishModeLive.set(pipeline.streamKey, live);
@@ -1526,7 +1464,7 @@ function renderPublishCard(
     modesEl,
     PUBLISH_MODES.map(({ mode: m, label }) => {
       const dot =
-        m === dotMode
+        m === live
           ? `<div aria-label="live" class="status mr-1 shrink-0" style="background-color: ${STATUS_COLOR_GOOD}"></div>`
           : "";
       return `<button type="button" role="tab" aria-selected="${m === mode}" data-mode="${m}" class="btn btn-xs join-item ${m === mode ? "btn-accent btn-soft" : ""}">${dot}${label}</button>`;
@@ -1775,8 +1713,8 @@ export function renderPipelines(): void {
   renderPipelineInfo(selectedId);
 }
 
-// Publish/play attempts SRS refused (key with no pipeline, unrecognized name, or
-// a play request from an encoder whose "#!::" SRT stream id lacks m=publish). Shown apart
+// Publish attempts the server refused (a key with no pipeline, an unrecognized name) and
+// play requests over RTMP from outside. Shown apart
 // from the pipeline list (below a divider) so it is clear these are not
 // pipelines and nothing is being forwarded — an encoder on such a key can look
 // healthy on its own side. Hidden when there is nothing recent.

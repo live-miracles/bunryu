@@ -17,11 +17,6 @@ export function pipelineDiagnosticsOf(
       },
       bonding: {
         inputActive: pipelineHealth.srtBonding.inputActive,
-        outputConnected: pipelineHealth.srtBonding.outputConnected,
-        retryFailures: pipelineHealth.srtBonding.retryFailures,
-        forwardedPackets: pipelineHealth.srtBonding.forwardedPackets,
-        forwardedBytes: pipelineHealth.srtBonding.forwardedBytes,
-        lastPacketAt: pipelineHealth.srtBonding.lastPacketAt,
         lastInputPacketAt: pipelineHealth.srtBonding.lastInputPacketAt,
         input: {
           recvPacketsTotal: pipelineHealth.srtBonding.input.recvPacketsTotal,

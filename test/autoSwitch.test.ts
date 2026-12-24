@@ -49,6 +49,7 @@ function probeOf(width = 1920, sampleRate = 48000): ProbeStatus {
 
 interface InputFixture {
   live: boolean;
+  known: boolean;
   probe: ProbeStatus | null;
 }
 
@@ -66,8 +67,8 @@ function setup(t: TestContext, over: Partial<Pipeline> = {}) {
     ...over,
   };
   const inputs: Record<PipelineInput, InputFixture> = {
-    main: { live: true, probe: probeOf() },
-    backup: { live: true, probe: probeOf() },
+    main: { live: true, known: true, probe: probeOf() },
+    backup: { live: true, known: true, probe: probeOf() },
   };
   // What PipelineInputs.mismatch answers: its comparison is tested in pipelineInputs.test.ts.
   let mismatch: string | null = null;
@@ -115,9 +116,9 @@ function setup(t: TestContext, over: Partial<Pipeline> = {}) {
       result = value;
     },
     // One health poll: time passes, then the pipeline is looked at.
-    poll(advanceMs = POLL_MS, srsReachable = true) {
+    poll(advanceMs = POLL_MS) {
       clock.now += advanceMs;
-      autoSwitch.evaluate(pipeline, srsReachable);
+      autoSwitch.evaluate(pipeline);
     },
     // Polls until `ms` have passed, as the health poll would.
     pollFor(ms: number) {
@@ -163,11 +164,13 @@ describe("auto-switch: when the on-air input is down", () => {
     assert.equal(h.switches.length, 1);
   });
 
-  test("an SRS that cannot be reached restarts the wait", (t) => {
+  test("an on-air input whose server cannot be read restarts the wait", (t) => {
     const h = setup(t);
     h.inputs.main.live = false;
     h.poll();
-    h.poll(POLL_MS, false);
+    h.inputs.main.known = false;
+    h.poll();
+    h.inputs.main.known = true;
     h.poll();
     assert.deepEqual(h.switches, []);
     h.poll();

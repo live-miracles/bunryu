@@ -5,8 +5,7 @@ name, group and [backup input](#backup-input), and saving it creates the pipelin
 The pipeline panel's **Publish to this input** card shows one input mode at a
 time (**RTMP** or **SRT**), chosen with the buttons at its top. It
 follows the encoder: when a publisher connects the card switches to the mode it is
-using (marked with a green dot; an encoder sending SRT straight to SRS opens the SRT mode
-without the dot, since the card does not offer that port), and until the mode changes
+using (marked with a green dot), and until the mode changes
 again a mode you picked stays. Each row shows a value, shortened with an ellipsis if it is long, and a
 copy button (two overlapping squares): server URL, key, stream ID or passphrase separately for encoders
 that ask for them in separate fields, and the full publish URL (SRT has two: **Single-link URL** for an ordinary encoder, and **Bonded URL** for one that sends over several links). The stream key, the
@@ -102,7 +101,7 @@ encoder has been publishing all along, so a switch is not reported as a disconne
   `"confirmRestart": true`; the running outputs are then restarted once, when the Switcher carries the
   new input.
   Make both encoders send the same format and `inputMismatch` stays `null`.
-- An SRT input is cut mid-GOP: SRS keeps no GOP cache for SRT, so the first frames after a switch
+- An SRT input is cut mid-GOP: Goryu keeps no GOP cache, so the first frames after a switch
   can show decoder errors (for example "non-existing PPS") until the next keyframe.
 - A Switcher that crashes is restarted after a back-off ([Reliability](../3-operations/4-reliability.md#the-switcher-of-a-pipeline-with-backup-on)),
   and one whose on-air input stopped publishing waits idle until it publishes again.
@@ -123,8 +122,8 @@ publishing and the other input is publishing with a passing probe (ffprobe has r
 works both ways, Main to Backup and Backup to Main, and uses the same switch as above, so
 outputs keep running. It is decided from the 5 s health poll: the on-air input is seen down at
 one poll and the switch is made at the next, **5 to 10 s after the drop**. An encoder that
-stays connected but sends nothing is cut by SRS after its publish timeout first (5 s over
-RTMP, 10 s over SRT). An encoder that reconnects within a poll or two is not switched away
+stays connected but sends nothing is cut by its server after the publish timeout first (5 s by SRS
+over RTMP, 10 s by Goryu over SRT). An encoder that reconnects within a poll or two is not switched away
 from.
 
 - It never switches only because the other input came back: an on-air input that is fine stays.
@@ -158,13 +157,13 @@ is not detected ([why](../4-reference/3-design-decisions.md#automatic-switch-fro
 | SRT (bonded)      | 10081/udp | `srt://<public-host>:10081?mode=caller&grouptype=broadcast&streamid=<stream-key>&passphrase=<passphrase>&pbkeylen=16` |
 
 The SRT stream ID is the stream key alone (`back_<stream-key>` for the backup input), the
-same name as the RTMP key. The relay refuses any other form, `#!::r=live/…` and
+same name as the RTMP key. The SRT server refuses any other form, `#!::r=live/…` and
 `live/<stream-key>` included.
 
 `<public-host>` is the **Public Host** set in Settings. It is empty on a new install:
 the dashboard shows a banner asking for it, and the publish URLs use `localhost` until
 you set it. The SRT passphrase is
-generated at install time and can be reset in Settings; see [SRS and SRT relay config](../1-getting-started/3-install.md#srs-and-srt-relay-config).
+generated at install time and can be reset in Settings; see [SRS and SRT server config](../1-getting-started/3-install.md#srs-and-srt-server-config).
 The repository's default passphrase is for development; an installed server replaces it
 with a generated secret. Copy the current passphrase from the dashboard rather than
 assuming the default.
@@ -172,22 +171,21 @@ assuming the default.
 Prefer SRT when the encoder supports it: it has fixed, predictable latency,
 survives lossy networks better than RTMP, and keeps every audio track. Use
 bonded SRT for encoders that send the same stream over several network links
-(for example cellular bonding units); the SRT relay
+(for example cellular bonding units); the SRT server
 ([Goryu](https://github.com/live-miracles/goryu))
-merges the links before SRS sees the stream.
+merges the links into one stream.
 
-SRT goes through the relay in both cases. For an ordinary encoder use the
-single-link URL; the dashboard shows it as an "SRT input via relay" with the encoder's IP,
-instead of a bonded group. SRS's own SRT port (10080) is not offered in the
-dashboard, because SRS does not expose packet loss, retransmit or drop counters for an SRT
-publisher: a stream sent straight to it has no link statistics or loss alerts (its input
-card says so and points to the SRT mode), while through the relay you get them. An
-encoder already publishing to 10080 keeps working, and 10080 is the fallback if the relay
-is down: change only the port in the single-link URL (no bonding and no link statistics
-there). If the firewall allows only your encoders' IPs, keep 10080 open to them too. The relay adds about 200 ms and a
-second process that SRT inputs depend on; see
-[SRT ingest](../4-reference/3-design-decisions.md#srt-ingest).
-While an encoder is publishing through the relay, the pipeline shows the SRT Relay card
+For an ordinary encoder use the
+single-link URL; the dashboard shows it as an "SRT input" with the encoder's IP,
+instead of a bonded group. Both URLs use the one SRT port; there is no second SRT
+port to fall back to.
+
+A key is live over one protocol at a time: while an encoder publishes it over SRT, an RTMP
+publish on it is refused, and the other way round. If the SRT server is down, move the encoder to
+RTMP with the same key: it is accepted once the SRT server has been away for 10 seconds (and SRT
+likewise while SRS is down). When the SRT server returns, the key stays with RTMP until that encoder stops.
+
+While an encoder is publishing over SRT, the pipeline shows the SRT input card
 under the input's video and audio details, whichever Publish mode is selected. It keeps a compact summary
 visible; select the **Detailed stats** icon (bars) in the card's top right corner to open a dialog sized to its
 input, per-leg, output and graph content, within the screen width. It refreshes live statistics with the dashboard's regular poll.
@@ -196,10 +194,8 @@ leg with far larger counts does not flatten the others. The axis spans the count
 window, not zero up, so a new drop stands out even after hours of accumulated ones. A leg's two
 charts sit side by side when the dialog is wide enough. They cover up to 24 hours, with the
 same range buttons, arrows and zoom as the [Overview's charts](2-outputs.md#overview).
-What is wrong with the link or the forward to SRS (a leg down, dropped packets, no media
-reaching SRS) is listed in the card under the legs, with an info icon for the advice, as
-the input's problems are above; a healthy relay lists nothing. The card's circle only
-shows the colour: the left half is the SRT input, the right half the forward to SRS.
+What is wrong with the link (a leg down, dropped packets, the key live over RTMP too) is listed in the card under the legs, with an info icon for the advice, as
+the input's problems are above; a healthy link lists nothing. The card's circle only shows the colour.
 
 The card's **L / R / D** figures (packets lost, retransmitted and dropped) count the
 **last 10 minutes**, not the whole session; the label shows the window (less than 10 min
@@ -207,21 +203,21 @@ for the first minutes after a link connects), and hovering a figure names the
 counts. A link with nothing lately is dimmed so a burst stands out. A bonded input as a whole fills in
 only **D** (Drop; L and R show a dash), the packets still missing after the legs backed each other up; that is
 what actually damages the stream, so it turns amber when it is above zero. A drop on one
-leg does not: the other leg usually delivered the packet. The Overview's SRT Relay table
+leg does not: the other leg usually delivered the packet. The Overview's SRT inputs table
 uses the same figures; the dialog's detailed rows (the totals since the stream connected) and graphs are cumulative.
 
-When the relay has recorded an error, a **History** button (clock icon, as on an
-output) appears beside the card's title and opens it. The relay keeps only its latest
+When the SRT server has recorded an error, a **History** button (clock icon, as on an
+output) appears beside the card's title and opens it. The SRT server keeps only its latest
 error per stream, and keeps it across reconnects, so the card shows the error line
 and turns the button red only while it is unresolved: the stream is up and has not
 forwarded a packet since the error. Once packets flow again, or the stream is idle,
 the line goes away and the error stays in History.
 
-Because the relay forgets that error when the session ends, each new one is also
-written to the pipeline log as "Relay error: …". A stream that keeps failing the same
+Because the SRT server forgets that error when the session ends, each new one is also
+written to the pipeline log as "SRT input error: …". A stream that keeps failing the same
 way (a rejected key retries every few seconds) stays one line, updated to "(seen N
 times over 3 min)" instead of filling the log; N counts the errors a 5 s poll saw, so
-it can be lower than the relay's own retries.
+it can be lower than the SRT server's own retries.
 
 Whatever the protocol, the pipeline's log records the encoder's address each time a
 publisher connects (`Publisher: rtmp from <ip>`), which is how you tell afterwards
@@ -329,7 +325,7 @@ ffmpeg -re -stream_loop -1 -i video.mp4 \
   -f flv rtmp://localhost:21935/live/<stream-key>
 ```
 
-SRT, single link, through the relay (if the passphrase check is disabled, drop
+SRT, single link (if the passphrase check is disabled, drop
 `&passphrase=<passphrase>&pbkeylen=16`; for a bonded group add `grouptype=broadcast`):
 
 ```bash
@@ -403,8 +399,8 @@ copied unchanged, and only the audio is re-encoded to AAC.
   [Security](../3-operations/1-security.md)).
 
 Publishes with an unknown stream key (a typo, or the old key of a regenerated or deleted
-pipeline), or to any app other than `live`, are rejected before any output starts: by SRS, and
-for SRT through the relay already [at the relay](../3-operations/1-security.md#srt-encoders-are-checked-at-the-relay),
+pipeline), or to any app other than `live`, are rejected before any output starts: by SRS for RTMP and
+[by the SRT server](../3-operations/1-security.md#srt-encoders-are-checked-at-the-srt-server),
 which disconnects the encoder. Recent rejected attempts are listed under the pipeline list ("Rejected
 publish attempts"), which helps when an encoder is configured with a stale key. The **Status** page,
 which hides that list, shows one red "Rejected publishers" card with their number; click it to open the Overview.

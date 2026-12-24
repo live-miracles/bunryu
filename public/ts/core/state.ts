@@ -18,7 +18,7 @@ export interface AppState {
   pipelines: PipelineView[];
   metrics: Partial<SystemMetrics>;
   metricsHistory: MetricSample[];
-  // Recent publish/play attempts SRS refused (from the on_publish/on_play hooks).
+  // Recent publish/play attempts the server refused (from the hooks of SRS and Goryu).
   rejectedPublishes: RejectedPublish[];
   rejectedOmitted: number;
   // The range and position of the Overview charts. Reset on reload.

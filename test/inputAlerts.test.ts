@@ -71,7 +71,7 @@ describe("input-level alerts", () => {
   test("link-quality alerts stay with the relay views only", () => {
     const p = parseWithAlerts([
       alert("srt-packet-loss"),
-      alert("relay-forwarding-stalled"),
+      alert("bonded-leg-down"),
     ]);
     assert.deepEqual(p.input.alerts, []);
     assert.equal(p.alerts.length, 2);
@@ -96,7 +96,6 @@ describe("input-level alerts", () => {
       "input-interlaced",
       "input-keyframe-interval",
       "input-low-framerate",
-      "stream-not-served",
       "switcher-failing",
     ]);
   });

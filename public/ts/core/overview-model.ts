@@ -176,8 +176,6 @@ function isRelayActive(p: PipelineView): boolean {
   const b = p.srtBonding;
   return (
     b.inputActive ||
-    b.outputConnected ||
-    b.forwardedPackets > 0 ||
     (b.input.recvPacketsTotal ?? 0) > 0 ||
     b.input.recvUniquePacketsTotal > 0 ||
     (b.input.retransTotal ?? 0) > 0 ||
@@ -208,7 +206,7 @@ function sumKnown(values: Array<number | null | undefined>): number | null {
   return known ? sum : null;
 }
 
-// Fed locally by the relay or by a chained pipeline's output, not by the network.
+// Fed locally by a chained pipeline's output, not by the network.
 const isLoopbackHost = (host: string | null | undefined): boolean =>
   host === "localhost" || host === "127.0.0.1";
 
@@ -240,16 +238,16 @@ export function buildOverviewModel(input: OverviewModelInput): OverviewModel {
       .map(
         ({ pipeline, relay: health }): Candidate<RelayRow> => ({
           row: { pipeline, relay: health },
-          issue: isProblem(health.input) || isProblem(health.output),
-          active: !isOffline(health.input) || !isOffline(health.output),
+          issue: isProblem(health.status),
+          active: !isOffline(health.status),
           matches: true,
         }),
       ),
     filter,
     "",
     {
-      noIssues: "No relay issues.",
-      noActive: "No active relay sessions.",
+      noIssues: "No SRT input issues.",
+      noActive: "No active SRT inputs.",
       none: null,
     },
   );
@@ -460,12 +458,12 @@ export function buildOverviewModel(input: OverviewModelInput): OverviewModel {
   const [nodeCpu, srsCpu, relayCpu] = perProcess((u) => u.cpuPercent);
   const [nodeRam, srsRam, relayRam] = perProcess((u) => u.ramBytes);
 
-  // Downlink is what SRS receives directly from publishers (loopback ones are fed by the
-  // relay or a chained pipeline's output) plus what the relay pulls in across its legs.
+  // Downlink is what SRS receives from RTMP publishers (loopback ones are fed by a chained
+  // pipeline's output) plus what the SRT server receives across all links.
   // Uplink is what the outputs push out, less those chained into another pipeline.
   const srsDown = sumKnown(
     pipelines
-      .filter((p) => !isLoopbackHost(p.input.publisherIp))
+      .filter((p) => !p.input.isSrt && !isLoopbackHost(p.input.publisherIp))
       .map((p) => p.input.recvBitrateKbps),
   );
   const relayDown = sumKnown(
