@@ -246,8 +246,8 @@ export function buildOverviewModel(input: OverviewModelInput): OverviewModel {
     filter,
     "",
     {
-      noIssues: "No relay issues.",
-      noActive: "No active relay sessions.",
+      noIssues: "No SRT input issues.",
+      noActive: "No active SRT inputs.",
       none: null,
     },
   );

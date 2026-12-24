@@ -242,7 +242,7 @@ function fmtRawCount(n: number | null | undefined): string {
 // the latest polled state.pipelines snapshot without reopening the dialog.
 function renderSrtStatsSections(pipelineId: string): string {
   const pipeline = state.pipelines.find((p) => p.id === pipelineId);
-  if (!pipeline) return '<p class="text-muted text-sm">No SRT relay data.</p>';
+  if (!pipeline) return '<p class="text-muted text-sm">No SRT input data.</p>';
 
   const { input } = pipeline.srtBonding;
 
@@ -341,10 +341,10 @@ function renderSrtBondingDetailsContent(
 
   const pipeline = state.pipelines.find((p) => p.id === pipelineId);
   if (titleEl)
-    titleEl.textContent = `SRT Relay Details — ${pipeline?.name ?? pipelineId}`;
+    titleEl.textContent = `SRT input details — ${pipeline?.name ?? pipelineId}`;
   if (!pipeline) {
     contentEl.innerHTML =
-      '<p class="text-muted text-sm">No SRT relay data.</p>';
+      '<p class="text-muted text-sm">No SRT input data.</p>';
     return;
   }
 

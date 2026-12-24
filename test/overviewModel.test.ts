@@ -406,7 +406,7 @@ describe("the Inputs table", () => {
   });
 });
 
-describe("the SRT Relay table", () => {
+describe("the SRT inputs table", () => {
   test("is left out when no pipeline has used the relay", () => {
     const { relay } = build([pipeline(1, liveInput(), [])]);
     assert.equal(relay.total, 0);
@@ -432,7 +432,7 @@ describe("the SRT Relay table", () => {
     assert.equal(stale.relay.issues, 1);
     const fresh = build([relayPipeline(1)], { filter: "issues" });
     assert.deepEqual(fresh.relay.rows, []);
-    assert.equal(fresh.relay.empty, "No relay issues.");
+    assert.equal(fresh.relay.empty, "No SRT input issues.");
   });
 
   test("Active drops a session that is idle", () => {
@@ -440,7 +440,7 @@ describe("the SRT Relay table", () => {
     const idle = relayPipeline(1, { bondingOver: { inputActive: false } });
     const { relay } = build([idle], { filter: "active" });
     assert.deepEqual(relay.rows, []);
-    assert.equal(relay.empty, "No active relay sessions.");
+    assert.equal(relay.empty, "No active SRT inputs.");
     assert.equal(relay.total, 1);
     assert.equal(relay.active, 0);
   });

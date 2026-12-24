@@ -137,13 +137,13 @@ describe("readRelayConfig", () => {
   test("throws when the file does not exist, naming the file", async () => {
     fs.rmSync(relayPath(), { force: true });
     const read = await freshReadRelayConfig();
-    assert.throws(() => read(), /Failed to read relay config .*goryu\.json/);
+    assert.throws(() => read(), /Failed to read Goryu config .*goryu\.json/);
   });
 
   test("throws on malformed JSON", async () => {
     fs.writeFileSync(relayPath(), "{ not valid json", "utf8");
     const read = await freshReadRelayConfig();
-    assert.throws(() => read(), /Failed to read relay config/);
+    assert.throws(() => read(), /Failed to read Goryu config/);
   });
 
   test("fills the defaults for fields a valid file leaves out", async () => {
@@ -174,7 +174,7 @@ describe("readRelayConfig", () => {
   test("does not cache a failed read: a file that appears later is used", async () => {
     fs.rmSync(relayPath(), { force: true });
     const read = await freshReadRelayConfig();
-    assert.throws(() => read(), /Failed to read relay config/);
+    assert.throws(() => read(), /Failed to read Goryu config/);
     fs.writeFileSync(relayPath(), JSON.stringify({ input_port: 3333 }), "utf8");
     assert.equal(read().input_port, 3333);
   });

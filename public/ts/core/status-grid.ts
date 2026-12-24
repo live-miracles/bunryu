@@ -30,7 +30,7 @@ export interface StatusCard {
   id: string;
   name: string;
   groupId: number | null;
-  // "RTMP", "Relay" or "Bonded" (an SRT input of one link or several) while the input is connected, else ''.
+  // "RTMP", "SRT" or "Bonded" (an SRT input of one link or several) while the input is connected, else ''.
   type: string;
   inputStatus: InputStatus;
   inputMessage: string;
@@ -56,7 +56,7 @@ export interface StatusCard {
 export function inputTypeLabel(p: PipelineView): string {
   if (!p.input.connected) return "";
   if (!p.input.isSrt) return "RTMP";
-  return p.srtBonding.input.bonded ? "Bonded" : "Relay";
+  return p.srtBonding.input.bonded ? "Bonded" : "SRT";
 }
 
 // What the relay path needs to be judged: whether the relay process runs, and the time.

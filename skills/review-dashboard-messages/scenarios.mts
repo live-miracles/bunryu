@@ -219,7 +219,8 @@ export const catalog: Entry[] = [
   {
     id: "banner-srs",
     section: "Banners and top bar",
-    title: "SRS media server is unreachable — streaming unavailable",
+    title:
+      "SRS media server is unreachable — RTMP inputs, their outputs and shared encodes are down",
     when: "/api/health says srsReachable is false (the control plane cannot talk to SRS’s HTTP API) while the server itself is reachable.",
     clears: "The next health poll where SRS answers.",
     shots: [{ kind: "banner" }],
@@ -230,9 +231,10 @@ export const catalog: Entry[] = [
   {
     id: "banner-relay-stopped",
     section: "Banners and top bar",
-    title: "SRT relay is not running",
-    when: "The Goryu relay’s status is anything but “running” and it has no last error (stopped, stopping).",
-    clears: "The relay reports running again.",
+    title:
+      "SRT server is not running — SRT inputs and their outputs are down; RTMP keeps running",
+    when: "The SRT server’s (Goryu) status is anything but “running” and it has no last error (stopped, stopping).",
+    clears: "Goryu reports running again.",
     shots: [{ kind: "banner" }],
     apply: (c) => {
       c.health.srtRelay = {
@@ -247,9 +249,10 @@ export const catalog: Entry[] = [
   {
     id: "banner-relay-failed",
     section: "Banners and top bar",
-    title: "SRT relay is not responding (<last error>)",
-    when: "The relay is not “running” and has a last error (it was reached once, then failed). The error text from the relay is appended.",
-    clears: "The relay reports running again.",
+    title:
+      "SRT server is not responding (<last error>) — SRT inputs and their outputs may be down; RTMP keeps running",
+    when: "Goryu is not “running” and has a last error (it was reached once, then failed). The error text is included.",
+    clears: "Goryu reports running again.",
     shots: [{ kind: "banner" }],
     apply: (c) => {
       c.health.srtRelay = {
@@ -676,10 +679,10 @@ export const catalog: Entry[] = [
     },
   },
 
-  // ───────────────────────── SRT relay ─────────────────────────
+  // ───────────────────────── SRT input ─────────────────────────
   {
     id: "relay-ok",
-    section: "SRT relay",
+    section: "SRT input",
     title: "Healthy bonded input (reference)",
     when: "Relay running, the group has all expected legs (two or more), packets flow. OK, no issues.",
     shots: [{ kind: "ov-relay" }, { kind: "status-dot", dot: "input" }],
@@ -687,9 +690,9 @@ export const catalog: Entry[] = [
   },
   {
     id: "relay-leg-down",
-    section: "SRT relay",
+    section: "SRT input",
     title: "N of M bonded legs down",
-    when: "The group once had M legs and now reports fewer (a failed leg drops out of the relay’s list). Listed once: the alert “N of M bonded legs is down.”, with how long it has lasted (the same fact is no longer repeated as the half’s own reason). Status = warning.",
+    when: "The group once had M legs and now reports fewer (a failed leg drops out of Goryu’s list). Listed once: the alert “N of M bonded legs is down.”, with how long it has lasted (the same fact is no longer repeated as the half’s own reason). Status = warning.",
     clears:
       "When the missing leg returns. (The expected size grows when a bigger group is stable for a while.)",
     shots: [{ kind: "ov-relay" }, { kind: "status-dot", dot: "input" }],
@@ -700,7 +703,7 @@ export const catalog: Entry[] = [
   },
   {
     id: "relay-one-leg",
-    section: "SRT relay",
+    section: "SRT input",
     title: "Only 1 leg connected — no redundancy",
     when: "A bonded group with a single leg and no leg missing (the group was only ever one leg). Status = warning, because a bonded group is meant to have two or more.",
     shots: [{ kind: "ov-relay" }, { kind: "status-dot", dot: "input" }],
@@ -708,7 +711,7 @@ export const catalog: Entry[] = [
   },
   {
     id: "relay-no-legs",
-    section: "SRT relay",
+    section: "SRT input",
     title: "No bonded legs reporting",
     when: "A bonded group that had legs now has none. Total input failure: Status = error (worse than reduced redundancy). It is the only reason listed: “No input packets received recently” is left out, because with no legs there is nothing to receive from.",
     shots: [{ kind: "ov-relay" }, { kind: "status-dot", dot: "input" }],
@@ -718,9 +721,9 @@ export const catalog: Entry[] = [
   },
   {
     id: "relay-leg-noflow",
-    section: "SRT relay",
+    section: "SRT input",
     title: "Leg … is connected but has stopped delivering packets.",
-    when: "A leg whose state is running delivered no new packets for 10 s. Leg health = warn; the Relay table shows the leg’s reason with its IP (the bonded-leg-no-flow alert itself is hidden to avoid a duplicate).",
+    when: "A leg whose state is running delivered no new packets for 10 s. Leg health = warn; the SRT inputs table shows the leg’s reason with its IP (the bonded-leg-no-flow alert itself is hidden to avoid a duplicate).",
     shots: [{ kind: "ov-relay" }, { kind: "status-dot", dot: "input" }],
     apply: (c) => {
       relay(c, {}, [
@@ -740,7 +743,7 @@ export const catalog: Entry[] = [
   },
   {
     id: "relay-leg-pending",
-    section: "SRT relay",
+    section: "SRT input",
     title: "Leg is pending / idle / state is unknown",
     when: "A leg is pending or idle (no standby leg exists to explain idle) → warn: “Leg is pending.”; a leg whose state is unknown → error. The idle standby of a main/backup group is normal and not flagged.",
     shots: [{ kind: "ov-relay" }, { kind: "status-dot", dot: "input" }],
@@ -757,7 +760,7 @@ export const catalog: Entry[] = [
   },
   {
     id: "relay-leg-quality-warn",
-    section: "SRT relay",
+    section: "SRT input",
     title:
       "Leg packet quality is degraded / retransmissions / latency is N ms (warning)",
     when: "Over the last minute with at least 100 packets: loss or drop of 1 % or more (or 100+ packets), or retransmissions of 5 % or more → warn. Latency at or above 5000 ms → warn (“Leg latency is 5700 ms, above 5000 ms.”). For a plain (non-bonded) SRT input the word is “Connection” instead of “Leg”.",
@@ -782,7 +785,7 @@ export const catalog: Entry[] = [
   },
   {
     id: "relay-leg-quality-error",
-    section: "SRT relay",
+    section: "SRT input",
     title: "Leg packet drops are N% over the last minute",
     when: "Over the last minute with at least 100 packets: drops of 5 % or more, or 1000+ dropped packets → error (it is never downgraded by a later rule).",
     shots: [{ kind: "ov-relay" }, { kind: "status-dot", dot: "input" }],
@@ -806,15 +809,15 @@ export const catalog: Entry[] = [
   },
   {
     id: "relay-no-input-packets",
-    section: "SRT relay",
+    section: "SRT input",
     title: "No input packets received recently",
-    when: "The relay has received no packet from the encoder for more than 15 s while the input is still active. Status = warning.",
+    when: "Goryu has received no packet from the encoder for more than 15 s while the input is still active. Status = warning.",
     shots: [{ kind: "ov-relay" }, { kind: "status-dot", dot: "input" }],
     apply: (c) => relay(c, { lastInputPacketAt: now() - 45_000 }),
   },
   {
     id: "relay-conflict",
-    section: "SRT relay",
+    section: "SRT input",
     title:
       "This stream key is live over both RTMP and SRT. The SRT one is used: stop the other.",
     when: "An encoder publishes the pipeline’s key over RTMP and another one over SRT. Each server refuses a key that is live over the other protocol, so this needs two encoders that connect within one health poll. The protocol that was on air first stays; the message names it. Error.",
@@ -824,7 +827,7 @@ export const catalog: Entry[] = [
   },
   {
     id: "relay-conflict-local",
-    section: "SRT relay",
+    section: "SRT input",
     title:
       "This stream key is live over both RTMP and SRT. … The SRT one is another pipeline's output.",
     when: "The same conflict, when the SRT publisher is one of this server’s own outputs (a restream into this key). Error.",
@@ -834,10 +837,10 @@ export const catalog: Entry[] = [
   },
   {
     id: "relay-alert-dropped",
-    section: "SRT relay alerts",
+    section: "SRT input alerts",
     title:
       "SRT input packet drops are N% (N packets) in the last health interval.",
-    when: "Any packets were dropped on the SRT input between two 5 s health polls (packets that arrived too late, or never, even after retransmission). Takes precedence over the loss alert. Warning; an error from 5 % of the interval’s packets or 1000 packets. It raises the relay’s status to the same severity, so it counts in Issues and colours the dots.",
+    when: "Any packets were dropped on the SRT input between two 5 s health polls (packets that arrived too late, or never, even after retransmission). Takes precedence over the loss alert. Warning; an error from 5 % of the interval’s packets or 1000 packets. It raises the SRT input card’s status to the same severity, so it counts in Issues and colours the dots.",
     clears:
       "It stays for 30 s after the last interval that raised it, so the status does not blink.",
     shots: [{ kind: "ov-relay" }, { kind: "status-dot", dot: "input" }],
@@ -853,9 +856,9 @@ export const catalog: Entry[] = [
   },
   {
     id: "relay-alert-dropped-error",
-    section: "SRT relay alerts",
+    section: "SRT input alerts",
     title: "SRT input packet drops are N% (error: 5 % or 1000 packets)",
-    when: "The same alert when the drops are heavy: 5 % of the interval’s packets or 1000 packets or more. Error: the relay’s status is red, the pipeline dot is red and the Issues view counts it.",
+    when: "The same alert when the drops are heavy: 5 % of the interval’s packets or 1000 packets or more. Error: the SRT input card’s status is red, the pipeline dot is red and the Issues view counts it.",
     clears: "30 s after the last interval that raised it.",
     shots: [
       { kind: "ov-relay" },
@@ -875,7 +878,7 @@ export const catalog: Entry[] = [
   },
   {
     id: "relay-alert-loss-error",
-    section: "SRT relay alerts",
+    section: "SRT input alerts",
     title: "SRT input packet loss is N% (error: 10 % or more)",
     when: "Loss of 10 % or more of the interval’s packets. Error.",
     clears: "30 s after the last interval that raised it.",
@@ -893,7 +896,7 @@ export const catalog: Entry[] = [
   },
   {
     id: "relay-alert-bitrate-error",
-    section: "SRT relay alerts",
+    section: "SRT input alerts",
     title: "Input bitrate dropped (error: to 20 % or less)",
     when: "The input bitrate fell to a fifth of its previous value or less. Error.",
     clears: "30 s after the last interval that raised it.",
@@ -911,9 +914,9 @@ export const catalog: Entry[] = [
   },
   {
     id: "relay-alert-loss",
-    section: "SRT relay alerts",
+    section: "SRT input alerts",
     title: "SRT input packet loss is N% in the last health interval.",
-    when: "Loss of 1 % or more of received packets in the interval (and no drops). Warning; an error from 10 %. Raises the relay’s status.",
+    when: "Loss of 1 % or more of received packets in the interval (and no drops). Warning; an error from 10 %. Raises the SRT input card’s status.",
     clears: "30 s after the last interval that raised it.",
     shots: [{ kind: "ov-relay" }],
     apply: (c) => {
@@ -928,9 +931,9 @@ export const catalog: Entry[] = [
   },
   {
     id: "relay-alert-retrans",
-    section: "SRT relay alerts",
+    section: "SRT input alerts",
     title: "SRT retransmissions reached N% in the last health interval.",
-    when: "Retransmitted packets are 5 % or more of those received in the interval. Warning. Raises the relay’s status.",
+    when: "Retransmitted packets are 5 % or more of those received in the interval. Warning. Raises the SRT input card’s status.",
     clears: "30 s after the last interval that raised it.",
     shots: [{ kind: "ov-relay" }],
     apply: (c) => {
@@ -945,10 +948,10 @@ export const catalog: Entry[] = [
   },
   {
     id: "relay-alert-belated",
-    section: "SRT relay alerts",
+    section: "SRT input alerts",
     title:
       "SRT belated packets are N% (N packets) in the last health interval.",
-    when: "Packets that arrived after their latency window were 3 % or more of those received in the interval (and at least 10). A share, not a count, because a fixed number means 3 % at 5 Mb/s and 20 % at 1 Mb/s. Warning. Raises the relay’s status.",
+    when: "Packets that arrived after their latency window were 3 % or more of those received in the interval (and at least 10). A share, not a count, because a fixed number means 3 % at 5 Mb/s and 20 % at 1 Mb/s. Warning. Raises the SRT input card’s status.",
     clears: "30 s after the last interval that raised it.",
     shots: [{ kind: "ov-relay" }],
     apply: (c) => {
@@ -963,9 +966,9 @@ export const catalog: Entry[] = [
   },
   {
     id: "relay-alert-latency",
-    section: "SRT relay alerts",
+    section: "SRT input alerts",
     title: "SRT latency is N ms, above 5000 ms.",
-    when: "The negotiated latency (the encoder’s setting, fixed for the connection; not a measured delay) is 5000 ms or more. A long or lossy link needs about four times its round-trip time, so 2 s or more is normal there and does not warn; there is no rule on a change from the previous poll. Warning, with a hint to lower it unless the link needs it. Raises the relay’s status.",
+    when: "The negotiated latency (the encoder’s setting, fixed for the connection; not a measured delay) is 5000 ms or more. A long or lossy link needs about four times its round-trip time, so 2 s or more is normal there and does not warn; there is no rule on a change from the previous poll. Warning, with a hint to lower it unless the link needs it. Raises the SRT input card’s status.",
     clears: "30 s after the last interval that raised it.",
     shots: [{ kind: "ov-relay" }],
     apply: (c) => {
@@ -980,9 +983,9 @@ export const catalog: Entry[] = [
   },
   {
     id: "relay-alert-bitrate",
-    section: "SRT relay alerts",
+    section: "SRT input alerts",
     title: "Input bitrate dropped from X to Y.",
-    when: "Between two polls the input bitrate fell to 60 % or less of the previous value, and the previous value was at least 500 kb/s. Warning; an error when it fell to 20 % or less. Raises the relay’s status.",
+    when: "Between two polls the input bitrate fell to 60 % or less of the previous value, and the previous value was at least 500 kb/s. Warning; an error when it fell to 20 % or less. Raises the SRT input card’s status.",
     clears: "30 s after the last interval that raised it.",
     shots: [{ kind: "ov-relay" }],
     apply: (c) => {
@@ -997,9 +1000,9 @@ export const catalog: Entry[] = [
   },
   {
     id: "relay-alert-reconnected",
-    section: "SRT relay alerts",
+    section: "SRT input alerts",
     title: "SRT publisher reconnected; input timing may be recovering.",
-    when: "A new SRT publisher took over the key within the last 30 s. Warning; it clears itself after 30 s. Raises the relay’s status.",
+    when: "A new SRT publisher took over the key within the last 30 s. Warning; it clears itself after 30 s. Raises the SRT input card’s status.",
     shots: [{ kind: "ov-relay" }],
     apply: (c) => {
       relay(c);
@@ -1304,7 +1307,7 @@ export const catalog: Entry[] = [
     id: "status-problems",
     section: "Status page",
     title: "Recent problems list",
-    when: "The Status page lists the last 30 warnings and errors from the Events feed (oldest first): pipeline-log events (offline, probe failed, keyframe interval, leg degraded/failed, relay error), output History (crash, warning, stop after repeated failures) and Server events (SRS, Goryu, Host memory/CPU/disk). Refreshed every 15 s.",
+    when: "The Status page lists the last 30 warnings and errors from the Events feed (oldest first): pipeline-log events (offline, probe failed, keyframe interval, leg degraded/failed, SRT input error), output History (crash, warning, stop after repeated failures) and Server events (SRS, Goryu, Host memory/CPU/disk). Refreshed every 15 s.",
     shots: [{ kind: "status-problems" }],
     apply: (c) => {
       const t = now();
@@ -1392,7 +1395,7 @@ export const catalog: Entry[] = [
     id: "side-mixed",
     section: "Pipeline list (sidebar)",
     title: "Sidebar dot: input and outputs together",
-    when: "The pipeline list’s two-half dot (left = input incl. relay, right = outputs) lists every issue of both halves on hover, without hints (the hints are behind the ⓘ on the pipeline page). The Status page’s dots list every issue too, the same way.",
+    when: "The pipeline list’s two-half dot (left = input incl. the SRT link, right = outputs) lists every issue of both halves on hover, without hints (the hints are behind the ⓘ on the pipeline page). The Status page’s dots list every issue too, the same way.",
     shots: [{ kind: "sidebar-dot" }, { kind: "status-card" }],
     apply: (c) => {
       inp(c, {
@@ -1576,7 +1579,7 @@ export const catalog: Entry[] = [
     id: "card-hints",
     section: "Output advice",
     title: "Error and warning “Hint:” lines on the output card",
-    when: "Known FFmpeg errors and warnings get a one-line “Hint:” on the output card (connection refused, timed out, DNS, login rejected, SRT passphrase, closed while sending, codec not supported in RTMP, low output bitrate, falling behind, destination stopped accepting data). The input’s and the SRT Relay card’s problem lines on the pipeline page get the same ⓘ. The Overview and Status pages show the same error text without the hint.",
+    when: "Known FFmpeg errors and warnings get a one-line “Hint:” on the output card (connection refused, timed out, DNS, login rejected, SRT passphrase, closed while sending, codec not supported in RTMP, low output bitrate, falling behind, destination stopped accepting data). The input’s and the SRT input card’s problem lines on the pipeline page get the same ⓘ. The Overview and Status pages show the same error text without the hint.",
     shots: [
       { kind: "out-hint", out: 0 },
       { kind: "out-hint", out: 1 },
@@ -1636,20 +1639,20 @@ export const catalog: Entry[] = [
 ];
 
 // Every input, relay and output entry also shows the pipeline list (the sidebar's dot and its
-// hover text) and the pipeline page: the input's stats for an input message, the SRT Relay card
+// hover text) and the pipeline page: the input's stats for an input message, the SRT input card
 // with the hover text of its status circle for a relay message (the input's stats add nothing
 // there), the first output's card for an output message. An entry that lists its own shot of one keeps it.
 const SIDEBAR_SECTIONS = new Set([
   "Input status",
   "Input alerts",
-  "SRT relay",
-  "SRT relay alerts",
+  "SRT input",
+  "SRT input alerts",
   "Output status",
   "Output warnings",
   "Output advice",
 ]);
 const INPUT_SECTIONS = new Set(["Input status", "Input alerts"]);
-const RELAY_SECTIONS = new Set(["SRT relay", "SRT relay alerts"]);
+const RELAY_SECTIONS = new Set(["SRT input", "SRT input alerts"]);
 const OUTPUT_SECTIONS = new Set(["Output status", "Output warnings"]);
 for (const e of catalog) {
   if (e.id === "card-hints" || !SIDEBAR_SECTIONS.has(e.section)) continue;

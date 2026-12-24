@@ -467,7 +467,7 @@ export function createSrtRelayService(
           signal: AbortSignal.timeout(SRT_RELAY_FETCH_TIMEOUT_MS),
           headers: { Connection: "close" },
         });
-        if (!res.ok) throw new Error(`Relay status HTTP ${res.status}`);
+        if (!res.ok) throw new Error(`Goryu status HTTP ${res.status}`);
         const data = (await res.json()) as RelayStatusResponse;
         const pid = typeof data.pid === "number" ? data.pid : null;
         const startedAtMs =

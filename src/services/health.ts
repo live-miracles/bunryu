@@ -416,7 +416,7 @@ export function createHealthService(
         spanMs: record.spanMs,
       });
     }
-    const message = `Relay error: ${record.message}`;
+    const message = `SRT input error: ${record.message}`;
     const logId = record.logId;
     if (
       record.kind === "repeat" &&

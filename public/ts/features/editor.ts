@@ -1376,7 +1376,7 @@ export function showRelayError(pipelineId: string): void {
 
   const pipeline = state.pipelines.find((p) => p.id === pipelineId);
   if (titleEl)
-    titleEl.textContent = `History — ${pipeline?.name ?? pipelineId} SRT relay`;
+    titleEl.textContent = `History — ${pipeline?.name ?? pipelineId} SRT input`;
 
   const message = pipeline?.srtBonding.lastError;
   if (!message) {
@@ -1414,7 +1414,7 @@ const LOG_TERMINALS: {
 }[] = [
   { label: "Dashboard", elId: "dashboard-log-tail", key: "dashboard" },
   { label: "SRS", elId: "srs-log-tail", key: "srs" },
-  { label: "Relay", elId: "relay-log-tail", key: "relay" },
+  { label: "Goryu", elId: "relay-log-tail", key: "relay" },
 ];
 
 // The Events table: what happened across every pipeline (GET /api/events), oldest at the

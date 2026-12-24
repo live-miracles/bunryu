@@ -29,19 +29,19 @@ real_text = {
 }
 
 prefix = {
-    'Banners and top bar': 'B', 'Input status': 'I', 'Input alerts': 'IA', 'SRT relay': 'R',
-    'SRT relay alerts': 'RA', 'Output status': 'O', 'Output warnings': 'W', 'Shared encodes': 'SE',
+    'Banners and top bar': 'B', 'Input status': 'I', 'Input alerts': 'IA', 'SRT input': 'R',
+    'SRT input alerts': 'RA', 'Output status': 'O', 'Output warnings': 'W', 'Shared encodes': 'SE',
     'Status page': 'S', 'Pipeline list (sidebar)': 'P', 'Output advice': 'A', 'Backup input': 'BK',
 }
-order = ['Banners and top bar', 'Input status', 'Input alerts', 'SRT relay', 'SRT relay alerts',
+order = ['Banners and top bar', 'Input status', 'Input alerts', 'SRT input', 'SRT input alerts',
          'Output status', 'Output warnings', 'Shared encodes', 'Status page', 'Pipeline list (sidebar)',
          'Output advice', 'Backup input']
 intro = {
     'Banners and top bar': 'Shown on every page, above the content. Banners stack if several apply. The host alerts (CPU, memory, disk) are computed by the server; the banners and the top bar’s colours both read them.',
     'Input status': 'The input’s own state. Overview → Inputs table (Issues column), the left half of the pipeline dot, and the input dot on the Status page.',
     'Input alerts': 'Alerts raised about the live input. They are merged into the input’s status, so they colour the dot and count in the Issues view. Each has a hint on the Overview and in the pipeline-list tooltip.',
-    'SRT relay': 'Only for SRT inputs that come through the Goryu relay. Overview → SRT Relay table, which is only listed once the relay has seen the pipeline. Each row has an Input half (encoder → relay) and an Output half (relay → SRS).',
-    'SRT relay alerts': 'Per-interval alerts computed every 5 s from the relay’s counters. Each has a severity (warning, or error for heavy drops, loss or a bitrate collapse), stays for 30 s after it was last raised, and raises the relay’s Input half (Forward to SRS for the forwarding alert) to that severity, so it colours the dots and counts in Issues. See change N3.',
+    'SRT input': 'Only for SRT inputs. Overview → SRT inputs table, which lists a pipeline once the SRT server has seen it.',
+    'SRT input alerts': 'Per-interval alerts computed every 5 s from Goryu’s counters. Each has a severity (warning, or error for heavy drops, loss or a bitrate collapse), stays for 30 s after it was last raised, and raises the SRT input card’s status to that severity, so it colours the dots and counts in Issues. See change N3.',
     'Output status': 'One row per output in Overview → Outputs, one dot per output on the Status page.',
     'Output warnings': 'An output that is running but reports a warning. Only one warning is shown at a time, in this order of importance: destination socket, memory, timestamp/decode, falling behind.',
     'Shared encodes': 'Outputs of one pipeline that need the same encode share one FFmpeg encode. Overview → Pipeline processes table.',
@@ -53,10 +53,10 @@ intro = {
 captions = {
     'banner': 'Banner at the top of the page', 'topbar': 'Top bar',
     'ov-inputs': 'Overview → Inputs table', 'ov-outputs': 'Overview → Outputs table',
-    'ov-relay': 'Overview → SRT Relay table', 'ov-shared': 'Overview → Pipeline processes table',
+    'ov-relay': 'Overview → SRT inputs table', 'ov-shared': 'Overview → Pipeline processes table',
     'status-card': 'Status page → pipeline card', 'status-top': 'Status page → top',
     'backup-panel': 'Pipeline page → header, Main/Backup tabs and Switcher card',
-    'sidebar-dot': 'Pipeline list → hover on the dot', 'pipeline-input': 'Pipeline page → the input', 'relay-card': 'Pipeline page → SRT Relay card (its problems are listed in it)', 'card-hint': 'Pipeline page → hover on the ⓘ next to the problem (the hint)', 'out-card': 'Pipeline page → output card',
+    'sidebar-dot': 'Pipeline list → hover on the dot', 'pipeline-input': 'Pipeline page → the input', 'relay-card': 'Pipeline page → SRT input card (its problems are listed in it)', 'card-hint': 'Pipeline page → hover on the ⓘ next to the problem (the hint)', 'out-card': 'Pipeline page → output card',
     'out-hint': 'Pipeline page → hover on the ⓘ next to the error',
     'status-problems': 'Status page → Recent problems', 'sidebar-rejected': 'Overview → sidebar, below the pipelines',
 }

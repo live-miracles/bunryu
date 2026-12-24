@@ -5,7 +5,7 @@
 // few seconds. A stream key is masked whole, except the `back_` in front of
 // the backup input's name; the passphrase is masked whole.
 
-// SRT means the SRT relay (single link or bonded).
+// SRT means the SRT server (single link or bonded).
 export type PublishMode = "rtmp" | "srt";
 
 export const PUBLISH_MODES: { mode: PublishMode; label: string }[] = [
