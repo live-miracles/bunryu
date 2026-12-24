@@ -34,16 +34,16 @@ import type {
 import type { PipelineInputs } from "./pipelineInputs.ts";
 
 // The Switcher of a pipeline with backup on: one copy-mode FFmpeg that reads the on-air input
-// (`<key>` or `back_<key>`) from SRS and publishes it onto the Switcher stream, `swch_<key>`,
-// over the same protocol. Outputs, shared encodes and the default preview read that stream
-// whichever input is on air (services/pipelineSource.ts), so a switch is, to them, an encoder
-// reconnecting (ADR 0012).
+// (`<key>` or `back_<key>`) from the server that carries it, SRS or Goryu, and publishes it to
+// the same one onto the Switcher stream, `swch_<key>`. Outputs, shared encodes and the default
+// preview read that stream whichever input is on air (services/pipelineSource.ts), so a switch
+// is, to them, an encoder reconnecting (ADR 0012).
 //
 // It is not an output: no row, no desired state. It is a Job of the Job module (ADR 0010),
 // `switcher:<pipelineId>`, and this owner only says what should run: backup on and the on-air
 // input publishing, whether or not outputs run. The spec is the input and its protocol, so a
 // switch is a spec change, which the runner carries out as stop, wait for the exit, start:
-// never two publishers on the stream (SRS refuses a second one). Retries with back-off, the
+// never two publishers on the stream (both servers refuse a second one). Retries with back-off, the
 // stall, socket and memory watchdogs, History and the stats are the Job module's.
 
 // The timestamp offset counts from the pipeline's epoch, the start of its first process. With

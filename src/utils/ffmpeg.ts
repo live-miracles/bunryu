@@ -99,9 +99,8 @@ export function parseSingleTrack(
 // PCR rounding / packet-loss gaps): aresample=async=1 tracks the real clock by
 // adding/dropping samples to absorb that drift without inventing new PTS,
 // which needs a real decode. A native RTMP origin has well-behaved timestamps
-// (srt_to_rtmp is disabled — see srs.conf — so RTMP-origin pulls never pass
-// through its jittery remux), so a transcode from an RTMP origin just
-// normalizes the codec/format with no filter.
+// (its pull never passes through an SRT to RTMP remux), so a transcode from an
+// RTMP origin just normalizes the codec/format with no filter.
 // `channel` sends that one channel of the track on both sides (null keeps the track's own
 // sound, downmixed to stereo). A channel the track doesn't have is silence, not an error:
 // the dashboard's advice line is what reports it.
@@ -182,9 +181,9 @@ export function ffmpegEnv(
 }
 
 // Abort the pull if no input data is read for this long (microseconds, ffmpeg's
-// -rw_timeout unit). SRS holds publisher-less RTMP pulls open indefinitely (SRS 7 ends
-// an SRT one after about 10 s), so without this an output whose input never returns (or sits on a stale half-open socket)
-// would hang "running" forever. On timeout ffmpeg exits, the retry loop takes
+// -rw_timeout unit). SRS holds publisher-less RTMP pulls open indefinitely (Goryu ends an
+// SRT one after 10 s), so without this an output whose input never returns (or sits on a
+// stale half-open socket) would hang "running" forever. On timeout ffmpeg exits, the retry loop takes
 // over, and the output is restarted once the input is live again. Exported so
 // the preview's ffmpeg pull uses the same bound.
 export const INPUT_TIMEOUT_US = 10 * 60 * 1_000_000; // 10 minutes
@@ -223,8 +222,7 @@ export function isOutputFfmpegArgs(args: readonly string[]): boolean {
   );
 }
 
-// A Switcher reads its input from SRS on this host, so a stall is a stuck SRS session, not a
-// slow network: ten seconds without data ends the process, and its supervisor starts it
+// A Switcher reads its input on this host, so a stall is a stuck session, not a slow network: ten seconds without data ends the process, and its supervisor starts it
 // again. Microseconds, like -rw_timeout.
 const SWITCHER_INPUT_TIMEOUT_US = 10 * 1_000_000;
 

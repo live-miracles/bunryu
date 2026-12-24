@@ -301,7 +301,7 @@ export async function resetSrtPassphraseBtn(
   const confirmed = await confirmDialog({
     title: "Reset the SRT passphrase?",
     message:
-      "A new random passphrase is written to the SRS and Goryu config files. It applies only after both restart, so reboot the server (or restart the container) afterwards, then update the SRT URL in every encoder. Until then the dashboard and the services keep the old one.",
+      "A new random passphrase is written to Goryu's config file. It applies only after a restart, so reboot the server (or restart the container) afterwards, then update the SRT URL in every encoder. Until then the dashboard and Goryu keep the old one.",
     confirmLabel: "Reset",
     danger: true,
   });

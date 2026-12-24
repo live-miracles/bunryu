@@ -906,13 +906,13 @@ function renderOverview(): void {
   const fmtProcRam = (bytes: number | null): string =>
     bytes != null ? formatBytes(bytes) : "—";
   const appColTitle =
-    "App = node + SRS + relay + every running ffmpeg output and shared encode (downlink: SRS direct inputs + SRT relay links; uplink: every running ffmpeg output).";
+    "App = node + SRS + relay + every running ffmpeg output and shared encode (downlink: RTMP inputs + SRT links; uplink: every running ffmpeg output).";
   const systemColTitle =
     "System = whole-machine usage, including processes outside Bunryu.";
   const cpuRowTitle =
     "CPU is relative to one core: 100% = one full core, so it can exceed 100%.";
   const downlinkRowTitle =
-    "Per process: SRS = publishers sending directly to SRS; Relay = SRT links pulled in by the relay.";
+    "Per process: SRS = RTMP publishers; Relay = SRT links.";
   const uplinkRowTitle =
     "Per process: Outs = every running ffmpeg output pushing to a destination (CPU and RAM also count shared encodes).";
   const cell = (value: string, title = ""): string =>

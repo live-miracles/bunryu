@@ -31,7 +31,7 @@ export interface PublishContext {
   streamKey: string;
   passphrase: string;
   relayPort: number;
-  // The SRT publish URL (through the relay) for a single link, and for a bonded group (it
+  // The SRT publish URL for a single link, and for a bonded group (it
   // adds `grouptype=broadcast`).
   relayUrl: string;
   relayBondedUrl: string;

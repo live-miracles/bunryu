@@ -73,8 +73,8 @@ export function renderInputStats(
   // reporting its own (stale) demuxed video/audio metadata even while our
   // ffprobe re-check is actively failing, so falling through to the stats
   // row below on video-truthy would silently hide a live ffprobe failure.
-  // SRT inputs never populate that fallback (srt_to_rtmp is off), which is
-  // why this only ever masked errors on RTMP-sourced pipelines.
+  // SRT inputs have no such fallback, which is why this only ever masked errors
+  // on RTMP-sourced pipelines.
   if (input.mediaError || input.mediaOk === null) {
     return renderMediaProbeNotice(input, !options.noReprobe, options.reprobing);
   }
