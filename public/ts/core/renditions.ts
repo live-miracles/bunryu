@@ -8,10 +8,12 @@ import { audioEncodingLabel, parseSingleTrack } from "./audio-encoding.ts";
 // list of video presets (ConfigData.encodings); an unknown preset is built as
 // copy, so it is not an encode.
 export function sharedRecipeKey(
-  output: { videoEncoding: string; audioEncoding: string },
+  output: { videoEncoding: string; audioEncoding: string; url: string },
   encodings: readonly string[],
 ): string | null {
-  const { videoEncoding, audioEncoding } = output;
+  const { videoEncoding, audioEncoding, url } = output;
+  // Copied audio to SRT keeps every track, which the encode's RTMP stream cannot carry.
+  if (audioEncoding === "copy" && url.startsWith("srt://")) return null;
   if (!encodings.includes(videoEncoding)) return null;
   if (audioEncoding !== "copy" && !parseSingleTrack(audioEncoding)) return null;
   if (videoEncoding === "copy" && audioEncoding === "copy") return null;

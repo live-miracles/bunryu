@@ -512,7 +512,9 @@ outputs pull that stream in copy mode.
   a deploy wipes the database. An encode starts at the next tick after its first output
   wants it, not synchronously.
 - **Which outputs share:** not plain copy, not multi-track (`0,1`, since RTMP/FLV
-  carries one audio track). And only when
+  carries one audio track), and not `copy` audio to SRT, which forwards every track: two
+  such outputs with a video preset pay for two encodes, so that `copy` never drops a track.
+  And only when
   at least two outputs of the pipeline are configured with the same recipe (desired
   state does not matter, so the rule is a pure function of the saved configuration).
   A first version shared even a lone output, for one code path; a lone output then

@@ -81,6 +81,18 @@ function encodingAdvice(output: OutputView, input: InputHealth): string[] {
       "SRT-to-RTMP output should not use copy audio — it can cause audio jitter; select a track instead.",
     );
   }
+  // The probe reports sample rate 0 for a track the input declares but sends no data on.
+  // Copy to SRT sends every track, and FFmpeg exits on one it knows nothing about.
+  if (outIsSrt && output.audioEncoding === "copy") {
+    const empty = input.audioTracks.flatMap((track, i) =>
+      track.sampleRate === 0 ? [i + 1] : [],
+    );
+    if (empty.length > 0) {
+      advice.push(
+        `Input audio track${empty.length === 1 ? "" : "s"} ${empty.join(", ")} ${empty.length === 1 ? "has" : "have"} no data, so copy cannot start: fix it on the encoder or select a track instead.`,
+      );
+    }
+  }
   if (input.isSrt && input.audioTracks.length > 0) {
     const outOfRange = (single ? String(single.track) : output.audioEncoding)
       .split(",")

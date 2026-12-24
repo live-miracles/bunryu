@@ -39,6 +39,10 @@ const ERROR_HINTS: Array<[RegExp, string]> = [
     "The destination format cannot carry this codec. RTMP carries H.264/H.265 video with AAC audio; use an SRT destination or re-encode the audio.",
   ],
   [
+    /incorrect codec parameters|streams received no packets/i,
+    "FFmpeg could not start the output. On an SRT output with copy audio, the usual cause is an input audio track with no data: fix it on the encoder or select a track instead.",
+  ],
+  [
     /output bitrate is \d+ kb\/s, below/i,
     "The output sends far less than it should. If the input’s bitrate is fine, FFmpeg may be dropping the video: see the input’s Issues and the output’s History.",
   ],

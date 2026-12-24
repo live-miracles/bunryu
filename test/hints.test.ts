@@ -34,6 +34,15 @@ describe("errorHint", () => {
       "Stopped after 5 failed attempts. Last error: Connection refused",
       /refused the connection/i,
     ],
+    // How FFmpeg ends when a mapped audio track has no data: copied, then encoded video.
+    [
+      "[out#0/mpegts @ 0x55839aa892c0] Could not write header (incorrect codec parameters ?): Invalid argument",
+      /audio track with no data/i,
+    ],
+    [
+      "[out#0/mpegts @ 0x5ab17f66a2c0] Nothing was written into output file, because at least one of its streams received no packets.",
+      /audio track with no data/i,
+    ],
     [
       "Output bitrate is 58 kb/s, below 200 kb/s.",
       /sends far less than it should/i,

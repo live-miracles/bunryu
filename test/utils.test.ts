@@ -307,9 +307,17 @@ describe("buildFfmpegArgs", () => {
     assert.deepEqual(maps, ["0:v:0?", "0:a:0?"]);
   });
 
-  test("SRT copy audio adds no -map (ffmpeg default selection)", () => {
-    const args = buildFfmpegArgs("rtmp://in", "srt://out:10080", "copy");
-    assert.ok(!args.includes("-map"));
+  test("SRT copy audio maps every audio track, whatever the video encoding", () => {
+    for (const video of ["copy", "720p"]) {
+      const args = buildFfmpegArgs(
+        "srt://in:10080",
+        "srt://out:10080",
+        "copy",
+        video,
+      );
+      const maps = args.filter((a, i) => args[i - 1] === "-map");
+      assert.deepEqual(maps, ["0:v:0?", "0:a?"]);
+    }
   });
 
   test("selecting a track on an FLV destination maps video + that audio stream, failing fast if absent", () => {
