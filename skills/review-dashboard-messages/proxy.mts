@@ -1,17 +1,17 @@
 /* oxlint-disable typescript/no-explicit-any -- the payloads edited here are the dashboard's untyped JSON */
-// Scenario proxy: forwards everything to the isolated test stack (18080) and rewrites
+// Scenario proxy: forwards everything to the isolated test stack and rewrites
 // /api/health, /api/config, /api/metrics/system, /api/events and /api/rejected-publishes
 // according to the scenario named in $SCEN_FILE. Verdicts are recomputed with the real
 // server rules (src/utils/healthVerdicts.ts), so the dashboard draws what the server would send.
 
 import fs from "node:fs";
 import http from "node:http";
+import { PORTS, REVIEW_PROXY_PORT, WORK } from "../../scripts/stack-env.ts";
 import { buildHealthVerdicts } from "../../src/utils/healthVerdicts.ts";
 import { type Ctx, scenarios } from "./scenarios.mts";
 
-const UPSTREAM = 18080;
-const LISTEN = Number(process.env.PROXY_PORT ?? 18090);
-const WORK = process.env.WORK ?? "/tmp/bunryu-ui";
+const UPSTREAM = PORTS.APP_PORT;
+const LISTEN = Number(process.env.PROXY_PORT ?? REVIEW_PROXY_PORT);
 const SCEN_FILE = process.env.SCEN_FILE ?? `${WORK}/scenario.txt`;
 
 function fetchUpstream(

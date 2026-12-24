@@ -9,7 +9,8 @@ Paths are relative to the repo root. `scripts/test-stack.sh` (a tool-agnostic
 repo script; this skill is just its man page) starts a **separate** stack on
 its own ports (app 18080, hooks 18082, SRS RTMP 31935 / API 31985, Goryu SRT 31080 / readers 31008 / status 31088, Chrome 9333)
 with a **fresh database** in `$WORK` (default `${TMPDIR:-/tmp}/bunryu-ui`),
-so it never collides with a developer's own instance on 8080/1985. The
+so it never collides with a developer's own instance on 8080/1985.
+`PORT_OFFSET` runs [several stacks at once](#two-stacks-at-once). The
 control plane is the real code, and the test publisher, HLS preview and ffprobe
 use the real pinned `objs/` binaries; only the _output_ ffmpeg is a shim that
 reports healthy progress and can emit an FFmpeg timestamp-discontinuity flood
@@ -80,6 +81,21 @@ each output's warning ("FFmpeg reported: … timestamp discontinuity") and no pi
 alert, by design ([Reliability](../../docs/3-operations/4-reliability.md#input-timestamp-fault-detection));
 `flood off`, wait ~35 s, `status` is clean again. Events are in
 `$WORK/diagnostics/*.jsonl`.
+
+### Two stacks at once
+
+Give each stack its own `PORT_OFFSET`, a multiple of 1000 up to 12000, on **every** command:
+
+```bash
+export PORT_OFFSET=2000             # app 20080, RTMP 33935, ...; WORK defaults to /tmp/bunryu-ui-2000
+$H start && node scripts/test-faults.mjs srt && $H stop
+```
+
+It moves every port of the stack, of the scenario scripts' destinations and of the headless Chrome,
+and names another default `WORK`; if you set `WORK` yourself, give each stack its own (`start` refuses
+one that a running stack uses). `scripts/stack-env.ts` is the one place with the ports, and
+`node scripts/stack-env.ts` prints them. `stop` ends only processes that run in its own `WORK`. The
+port numbers in this page are those of offset 0.
 
 ### Backup input switching (`scripts/test-switch.mjs`)
 
@@ -194,7 +210,7 @@ Run the repo's own tests separately with `npm test` (not part of this harness).
 
 - **Never use `pkill -f` with a broad pattern** in agent commands — it matched
   its own command line and killed the shell. `stop` kills by listening port and
-  a pid file instead.
+  its `WORK`, and by pid file.
 - **Detached launches must redirect stdin/stdout/stderr** (`bg()` in
   `scripts/test-stack.sh`). The first version used `( cd … && cmd & )`, which left a
   subshell holding the caller's pipe open, so `scripts/test-stack.sh start | tail`
@@ -236,7 +252,7 @@ Run the repo's own tests separately with `npm test` (not part of this harness).
 ## Troubleshooting
 
 - `port N already in use - run 'stop' first` → a previous run is still up:
-  `$H stop`.
+  `$H stop`. `… by something else` → another stack or program has it: use another `PORT_OFFSET`.
 - `only NNNMB available` → free memory, or `FORCE=1 $H start`.
 - `$H shot` prints a login page / blank frame → the app isn't up (`$H status`
   fails); check `$WORK/app.log`.

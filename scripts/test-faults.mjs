@@ -47,12 +47,11 @@ import fs from "node:fs";
 import net from "node:net";
 import os from "node:os";
 import path from "node:path";
+import { DEST_PORT_BASE, PORTS, WORK } from "./stack-env.ts";
 
-const WORK =
-  process.env.WORK ?? path.join(process.env.TMPDIR ?? "/tmp", "bunryu-ui");
 const REPO = path.resolve(import.meta.dirname, "..");
-const APP = "http://127.0.0.1:18080";
-const APP_PORT = 18080;
+const { APP_PORT, RTMP_PORT } = PORTS;
+const APP = `http://127.0.0.1:${APP_PORT}`;
 const SHIM = path.join(WORK, "ffmpeg-shim.sh");
 // Destination numbers are the last octet of 192.0.2.<N> in the output URL, which
 // the stack's ffmpeg shim maps to $WORK/dest-<N>.port.
@@ -63,12 +62,9 @@ const DEST_REFUSED = 4;
 const DEST_SRT_SILENT = 5;
 const DEST_SRT_FROZEN = 6;
 const DEST_SRT_NOTREAD = 7;
-const PORT_BASE = 31950;
 const HEALTHY_OUTPUTS = 50;
 const SMALL_HEALTHY_OUTPUTS = 10;
 const PIPELINE = 1;
-// The stack's own SRS (scripts/test-stack.sh).
-const SRS_RTMP_PORT = 31935;
 
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 const results = [];
@@ -167,7 +163,7 @@ const mb = (kb) => Math.round(kb / 1024);
 function sample(destPids) {
   const table = processTable();
   const appPid = listenerPid(APP_PORT);
-  const srsPid = listenerPid(31935);
+  const srsPid = listenerPid(RTMP_PORT);
   const rss = (pid) => table.find((p) => p.pid === pid)?.rssKb ?? 0;
   const ffmpegs = table.filter(
     (p) => p.ppid === appPid && p.args.startsWith(SHIM),
@@ -212,7 +208,7 @@ function diagnosticsEvents(event, outputId, sinceMs = 0) {
 const cleanups = [];
 
 function destPort(n) {
-  return PORT_BASE + n;
+  return DEST_PORT_BASE + n;
 }
 
 function startDestSrs(n) {
@@ -265,7 +261,7 @@ function startDestSrsSrt(n) {
   const conf = path.join(WORK, `dest-${n}.conf`);
   fs.writeFileSync(
     conf,
-    `pid ${path.join(WORK, `dest-${n}.pid`)};\nlisten ${PORT_BASE + 100 + n};\nmax_connections 100;\n` +
+    `pid ${path.join(WORK, `dest-${n}.pid`)};\nlisten ${DEST_PORT_BASE + 100 + n};\nmax_connections 100;\n` +
       `daemon off;\nsrs_log_tank console;\nsrs_log_level warn;\n` +
       `srt_server {\n    enabled on;\n    listen ${destPort(n)};\n    connect_timeout 4000;\n` +
       `    peerlatency 300;\n    recvlatency 300;\n    latency 300;\n    default_mode publish;\n}\n` +
@@ -850,7 +846,7 @@ function publisherArgs() {
       "-b:a",
       "64k",
     ],
-    ...["-f", "flv", `rtmp://127.0.0.1:31935/live/${key}`],
+    ...["-f", "flv", `rtmp://127.0.0.1:${RTMP_PORT}/live/${key}`],
   ];
 }
 
@@ -875,7 +871,7 @@ async function publisherDrop(ctx) {
   // The harness must leave the stack's publisher running whatever happens.
   cleanups.push(() => {
     try {
-      if (!listenerPid(31935) || !isPublisherAlive()) startPublisher();
+      if (!listenerPid(RTMP_PORT) || !isPublisherAlive()) startPublisher();
     } catch {
       /* best effort */
     }
@@ -956,21 +952,10 @@ function isPublisherAlive() {
   }
 }
 
-// The stack's SRS, started the way scripts/test-stack.sh starts it. The stack has no
-// supervisor, so the scenario plays systemd's Restart=always.
-function startStackSrs() {
-  const log = fs.openSync(path.join(WORK, "srs.out"), "a");
-  const child = spawn(
-    path.join(REPO, "objs/srs"),
-    ["-c", path.join(WORK, "srs.conf")],
-    {
-      cwd: WORK,
-      stdio: ["ignore", log, log],
-      detached: true,
-    },
-  );
-  child.unref();
-  return child.pid;
+// Starts one of the stack's servers again. The stack has no supervisor, so a scenario plays
+// systemd's Restart=always.
+function serve(server) {
+  execFileSync(path.join(REPO, "scripts/test-stack.sh"), ["serve", server]);
 }
 
 async function srsCrash(ctx) {
@@ -978,8 +963,8 @@ async function srsCrash(ctx) {
   // The harness must leave the stack's SRS and publisher running whatever happens.
   cleanups.push(() => {
     try {
-      if (!listenerPid(SRS_RTMP_PORT)) {
-        startStackSrs();
+      if (!listenerPid(RTMP_PORT)) {
+        serve("srs");
         execFileSync("sleep", ["3"]);
       }
       if (!isPublisherAlive()) startPublisher();
@@ -1004,7 +989,7 @@ async function srsCrash(ctx) {
     const before = sample([]);
     const since = Date.now();
     console.log(`SRS is killed (SIGKILL) and restarted after ${downSeconds} s`);
-    process.kill(listenerPid(SRS_RTMP_PORT), "SIGKILL");
+    process.kill(listenerPid(RTMP_PORT), "SIGKILL");
 
     // The control plane has to keep answering while SRS is gone.
     let healthErrors = 0;
@@ -1018,13 +1003,8 @@ async function srsCrash(ctx) {
       }
       await sleep(1000);
     }
-    startStackSrs();
-    await waitFor(
-      "SRS listening",
-      () => listenerPid(SRS_RTMP_PORT),
-      30_000,
-      500,
-    );
+    serve("srs");
+    await waitFor("SRS listening", () => listenerPid(RTMP_PORT), 30_000, 500);
     // The encoder reconnects: the stack's publisher exits with its connection.
     if (isPublisherAlive()) stopPublisher("SIGKILL");
     startPublisher();

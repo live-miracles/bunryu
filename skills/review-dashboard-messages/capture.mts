@@ -1,14 +1,14 @@
 /* oxlint-disable typescript/no-explicit-any -- the payloads edited here are the dashboard's untyped JSON */
-// Runs with plain `node`. Drives headless Chrome (CDP 9333)
+// Runs with plain `node`. Drives the test stack's headless Chrome
 // against the scenario proxy and writes one clipped PNG per shot plus a manifest with the text seen.
 import fs from "node:fs";
 import { connectPage, login, screenshot, sleep } from "../../scripts/cdp.ts";
+import { REVIEW_PROXY_PORT, WORK } from "../../scripts/stack-env.ts";
 import { catalog, type Entry, type Shot } from "./scenarios.mts";
 
 // Where the manifest and the shots go (REVIEW_DIR) and where the proxy reads the scenario name (WORK).
 const S = process.env.REVIEW_DIR ?? "/tmp/bunryu-message-review";
-const WORK = process.env.WORK ?? "/tmp/bunryu-ui";
-const APP = `http://127.0.0.1:${process.env.APP_PORT ?? 18090}`;
+const APP = `http://127.0.0.1:${process.env.APP_PORT ?? REVIEW_PROXY_PORT}`;
 const SCEN_FILE = `${WORK}/scenario.txt`;
 const OUT = `${S}/shots`;
 const only = process.argv.slice(2);

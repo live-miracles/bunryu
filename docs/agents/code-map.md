@@ -281,6 +281,8 @@ only: correct an entry when a change makes it stale, and add one only for a new 
   `require.cache` to clear), for a test that sets the environment a module reads at load;
   `test/helpers/http.ts` is the shared
   request/response double for the API tests; `helpers/verdicts.ts` adds verdicts to fixtures.
+- `scripts/stack-env.ts` - the test stack's ports and work directory (`PORT_OFFSET`, `WORK`), read by `scripts/test-stack.sh`,
+  the scenario scripts and the review-dashboard-messages tools.
 - `scripts/dev-ready.ts` - development stack preflight and control-plane readiness gate before SRS and Goryu start.
 - `Dockerfile`, `compose.yaml`, `docker/entrypoint.sh` - single-container image
   for evaluation; the entrypoint supervises the app, SRS and Goryu with the

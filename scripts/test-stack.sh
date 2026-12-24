@@ -2,13 +2,16 @@
 # Isolated Bunryu test stack: own SRS and Goryu, own control plane, fresh DB, fake
 # output ffmpeg. Never touches a developer's own `npm run dev` (8080/1985).
 # Usage: scripts/test-stack.sh start | status | publish <key> [rtmp|srt] [pattern] | unpublish <key>
-#        | flood on|off | shot <png> [js] [waitMs] | eval <js> [waitMs] | stop
+#        | flood on|off | shot <png> [js] [waitMs] | eval <js> [waitMs] | serve app|srs|goryu | stop
+# PORT_OFFSET=2000 (a multiple of 1000) on every call runs a second stack beside this one, on
+# other ports and in another WORK (scripts/stack-env.ts has both).
 # BACKUP=1 start turns the backup input on and publishes to both inputs, <key> and back_<key>.
 set -euo pipefail
 HERE=$(cd "$(dirname "$0")" && pwd)
 REPO=$(cd "$HERE/.." && pwd)
-WORK=${WORK:-${TMPDIR:-/tmp}/bunryu-ui}
-APP_PORT=18080 HOOK_PORT=18082 RTMP_PORT=31935 API_PORT=31985 SRT_PORT=31080 SRT_READER_PORT=31008 GORYU_STATUS_PORT=31088 CDP_PORT=9333
+stack_env=$(node "$HERE/stack-env.ts")
+eval "$stack_env"
+PORTS="$APP_PORT $HOOK_PORT $RTMP_PORT $API_PORT $SRT_PORT $SRT_READER_PORT $GORYU_STATUS_PORT $CDP_PORT"
 B=http://127.0.0.1:$APP_PORT
 # start overwrites bunryu.json/srs.conf/goryu.json and deletes db.sqlite* in $WORK, so it
 # must never point at the repo (that would wipe a developer's real config and DB).
@@ -19,6 +22,7 @@ case "$(realpath -m "$WORK")" in
     ;;
 esac
 mkdir -p "$WORK/objs"
+WORK_DIR=$(realpath "$WORK")
 
 # Launch detached with stdout/stderr/stdin fully redirected, so callers that pipe
 # this script's output (| tail) are not kept waiting by the background process.
@@ -28,11 +32,34 @@ bg() {
   (
     cd "$WORK"
     exec nohup "$@"
-  ) > "$log" 2>&1 < /dev/null &
+  ) >> "$log" 2>&1 < /dev/null &
 }
 
 listener() { lsof -ti:"$1" -sTCP:LISTEN 2> /dev/null || true; }
 udp_listener() { lsof -ti "udp:$1" 2> /dev/null || true; }
+
+# The pids of this stack's own processes on a port. Every process of a stack runs in its $WORK
+# (`bg`), so another stack on the same port, or anything else, is never taken for this one.
+own() {
+  local pid
+  for pid in $(listener "$1") $(udp_listener "$1"); do
+    [ "$(readlink "/proc/$pid/cwd")" != "$WORK_DIR" ] || echo "$pid"
+  done
+}
+
+# Starts one server of the stack on the files `start` wrote. The stack has no supervisor, so a
+# scenario that kills one brings it back with `serve`.
+serve() {
+  case "$1" in
+    app) PORT=$APP_PORT DATABASE_PATH="$WORK/db.sqlite" BUNRYU_DASHBOARD_PASSWORD=admin bg "$WORK/app.log" node "$REPO/src/index.ts" ;;
+    srs) bg "$WORK/srs.out" "$REPO/objs/srs" -c "$WORK/srs.conf" ;;
+    goryu) bg "$WORK/goryu.log" env LD_LIBRARY_PATH="$REPO/objs/lib" "$REPO/objs/goryu" "$WORK/goryu.json" ;;
+    *)
+      echo "serve app|srs|goryu"
+      exit 2
+      ;;
+  esac
+}
 
 # A test encoder publishing to <key> on the stack's SRS or Goryu, tracked by $WORK/<name>.pid so `stop`
 # (and `unpublish`) end it by pid. Args: name key [rtmp|srt] [lavfi pattern].
@@ -41,7 +68,7 @@ publish() {
   local url="rtmp://127.0.0.1:$RTMP_PORT/live/$key"
   if [ "$proto" = srt ]; then
     fmt=mpegts
-    url="srt://127.0.0.1:$SRT_PORT?streamid=$key&passphrase=bunryu-default-srt-passphrase&pbkeylen=16"
+    url="srt://127.0.0.1:$SRT_PORT?streamid=$key&passphrase=$(python3 -c "import json;print(json.load(open('$WORK/goryu.json'))['passphrase'])")&pbkeylen=16"
   fi
   bg "$WORK/$name.log" "$REPO/objs/ffmpeg" -re -f lavfi -i "$pattern=size=640x360:rate=25" -f lavfi -i sine=frequency=440 \
     -c:v libx264 -preset ultrafast -tune zerolatency -b:v 800k -g 50 -c:a aac -b:a 64k -f $fmt "$url"
@@ -79,8 +106,8 @@ build_frontend() {
 # so a shot always shows the current source.
 cdp() {
   build_frontend
-  if [ -z "$(listener $CDP_PORT)" ]; then
-    bg "$WORK/chrome.log" google-chrome --headless=new --no-sandbox --disable-gpu --remote-debugging-port=$CDP_PORT \
+  if [ -z "$(own "$CDP_PORT")" ]; then
+    bg "$WORK/chrome.log" google-chrome --headless=new --no-sandbox --disable-gpu --remote-debugging-port="$CDP_PORT" \
       --user-data-dir="$WORK/chrome-profile" --window-size=1500,1000 about:blank
     sleep 3
   fi
@@ -102,9 +129,19 @@ for pid,p in d['pipelines'].items():
 
 case "${1:-}" in
   start)
-    for port in $APP_PORT $HOOK_PORT $RTMP_PORT $API_PORT $SRT_PORT $SRT_READER_PORT $GORYU_STATUS_PORT $CDP_PORT; do
+    # A stack on other ports may still run in this directory, when WORK is set by hand.
+    other=$(sed -n 's/^{ "port": \([0-9]*\),.*/\1/p' "$WORK/bunryu.json" 2> /dev/null || true)
+    [ -z "$other" ] || [ "$other" = "$APP_PORT" ] || [ -z "$(own "$other")" ] || {
+      echo "another stack (app port $other) runs in $WORK - stop it, or use another WORK"
+      exit 1
+    }
+    for port in $PORTS; do
       [ -z "$(listener "$port")$(udp_listener "$port")" ] || {
-        echo "port $port already in use - run 'stop' first"
+        if [ -n "$(own "$port")" ]; then
+          echo "port $port already in use - run 'stop' first"
+        else
+          echo "port $port already in use by something else - use another PORT_OFFSET"
+        fi
         exit 1
       }
     done
@@ -214,15 +251,16 @@ while true; do
 done
 SHIM
     chmod +x "$WORK/ffmpeg-shim.sh"
-    rm -f "$WORK/flood" "$WORK/real-outputs" "$WORK/db.sqlite"*
-    PORT=$APP_PORT DATABASE_PATH="$WORK/db.sqlite" BUNRYU_DASHBOARD_PASSWORD=admin bg "$WORK/app.log" node "$REPO/src/index.ts"
+    rm -f "$WORK/flood" "$WORK/real-outputs" "$WORK/db.sqlite"* \
+      "$WORK"/{app,goryu,chrome,pub*}.log "$WORK/srs.out"
+    serve app
     # As in production, SRS and Goryu take publishers only once the app is ready.
     for _ in $(seq 40); do
       curl -sf "$B/api/ready" > /dev/null && break
       sleep 1
     done
-    bg "$WORK/srs.out" "$REPO/objs/srs" -c "$WORK/srs.conf"
-    bg "$WORK/goryu.log" env LD_LIBRARY_PATH="$REPO/objs/lib" "$REPO/objs/goryu" "$WORK/goryu.json"
+    serve srs
+    serve goryu
     curl -s -c "$WORK/cj" -H 'content-type: application/json' -d '{"password":"admin"}' "$B/api/auth/login"
     echo
     curl -s -b "$WORK/cj" -X POST "$B/api/pipelines" > "$WORK/pipe.json"
@@ -267,21 +305,24 @@ SHIM
     ;;
   shot) cdp "${2:?png path}" "${3:-}" "${4:-3000}" ;;
   eval) cdp - "${2:?js}" "${3:-3000}" ;;
+  serve) serve "${2:-}" ;;
   stop)
     rm -f "$WORK/flood" "$WORK/real-outputs"
-    for port in $APP_PORT $API_PORT $GORYU_STATUS_PORT $CDP_PORT; do
-      pids=$(listener "$port")
+    for port in $PORTS; do
+      pids=$(own "$port")
       # shellcheck disable=SC2086 # one PID per word
-      [ -z "$pids" ] || kill $pids
+      [ -z "$pids" ] || kill $pids 2> /dev/null || true
     done
     for f in "$WORK"/pub*.pid; do
       [ ! -f "$f" ] || unpublish "$(basename "$f" .pid)"
     done
     sleep 4
-    ss -lntu | grep -E ":($APP_PORT|$RTMP_PORT|$API_PORT|$SRT_PORT|$SRT_READER_PORT|$GORYU_STATUS_PORT|$CDP_PORT)\b" || echo "all test ports closed"
+    left=
+    for port in $PORTS; do [ -z "$(own "$port")" ] || left="$left $port"; done
+    if [ -n "$left" ]; then echo "still open:$left"; else echo "all test ports closed"; fi
     ;;
   *)
-    echo "usage: $0 start|status|publish <key> [rtmp|srt] [pattern]|unpublish <key>|flood on|off|shot <png> [js] [waitMs]|eval <js> [waitMs]|stop"
+    echo "usage: $0 start|status|publish <key> [rtmp|srt] [pattern]|unpublish <key>|flood on|off|shot <png> [js] [waitMs]|eval <js> [waitMs]|serve app|srs|goryu|stop"
     exit 2
     ;;
 esac

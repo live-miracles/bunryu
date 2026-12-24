@@ -123,7 +123,7 @@ configuration, or diagnostics are high-risk and should be tested for:
 `scripts/test-stack.sh` starts an isolated local stack (own SRS, control plane
 and fresh database, with a fake output ffmpeg that can emit an FFmpeg
 timestamp-discontinuity flood) that does not touch a developer's own
-`npm run dev`; use it to exercise these paths and the dashboard end to end.
+`npm run dev` (`PORT_OFFSET` runs several side by side); use it to exercise these paths and the dashboard end to end.
 `scripts/test-faults.mjs` runs fault scenarios on it with real destinations (a frozen
 one, one that never reads, one that refuses connections, output churn, a publisher
 outage, an SRS crash, SRT destinations that fail, a CPU-saturated host, and a soak with 50 healthy outputs).
