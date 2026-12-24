@@ -7,8 +7,8 @@ import { describe, test } from "node:test";
 import express from "express";
 import { jsonErrorHandler } from "../../src/api/errors.ts";
 import {
+  registerPublishHooks,
   registerRejectedPublishesApi,
-  registerSrsHooks,
   registerSrsLogsApi,
 } from "../../src/api/srs.ts";
 import type { SrsEvent } from "../../src/services/health.ts";
@@ -86,7 +86,7 @@ function createHarness(
     await kickGate;
   };
   // The fake has the three methods the hooks call; the rest of Db is not needed.
-  registerSrsHooks(
+  registerPublishHooks(
     app,
     db as unknown as Db,
     { heldBy: (name) => live.get(name) ?? null },

@@ -1,7 +1,7 @@
 // Remembers recent publish attempts that a publish hook (SRS's for RTMP, Goryu's for SRT)
 // rejected because the stream name is not a pipeline's key, and play attempts rejected
-// from outside, so the dashboard can show them. An encoder on a key that is no longer a pipeline's (regenerated or deleted) is
-// otherwise only a journal line.
+// from outside, so the dashboard can show them. An encoder on a key that is no longer a
+// pipeline's (regenerated or deleted) is otherwise only a journal line.
 //
 // Names shaped like a stream key (32 hex, optionally with "back_" or "swch_" in front) are
 // tracked one entry per label: the optional prefix and the key's first 4 hex characters
@@ -14,6 +14,7 @@
 
 import { createHash } from "node:crypto";
 import { createLogThrottle } from "../utils/logThrottle.ts";
+import type { InputProtocol } from "./inputState.ts";
 
 export type RejectedPublishReason =
   | "assigned"
@@ -26,8 +27,11 @@ export type RejectedPublishReason =
 // key-shaped names).
 export type KeyState = "assigned" | "unknown" | "backup-off" | "switcher";
 export type RejectedKind = "publish" | "play";
-// Which endpoint refused, as the prefix of its log lines.
-export type RejectingHook = "srs-hook" | "goryu-hook";
+// Each protocol has its own server, whose hook asks about it: the prefix of its log lines.
+export const HOOK_OF: Record<InputProtocol, "srs-hook" | "goryu-hook"> = {
+  rtmp: "srs-hook",
+  srt: "goryu-hook",
+};
 
 export interface RejectedPublish {
   // "3f9a…" or "back_3f9a…": the first 4 hex characters of the stream key, with its
@@ -43,7 +47,7 @@ export interface RejectedPublish {
   // 'backup-off': the pipeline's back_ input, which has backup off.
   // 'switcher': the pipeline's swch_ stream, which only its Switcher publishes.
   reason: RejectedPublishReason;
-  protocol: "rtmp" | "srt";
+  protocol: InputProtocol;
   ip: string | null;
   attempts: number;
   lastAttemptAgoMs: number;
@@ -81,7 +85,7 @@ interface Entry {
   label: string;
   kind: RejectedKind;
   reason: RejectedPublishReason;
-  protocol: "rtmp" | "srt";
+  protocol: InputProtocol;
   ip: string | null;
   attempts: number;
   lastAttemptAt: number;
@@ -94,10 +98,9 @@ export interface RejectedPublishes {
   record(
     stream: string,
     keyState: KeyState,
-    protocol: "rtmp" | "srt",
+    protocol: InputProtocol,
     ip: string | null,
-    kind?: RejectedKind,
-    hook?: RejectingHook,
+    kind: RejectedKind,
   ): RecordResult;
   list(): RejectedPublish[];
 }
@@ -144,10 +147,9 @@ export function createRejectedPublishes(
   function record(
     stream: string,
     keyState: KeyState,
-    protocol: "rtmp" | "srt",
+    protocol: InputProtocol,
     ip: string | null,
-    kind: RejectedKind = "publish",
-    hook: RejectingHook = "srs-hook",
+    kind: RejectedKind,
   ): RecordResult {
     const at = now();
     const head = KEY_NAME_RE.exec(stream)?.[1];
@@ -189,7 +191,10 @@ export function createRejectedPublishes(
 
     // Publish and play rejections of the same key are different incidents, and so are the
     // two hooks' refusals: each line names its hook.
-    const result = logThrottle.note(`${hook}:${kind}:${label}`, at);
+    const result = logThrottle.note(
+      `${HOOK_OF[protocol]}:${kind}:${label}`,
+      at,
+    );
     // After the throttle decision, so this attempt's own bucket reports its
     // suppressed count on the line it logs rather than in a flush.
     if (at - lastPruneAt >= PRUNE_INTERVAL_MS) {

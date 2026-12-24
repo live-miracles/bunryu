@@ -6,10 +6,10 @@ import type { InputProtocol } from "../services/inputState.ts";
 import type { LiveStreams } from "../services/liveStreams.ts";
 import {
   createRejectedPublishes,
+  HOOK_OF,
   isKeyShaped,
   type KeyState,
   type RejectedPublishes,
-  type RejectingHook,
 } from "../services/rejectedPublishes.ts";
 import type { SharedEncodes } from "../services/renditions.ts";
 import type { Db, Pipeline } from "../types.ts";
@@ -137,7 +137,7 @@ const ALLOWED_PUBLISH_LOG_INTERVAL_MS = 10_000;
 // the contract) repeats; log each kind of fault once per window and count the rest.
 const UNREADABLE_LOG_INTERVAL_MS = 60_000;
 
-// Hook bodies come from SRS, but the hook listener is the one place that parses
+// Hook bodies come from SRS and Goryu, but the hook listener is the one place that parses
 // network-supplied text into our logs and dashboard state. A client IP is only
 // ever an IP literal; anything else (newlines, markup) is dropped so a body can
 // never forge log lines or dashboard entries.
@@ -146,14 +146,8 @@ function safeIp(raw: unknown): string {
 }
 const MAX_LISTED_REJECTIONS = 25;
 
-// Each protocol has its own server, whose publish hook asks about it.
-const HOOK_OF: Record<InputProtocol, RejectingHook> = {
-  rtmp: "srs-hook",
-  srt: "goryu-hook",
-};
-
 // Any connection from this host (all of 127.0.0.0/8): who may use the internal app and
-// who is exempt from the play check. health.ts's isLoopbackIp is narrower on purpose.
+// who is exempt from the play check.
 function isLoopbackIp(ip: string): boolean {
   return ip === "::1" || ip.startsWith("127.") || ip.startsWith("::ffff:127.");
 }
@@ -211,7 +205,7 @@ function ruleOnKey(
   return { refusal: null, pipeline, form };
 }
 
-export function registerSrsHooks(
+export function registerPublishHooks(
   app: Express,
   db: Db,
   liveStreams: Pick<LiveStreams, "heldBy">,
@@ -301,7 +295,6 @@ export function registerSrsHooks(
       protocol,
       ip === "unknown" ? null : ip,
       "publish",
-      hook,
     );
     if (!result.shouldLog) return;
     const suppressed =

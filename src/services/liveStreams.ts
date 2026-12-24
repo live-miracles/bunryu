@@ -14,6 +14,9 @@ import type { SrtReader, SrtRelayService } from "./srtRelay.ts";
 // read would let a stray second encoder take the air.
 const KEY_HOLD_MS = 10_000;
 
+const otherProtocol = (protocol: InputProtocol): InputProtocol =>
+  protocol === "srt" ? "rtmp" : "srt";
+
 // A live stream as the server that carries it reports it.
 export interface LiveStream {
   protocol: InputProtocol;
@@ -127,7 +130,7 @@ export function createLiveStreams(
   function read(name: string): InputReading {
     const last = lastSeen.get(name);
     if (last?.live && !readable[last.protocol]) {
-      const other = last.protocol === "srt" ? "rtmp" : "srt";
+      const other = otherProtocol(last.protocol);
       const moved = heldBy(name) === null ? find[other](name) : null;
       if (!moved) return { known: false, stream: null };
       lastSeen.set(name, { protocol: other, live: true });
@@ -135,8 +138,8 @@ export function createLiveStreams(
     }
     // The protocol already on air stays while its publisher does. With none before, RTMP
     // is looked at first: a key live over both is an error either way.
-    const other: InputProtocol = last?.protocol === "srt" ? "rtmp" : "srt";
-    const stream = find[last?.protocol ?? "rtmp"](name) ?? find[other](name);
+    const first = last?.protocol ?? "rtmp";
+    const stream = find[first](name) ?? find[otherProtocol(first)](name);
     if (stream) {
       lastSeen.set(name, { protocol: stream.protocol, live: true });
       return { known: true, stream };

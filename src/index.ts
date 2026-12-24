@@ -26,8 +26,8 @@ import {
 } from "./api/securityHeaders.ts";
 import { registerSettingsApi } from "./api/settings.ts";
 import {
+  registerPublishHooks,
   registerRejectedPublishesApi,
-  registerSrsHooks,
   registerSrsLogsApi,
 } from "./api/srs.ts";
 import { registerSupportBundleApi } from "./api/supportBundle.ts";
@@ -251,7 +251,7 @@ hookApp.use(express.json());
 // One bounded kicker for the hooks (a refused publisher) and the pipeline routes (a key
 // that was replaced or deleted), so they share its cooldown and its single sweep at a time.
 const kickStream = createBoundedKicker();
-registerSrsHooks(
+registerPublishHooks(
   hookApp,
   db,
   healthService.liveStreams,
