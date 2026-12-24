@@ -21,7 +21,7 @@
     "server-down": "bash scripts/server-down.sh",
     "typecheck": "npx tsc -p tsconfig.backend.json --noEmit && npx tsc -p tsconfig.json --noEmit && npx tsc -p tsconfig.test.json",
     "test": "npm run test:unit && npm run test:integration",
-    "test:unit": "node --test --test-concurrency=1 test/*.test.ts",
+    "test:unit": "node --test --test-concurrency=4 test/*.test.ts",
     "test:integration": "node --test test/integration/*.test.ts",
     "lint": "oxlint && node scripts/shellcheck.ts",
     "format": "biome check --write . && node scripts/format-sh.ts --write",
