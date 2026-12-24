@@ -373,7 +373,7 @@ from it, and their Job waits for the encode's Job to be ready.
   output's fault. An **SRT input** differs: Goryu ends an SRT pull 10 s after the publisher
   has gone, so an encode or a direct output reading such
   an input exits during a longer outage, records it as a failure, and waits for the input
-  on the normal retry path. A shorter outage restarts nothing. One consequence: SRS closes an RTMP publisher that sends
+  on the normal retry path. A shorter outage restarts no direct output. One consequence for encodes: SRS closes an RTMP publisher that sends
   nothing for 5 s
   (`rtmp: publish timeout 5000ms`), so an input outage longer than that makes SRS
   drop the shared encode's internal publish. The FFmpeg process stays up and fails
