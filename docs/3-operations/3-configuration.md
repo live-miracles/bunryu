@@ -44,7 +44,7 @@ SRS values are inferred from `srs.conf`:
   falls back to `journalctl -u srs.service` (production's `srs.conf` logs to
   console/journald instead of a file; only local dev's still sets `srs_log_file`)
 
-The dashboard's own log and the relay's log are always read via
+The dashboard's own log and Goryu's log are always read via
 `journalctl -u bunryu.service` / `-u goryu.service` — both only
 ever log to the journal. All three require `bunryu.service`'s
 `SupplementaryGroups=systemd-journal` (set by `server-install.sh`); without it,
@@ -52,7 +52,7 @@ the Server Logs view shows no output for whichever service's journal it can't re
 
 The control plane also writes structured diagnostics to
 `/var/lib/bunryu/diagnostics/` in production. The rotated JSONL files keep
-output starts/exits/restarts, SRS and relay transitions, input and bonded-leg
+output starts/exits/restarts, SRS and Goryu transitions, input and bonded-leg
 transitions, and FFmpeg timestamp/media-clock warnings for 30 days, because problems are often
 reported a week or more later (the last
 ffmpeg stderr tail at exit is included on the exit event; raw stderr isn't
@@ -64,12 +64,12 @@ leg rates/health, and FFmpeg output progress so an
 incident can be investigated after the 24 hours the dashboard's charts cover, or after a restart, which clears them.
 The snapshots also record resource usage: per-output FFmpeg RSS/CPU and memory
 limit, CPU and RSS for the Node control plane
-(plus its V8 heap), SRS and the SRT relay (the same samples the dashboard
+(plus its V8 heap), SRS and Goryu (the same samples the dashboard
 shows, up to ~10 s old), host total/available memory and swap, host CPU %, network rates and CPU pressure
 (`cpuPressure`: the share of the last 10 s and 60 s in which a runnable task waited for a CPU,
 from `/proc/pressure/cpu`, null where the kernel has none) and the kernel's UDP counters
 (`udp`: datagrams dropped host-wide for a full receive buffer, how many since the previous
-snapshot, and the receive queue and drops of the relay's SRT ingest socket).
+snapshot, and the receive queue and drops of Goryu's SRT ingest socket).
 The snapshot also records the free space of the filesystem holding the database
 (`dataDisk`). Separately, the host resource alerts are logged on transition (see
 [Host resource alerts](4-reliability.md#host-resource-alerts)): `host-memory-high` / `host-memory-critical`,
@@ -95,7 +95,7 @@ Other things the diagnostics record so an incident can be pieced together:
   six polls (~30 s) ends its episode, so a flickering condition is one episode. The
   dashboard shows how long ago the episode started ("since 3 min ago") next to the alert.
 - **Publisher address:** `publisher-source` when a publisher connects, with the
-  encoder's address (`rtmp from <ip>`, `srt via relay from <ip>:<port>`);
+  encoder's address (`rtmp from <ip>`, `srt from <ip>:<port>`);
   the pipeline log gets the same line. A bonded input has none: its legs are logged
   as they join and leave.
 - **Leg health:** `bonded-leg-health` when a leg's (or a plain SRT input's) health goes
@@ -262,9 +262,9 @@ it ask, in a terminal, "Wipe it and start with an empty database? [Y/n]": Enter 
 current version is kept without any prompt. A database that has tables but no stamp
 counts as another version; an empty one is stamped.
 
-Relay ports, status polling and the SRT passphrase are read from `goryu.json`, located beside `srs_config_path`.
+Goryu's ports, status polling and the SRT passphrase are read from `goryu.json`, located beside `srs_config_path`.
 Its `publish_hook` (default `http://127.0.0.1:8082/api/goryu/on_publish`) is where Goryu asks whether an
-[SRT encoder may publish](1-security.md#srt-encoders-are-checked-at-the-relay); change its port together
+[SRT encoder may publish](1-security.md#srt-encoders-are-checked-at-the-srt-server); change its port together
 with `hook_port`. The app treats a missing or empty value as the default. The installer and the Docker
 entrypoint replace `goryu.json` with the repository's on every update, keeping only the passphrase.
 With a custom `hook_port`, `publish_hook` therefore goes back to port 8082 on update, and new SRT
@@ -276,9 +276,9 @@ Installer/development overrides:
 | --------------------------- | ------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `REPO_URL`                  | `server-install.sh`                                                       | Repository URL cloned into `/opt/bunryu` on first install                                                                                                                                                                                                                                                                                                                                                                                                                  |
 | `SKIP_PULL`                 | `server-install.sh`                                                       | Set `y` to install the version checked out in `/opt/bunryu` instead of pulling the latest code. See [Native install](../1-getting-started/3-install.md)                                                                                                                                                                                                                                                                                                                    |
-| `SRT_RELEASE_TAG`           | `server-install.sh`                                                       | Relay GitHub release tag to install                                                                                                                                                                                                                                                                                                                                                                                                                                        |
-| `SRT_URL`                   | `server-install.sh`                                                       | Custom relay release archive URL                                                                                                                                                                                                                                                                                                                                                                                                                                           |
-| `SRT_SHA256`                | `server-install.sh`                                                       | Expected SHA256 for the relay archive; blank skips verification                                                                                                                                                                                                                                                                                                                                                                                                            |
+| `SRT_RELEASE_TAG`           | `server-install.sh`                                                       | Goryu GitHub release tag to install                                                                                                                                                                                                                                                                                                                                                                                                                                        |
+| `SRT_URL`                   | `server-install.sh`                                                       | Custom Goryu release archive URL                                                                                                                                                                                                                                                                                                                                                                                                                                           |
+| `SRT_SHA256`                | `server-install.sh`                                                       | Expected SHA256 for the Goryu archive; blank skips verification                                                                                                                                                                                                                                                                                                                                                                                                            |
 | `BUNRYU_DASHBOARD_PASSWORD` | the app, `server-install.sh`, `server-set-password.sh`, Docker entrypoint | Initial dashboard password, needed when the database is empty (first install, a wipe, or an empty `/data` volume); the installer asks for it when it is unset and it runs in a terminal. Only its hash is stored, in the database. There is no default: with an empty database and no password the server does not start (exit status 78), except in the Docker image, whose entrypoint then generates one and prints it once. `npm run dev` uses `admin` when it is unset |
 | `BUNRYU_CONFIG`             | the app                                                                   | Path of `bunryu.json`; unset reads `./bunryu.json`. Set by the installer's unit                                                                                                                                                                                                                                                                                                                                                                                            |
 | `WIPE_DB`                   | `server-install.sh`                                                       | Set `y` to wipe the existing SQLite DB without asking (needed when its schema changed and there is no terminal); `n` never wipes. A wipe first copies it to `db.sqlite.<timestamp>.bak` (owner-only, it holds stream keys and destination URLs)                                                                                                                                                                                                                            |

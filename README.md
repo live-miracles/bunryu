@@ -12,7 +12,7 @@ _Bunryu (分流, "branching flow"): one live stream, many destinations._
 
 **Who it's for:** teams that run many live inputs and need each one forwarded to many destinations for hours, on a server they control. **Who it isn't for:** viewers' playback (no player, WebRTC or HLS delivery), hardware encoding, ARM or Windows hosts, or a hosted multistreaming service with accounts and billing ([when not to use it](docs/1-getting-started/5-comparison.md#when-not-to-use-bunryu)).
 
-Built on official [SRS](https://github.com/ossrs/srs) for ingest, [`goryu`](https://github.com/live-miracles/goryu) for bonded SRT ingress, and FFmpeg for outputs, with a Node.js + TypeScript control plane, web dashboard and REST API.
+Built on official [SRS](https://github.com/ossrs/srs) for RTMP ingest, [`goryu`](https://github.com/live-miracles/goryu) for SRT ingest (plain and bonded), and FFmpeg for outputs, with a Node.js + TypeScript control plane, web dashboard and REST API.
 
 | [Install](docs/1-getting-started/3-install.md) | [Try with Docker](docs/1-getting-started/2-docker.md) | [Documentation](docs/README.md) |
 | ---------------------------------------------- | ----------------------------------------------------- | ------------------------------- |

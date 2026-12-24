@@ -6,7 +6,7 @@ The native install is the supported way to run Bunryu in production; the
 | Service          | Purpose                                                                    |
 | ---------------- | -------------------------------------------------------------------------- |
 | `srs.service`    | Native SRS binary, started as `/usr/local/bin/srs -c /etc/bunryu/srs.conf` |
-| `goryu.service`  | Shared Goryu relay, started on UDP port 10081                              |
+| `goryu.service`  | SRT server (Goryu), started on UDP port 10081                              |
 | `bunryu.service` | Node.js dashboard/API, started from `/opt/bunryu/dist/index.js`            |
 
 The installer downloads the official SRS release binary and a pinned `goryu` binary from the standalone [`live-miracles/goryu`](https://github.com/live-miracles/goryu) GitHub releases.
@@ -63,7 +63,7 @@ copy is kept and pipelines have to be re-created) and stops if you decline; with
 terminal it stops, and you re-run it with `WIPE_DB=y`. A database that still fits is kept without asking. See
 [Configuration](../3-operations/3-configuration.md#database-schema-version).
 
-**Install a specific version, or re-run without updating:**
+### Install a specific version, or re-run without updating
 
 Check out the version, then run the installer with `SKIP_PULL=y`. It installs what is
 checked out in `/opt/bunryu`, with the SRS, Goryu and FFmpeg versions that version pins:
@@ -92,6 +92,29 @@ After the first login, set **Settings → Public Host** to the address your
 encoders use, so the publish URLs shown in the dashboard are correct. To reach
 the dashboard securely from outside, see [Remote access](../3-operations/2-remote-access.md).
 
+## Upgrade from the SRS SRT port (10080)
+
+Goryu is now the only SRT server: SRS takes RTMP only and nothing listens on `10080`.
+Do this between events.
+
+1. Before updating, keep what a rollback needs: copy `/var/lib/bunryu/db.sqlite` and
+   `/etc/bunryu` somewhere safe (with the services stopped, so the database is whole),
+   and note the commit that is installed (`git -C /opt/bunryu rev-parse HEAD`).
+2. Update as above.
+3. In every SRT encoder, set port `10081` and take the stream ID from the dashboard: the
+   stream key alone, or `back_<key>`. An ID such as `#!::r=live/<key>,m=publish` is
+   refused.
+4. In every output (on this server or another) that pushes SRT to this server, change the
+   address to the port and stream ID the dashboard shows. One still on `10080` fails with
+   a connection error.
+5. Close `10080/udp` in the cloud firewall and any host firewall, and make sure `10081/udp`
+   is open to the encoders.
+
+**To roll back**, stop the services (`server-down.sh`), install the noted commit
+([Install a specific version](#install-a-specific-version-or-re-run-without-updating) above),
+stop the services again, put the saved `db.sqlite` and `/etc/bunryu` back and start them.
+Then give the encoders their old port and stream IDs again and reopen `10080/udp`.
+
 ## Firewall ports
 
 Default ports from `srs.conf` and `goryu.json`:
@@ -102,7 +125,7 @@ Default ports from `srs.conf` and `goryu.json`:
 | 10081 | UDP      | SRT input (bonded or plain, passphrase required)          |
 | 8080  | TCP      | Dashboard + API                                           |
 
-Do **not** expose 8080 if the dashboard is served through a tunnel, or 8081 (relay
+Do **not** expose 8080 if the dashboard is served through a tunnel, or 8081 (Goryu
 status). The SRS HTTP API (1985) is bound to `127.0.0.1` in `srs.conf`, and SRS's
 publish/play hooks go to the app's separate loopback-only hook port (`hook_port`,
 default **8082**), so neither can be reached from outside even with a permissive
@@ -129,7 +152,7 @@ everyone else off the ingest ports. Before you turn it on:
   sign of the cause in the dashboard. Keep the addresses in one rule that the event
   crew knows how to edit, and add a new venue's IP before the event.
 
-## SRS and SRT relay config
+## SRS and SRT server config
 
 The repository copies both runtime config files during install:
 

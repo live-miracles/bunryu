@@ -109,12 +109,12 @@ Hardening that is on by default:
 **RTMP/SRT ingest ports (21935, 10081) are different** — encoders
 have to reach them. The recommended setup opens them only to the encoders' IPs in the
 cloud firewall (see [Firewall ports](../1-getting-started/3-install.md#firewall-ports)),
-and they're also hardened at the SRS/relay layer:
+and they're also hardened at the SRS and Goryu layer:
 
 - SRT (`10081`) requires a passphrase, checked at the handshake
   before a connection is accepted at all. The port Goryu serves the inputs on (`10008`) needs
   none, and listens on `127.0.0.1` only. The passphrase can be replaced from Settings; see
-  [SRS and SRT relay config](../1-getting-started/3-install.md#srs-and-srt-relay-config).
+  [SRS and SRT server config](../1-getting-started/3-install.md#srs-and-srt-server-config).
 - Every publish attempt is checked against a per-pipeline
   stream key via SRS's `on_publish` hook (RTMP) or Goryu's `publish_hook` (SRT); unknown keys (a typo, or the old key of a
   regenerated or deleted pipeline), and any app other than
@@ -141,7 +141,7 @@ and they're also hardened at the SRS/relay layer:
   an in-memory hash, capped at 100); names are never shown or stored.
   Outside `on_play` rejections are listed too, marked "Play request".
 
-### SRT encoders are checked at the relay
+### SRT encoders are checked at the SRT server
 
 `goryu.json` sets `publish_hook`, and Goryu asks the app
 (`POST /api/goryu/on_publish`) with the encoder's stream id and address. The app takes the
@@ -159,7 +159,7 @@ emptied by hand, the check is off until one of those has restored it and Goryu h
 - While the app is down, new encoders are refused, by Goryu and by SRS. Streams already live
   carry on as long as Goryu and SRS keep running; [a restart of `bunryu.service`](4-reliability.md) restarts them too.
 
-Never expose `1985` (SRS HTTP API), `8081` (relay status) or `10008` (Goryu's readers) — the app only
+Never expose `1985` (SRS HTTP API), `8081` (Goryu status) or `10008` (Goryu's readers) — the app only
 talks to those over loopback.
 
 ## Authentication

@@ -2,6 +2,8 @@
 
 Status: accepted and implemented, 2026-12-23 ([#53](https://github.com/live-miracles/bunryu/issues/53)). Replaces [ADR 0009](0009-switch-inputs-by-republishing-onto-the-pipelines-own-key.md).
 
+Since [ADR 0014](0014-goryu-is-the-only-srt-server.md) an SRT input's Switcher stream is on Goryu, not on SRS; where this record says SRS or a relay for SRT, read Goryu.
+
 With backup on, the main input is published to the pipeline's plain `<key>`, as with backup off, and the backup input to `back_<key>`. The **Switcher** stays one copy-mode FFmpeg Job per pipeline, but publishes the on-air input onto the **Switcher stream**, `swch_<key>` in the same `live` app, instead of onto the plain key. Outputs, shared encodes and the default preview read that stream, whichever input is on air. Input figures, probes, input recovery and the watchdogs follow the on-air input's own stream. With backup off there is no Switcher and everything reads the plain key as before.
 
 The reason is the operator's side. Under 0009 turning backup on moved the main encoder to `main_<key>`, and an encoder left on the plain key was refused: a mistake that shows up just before an event. Now turning backup on only adds an encoder. It is not a reduction in complexity: the blocked plain key and the `main_` name go away, and in exchange the stream an encoder publishes and the stream the outputs read are two things, each watched for itself. 0009 rejected this design because every reader would have to know a second name; one function now answers which stream a pipeline's outputs read and whether it is ready, and no reader looks at the backup setting itself.

@@ -20,7 +20,7 @@ incident allows.
 # Incident: <one-line symptom and cause, plain words>
 
 - **Date:** YYYY-MM-DD (times below are IST, UTC+05:30)
-- **Component:** <ingest / output ffmpeg / relay / dashboard / host ...>
+- **Component:** <ingest / output ffmpeg / SRT server / dashboard / host ...>
 - **Trigger:** <what started it>
 - **Impact:** <who/what was affected, for how long; what was NOT affected>
 
