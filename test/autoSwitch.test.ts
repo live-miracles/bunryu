@@ -70,8 +70,6 @@ function setup(t: TestContext, over: Partial<Pipeline> = {}) {
     main: { live: true, known: true, probe: probeOf() },
     backup: { live: true, known: true, probe: probeOf() },
   };
-  // What PipelineInputs.mismatch answers: its comparison is tested in pipelineInputs.test.ts.
-  let mismatch: string | null = null;
   const switches: { to: PipelineInput; reason: string }[] = [];
   const logs: { event: string; message: string }[] = [];
   const events: ({ event: string } & Record<string, unknown>)[] = [];
@@ -82,7 +80,6 @@ function setup(t: TestContext, over: Partial<Pipeline> = {}) {
     },
     inputs: {
       status: (_pipeline, input) => inputs[input],
-      mismatch: () => mismatch,
     },
     switcher: {
       requestAutoSwitch: (_id, to, reason) => {
@@ -109,9 +106,6 @@ function setup(t: TestContext, over: Partial<Pipeline> = {}) {
     events,
     clock,
     alerts: () => autoSwitch.alerts(1, clock.now),
-    setMismatch: (value: string | null) => {
-      mismatch = value;
-    },
     setResult: (value: SwitchResult | "throw" | null) => {
       result = value;
     },
@@ -330,28 +324,6 @@ describe("auto-switch: at most one a minute", () => {
     assert.equal(
       h.events.filter((e) => e.event === "auto-switch-failed").length,
       1,
-    );
-  });
-});
-
-describe("auto-switch: inputs that differ", () => {
-  test("an input that differs in a way that restarts the outputs is not switched to, and says why", (t) => {
-    const h = setup(t);
-    h.setMismatch(
-      "Main and Backup differ in protocol (rtmp vs srt): switching between them restarts the outputs",
-    );
-    h.pollFor(POLL_MS);
-    h.inputs.main.live = false;
-    h.pollFor(6 * POLL_MS);
-    assert.deepEqual(h.switches, []);
-    const held = h.logs.filter((l) => l.event === "auto_switch_held");
-    assert.equal(held.length, 1);
-    assert.match(held[0].message, /protocol \(rtmp vs srt\)/);
-    assert.match(held[0].message, /restarts the outputs/);
-    assert.match(held[0].message, /Switch by hand to confirm/);
-    assert.equal(
-      h.events.find((e) => e.event === "auto-switch-held")?.reason,
-      "mismatch",
     );
   });
 });

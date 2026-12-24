@@ -26,8 +26,8 @@ import type { Switcher } from "./switcher.ts";
 // - At most one attempt per AUTO_SWITCH_MIN_SPACING_MS per pipeline. A refused or failed
 //   attempt counts, so a failure is never retried in a tight loop. A manual switch is made
 //   by the Switcher without passing here: not counted, never blocked.
-// - Never across a difference in protocol or format that restarts the outputs: that switch
-//   is for an operator to confirm.
+// - Inputs that differ in protocol or format are switched too: the running outputs restart
+//   once, as with a confirmed manual switch. They have had no input since it went down.
 
 // How long the on-air input must have been seen down. A little under the 5 s health poll, so
 // the switch is made at the second poll that sees it down: 5 to 10 s after the drop, or after
@@ -55,7 +55,6 @@ export interface AutoSwitchDeps {
       pipeline: { id: number; streamKey: string },
       input: PipelineInput,
     ): InputView;
-    mismatch(pipeline: { id: number; onAir: PipelineInput }): string | null;
   };
   switcher: Pick<Switcher, "requestAutoSwitch">;
   now: () => number;
@@ -108,7 +107,7 @@ export function createAutoSwitch({
   // Why no switch was made, for the operator who wonders: once per interval per reason.
   function held(
     pipelineId: number,
-    reason: "mismatch" | "rate-limited" | "refused",
+    reason: "rate-limited" | "refused",
     message: string,
     fields: Record<string, unknown>,
   ): void {
@@ -149,16 +148,6 @@ export function createAutoSwitch({
     // state, nothing more.
     if (!other.known || !other.live || !other.probe?.ok) return false;
 
-    const differs = inputs.mismatch(pipeline);
-    if (differs !== null) {
-      held(
-        id,
-        "mismatch",
-        `Not switched to ${INPUT_LABELS[to]} automatically: ${differs}. Switch by hand to confirm`,
-        { from, to, differences: differs },
-      );
-      return false;
-    }
     const last = lastAttemptAt.get(id);
     if (last !== undefined && at - last < AUTO_SWITCH_MIN_SPACING_MS) {
       held(

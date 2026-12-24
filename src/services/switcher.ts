@@ -149,9 +149,9 @@ export interface Switcher {
     to: PipelineInput,
     confirmRestart: boolean,
   ): SwitchResult;
-  // The switch the auto-switch decides on (services/autoSwitch.ts): the same, marked in the
-  // History, the pipeline log and the diagnostics as automatic, with `reason`. It never
-  // confirms a restart of the outputs: a switch that needs one is refused.
+  // The switch the auto-switch decides on (services/autoSwitch.ts): the same, confirmed (inputs
+  // that differ restart the running outputs once) and marked in the History, the pipeline log
+  // and the diagnostics as automatic, with `reason`.
   requestAutoSwitch(
     pipelineId: number,
     to: PipelineInput,
@@ -406,12 +406,16 @@ export function createSwitcher({
     db.setPipelineOnAir(pipelineId, to);
     const how =
       automaticReason === null ? "" : ` automatically: ${automaticReason}`;
-    const text = `Switched from ${from} to ${to}${how}`;
+    const restartNote = outputsRestart
+      ? `; the running outputs restart. ${differ}`
+      : "";
+    const text = `Switched from ${from} to ${to}${how}${restartNote}`;
     diagnostics?.event("switcher-switched", {
       pipelineId,
       from,
       to,
       outputsRestart,
+      ...(outputsRestart ? { differences: differ } : {}),
       automatic: automaticReason !== null,
       ...(automaticReason === null ? {} : { reason: automaticReason }),
     });
@@ -419,7 +423,7 @@ export function createSwitcher({
       db,
       pipelineId,
       automaticReason === null ? "switched" : "switched_auto",
-      `${text}${outputsRestart ? "; the running outputs restart (the inputs differ)" : ""}`,
+      text,
     );
     // The new input is a new spec: the process on the old one is stopped, its exit waited
     // for, and the next one started. The restart's note is the History record of the switch.
@@ -434,7 +438,7 @@ export function createSwitcher({
       switchTo(pipelineId, to, confirmRestart, null),
 
     requestAutoSwitch: (pipelineId, to, reason) =>
-      switchTo(pipelineId, to, false, reason),
+      switchTo(pipelineId, to, true, reason),
 
     restart(pipelineId, why) {
       const pipeline = db.getPipeline(pipelineId);

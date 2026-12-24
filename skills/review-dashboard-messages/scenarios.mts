@@ -387,7 +387,7 @@ export const catalog: Entry[] = [
     id: "bk-mismatch",
     section: "Backup input",
     title: "Main and Backup differ in format",
-    when: "The server’s `inputMismatch`: the two inputs differ in protocol or in probed stream format, so a switch restarts the outputs. A yellow line under the tabs states the difference, and the Switch button’s confirmation says “Switching restarts N outputs.” (N = outputs wanted running). Advice only.",
+    when: "The server’s `inputMismatch`: the two inputs differ in protocol or in probed stream format, so a switch restarts the outputs. A yellow line under the tabs states the difference, and the Switch button’s confirmation says “Switching restarts N outputs.” (N = outputs wanted running). With automatic switching on, the line adds “An automatic switch will restart the outputs”. Advice only.",
     clears: "When both encoders send the same format.",
     shots: [{ kind: "backup-panel", tab: "backup" }, { kind: "ov-inputs" }],
     apply: (c) =>
@@ -419,7 +419,7 @@ export const catalog: Entry[] = [
     id: "bk-auto-switched",
     section: "Backup input",
     title: "Switched to Backup automatically",
-    when: "Automatic switching moved the pipeline to the other input (the `input-auto-switched` alert, kept for 5 minutes): a yellow warning on the input, “Switched to Backup automatically: Main stopped publishing”, with a hint. The Switcher’s History says “automatically”.",
+    when: "Automatic switching moved the pipeline to the other input (the `input-auto-switched` alert, kept for 5 minutes): a yellow warning on the input, “Switched to Backup automatically: Main stopped publishing”, with a hint. The Switcher’s History says “automatically”, and also that the outputs restarted and why when the inputs differ.",
     clears: "5 minutes after the switch.",
     shots: [{ kind: "backup-panel" }, { kind: "ov-inputs" }],
     apply: (c) => {

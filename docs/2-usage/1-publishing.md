@@ -81,8 +81,10 @@ running preview. Regenerating the key or deleting the pipeline disconnects all t
 In the dashboard, **Switch to Backup** (or **Main**) asks first: "Outputs stay connected; viewers
 see a short freeze." When Main and Backup differ in format and an output is wanted running, the dialog says
 "Switching restarts N outputs." instead, and the confirmed switch restarts them once (see
-`inputMismatch` below). The input panel shows the difference below the tabs while it exists. An automatic switch shows as a warning on the pipeline (see
-[Automatic switch](#automatic-switch)). The rest of this section is the API behind the button.
+`inputMismatch` below). The input panel shows the difference below the tabs while it exists, and with
+automatic switching on it adds that an automatic switch will restart the outputs. An automatic switch
+shows as a warning on the pipeline (see [Automatic switch](#automatic-switch)). The rest of this
+section is the API behind the button.
 
 `POST /api/pipelines/:id/switch` with `{ "to": "main" | "backup" }` puts that input on air (`onAir`
 in `GET /api/config`). The Switcher stops its FFmpeg, waits for it to exit (SRS takes one
@@ -120,7 +122,7 @@ encoder has been publishing all along, so a switch is not reported as a disconne
 With `autoSwitch` on, the pipeline switches by itself when the on-air input has stopped
 publishing and the other input is publishing with a passing probe (ffprobe has read it). It
 works both ways, Main to Backup and Backup to Main, and uses the same switch as above, so
-outputs keep running. It is decided from the 5 s health poll: the on-air input is seen down at
+outputs keep running when the inputs match. It is decided from the 5 s health poll: the on-air input is seen down at
 one poll and the switch is made at the next, **5 to 10 s after the drop**. An encoder that
 stays connected but sends nothing is cut by its server after the publish timeout first (5 s by SRS
 over RTMP, 10 s by Goryu over SRT). An encoder that reconnects within a poll or two is not switched away
@@ -133,15 +135,16 @@ from.
   input drops again inside the minute, the switch waits for the minute to end. A switch you make
   yourself is always allowed and is not counted. The bound is kept in memory only: a restart of
   the server clears it.
-- It never switches between inputs that differ in protocol or format (see
-  [Switching inputs](#switching-inputs)), because that restarts the outputs and needs your
-  confirmation. The other input is compared with the on-air one as it last looked while it
-  published, so this holds while the on-air input is down. The input then stays down, and the
-  pipeline log says why (`auto_switch_held`).
+- It also switches between inputs that differ in protocol or format (see
+  [Switching inputs](#switching-inputs)), with no confirmation: the running outputs restart once,
+  and stopped ones stay stopped. The pipeline has had no input since the on-air one went down,
+  so holding back would not keep the destinations fed. If the first input returns shortly after,
+  the outputs have been restarted and stay on the other input until you switch back.
 - Every automatic switch raises the `input-auto-switched` warning on the pipeline, "Switched to
   Backup automatically: Main stopped publishing", for 5 minutes. The pipeline log has it as a
   `switched_auto` warning (in Events), the Switcher's History says "automatically" with the
-  reason, and a `switcher-switched` diagnostics event carries `automatic: true`. It never
+  reason, and a `switcher-switched` diagnostics event carries `automatic: true`. When the outputs
+  restart, all three say so and how the inputs differ. It never
   switches back by itself when the first input returns: switch back by hand, or let it do so
   if the input now on air drops.
 

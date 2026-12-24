@@ -204,10 +204,17 @@ export function restartConfirmation(
 // input to switch to while the on-air one is down, and that switching restarts the outputs.
 // They are notices (see core/problems.ts): never a Problem, in no status or count.
 export function pipelineNotices(
-  pipeline: Pick<PipelineView, "backup" | "switchHint" | "inputMismatch">,
+  pipeline: Pick<
+    PipelineView,
+    "backup" | "autoSwitch" | "switchHint" | "inputMismatch"
+  >,
 ): string[] {
   if (!pipeline.backup) return [];
-  return [pipeline.switchHint, pipeline.inputMismatch].filter(
+  const mismatch =
+    pipeline.autoSwitch && pipeline.inputMismatch
+      ? `${pipeline.inputMismatch}. An automatic switch will restart the outputs`
+      : pipeline.inputMismatch;
+  return [pipeline.switchHint, mismatch].filter(
     (line): line is string => !!line,
   );
 }
