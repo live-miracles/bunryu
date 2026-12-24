@@ -502,6 +502,28 @@ describe("Switcher: switching", () => {
     assert.equal(h.alive().length, 1);
   });
 
+  test("a switch away from an input whose server is down starts at once, and only one process", async (t) => {
+    const h = await setup(t);
+    await h.running();
+    // The server of the main input goes down and takes the Switcher's process along; its
+    // retry then waits for the source.
+    h.unreadable.add("main");
+    h.procs[0].exit(1);
+    await h.advance(2 * SEC);
+    assert.equal(h.alive().length, 0);
+    assert.equal(h.jobs.state("switcher:1"), "waiting");
+
+    h.switcher.requestSwitch(1, "backup", false);
+    await h.advance(10);
+    assert.equal(h.alive().length, 1);
+    assert.equal(h.alive()[0].inputUrl, `rtmp://pull/back_${h.key}`);
+    // Neither the re-check it did not wait for nor another nudge starts a second one.
+    h.switcher.requestSwitch(1, "backup", false);
+    await h.advance(10 * SEC);
+    assert.equal(h.procs.length, 2);
+    assert.deepEqual(h.procs[1].signals, []);
+  });
+
   test("the new Switcher dying right after a switch is restarted with back-off, never in parallel", async (t) => {
     const h = await setup(t);
     await h.settle();

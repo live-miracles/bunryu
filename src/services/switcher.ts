@@ -243,11 +243,12 @@ export function createSwitcher({
   }
 
   // Nothing waits for the runner's next pass after a switch or a restart: a Job that is
-  // not running starts now, a retrying one does not wait out its back-off.
+  // not running starts now, a retrying one does not wait out its back-off, nor one that
+  // waits for its old input's server the re-check. The runner still starts one process.
   function nudge(pipelineId: number): void {
     const id = switcherJobId(pipelineId);
     const state = jobs.state(id);
-    if (state === "retrying") jobs.kick(id, 0);
+    if (state === "retrying" || state === "waiting") jobs.kick(id, 0);
     else if (state === null) jobs.reconcile();
   }
 
