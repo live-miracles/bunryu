@@ -8,11 +8,11 @@ import {
   STATUS_COLOR_WARN,
 } from "./utils.ts";
 
-// The verdict on a pipeline's SRT link into the relay (Goryu), and the problems behind it.
+// The verdict on a pipeline's SRT link into the SRT server, and the problems behind it.
 // A pure function of what the server reported and of the time it is asked at, like
 // core/status.ts, so the Overview, the pipeline list and the SRT input card say the same thing.
 
-// How long a relay without a packet still counts as flowing.
+// How long an SRT input without a packet still counts as flowing.
 const RELAY_FLOW_STALE_MS = 15000;
 
 export interface RelayHealth {
@@ -38,7 +38,7 @@ export function relayHealth(
   relayProcessRunning: boolean,
   nowMs: number,
 ): RelayHealth {
-  // What the relay's own state says; the alerts below can only raise it, and the reasons
+  // What the link's own state says; the alerts below can only raise it, and the reasons
   // listed under it are the ones behind this state, not behind the alerts.
   const base = linkStatus(pipeline, relayProcessRunning, nowMs);
   let status = base;
@@ -89,7 +89,7 @@ function hasRecentFlow(lastPacketAt: number | null, nowMs: number): boolean {
   return lastPacketAt != null && nowMs - lastPacketAt <= RELAY_FLOW_STALE_MS;
 }
 
-// A failed leg leaves the relay's legs[] instead of being reported as broken, so
+// A failed leg leaves the SRT server's legs[] instead of being reported as broken, so
 // legs that are down are the ones the group had (`expectedLegs`) and no longer has.
 function downLegCount(pipeline: PipelineView): number {
   const { bonded, legs, expectedLegs } = pipeline.srtBonding.input;

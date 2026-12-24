@@ -69,7 +69,7 @@ def caption(kind, entry_id):
     return captions.get(kind, kind)
 
 error_ids = {'banner-server', 'banner-srs', 'topbar-error', 'topbar-pressure', 'relay-alert-dropped-error', 'relay-alert-loss-error', 'relay-alert-bitrate-error', 'in-probe-error', 'relay-no-legs', 'relay-leg-quality-error',
-             'relay-conflict-srs', 'relay-conflict-local', 'relay-reconnecting', 'out-failed', 'out-no-bitrate-error',
+             'relay-conflict', 'relay-conflict-local', 'out-failed', 'out-no-bitrate-error',
              'real-shared-failed'}
 tip_sections = {'Output advice'}
 def severity(e):

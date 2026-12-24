@@ -10,8 +10,8 @@ export interface PipelineAlert {
 // An alert as a rule raises it, before alertEpisodes gives it its episode's start.
 export type RaisedAlert = Omit<PipelineAlert, "sinceMs">;
 
-// One health interval of an SRT input, as the relay reports it: counters since the
-// relay stream started (they only grow, and restart from zero when it does).
+// One health interval of an SRT input, as Goryu reports it: counters since the
+// encoder connected (they only grow, and restart from zero when it does).
 export interface RelayInputSample {
   recvLossTotal: number | null;
   recvDropTotal: number | null;
@@ -22,7 +22,7 @@ export interface RelayInputSample {
   recvBitrateKbps: number | null;
 }
 
-// The latency the relay reports is the one negotiated for the connection: the encoder's
+// The latency Goryu reports is the one negotiated for the connection: the encoder's
 // setting (the larger of the two sides'), fixed for its life, not a measured delay. SRT's
 // guidance is about four times the round trip, so a long or lossy link (a satellite hop,
 // a congested mobile uplink) legitimately needs two seconds or more. Warn only when it is
@@ -42,7 +42,7 @@ const SRT_LOSS_ERROR_RATIO = 0.1;
 const BITRATE_COLLAPSE_ERROR_FRACTION = 0.2;
 
 // How much a counter grew since the last sample. A counter that went down was
-// reset (the relay stream restarted), so its new value is the growth.
+// reset (the encoder reconnected), so its new value is the growth.
 export function counterDelta(
   current: number | null,
   previous: number | null | undefined,
@@ -53,7 +53,7 @@ export function counterDelta(
 }
 
 // The counters of one SRT link (a bonded leg, a plain connection, or the whole input) at
-// one poll. A counter the relay does not report for the link is null.
+// one poll. A counter Goryu does not report for the link is null.
 export interface LinkCounters {
   received: number | null;
   loss: number | null;
@@ -63,7 +63,7 @@ export interface LinkCounters {
 }
 
 // What each counter grew by since the previous poll of the same link. Null when there is no
-// previous poll or the relay does not report the counter. The one place that turns two
+// previous poll or Goryu does not report the counter. The one place that turns two
 // polls into growth, for the interval alerts, a leg's history and its one-minute health.
 export type LinkGrowth = LinkCounters;
 
@@ -80,7 +80,7 @@ export function linkGrowth(
   };
 }
 
-// Whether a counter went back down between two polls (the relay stream restarted), so a
+// Whether a counter went back down between two polls (the encoder reconnected), so a
 // total that spans both polls would be wrong. Counters that are null in either poll say
 // nothing.
 export function anyCounterReset(

@@ -46,7 +46,7 @@ _Avoid_: relay input, direct SRT, bonding input
 
 **SRT server**:
 The separate process that accepts every SRT input, merges a bonded group's links and serves the stream to its readers. RTMP inputs do not pass through it.
-_Avoid_: relay, bonding server, Goryu (for its role; the name is for the program, as in its version and logs)
+_Avoid_: relay, bonding server, Goryu (for its role; the name is for the program, as in its version and logs). Names in code, in diagnostics events and in the API keep "relay" (`srtRelay`, `relay-transition`).
 
 **Reader**:
 A process pulling a pipeline's stream from a server: the FFmpeg of an output, a shared encode or a Switcher, a preview, or a probe.

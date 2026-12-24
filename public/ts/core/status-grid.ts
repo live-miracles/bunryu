@@ -59,7 +59,7 @@ export function inputTypeLabel(p: PipelineView): string {
   return p.srtBonding.input.bonded ? "Bonded" : "SRT";
 }
 
-// What the relay path needs to be judged: whether the relay process runs, and the time.
+// What an SRT input needs to be judged: whether the SRT server runs, and the time.
 export interface RelayContext {
   relayProcessRunning: boolean;
   nowMs: number;

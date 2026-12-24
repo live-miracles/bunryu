@@ -352,8 +352,8 @@ function renderPipelineList(): void {
     const inColor = statusColor(problems.input.status);
     const outColor = statusColor(worstOfTally(problems.tally));
     const selected = p.id === selectedId ? "bg-base-100" : "";
-    // Same halves as the dot: everything on the way in (the input and, for SRT through
-    // the relay, the relay), then the outputs.
+    // Same halves as the dot: everything on the way in (the input and, for SRT, its
+    // links), then the outputs.
     const statusTooltip = renderStatusTooltip(
       {
         label: "Input",
@@ -1713,8 +1713,8 @@ export function renderPipelines(): void {
   renderPipelineInfo(selectedId);
 }
 
-// Publish/play attempts the servers refused (key with no pipeline, unrecognized name, or
-// a play request from an encoder whose "#!::" SRT stream id lacks m=publish). Shown apart
+// Publish attempts the server refused (a key with no pipeline, an unrecognized name) and
+// play requests over RTMP from outside. Shown apart
 // from the pipeline list (below a divider) so it is clear these are not
 // pipelines and nothing is being forwarded — an encoder on such a key can look
 // healthy on its own side. Hidden when there is nothing recent.
