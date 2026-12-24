@@ -183,7 +183,7 @@ describe("buildStatusCards", () => {
         1,
         liveInput({
           connected: false,
-          ignoredPublisher: { protocol: "rtmp", ip: null },
+          ignoredPublisher: { protocol: "rtmp", ip: null, inputLive: false },
         }),
         [],
       ),

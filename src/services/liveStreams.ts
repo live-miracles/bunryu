@@ -1,5 +1,5 @@
+import type { InputProtocol } from "../types.ts";
 import type { SrsClient, SrsStream } from "../utils/srs.ts";
-import type { InputProtocol } from "./inputState.ts";
 import type { SrtReader, SrtRelayService } from "./srtRelay.ts";
 
 // Which input streams are live, from the two servers that carry them: SRS has the RTMP

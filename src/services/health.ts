@@ -66,6 +66,8 @@ import { createHostMonitor, type HostAlert } from "./hostMonitor.ts";
 import {
   createIgnoredPublishers,
   type IgnoredPublisher,
+  type ShownIgnoredPublisher,
+  shownIgnoredPublisher,
 } from "./ignoredPublishers.ts";
 import { createInputLifecycle, type PollStaggers } from "./inputLifecycle.ts";
 import type { InputState } from "./inputState.ts";
@@ -78,7 +80,7 @@ import { createProbeScheduler } from "./probeScheduler.ts";
 import type { SharedEncodes } from "./renditions.ts";
 import type { ProcessUsages } from "./resourceUsage.ts";
 import {
-  IDLE_STREAM_STATUS,
+  inputStreamStatus,
   type SrtRelayService,
   type SrtRelayStats,
   type SrtRelayStreamStatus,
@@ -123,8 +125,7 @@ export interface InputHealth {
   video: SrsStreamVideo | null;
   audio: SrsStreamAudio | null;
   audioTracks: AudioTrackInfo[];
-  // An encoder connected over the protocol that is not the input's type: it is not read.
-  ignoredPublisher: IgnoredPublisher | null;
+  ignoredPublisher: ShownIgnoredPublisher | null;
 }
 
 // Per-output entry in the health snapshot: live process stats (OutputStats from
@@ -638,7 +639,10 @@ export function createHealthService(
       const raw = status.relay;
       return buildPipelineHealth({
         stream: liveStreams.input(streamName, type).stream,
-        ignoredPublisher,
+        ignoredPublisher: shownIgnoredPublisher(ignoredPublisher, {
+          known: status.known,
+          live: status.live,
+        }),
         connected: status.live && status.known,
         type,
         uptimeMs: status.liveSinceMs === null ? null : now - status.liveSinceMs,
@@ -708,12 +712,12 @@ export function createHealthService(
         displayConnected ? (displayVideo?.width ?? null) : null,
         displayConnected ? (displayVideo?.height ?? null) : null,
       );
-      // Goryu's status of the encoder's own stream: with backup on, the on-air input's. An
-      // SRT encoder on an RTMP input is ignored, its link included.
-      const rawBondingStatus =
-        inputType === "srt"
-          ? srtRelayService.getStreamStatus(inputName)
-          : IDLE_STREAM_STATUS;
+      // Goryu's status of the encoder's own stream: with backup on, the on-air input's.
+      const rawBondingStatus = inputStreamStatus(
+        srtRelayService,
+        inputName,
+        inputType,
+      );
       const now = Date.now();
       // A switch makes another relay stream the pipeline's: its counters are not comparable
       // with the old one's, so the interval alerts start again from a new baseline, and its
@@ -815,7 +819,10 @@ export function createHealthService(
       );
       const { input, srtBonding } = buildPipelineHealth({
         stream: live,
-        ignoredPublisher: ignored[pipeline.backup ? pipeline.onAir : "main"],
+        ignoredPublisher: shownIgnoredPublisher(
+          ignored[pipeline.backup ? pipeline.onAir : "main"],
+          { known: reading.known, live: inputState.isLive(pipeline.id) },
+        ),
         connected: displayConnected,
         type: inputType,
         uptimeMs: displayConnected

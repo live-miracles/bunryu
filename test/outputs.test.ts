@@ -13,12 +13,17 @@ import {
   type TestContext,
   test,
 } from "node:test";
-import type { InputProtocol, InputState } from "../src/services/inputState.ts";
+import type { InputState } from "../src/services/inputState.ts";
 import type { JobRunner } from "../src/services/jobs.ts";
 import type { OutputService } from "../src/services/outputs.ts";
 import { createPipelineSource } from "../src/services/pipelineSource.ts";
 import type { SharedEncodes } from "../src/services/renditions.ts";
-import type { Db, Output, OutputErrorKind } from "../src/types.ts";
+import type {
+  Db,
+  InputProtocol,
+  Output,
+  OutputErrorKind,
+} from "../src/types.ts";
 import type { DiagnosticsLogger } from "../src/utils/diagnostics.ts";
 import type { SrsClient, SrsStream } from "../src/utils/srs.ts";
 import { fakeSrtRelay } from "./helpers/fakeSrtRelay.ts";

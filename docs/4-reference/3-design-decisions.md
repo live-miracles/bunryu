@@ -2456,9 +2456,7 @@ switch, restart and failure is also written to the diagnostics and the persisted
 that comes with the on-air input going away is not a failure: FFmpeg ends when its input does, so
 the next health poll decides between that and a crash, and the Switcher idles until the input
 publishes again. A Switcher that fails while its input is live is shown as the pipeline's
-`switcher-failing` error, not as a disconnected input. The publish
-hook's cross-protocol check does not apply to `swch_<key>`, which would otherwise refuse the
-Switcher's own swap. The Switcher's FFmpeg is started with piped stdio and `-progress pipe:1`, so a
+`switcher-failing` error, not as a disconnected input. The Switcher's FFmpeg is started with piped stdio and `-progress pipe:1`, so a
 dead server ends it by SIGPIPE, and a startup sweep kills one left behind. Redaction removes the key
 and the passphrase from everything it writes.
 

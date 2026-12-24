@@ -14,6 +14,7 @@ import type {
   PipelineLogEvent,
 } from "../types.ts";
 import { readAppConfig } from "../utils/appConfig.ts";
+import { inputSettingsOver } from "../utils/inputSettings.ts";
 import {
   outputJobId,
   pipelineEncodeJobIdPrefix,
@@ -117,8 +118,8 @@ function rowToPipeline(row: Record<string, unknown>): Pipeline {
     streamKey: row.stream_key as string,
     groupId: row.group_id as number | null,
     backup: row.backup === 1,
-    mainType: row.main_type as Pipeline["mainType"],
-    backupType: row.backup_type as Pipeline["backupType"],
+    mainType: row.main_type === "rtmp" ? "rtmp" : "srt",
+    backupType: row.backup_type === "rtmp" ? "rtmp" : "srt",
     autoSwitch: row.auto_switch === 1,
     onAir: row.on_air === "backup" ? "backup" : "main",
   };
@@ -468,7 +469,7 @@ export function createDb(dbPath?: string): Db {
       if (opts.name !== undefined && pipelineNameTaken(opts.name)) {
         throw new Error(`A pipeline named "${opts.name}" already exists`);
       }
-      const mainType = opts.inputs?.mainType ?? "srt";
+      const inputs = inputSettingsOver(opts.inputs ?? {});
       // The default name holds the id SQLite assigns, so the row is inserted with a
       // placeholder name and renamed in the same transaction: no reader sees it.
       const id = sqlite.transaction(() => {
@@ -480,10 +481,10 @@ export function createDb(dbPath?: string): Db {
             opts.name ?? "",
             newStreamKey(),
             opts.groupId ?? null,
-            opts.inputs?.backup ? 1 : 0,
-            opts.inputs?.autoSwitch ? 1 : 0,
-            mainType,
-            opts.inputs?.backupType ?? mainType,
+            inputs.backup ? 1 : 0,
+            inputs.autoSwitch ? 1 : 0,
+            inputs.mainType,
+            inputs.backupType,
           );
         const newId = Number(result.lastInsertRowid);
         if (opts.name === undefined) {

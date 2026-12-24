@@ -339,14 +339,18 @@ describe("restreamLoops", () => {
     name: string,
     key: string,
     outs: OutputView[],
+    type: "srt" | "rtmp" = "rtmp",
   ): PipelineView => ({
     ...pipeline(id, name, outs),
     streamKey: key,
+    mainType: type,
+    backupType: type,
     rtmpPublishUrl: `rtmp://live.example.com/live/${key}`,
     srtPublishUrl: `srt://live.example.com:10081?streamid=${key}`,
     rtmpPublishUrlLocal: `rtmp://127.0.0.1:1935/live/${key}`,
     srtPublishUrlLocal: `srt://127.0.0.1:10081?streamid=${key}`,
   });
+  const typeOf = (url: string) => (url.startsWith("srt:") ? "srt" : "rtmp");
   const toKey = (key: string) => `rtmp://127.0.0.1:1935/live/${key}`;
 
   test("an output that publishes into its own pipeline loops, however the URL is spelled", () => {
@@ -356,7 +360,7 @@ describe("restreamLoops", () => {
       "srt://127.0.0.1:10081?streamid=kA",
       "srt://live.example.com:10081?streamid=kA",
     ]) {
-      const a = withKey(1, "A", "kA", [out("1-1", "Loop", url)]);
+      const a = withKey(1, "A", "kA", [out("1-1", "Loop", url)], typeOf(url));
       const loops = restreamLoops([a]);
       assert.match(
         loops.get("1-1") ?? "",
@@ -374,7 +378,7 @@ describe("restreamLoops", () => {
       "srt://localhost:10081?streamid=kA&passphrase=x&pbkeylen=16",
       "srt://127.0.0.1:10081?latency=200&streamid=kA",
     ]) {
-      const a = withKey(1, "A", "kA", [out("1-1", "Loop", url)]);
+      const a = withKey(1, "A", "kA", [out("1-1", "Loop", url)], typeOf(url));
       assert.equal(restreamLoops([a]).size, 1, url);
     }
   });
@@ -507,6 +511,21 @@ describe("restreamAdvice", () => {
       advice.get("1-5") ?? "",
       /over SRT, but the input of "Plain" is set to RTMP/,
     );
+  });
+
+  test("a circle that an input does not read is not a loop: the output is told of the protocol instead", () => {
+    const srt = (key: string) => `srt://127.0.0.1:10081?streamid=${key}`;
+    const own = withKey(1, "A", "kA", false, [out("1-1", "Own", srt("kA"))]);
+    assert.equal(restreamLoops([own]).size, 0);
+    assert.match(
+      restreamAdvice([own]).get("1-1") ?? "",
+      /over SRT, but the input of "A" is set to RTMP/,
+    );
+
+    const a = withKey(1, "A", "kA", false, [out("1-1", "A to B", at("kB"))]);
+    const b = withKey(2, "B", "kB", false, [out("2-1", "B to A", srt("kA"))]);
+    assert.equal(restreamLoops([a, b]).size, 0);
+    assert.deepEqual([...restreamAdvice([a, b]).keys()], ["2-1"]);
   });
 
   test("an output into its own pipeline's input or Switcher name counts for a loop", () => {

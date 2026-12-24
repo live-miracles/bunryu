@@ -3,7 +3,7 @@ import type { StatusIssue } from "./core/status.ts";
 // The two inputs of a pipeline with backup on (src/types.ts PipelineInput).
 export type PipelineInput = "main" | "backup";
 
-// The protocol an input is read over (src/services/inputState.ts InputProtocol).
+// The protocol an input is read over (src/types.ts InputProtocol).
 export type InputProtocol = "srt" | "rtmp";
 
 // A pipeline's input settings (see GLOSSARY.md), set only while no output is in use. Which
@@ -312,7 +312,11 @@ export interface InputHealth {
   // Alerts about the input itself (see INPUT_ALERT_CODES in core/pipeline.ts).
   alerts?: PipelineAlert[];
   // An encoder connected over the protocol that is not the input's type: it is not read.
-  ignoredPublisher: { protocol: InputProtocol; ip: string | null } | null;
+  ignoredPublisher: {
+    protocol: InputProtocol;
+    ip: string | null;
+    inputLive: boolean;
+  } | null;
 }
 
 // The Switcher of a pipeline with backup on (src/services/switcher.ts SwitcherStatus).

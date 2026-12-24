@@ -1,4 +1,5 @@
-import type { InputProtocol } from "./services/inputState.ts";
+// The protocol an input is read over: its type (ADR 0015).
+export type InputProtocol = "srt" | "rtmp";
 
 // The two inputs a pipeline with backup on has: encoders publish to `<streamKey>` and
 // `back_<streamKey>`, and the Switcher puts the on-air one on `swch_<streamKey>`.
@@ -22,6 +23,12 @@ export interface Pipeline {
   onAir: PipelineInput;
 }
 
+// What says which streams a pipeline's inputs are and how each is read.
+export type PipelineStreams = Pick<
+  Pipeline,
+  "id" | "streamKey" | "backup" | "mainType" | "backupType"
+>;
+
 // What the operator sets about a pipeline's inputs, changed only while no output is in use.
 export type InputSettings = Pick<
   Pipeline,
@@ -31,7 +38,7 @@ export type InputSettings = Pick<
 export interface CreatePipelineOptions {
   name?: string;
   groupId?: number | null;
-  // What is left out is off, and SRT.
+  // What is left out is as in `inputSettingsOver` (utils/inputSettings.ts).
   inputs?: Partial<InputSettings>;
 }
 

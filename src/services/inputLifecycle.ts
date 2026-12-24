@@ -1,4 +1,10 @@
-import type { Db, Pipeline, PipelineInput } from "../types.ts";
+import type {
+  Db,
+  InputProtocol,
+  Pipeline,
+  PipelineInput,
+  PipelineStreams,
+} from "../types.ts";
 import type { DiagnosticsLogger } from "../utils/diagnostics.ts";
 import { formatDuration } from "../utils/duration.ts";
 import { onAirInputType, onAirStreamName } from "../utils/inputKeys.ts";
@@ -7,7 +13,7 @@ import { appendPipelineLogSafe } from "../utils/pipelineLog.ts";
 import { createPipelineMaps } from "../utils/pipelineMaps.ts";
 import type { SrsStream, SrsStreamVideo } from "../utils/srs.ts";
 import type { RaisedAlert } from "../utils/srtLinkAlerts.ts";
-import type { InputProtocol, InputState } from "./inputState.ts";
+import type { InputState } from "./inputState.ts";
 import type { InputReading } from "./liveStreams.ts";
 import {
   interlacedScan,
@@ -221,7 +227,7 @@ export function createInputLifecycle({
     from: InputProtocol,
     to: InputProtocol,
   ): void {
-    const why = `input protocol changed from ${from} to ${to}`;
+    const why = `input type changed from ${from} to ${to}`;
     const restarted = restartReaders(id, why, 0);
     diagnostics?.event("input-protocol-changed", {
       pipelineId: id,
@@ -233,7 +239,7 @@ export function createInputLifecycle({
       db,
       id,
       "format_changed",
-      `Input ${why}; ${restartText(restarted)}`,
+      `On-air ${why}; ${restartText(restarted)}`,
     );
   }
 
@@ -242,10 +248,7 @@ export function createInputLifecycle({
     // onAirStreamName and onAirInputType). While it is not known the last state stands, so a
     // server's status that cannot be read is not a mass disconnect.
     observe(
-      pipeline: Pick<
-        Pipeline,
-        "id" | "streamKey" | "backup" | "onAir" | "mainType" | "backupType"
-      >,
+      pipeline: PipelineStreams & Pick<Pipeline, "onAir">,
       reading: InputReading,
       staggers: PollStaggers,
     ): InputObservation {

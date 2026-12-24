@@ -216,11 +216,16 @@ function ingestResolver(
   };
 }
 
-// Output id → the advice line for each output that restreams into another pipeline of this
+// Whether the pipeline reads what a destination publishes to it: an input is read over its
+// type only, the Switcher stream over either protocol.
+const isRead = ({ pipeline, name, proto }: IngestTarget): boolean =>
+  name === "switcher" || inputTypeOf(pipeline, name) === proto;
+
+// Output id → the advice line for each output that restreams into a pipeline of this
 // server in a way that may not arrive. Onto a pipeline's Switcher stream: that name takes one
 // publisher, so the output and that pipeline's Switcher compete for it. Into an input over the
 // protocol that is not its type: nothing reads it. Both are allowed, as they may be
-// deliberate. Into its own pipeline it is a loop (restreamLoops).
+// deliberate. Into its own pipeline, what is read is a loop (restreamLoops).
 export function restreamAdvice(
   pipelines: readonly PipelineView[],
 ): Map<string, string> {
@@ -229,7 +234,8 @@ export function restreamAdvice(
   for (const p of pipelines) {
     for (const o of p.outs) {
       const target = resolve(o.url);
-      if (!target || target.pipeline.id === p.id) continue;
+      if (!target) continue;
+      if (target.pipeline.id === p.id && isRead(target)) continue;
       const { pipeline, name, proto } = target;
       if (name === "switcher") {
         advice.set(
@@ -238,8 +244,8 @@ export function restreamAdvice(
         );
         continue;
       }
+      if (isRead(target)) continue;
       const type = inputTypeOf(pipeline, name);
-      if (type === proto) continue;
       const input = pipeline.backup ? `${inputLabel(name)} input` : "input";
       advice.set(
         o.id,
@@ -257,9 +263,11 @@ export function restreamLoops(
   pipelines: readonly PipelineView[],
 ): Map<string, string> {
   const resolve = ingestResolver(pipelines);
-  // The pipeline a destination publishes into, or undefined.
-  const targetPipeline = (url: string): PipelineView | undefined =>
-    resolve(url)?.pipeline;
+  // The pipeline that reads what a destination publishes, or undefined.
+  const targetPipeline = (url: string): PipelineView | undefined => {
+    const target = resolve(url);
+    return target && isRead(target) ? target.pipeline : undefined;
+  };
 
   const loops = new Map<string, string>();
   for (const p of pipelines) {

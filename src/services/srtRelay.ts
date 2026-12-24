@@ -1,3 +1,4 @@
+import type { InputProtocol } from "../types.ts";
 import type { DiagnosticsLogger } from "../utils/diagnostics.ts";
 import { readRelayConfig } from "../utils/relayConfig.ts";
 
@@ -251,6 +252,15 @@ export const IDLE_STREAM_STATUS: SrtRelayStreamStatus = {
   lastErrorAt: null,
   lastError: null,
 };
+
+// Goryu's status of one input's stream. An SRT encoder on an RTMP input is ignored, its
+// link included.
+export const inputStreamStatus = (
+  relay: Pick<SrtRelayService, "getStreamStatus">,
+  name: string,
+  type: InputProtocol,
+): SrtRelayStreamStatus =>
+  type === "srt" ? relay.getStreamStatus(name) : IDLE_STREAM_STATUS;
 
 function parsePeer(
   peer: RelayStatusResponseInput["peer"],

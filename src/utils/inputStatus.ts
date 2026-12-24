@@ -1,4 +1,4 @@
-import type { IgnoredPublisher } from "../services/ignoredPublishers.ts";
+import type { ShownIgnoredPublisher } from "../services/ignoredPublishers.ts";
 import { otherProtocol } from "./inputKeys.ts";
 import type { ReportedStatus } from "./outputStatus.ts";
 import type { PipelineAlert } from "./srtLinkAlerts.ts";
@@ -47,7 +47,7 @@ export interface InputStatusEntry {
   audioTracks: readonly unknown[];
   audio: unknown | null;
   // An encoder connected over the protocol that is not the input's type.
-  ignoredPublisher?: IgnoredPublisher | null;
+  ignoredPublisher: ShownIgnoredPublisher | null;
 }
 
 export interface InputIssue {
@@ -71,6 +71,7 @@ export function toInputStatusEntry(
     uptimeMs: null,
     audioTracks: [],
     audio: null,
+    ignoredPublisher: null,
     ...input,
   };
 }
@@ -97,13 +98,13 @@ function ignoredPublisherIssue(
   input: InputStatusEntry,
 ): (InputIssue & { code: string }) | null {
   if (!input.ignoredPublisher) return null;
-  const { protocol, ip } = input.ignoredPublisher;
+  const { protocol, ip, inputLive } = input.ignoredPublisher;
   const sent = protocol.toUpperCase();
   const type = otherProtocol(protocol).toUpperCase();
   const from = ip ? ` from ${ip}` : "";
   return {
-    severity: input.connected ? "warning" : "error",
-    message: input.connected
+    severity: inputLive ? "warning" : "error",
+    message: inputLive
       ? `An encoder is also connected over ${sent}${from} and is ignored: this input is set to ${type}.`
       : `Receiving ${sent}${from}, but this input is set to ${type}: change the encoder or the input type.`,
     code: IGNORED_PUBLISHER_CODE,
@@ -119,7 +120,10 @@ export function inputHealth(
   const ignored = ignoredPublisherIssue(input);
   if (!input.connected)
     return ignored
-      ? { status: "error", issues: [ignored] }
+      ? {
+          status: ignored.severity === "error" ? "error" : "warn",
+          issues: [ignored],
+        }
       : { status: "off", issues: [] };
   const own = ownHealth(input, alerts);
   if (!ignored) return own;
@@ -221,7 +225,8 @@ export function reportedInputState(
     ip: null,
   };
   const health = inputHealth({ ...input, ignoredPublisher }, alerts);
-  if (health.status === "off") {
+  // Beside an input that cannot be read now, the warning does not hide that there is no signal.
+  if (!input.connected && health.status !== "error") {
     return outputsShouldRun
       ? { status: "error", message: NO_SIGNAL_MESSAGE }
       : { status: "stopped", message: "" };

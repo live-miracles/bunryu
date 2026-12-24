@@ -1,4 +1,9 @@
-import type { Db, Pipeline, PipelineInput } from "../types.ts";
+import type {
+  Db,
+  InputProtocol,
+  PipelineInput,
+  PipelineStreams,
+} from "../types.ts";
 import type { DiagnosticsLogger } from "../utils/diagnostics.ts";
 import {
   INPUT_LABELS,
@@ -9,7 +14,6 @@ import {
 } from "../utils/inputKeys.ts";
 import { appendPipelineLogSafe } from "../utils/pipelineLog.ts";
 import { createPipelineMaps } from "../utils/pipelineMaps.ts";
-import type { InputProtocol } from "./inputState.ts";
 import type { LiveStreams } from "./liveStreams.ts";
 
 // The encoders connected to an input over the protocol that is not its type (ADR 0015). They
@@ -21,15 +25,29 @@ export interface IgnoredPublisher {
   ip: string | null;
 }
 
+// The ignored publisher as an input shows it: a warning beside the input's own encoder, an
+// error without one.
+export interface ShownIgnoredPublisher extends IgnoredPublisher {
+  // The input has an encoder on its own type.
+  inputLive: boolean;
+}
+
+// While the input's own server cannot be read (`known` false) its last known state stands. That
+// it has no encoder can then be out of date, so nothing is said without one.
+export function shownIgnoredPublisher(
+  found: IgnoredPublisher | null,
+  own: { known: boolean; live: boolean },
+): ShownIgnoredPublisher | null {
+  if (!found || (!own.known && !own.live)) return null;
+  return { ...found, inputLive: own.live };
+}
+
 export interface IgnoredPublishers {
   // One call per pipeline per health poll: the ignored publisher of each input now. Null also
   // while the server of the other protocol cannot be read; an ignored publisher seen before
   // that is recorded as gone only once the server answers without it.
   observe(
-    pipeline: Pick<
-      Pipeline,
-      "id" | "streamKey" | "backup" | "mainType" | "backupType"
-    >,
+    pipeline: PipelineStreams,
     streams: Pick<LiveStreams, "input">,
   ): Record<PipelineInput, IgnoredPublisher | null>;
   // Forgets every pipeline that is not in the set (the ones that were deleted).
@@ -54,7 +72,10 @@ export function createIgnoredPublishers({
     observe(pipeline, streams) {
       const { id } = pipeline;
       const label = (input: PipelineInput) =>
-        pipeline.backup ? `${INPUT_LABELS[input]} input` : "input";
+        // Backup may just have been turned off: its publisher was the backup input's.
+        pipeline.backup || input === "backup"
+          ? `${INPUT_LABELS[input]} input`
+          : "input";
       const ended = (input: PipelineInput, protocol: InputProtocol): void => {
         recorded[input].delete(id);
         diagnostics?.event("ignored-publisher-ended", {

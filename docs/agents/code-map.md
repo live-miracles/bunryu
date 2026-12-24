@@ -173,7 +173,7 @@ only: correct an entry when a change makes it stale, and add one only for a new 
   deleted), `api/pipelines.ts` disconnects its publisher with `utils/boundedKick.ts`, the bounded kick
   (one sweep at a time, one kick per stream per window) the SRS hooks also use for refused publishers;
   it kicks the plain key and the `back_` and `swch_` names. A pipeline's input settings
-  (`main_type`, `backup`, `backup_type`, `auto_switch`) and its on-air input (`on_air`) are columns too; `POST /api/pipelines/:id`
+  (`main_type`, `backup`, `backup_type`, `auto_switch`), with the defaults in `utils/inputSettings.ts`, and its on-air input (`on_air`) are columns too; `POST /api/pipelines/:id`
   changes the settings only while no output is in use.
 - `public/input.css` - the dashboard's design tokens (`light-dark()` pairs, in the style of
   Linear) and its few components (`btn`, `badge`, `input`, `modal`, `tabs`, `table`, `banner`),

@@ -2,13 +2,13 @@ import type { ChildProcess } from "node:child_process";
 import childProcess from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
-import type { Db, PipelineInput } from "../types.ts";
+import type { Db, InputProtocol, PipelineInput } from "../types.ts";
 import { readAppConfig } from "../utils/appConfig.ts";
 import { ffmpegEnv, INPUT_TIMEOUT_US } from "../utils/ffmpeg.ts";
 import { inputStreamName, inputTypeOf } from "../utils/inputKeys.ts";
 import { MAX_AUDIO_TRACKS } from "../utils/inputLimits.ts";
 import { PipelineNotFoundError } from "../utils/pipelineNotFoundError.ts";
-import { type InputProtocol, inputPullUrl } from "./inputState.ts";
+import { inputPullUrl } from "./inputState.ts";
 import type { PipelineSource } from "./pipelineSource.ts";
 
 const FFMPEG_CMD = readAppConfig().ffmpegPath;

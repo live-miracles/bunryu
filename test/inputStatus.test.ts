@@ -23,6 +23,7 @@ const input = (over: Partial<InputStatusEntry> = {}): InputStatusEntry => ({
   recvBitrateKbps: 6000,
   audioTracks: [{ index: 0 }],
   audio: null,
+  ignoredPublisher: null,
   ...over,
 });
 const alert = (
@@ -145,7 +146,11 @@ describe("inputHealth", () => {
   });
 
   test("an ignored publisher warns beside the input's own stream, and is an error without it", () => {
-    const ignoredPublisher = { protocol: "rtmp", ip: "203.0.113.9" } as const;
+    const ignoredPublisher = {
+      protocol: "rtmp",
+      ip: "203.0.113.9",
+      inputLive: true,
+    } as const;
     const beside = inputHealth(input({ ignoredPublisher }));
     assert.equal(beside.status, "warn");
     assert.deepEqual(beside.issues, [
@@ -159,7 +164,7 @@ describe("inputHealth", () => {
     const alone = inputHealth(
       input({
         connected: false,
-        ignoredPublisher: { protocol: "srt", ip: null },
+        ignoredPublisher: { protocol: "srt", ip: null, inputLive: false },
       }),
     );
     assert.equal(alone.status, "error");
@@ -182,7 +187,11 @@ describe("inputHealth", () => {
     const sent = reportedInputState(
       input({
         connected: false,
-        ignoredPublisher: { protocol: "rtmp", ip: "203.0.113.9" },
+        ignoredPublisher: {
+          protocol: "rtmp",
+          ip: "203.0.113.9",
+          inputLive: false,
+        },
       }),
       [],
       false,
@@ -276,6 +285,7 @@ describe("toInputStatusEntry", () => {
       uptimeMs: null,
       audioTracks: [],
       audio: null,
+      ignoredPublisher: null,
     });
   });
 

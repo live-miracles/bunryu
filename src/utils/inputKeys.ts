@@ -1,5 +1,4 @@
-import type { InputProtocol } from "../services/inputState.ts";
-import type { Pipeline, PipelineInput } from "../types.ts";
+import type { InputProtocol, Pipeline, PipelineInput } from "../types.ts";
 
 // The SRS app inputs are published, read and probed under.
 export const INPUT_APP = "live";

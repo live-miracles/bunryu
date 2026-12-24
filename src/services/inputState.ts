@@ -1,7 +1,6 @@
+import type { InputProtocol } from "../types.ts";
 import { createPipelineMaps } from "../utils/pipelineMaps.ts";
 import { rtmpPullUrl, srtPullUrl } from "../utils/srs.ts";
-
-export type InputProtocol = "srt" | "rtmp";
 
 // 4K UHD is 3840x2160; check against the larger dimension so a portrait/rotated
 // 4K source (e.g. 2160x3840) is still caught.

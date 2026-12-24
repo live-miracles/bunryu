@@ -1,6 +1,5 @@
 import assert from "node:assert/strict";
 import { describe, test } from "node:test";
-import type { InputProtocol } from "../src/services/inputState.ts";
 import type { LiveStream } from "../src/services/liveStreams.ts";
 import type { ProbeResult } from "../src/services/mediaProbe.ts";
 import { createPipelineInputs } from "../src/services/pipelineInputs.ts";
@@ -9,7 +8,7 @@ import type {
   ProbeStatus,
 } from "../src/services/probeScheduler.ts";
 import type { SrtRelayStreamStatus } from "../src/services/srtRelay.ts";
-import type { PipelineInput } from "../src/types.ts";
+import type { InputProtocol, PipelineInput } from "../src/types.ts";
 
 const PIPELINE = {
   id: 1,

@@ -36,6 +36,10 @@ import type {
 import type { Db, Output, Pipeline, PipelineInput } from "../src/types.ts";
 import type { DiagnosticsLogger } from "../src/utils/diagnostics.ts";
 import type { HealthVerdicts } from "../src/utils/healthVerdicts.ts";
+import {
+  NO_SIGNAL_MESSAGE,
+  reportedInputState,
+} from "../src/utils/inputStatus.ts";
 import type { SrsApi } from "../src/utils/srs.ts";
 import { freshImport } from "./helpers/freshImport.ts";
 import { dispatch } from "./helpers/http.ts";
@@ -4976,6 +4980,46 @@ describe("SRS and Goryu are read each for itself", () => {
         });
       });
 
+      test("its own server cannot be read: the warning of a live input stands, and never becomes the error", async (t) => {
+        const h = await start(t);
+        h[other].streams.add(key);
+        await tickPoll(t);
+        h[own].state = "down";
+        await tickPoll(t);
+        assert.equal((await h.input(id)).connected, false);
+        assert.equal(await issue(h), "warning");
+        // The Key Vault says what it says of any input it cannot see.
+        const sent = reportedInputState(await h.input(id), [], true);
+        assert.equal(sent.message, NO_SIGNAL_MESSAGE);
+      });
+
+      test("its own server cannot be read and the input was not live: nothing is said until it can", async (t) => {
+        const h = await start(t, {
+          [own]: { state: "up", streams: new Set() },
+          [other]: { state: "up", streams: new Set([key]) },
+        });
+        assert.equal(await issue(h), "error");
+        h[own].state = "down";
+        await tickPoll(t);
+        assert.equal(await issue(h), null);
+        h[own].state = "up";
+        await tickPoll(t);
+        assert.equal(await issue(h), "error");
+      });
+
+      test("the app starts while its own server cannot be read: nothing is said", async (t) => {
+        const h = await start(t, {
+          [own]: { state: "down", streams: new Set([key]) },
+          [other]: { state: "up", streams: new Set([key]) },
+        });
+        assert.equal(await issue(h), null);
+        const sent = reportedInputState(await h.input(id), [], false);
+        assert.deepEqual(sent, { status: "stopped", message: "" });
+        h[own].state = "up";
+        await tickPoll(t);
+        assert.equal(await issue(h), "warning");
+      });
+
       test("the other server cannot be read: nothing is shown, and one episode is recorded", async (t) => {
         const h = await start(t);
         h.took();
@@ -5040,6 +5084,53 @@ describe("SRS and Goryu are read each for itself", () => {
     );
     assert.equal(inputs.backup.input.connected, false);
     assert.equal(pipelines[1].switchHint, null);
+
+    const standbyIssues = async () =>
+      (await h.snapshot()).verdicts.backupInputs[1].backup.issues.map((i) => [
+        i.code,
+        i.severity,
+      ]);
+    h.goryu.state = "down";
+    await tickPoll(t);
+    assert.deepEqual(await standbyIssues(), [], "its server cannot be read");
+    h.goryu.state = "up";
+    h.goryu.streams.add("back_key");
+    await tickPoll(t);
+    h.goryu.state = "down";
+    await tickPoll(t);
+    assert.deepEqual(
+      await standbyIssues(),
+      [["ignored-publisher", "warning"]],
+      "it was live when last read",
+    );
+  });
+
+  test("the backup's ignored publisher ends as the backup's when backup is turned off", async (t) => {
+    const h = await start(t, {
+      pipelines: [
+        {
+          id: 1,
+          name: "B",
+          streamKey: "key",
+          backup: true,
+          onAir: "main",
+          mainType: "rtmp",
+          backupType: "srt",
+        },
+      ],
+      srs: { state: "up", streams: new Set(["key", "back_key"]) },
+      goryu: { state: "up", streams: new Set() },
+    });
+    const row = h.db.getPipeline(1);
+    assert.ok(row);
+    row.backup = false;
+    await tickPoll(t);
+    assert.deepEqual(
+      h.db.logs
+        .filter((l) => l.event === "ignored_publisher_gone")
+        .map((l) => l.message),
+      ["No ignored RTMP encoder on the Backup input any more"],
+    );
   });
 
   describe("auto-switch", () => {

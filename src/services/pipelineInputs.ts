@@ -1,4 +1,9 @@
-import type { Pipeline, PipelineInput } from "../types.ts";
+import type {
+  InputProtocol,
+  Pipeline,
+  PipelineInput,
+  PipelineStreams,
+} from "../types.ts";
 import type { DiagnosticsLogger } from "../utils/diagnostics.ts";
 import {
   INPUT_LABELS,
@@ -10,11 +15,10 @@ import {
 import { inputDifferences, inputFormatOf } from "../utils/inputShape.ts";
 import { createPipelineMaps } from "../utils/pipelineMaps.ts";
 import type { PollStaggers } from "./inputLifecycle.ts";
-import type { InputProtocol } from "./inputState.ts";
 import type { LiveStreams } from "./liveStreams.ts";
 import type { ProbeScheduler, ProbeStatus } from "./probeScheduler.ts";
 import {
-  IDLE_STREAM_STATUS,
+  inputStreamStatus,
   type SrtRelayService,
   type SrtRelayStreamStatus,
 } from "./srtRelay.ts";
@@ -42,10 +46,7 @@ export interface PipelineInputs {
   // input's last known state stands. A probe launch moves
   // `staggers.ffprobe` on, like the lifecycle's.
   observe(
-    pipeline: Pick<
-      Pipeline,
-      "id" | "streamKey" | "backup" | "mainType" | "backupType"
-    >,
+    pipeline: PipelineStreams,
     streams: Pick<LiveStreams, "input">,
     staggers: Pick<PollStaggers, "ffprobe">,
   ): void;
@@ -227,10 +228,11 @@ export function createPipelineInputs({
         protocol: publisher?.protocol ?? null,
         liveSinceMs: publisher?.sinceMs ?? null,
         probe: probes[input].status(pipeline.id),
-        relay:
-          inputTypeOf(pipeline, input) === "srt"
-            ? relay.getStreamStatus(inputStreamName(pipeline.streamKey, input))
-            : IDLE_STREAM_STATUS,
+        relay: inputStreamStatus(
+          relay,
+          inputStreamName(pipeline.streamKey, input),
+          inputTypeOf(pipeline, input),
+        ),
       };
     },
 

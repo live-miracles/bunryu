@@ -1,5 +1,6 @@
 import type {
   Db,
+  InputProtocol,
   OutputErrorRecord,
   Pipeline,
   PipelineInput,
@@ -27,7 +28,6 @@ import {
   srtPublishUrl,
   srtPullUrl,
 } from "../utils/srs.ts";
-import type { InputProtocol } from "./inputState.ts";
 import type {
   JobDecl,
   JobOwner,

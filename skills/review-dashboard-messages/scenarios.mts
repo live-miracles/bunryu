@@ -427,7 +427,11 @@ export const catalog: Entry[] = [
       backupOn(c, {
         backup: {
           ...INPUT_OFF,
-          ignoredPublisher: { protocol: "srt", ip: "203.0.113.7" },
+          ignoredPublisher: {
+            protocol: "srt",
+            ip: "203.0.113.7",
+            inputLive: false,
+          },
         },
       }),
   },
@@ -616,7 +620,13 @@ export const catalog: Entry[] = [
       "At the first 5 s poll that no longer sees the ignored encoder, or cannot read its server.",
     shots: [{ kind: "ov-inputs" }, { kind: "status-dot", dot: "input" }],
     apply: (c) =>
-      inp(c, { ignoredPublisher: { protocol: "srt", ip: "203.0.113.7" } }),
+      inp(c, {
+        ignoredPublisher: {
+          protocol: "srt",
+          ip: "203.0.113.7",
+          inputLive: true,
+        },
+      }),
   },
   {
     id: "in-ignored-alone",
@@ -634,7 +644,11 @@ export const catalog: Entry[] = [
     apply: (c) =>
       inp(c, {
         ...INPUT_OFF,
-        ignoredPublisher: { protocol: "srt", ip: "203.0.113.7" },
+        ignoredPublisher: {
+          protocol: "srt",
+          ip: "203.0.113.7",
+          inputLive: false,
+        },
       }),
   },
   {

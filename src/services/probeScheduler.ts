@@ -1,8 +1,8 @@
 import type { ChildProcess } from "node:child_process";
-import type { Db, PipelineLogEvent } from "../types.ts";
+import type { Db, InputProtocol, PipelineLogEvent } from "../types.ts";
 import type { DiagnosticsLogger } from "../utils/diagnostics.ts";
 import { appendPipelineLogSafe } from "../utils/pipelineLog.ts";
-import { type InputProtocol, inputPullUrl } from "./inputState.ts";
+import { inputPullUrl } from "./inputState.ts";
 import {
   isProbeUsable,
   type KeyframeStats,

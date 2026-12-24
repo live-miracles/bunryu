@@ -43,6 +43,9 @@ starts, stops or restarts an output. The dashboard shows it with its protocol an
 | Not live                | Live                            | Error: change the encoder or the input type                                  |
 | Any                     | Not live, or its server is down | Nothing                                                                      |
 
+While the server of the input's own type cannot be read, its last known state stands: an input that
+was live keeps the warning, and otherwise nothing is said.
+
 For a standby input this shows on that input only, never as a Problem of the pipeline. The pipeline
 log has one line when an ignored publisher appears and one when it is gone.
 

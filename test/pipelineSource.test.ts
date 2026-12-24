@@ -1,9 +1,9 @@
 import assert from "node:assert/strict";
 import { describe, test } from "node:test";
-import type { InputProtocol } from "../src/services/inputState.ts";
 import { createInputState } from "../src/services/inputState.ts";
 import { createPipelineSource } from "../src/services/pipelineSource.ts";
 import type { SwitcherStream } from "../src/services/switcher.ts";
+import type { InputProtocol } from "../src/types.ts";
 
 const plain = {
   id: 1,

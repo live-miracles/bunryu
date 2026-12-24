@@ -2,7 +2,6 @@ import childProcess from "node:child_process";
 import net from "node:net";
 import type { Express, NextFunction, Request, Response } from "express";
 import type { SrsEvent } from "../services/health.ts";
-import type { InputProtocol } from "../services/inputState.ts";
 import {
   createRejectedPublishes,
   HOOK_OF,
@@ -11,7 +10,7 @@ import {
   type RejectedPublishes,
 } from "../services/rejectedPublishes.ts";
 import type { SharedEncodes } from "../services/renditions.ts";
-import type { Db, Pipeline } from "../types.ts";
+import type { Db, InputProtocol, Pipeline } from "../types.ts";
 import type { KickStream } from "../utils/boundedKick.ts";
 import type { DiagnosticsLogger } from "../utils/diagnostics.ts";
 import {

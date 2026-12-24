@@ -1,6 +1,5 @@
 import type { InputHealth, PipelineHealth } from "../services/health.ts";
-import type { IgnoredPublisher } from "../services/ignoredPublishers.ts";
-import type { InputProtocol } from "../services/inputState.ts";
+import type { ShownIgnoredPublisher } from "../services/ignoredPublishers.ts";
 import type { LegObservation } from "../services/legTracker.ts";
 import type { LiveStream } from "../services/liveStreams.ts";
 import type { ProbeResult } from "../services/mediaProbe.ts";
@@ -9,7 +8,7 @@ import type {
   ProbeStatus,
 } from "../services/probeScheduler.ts";
 import type { SrtRelayStreamStatus } from "../services/srtRelay.ts";
-import type { PipelineInput } from "../types.ts";
+import type { InputProtocol, PipelineInput } from "../types.ts";
 import { INPUT_LABELS, otherInput } from "./inputKeys.ts";
 import type { SrsStream, SrsStreamVideo } from "./srs.ts";
 import type { SrtRecentStats } from "./srtRecent.ts";
@@ -34,7 +33,7 @@ export interface PipelineReadings {
   // The live stream of the input: null while nobody publishes or the server that carries it
   // cannot be read.
   stream: LiveStream | null;
-  ignoredPublisher: IgnoredPublisher | null;
+  ignoredPublisher: ShownIgnoredPublisher | null;
   // What the input lifecycle shows (false while that server cannot be read).
   connected: boolean;
   type: InputProtocol;

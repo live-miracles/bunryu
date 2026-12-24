@@ -182,7 +182,11 @@ describe("buildPipelineHealth", () => {
   });
 
   test("an input is SRT by its type, once connected, and names its ignored publisher", () => {
-    const ignoredPublisher = { protocol: "rtmp", ip: "203.0.113.9" } as const;
+    const ignoredPublisher = {
+      protocol: "rtmp",
+      ip: "203.0.113.9",
+      inputLive: true,
+    } as const;
     const { input } = buildPipelineHealth(
       readings({ connected: true, type: "srt", ignoredPublisher }),
     );

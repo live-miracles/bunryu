@@ -3,13 +3,12 @@ import type { TestContext } from "node:test";
 import { describe, test } from "node:test";
 import type { InputAlertSources } from "../src/services/inputLifecycle.ts";
 import { createInputLifecycle } from "../src/services/inputLifecycle.ts";
-import type { InputProtocol } from "../src/services/inputState.ts";
 import { createInputState } from "../src/services/inputState.ts";
 import type { LiveStream } from "../src/services/liveStreams.ts";
 import type { ProbeResult } from "../src/services/mediaProbe.ts";
 import type { ProbeScheduler } from "../src/services/probeScheduler.ts";
 import type { SwitcherStream } from "../src/services/switcher.ts";
-import type { PipelineInput } from "../src/types.ts";
+import type { InputProtocol, PipelineInput } from "../src/types.ts";
 import type { SrsStream, SrsStreamVideo } from "../src/utils/srs.ts";
 
 const START = 1_700_000_000_000;
@@ -744,7 +743,7 @@ describe("input lifecycle: a pipeline with backup on", () => {
       switcherStart,
       "an output that started on the new Switcher process is left alone",
     );
-    assert.match(restarted[0].why, /protocol changed.*; .*format changed/);
+    assert.match(restarted[0].why, /type changed.*; .*format changed/);
     h.tick(5 * SEC);
     h.observeOn("backup", back({ protocol: "srt" }));
     assert.equal(restarted.length, 1);
