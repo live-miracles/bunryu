@@ -10,10 +10,12 @@ only: correct an entry when a change makes it stale, and add one only for a new 
   `reconcile()` compares what each owner declares with what runs (by id and spec value; a
   label change never restarts), start/stop/retry with one back-off policy, the same-destination
   wait (a start waits while another Job's exiting process still publishes there),
-  stall/socket/memory watchdogs (a socket or stall restart first reads the input's SRS stream
+  stall/socket/memory watchdogs (a socket or stall restart first reads the input's stream
   into the History and event, and a no-input or stall restart notes an input fault that the
   health poll takes with `takeInputFault`), timestamp-warning bursts and warning episodes, and
-  the History writes. `outputSockets.ts` parses `ss` for destination socket health.
+  the History writes. `outputSockets.ts` parses `ss` for destination socket health;
+  `jobSourceDescription.ts` describes what a stuck Job was reading (the stream and its readers in SRS or
+  Goryu, the upstream Job) for that record.
 - `src/services/outputs.ts` - the outputs owner of the Job module and the output service facade:
   declares one Job per output row from `desired_state` (spec: URL and encodings; label: name),
   plans its FFmpeg command and source (input, or the shared encode's Job), `restart()` and `retire()` (stop for good before
