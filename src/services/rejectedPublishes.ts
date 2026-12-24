@@ -1,8 +1,6 @@
-// Remembers recent publish attempts that a publish hook (SRS's on_publish, or Goryu's for
-// SRT through the relay) rejected because the stream name is not a pipeline's key, and play
-// attempts rejected from outside (a "#!::" SRT stream id without "m=publish" is a play
-// request to SRS, so an encoder sending one lands there), so the dashboard can show
-// them. An encoder on a key that is no longer a pipeline's (regenerated or deleted) is
+// Remembers recent publish attempts that a publish hook (SRS's for RTMP, Goryu's for SRT)
+// rejected because the stream name is not a pipeline's key, and play attempts rejected
+// from outside, so the dashboard can show them. An encoder on a key that is no longer a pipeline's (regenerated or deleted) is
 // otherwise only a journal line.
 //
 // Names shaped like a stream key (32 hex, optionally with "back_" or "swch_" in front) are
@@ -37,7 +35,7 @@ export interface RejectedPublish {
   // name.
   label: string;
   // 'publish': a publish hook refused it. 'play': a non-loopback play request was
-  // refused (a viewer, or an encoder whose "#!::" SRT stream id lacks m=publish).
+  // refused.
   kind: RejectedKind;
   // 'assigned': the key belongs to a pipeline (a play, or a publish to an app other than
   // live). 'unknown': a key-shaped name that matches no key (a stale key
@@ -68,8 +66,7 @@ export interface RecordResult {
 const KEY_NAME_RE = /^((?:(?:back|swch)_)?[0-9a-f]{4})[0-9a-f]{28}$/;
 const OTHER_BUCKET = "";
 const OTHER_LABEL = "";
-// A stuck encoder (or the relay retrying a refused SRT publish every second)
-// would otherwise write one identical line per attempt.
+// A stuck encoder would otherwise write one identical line per attempt.
 const LOG_INTERVAL_MS = 60_000;
 const RETENTION_MS = 5 * 60_000;
 // A refused publisher can retry every 10-40ms; walking every entry on each call

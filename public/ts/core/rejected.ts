@@ -1,16 +1,8 @@
 import type { RejectedPublish } from "../types.ts";
 
-const LOOPBACK_IP = /^(127\.|::1$|::ffff:127\.)/;
-
-// Plain text (callers escape it): where the refused attempt came from. Direct SRT
-// from loopback is Goryu forwarding its remote encoders.
+// Plain text (callers escape it): where the refused attempt came from.
 export function rejectedVia(r: RejectedPublish): string {
-  if (r.protocol === "srt") {
-    return r.ip && !LOOPBACK_IP.test(r.ip)
-      ? `SRT from ${r.ip}`
-      : "SRT (via relay)";
-  }
-  return `RTMP${r.ip ? ` from ${r.ip}` : ""}`;
+  return `${r.protocol.toUpperCase()}${r.ip ? ` from ${r.ip}` : ""}`;
 }
 
 const KEY_WHY: Record<RejectedPublish["reason"], string> = {
@@ -27,11 +19,11 @@ const KEY_WHY: Record<RejectedPublish["reason"], string> = {
 const SRT_ID_HINT =
   "An encoder's SRT stream ID is the stream key alone, not #!::r=live/<key>,m=publish.";
 
-// Plain text (callers escape it): why the attempt was refused, by SRS or at the relay.
+// Plain text (callers escape it): why the attempt was refused.
 export function rejectedWhy(r: RejectedPublish): string {
   const keyWhy = KEY_WHY[r.reason];
   if (r.kind === "play")
-    return `This was taken as a play request, not a publish, and plays from outside are refused. ${SRT_ID_HINT} ${keyWhy}`;
+    return `This was taken as a play request, not a publish, and plays from outside are refused. ${keyWhy}`;
   return r.protocol === "srt" && r.reason === "unrecognized"
     ? `${keyWhy}. ${SRT_ID_HINT}`
     : keyWhy;

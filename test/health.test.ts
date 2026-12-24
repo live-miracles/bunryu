@@ -5231,6 +5231,77 @@ describe("SRS and Goryu are read each for itself", () => {
     assert.equal(h.inputState.getProtocol(SRT), "srt");
   });
 
+  // An encoder moved to the other protocol while its server is down. Both ways round.
+  for (const [gone, other, id, key, from, to] of [
+    ["goryu", "srs", SRT, "skey", "srt", "rtmp"],
+    ["srs", "goryu", RTMP, "rkey", "rtmp", "srt"],
+  ] as const) {
+    describe(`${gone} down for long`, () => {
+      const heldBy = (h: Awaited<ReturnType<typeof start>>) =>
+        h.service.liveStreams.heldBy(key);
+
+      test("holds the key for 10 s, then the other protocol may take it", async (t) => {
+        const h = await start(t);
+        h.took();
+        assert.equal(heldBy(h), from);
+        h[gone].state = "down";
+        h[other].streams.add(key);
+        await tickPoll(t);
+        await tickPoll(t);
+        assert.equal(heldBy(h), from, "unreadable for 5 s");
+        assert.deepEqual(h.took(), NOTHING);
+
+        await tickPoll(t);
+        assert.equal(heldBy(h), to);
+        assert.equal(h.inputState.getProtocol(id), to);
+        assert.deepEqual(h.took(), {
+          lines: [`${id} format_changed`],
+          started: [],
+          restarted: [id],
+        });
+        assert.equal((await h.input(id)).connected, true);
+
+        // The first server returns with the key still on it: the one on air stays.
+        h[gone].state = "up";
+        await tickPoll(t);
+        assert.deepEqual(h.took(), NOTHING);
+        assert.equal(heldBy(h), to);
+        const { pipelines } = await h.snapshot();
+        assert.equal(pipelines[id].srtBonding.publishConflict, true);
+      });
+
+      test("with nothing on the other server, the last known state stands", async (t) => {
+        const h = await start(t);
+        h.took();
+        h[gone].state = "down";
+        for (let i = 0; i < 10; i++) await tickPoll(t);
+        assert.equal(heldBy(h), null, "free for either protocol");
+        assert.equal(h.inputState.isLive(id), true);
+        assert.deepEqual(h.took(), NOTHING);
+
+        h[gone].state = "up";
+        await tickPoll(t);
+        assert.deepEqual(h.took(), NOTHING);
+        assert.equal(heldBy(h), from);
+      });
+
+      test("each outage is timed on its own", async (t) => {
+        const h = await start(t);
+        h.took();
+        h[other].streams.add(key);
+        for (let i = 0; i < 4; i++) {
+          h[gone].state = "down";
+          await tickPoll(t);
+          await tickPoll(t);
+          h[gone].state = "up";
+          await tickPoll(t);
+        }
+        assert.deepEqual(h.took(), NOTHING);
+        assert.equal(heldBy(h), from);
+      });
+    });
+  }
+
   describe("auto-switch", () => {
     const backup = (over: Partial<Pipeline> = {}): Partial<Pipeline>[] => [
       {

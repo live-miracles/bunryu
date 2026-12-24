@@ -2,18 +2,17 @@ import childProcess from "node:child_process";
 import net from "node:net";
 import type { Express, NextFunction, Request, Response } from "express";
 import type { SrsEvent } from "../services/health.ts";
-import type { InputProtocol, InputState } from "../services/inputState.ts";
-import type { PipelineInputs } from "../services/pipelineInputs.ts";
+import type { InputProtocol } from "../services/inputState.ts";
+import type { LiveStreams } from "../services/liveStreams.ts";
 import {
   createRejectedPublishes,
   isKeyShaped,
   type KeyState,
-  type RejectedKind,
   type RejectedPublishes,
   type RejectingHook,
 } from "../services/rejectedPublishes.ts";
 import type { SharedEncodes } from "../services/renditions.ts";
-import type { Db, Pipeline, PipelineInput } from "../types.ts";
+import type { Db, Pipeline } from "../types.ts";
 import type { KickStream } from "../utils/boundedKick.ts";
 import type { DiagnosticsLogger } from "../utils/diagnostics.ts";
 import {
@@ -127,15 +126,15 @@ async function readRefusedConnections(maxLines: number): Promise<RefusedTail> {
 
 // How often the throttled log lines that stopped repeating get their count logged.
 const LOG_FLUSH_INTERVAL_MS = 5000;
-// A refused cross-protocol publish is retried every second by the relay; log it
-// once per pipeline per window and count the rest.
+// An encoder refused because its key is live over the other protocol keeps retrying; log
+// it once per pipeline per window and count the rest.
 const CROSS_PROTOCOL_LOG_INTERVAL_MS = 60_000;
 // An encoder stuck reconnecting (or a key holder doing it on purpose) would write a
 // line and a diagnostics event per publish. Log the first per pipeline per window
 // and count the rest; short enough that a real reconnect's time stays visible.
 const ALLOWED_PUBLISH_LOG_INTERVAL_MS = 10_000;
-// Goryu asks again on every reconnect, so a request the app cannot read (the two disagree
-// on the contract) repeats; log each kind of fault once per window and count the rest.
+// An encoder Goryu refused retries, so a request the app cannot read (the two disagree on
+// the contract) repeats; log each kind of fault once per window and count the rest.
 const UNREADABLE_LOG_INTERVAL_MS = 60_000;
 
 // Hook bodies come from SRS, but the hook listener is the one place that parses
@@ -146,6 +145,12 @@ function safeIp(raw: unknown): string {
   return typeof raw === "string" && net.isIP(raw) !== 0 ? raw : "unknown";
 }
 const MAX_LISTED_REJECTIONS = 25;
+
+// Each protocol has its own server, whose publish hook asks about it.
+const HOOK_OF: Record<InputProtocol, RejectingHook> = {
+  rtmp: "srs-hook",
+  srt: "goryu-hook",
+};
 
 // Any connection from this host (all of 127.0.0.0/8): who may use the internal app and
 // who is exempt from the play check. health.ts's isLoopbackIp is narrower on purpose.
@@ -194,7 +199,7 @@ function ruleOnKey(
     );
   }
   // The Switcher stream takes only a publisher on this host, and only while the pipeline has
-  // a Switcher. From SRS's hook that cannot tell the Switcher from another local publisher
+  // a Switcher. The address cannot tell the Switcher from another local publisher
   // (a restream output): see the security review. Kicking goes by stream name, so with
   // backup on it would take down the pipeline's own Switcher and every output reading it.
   if (form === "switcher" && !(pipeline.backup && isLoopbackIp(ip))) {
@@ -209,8 +214,7 @@ function ruleOnKey(
 export function registerSrsHooks(
   app: Express,
   db: Db,
-  inputState: InputState,
-  pipelineInputs: Pick<PipelineInputs, "isLive" | "getProtocol">,
+  liveStreams: Pick<LiveStreams, "heldBy">,
   kickRejected: KickStream,
   sharedEncodes: Pick<SharedEncodes, "servesStream">,
   rejectedPublishes: RejectedPublishes = createRejectedPublishes(),
@@ -233,22 +237,6 @@ export function registerSrsHooks(
       keySetRev = rev;
     }
     return assignedKeys.has(stream) ? "assigned" : "unknown";
-  };
-
-  // Whether an input's publisher is live, and over which protocol, as the health poll saw it.
-  // With backup on each input is watched for itself: the pipeline's own state is the on-air
-  // input's, which may be the other one.
-  const publisherOf = (
-    pipeline: Pipeline,
-    input: PipelineInput,
-  ): { live: boolean; protocol: InputProtocol | null } => {
-    const { id } = pipeline;
-    return pipeline.backup
-      ? {
-          live: pipelineInputs.isLive(id, input),
-          protocol: pipelineInputs.getProtocol(id, input),
-        }
-      : { live: inputState.isLive(id), protocol: inputState.getProtocol(id) };
   };
 
   const crossProtocolLog = createLogThrottle({
@@ -278,14 +266,15 @@ export function registerSrsHooks(
       );
     }
     for (const { key, suppressed } of crossProtocolLog.flush(Date.now())) {
-      const [pipelineId, why] = key.split("|");
+      const [hook, pipelineId, why] = key.split("|");
       console.log(
-        `[srs-hook] ${suppressed} more rejected publish attempts for pipeline ${pipelineId} (${why}) were not logged`,
+        `[${hook}] ${suppressed} more rejected publish attempts for pipeline ${pipelineId} (${why}) were not logged`,
       );
     }
     for (const { key, suppressed } of allowedPublishLog.flush(Date.now())) {
+      const [hook, input] = key.split("|");
       console.log(
-        `[srs-hook] ${suppressed} more allowed publishes for pipeline ${key} were not logged`,
+        `[${hook}] ${suppressed} more allowed publishes for pipeline ${input} were not logged`,
       );
     }
   }, LOG_FLUSH_INTERVAL_MS).unref();
@@ -299,20 +288,19 @@ export function registerSrsHooks(
     keyState: KeyState,
     why: string,
     from: {
-      protocol: "rtmp" | "srt";
+      protocol: InputProtocol;
       ip: string;
       app: string | undefined;
-      kind?: RejectedKind;
-      hook?: RejectingHook;
     },
   ): void => {
-    const { protocol, ip, kind, hook = "srs-hook" } = from;
+    const { protocol, ip } = from;
+    const hook = HOOK_OF[protocol];
     const result = rejectedPublishes.record(
       name,
       keyState,
       protocol,
       ip === "unknown" ? null : ip,
-      kind,
+      "publish",
       hook,
     );
     if (!result.shouldLog) return;
@@ -321,7 +309,7 @@ export function registerSrsHooks(
         ? ` (${result.suppressed} similar attempts suppressed)`
         : "";
     console.log(
-      `[${hook}] rejected ${kind ?? "publish"} from ${ip}: ${JSON.stringify(loggedName(name))} (${protocol}, ${why})${suppressed}`,
+      `[${hook}] rejected publish from ${ip}: ${JSON.stringify(loggedName(name))} (${protocol}, ${why})${suppressed}`,
     );
     diagnostics?.event("publish-rejected", {
       stream: loggedName(name),
@@ -334,15 +322,54 @@ export function registerSrsHooks(
     });
   };
 
+  // The last word on a key that passed ruleOnKey, for both hooks: whether the input is free
+  // for this protocol. A key is live over one protocol at a time: the one on air stays, and
+  // its encoder must stop before the other one's gets in.
+  const admit = (
+    pipeline: Pipeline,
+    form: StreamNameForm,
+    from: { stream: string; protocol: InputProtocol; ip: string },
+  ): boolean => {
+    const { stream, protocol, ip } = from;
+    const hook = HOOK_OF[protocol];
+    const event = { pipelineId: pipeline.id, stream, protocol, ip };
+    // The Switcher stream is exempt: a switch to an input of the other protocol publishes it
+    // with that one, before a poll sees the old one gone.
+    const holder = form === "switcher" ? null : liveStreams.heldBy(stream);
+    if (holder && holder !== protocol) {
+      const why = `${form === "main" ? "" : `${form} input `}already live via ${holder}, attempted ${protocol}`;
+      const key = `${hook}|${pipeline.id}|${why}`;
+      if (crossProtocolLog.note(key, Date.now()).shouldLog) {
+        console.log(
+          `[${hook}] rejected publish from ${ip}: ${stream} (${why})`,
+        );
+        diagnostics?.event("publish-rejected", { ...event, why });
+      }
+      return false;
+    }
+
+    const input =
+      form === "main" ? String(pipeline.id) : `${pipeline.id}/${form}`;
+    const { shouldLog, suppressed } = allowedPublishLog.note(
+      `${hook}|${input}`,
+      Date.now(),
+    );
+    if (shouldLog) {
+      const held =
+        suppressed > 0
+          ? ` (${suppressed} more allowed publishes for pipeline ${input} were not logged)`
+          : "";
+      console.log(`[${hook}] allowed publish from ${ip}: ${stream}${held}`);
+      diagnostics?.event("publish-allowed", { ...event, suppressed });
+    }
+    return true;
+  };
+
   app.post("/api/srs/on_publish", (req, res) => {
     const stream = req.body?.stream as string | undefined;
     const hookApp = req.body?.app as string | undefined;
     const ip = safeIp(req.body?.ip);
-    const protocol = (req.body?.tcUrl as string | undefined)?.startsWith(
-      "srt://",
-    )
-      ? "srt"
-      : "rtmp";
+    const protocol = "rtmp";
 
     const noteRejection = (
       name: string,
@@ -360,11 +387,7 @@ export function registerSrsHooks(
     // own ffmpeg publishes them over loopback, so nothing else is accepted
     // there. It never carries a pipeline key, so this branch comes first.
     if (hookApp === RENDITION_APP) {
-      const allowed =
-        protocol === "rtmp" &&
-        isLoopbackIp(ip) &&
-        sharedEncodes.servesStream(stream);
-      if (allowed) {
+      if (isLoopbackIp(ip) && sharedEncodes.servesStream(stream)) {
         console.log(
           `[srs-hook] allowed shared-encode publish from ${ip}: ${stream}`,
         );
@@ -383,99 +406,33 @@ export function registerSrsHooks(
       if (kick && hookApp) kickRejected(hookApp, stream);
       return res.status(403).json({ code: 403 });
     }
-    const { pipeline, form } = ruling;
-
-    // SRS lets a same-key publish on a different protocol take over the
-    // underlying source, but its own stats layer keeps the *original*
-    // publisher's tcUrl/cid pinned — a same-key publish is treated as "a
-    // duplicate publish event by bridge" and ignored — until the stream
-    // fully drops to zero clients. That leaves our protocol tracking (and
-    // the ffprobe URL it drives) permanently stuck on the old protocol: seen
-    // in production as a stale "rtmp" badge and a failed encoding probe
-    // after switching an already-live pipeline's publisher to SRT. Reject a
-    // cross-protocol publish to an already-live pipeline outright so this
-    // can't happen; the existing stream must be stopped first.
-    // The Switcher stream is exempt: a switch to an input of the other protocol publishes it
-    // with that one, and nothing reads the protocol of that stream from SRS.
-    const { live, protocol: currentProtocol } =
-      form === "switcher"
-        ? { live: false, protocol: null }
-        : publisherOf(pipeline, form);
-    if (live && currentProtocol && currentProtocol !== protocol) {
-      const why = `${form === "main" ? "" : `${form} input `}already live via ${currentProtocol}, attempted ${protocol}`;
-      if (
-        crossProtocolLog.note(`${pipeline.id}|${why}`, Date.now()).shouldLog
-      ) {
-        console.log(
-          `[srs-hook] rejected publish from ${ip}: ${stream} (${why})`,
-        );
-        diagnostics?.event("publish-rejected", {
-          pipelineId: pipeline.id,
-          stream,
-          protocol,
-          ip,
-          why,
-        });
-      }
+    if (!admit(ruling.pipeline, ruling.form, { stream, protocol, ip })) {
       return res.status(403).json({ code: 403 });
-    }
-
-    const logKey =
-      form === "main" ? String(pipeline.id) : `${pipeline.id}/${form}`;
-    const logged = allowedPublishLog.note(logKey, Date.now());
-    if (logged.shouldLog) {
-      const held =
-        logged.suppressed > 0
-          ? ` (${logged.suppressed} more allowed publishes for pipeline ${logKey} were not logged)`
-          : "";
-      console.log(`[srs-hook] allowed publish from ${ip}: ${stream}${held}`);
-      diagnostics?.event("publish-allowed", {
-        pipelineId: pipeline.id,
-        stream,
-        protocol,
-        ip,
-        suppressed: logged.suppressed,
-      });
     }
     return res.json({ code: 0 });
   });
 
-  // Goryu's publish_hook: asked before it accepts an SRT encoder, and again before it
-  // reconnects a running stream. It reads only the status. 403 refuses, and disconnects a
-  // running encoder, so it is only for a definite no: a request that cannot be read is 400
-  // and a failure inside is 500. It touches nothing in SRS (no kick, no protocol rule; the
-  // SRS hook above still applies both). `ip` is the encoder's own, which SRS never sees.
+  // Goryu's publish_hook: asked before it accepts an SRT encoder. It reads only the status,
+  // and anything but 200 refuses: 403 is a definite no, 400 a request that cannot be read
+  // and 500 a failure inside.
   app.post("/api/goryu/on_publish", (req, res) => {
     const unreadable = (fault: string) => {
       noteUnreadable(fault, 400);
       return res.status(400).json({ code: 400 });
     };
-    const streamId: unknown = req.body?.streamid;
-    if (typeof streamId !== "string") return unreadable("no streamid string");
+    const protocol = "srt";
+    const stream: unknown = req.body?.streamid;
+    if (typeof stream !== "string") return unreadable("no streamid string");
     const ip = safeIp(req.body.ip);
-    // Only the stream name alone, under the inputs' app: any other form of SRT stream id (`#!::...`,
-    // `live/<key>`) is not a key, so it is refused like any unknown one.
-    const { refusal, pipeline } = ruleOnKey(
-      db.listPipelines(),
-      streamId,
-      INPUT_APP,
-      ip,
-    );
-    if (refusal) {
-      // With backup on, swch_ turns on where the encoder is. Not knowing is not a no.
-      if (
-        ip === "unknown" &&
-        refusal.keyState === "switcher" &&
-        pipeline?.backup
-      ) {
-        return unreadable("no usable ip");
-      }
-      recordRejection(streamId, refusal.keyState, refusal.why, {
-        protocol: "srt",
-        ip,
-        app: INPUT_APP,
-        hook: "goryu-hook",
-      });
+    // Only the stream name alone: any other form of SRT stream id (`#!::...`, `live/<key>`)
+    // is not a key, so it is refused like any unknown one.
+    const ruling = ruleOnKey(db.listPipelines(), stream, INPUT_APP, ip);
+    if (ruling.refusal) {
+      const { keyState, why } = ruling.refusal;
+      recordRejection(stream, keyState, why, { protocol, ip, app: INPUT_APP });
+      return res.status(403).json({ code: 403 });
+    }
+    if (!admit(ruling.pipeline, ruling.form, { stream, protocol, ip })) {
       return res.status(403).json({ code: 403 });
     }
     return res.json({ code: 0 });
@@ -499,26 +456,18 @@ export function registerSrsHooks(
 
   // Only the app's own ffmpeg/ffprobe (preview, outputs, health probes) ever
   // plays streams from SRS, and always over loopback. Rejecting every other
-  // play makes the public RTMP/SRT ports ingest-only: knowing a stream key is
-  // no longer enough to watch a stream. SRT plays fire this hook too (SRS
-  // calls on_play for native SRT connections even with srt_to_rtmp off).
+  // play makes the public RTMP port ingest-only: knowing a stream key is
+  // no longer enough to watch a stream.
   app.post("/api/srs/on_play", (req, res) => {
     const ip =
       safeIp(req.body?.ip) === "unknown" ? "" : (req.body.ip as string);
     const stream = (req.body?.stream as string | undefined) ?? "";
     if (!isLoopbackIp(ip)) {
-      // A "#!::" SRT stream id without "m=publish" is a play request to SRS, so an
-      // encoder sending one is rejected here, not in on_publish.
-      // Record it like a refused publish so it is visible in the dashboard.
-      const protocol = (req.body?.tcUrl as string | undefined)?.startsWith(
-        "srt://",
-      )
-        ? "srt"
-        : "rtmp";
+      // Recorded like a refused publish, so it is visible in the dashboard.
       const result = rejectedPublishes.record(
         stream,
         keyStateOf(stream),
-        protocol,
+        "rtmp",
         ip || null,
         "play",
       );
@@ -528,7 +477,7 @@ export function registerSrsHooks(
             ? ` (${result.suppressed} similar attempts suppressed)`
             : "";
         console.log(
-          `[srs-hook] rejected play from ${ip || "unknown"}: ${JSON.stringify(loggedName(stream))} (${protocol})${suppressed}`,
+          `[srs-hook] rejected play from ${ip || "unknown"}: ${JSON.stringify(loggedName(stream))} (rtmp)${suppressed}`,
         );
       }
       return res.status(403).json({ code: 403 });

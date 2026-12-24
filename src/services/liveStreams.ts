@@ -6,7 +6,13 @@ import type { SrtReader, SrtRelayService } from "./srtRelay.ts";
 // ones, Goryu the SRT ones. Everything that follows an input (the input lifecycle, the
 // per-input tracking of a pipeline with backup on, auto-switch) asks `input`, so the rule
 // for a server whose status cannot be read is here only: nothing is concluded about what
-// it carries, and the other server's inputs are not affected.
+// it carries, and the other server's inputs are not affected. The publish hooks ask `heldBy`,
+// so an encoder is refused by the same rule that decides which protocol is on air.
+
+// A server unreadable for this long no longer holds the keys it carried: an encoder moved to
+// the other protocol gets in, and its stream becomes the input. Shorter, and a failed status
+// read would let a stray second encoder take the air.
+const KEY_HOLD_MS = 10_000;
 
 // A live stream as the server that carries it reports it.
 export interface LiveStream {
@@ -43,6 +49,9 @@ export interface LiveStreams {
   isReadable(protocol: InputProtocol): boolean;
   // The state of the input that publishes `name` in the `live` app, the same all poll long.
   input(name: string): InputReading;
+  // The protocol that holds the name, so that a publish over the other one is refused. Null
+  // when it is free: not live, or live on a server that has been unreadable for too long.
+  heldBy(name: string): InputProtocol | null;
   // The key is live over both protocols.
   isDoublePublished(name: string): boolean;
   // Forgets every stream name that is not in the set.
@@ -56,6 +65,11 @@ export function createLiveStreams(
   >,
 ): LiveStreams {
   const readable: Record<InputProtocol, boolean> = { rtmp: false, srt: false };
+  // When the server of each protocol stopped answering; null while it answers.
+  const unreadableSince: Record<InputProtocol, number | null> = {
+    rtmp: null,
+    srt: null,
+  };
   let srsStreams = new Map<string, SrsStream>();
   let srsPublishers = new Map<string, SrsClient>();
   // The protocol each name was last seen live over, and whether it was live when last known.
@@ -101,10 +115,24 @@ export function createLiveStreams(
     },
   };
 
+  function heldBy(name: string): InputProtocol | null {
+    const last = lastSeen.get(name);
+    if (!last?.live) return null;
+    const since = unreadableSince[last.protocol];
+    return since !== null && Date.now() - since >= KEY_HOLD_MS
+      ? null
+      : last.protocol;
+  }
+
   function read(name: string): InputReading {
     const last = lastSeen.get(name);
-    if (last?.live && !readable[last.protocol])
-      return { known: false, stream: null };
+    if (last?.live && !readable[last.protocol]) {
+      const other = last.protocol === "srt" ? "rtmp" : "srt";
+      const moved = heldBy(name) === null ? find[other](name) : null;
+      if (!moved) return { known: false, stream: null };
+      lastSeen.set(name, { protocol: other, live: true });
+      return { known: true, stream: moved };
+    }
     // The protocol already on air stays while its publisher does. With none before, RTMP
     // is looked at first: a key live over both is an error either way.
     const other: InputProtocol = last?.protocol === "srt" ? "rtmp" : "srt";
@@ -123,6 +151,10 @@ export function createLiveStreams(
     update({ streams, clients }) {
       readable.rtmp = streams !== null;
       readable.srt = relay.getStats().status === "running";
+      for (const protocol of ["rtmp", "srt"] as const)
+        unreadableSince[protocol] = readable[protocol]
+          ? null
+          : (unreadableSince[protocol] ?? Date.now());
       srsStreams = new Map(
         (streams ?? [])
           .filter((s) => s.app === "live" && s.publish?.active)
@@ -144,6 +176,8 @@ export function createLiveStreams(
       }
       return reading;
     },
+
+    heldBy,
 
     isDoublePublished: (name) =>
       find.rtmp(name) !== null && find.srt(name) !== null,

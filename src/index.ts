@@ -254,8 +254,7 @@ const kickStream = createBoundedKicker();
 registerSrsHooks(
   hookApp,
   db,
-  inputState,
-  healthService.pipelineInputs,
+  healthService.liveStreams,
   kickStream,
   sharedEncodes,
   rejectedPublishes,

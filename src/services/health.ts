@@ -1276,6 +1276,7 @@ export function createHealthService(
 
   return {
     pipelineInputs,
+    liveStreams,
     start,
     registerRoutes,
     shutdown,
