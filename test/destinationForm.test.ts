@@ -14,7 +14,7 @@ import {
 
 const localUrls = (key: string) => ({
   rtmpPublishUrlLocal: `rtmp://127.0.0.1/live/${key}`,
-  srtPublishUrlLocal: `srt://127.0.0.1:10080?streamid=${key}`,
+  srtPublishUrlLocal: `srt://127.0.0.1:10081?streamid=${key}`,
 });
 const target = (id: number, name: string, key: string, backup: boolean) => ({
   id,

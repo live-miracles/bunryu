@@ -17,7 +17,7 @@ import {
   buildPipelineHealth,
   displayedMedia,
   hasLocalSrtConflict,
-  localSrtTargetResource,
+  localSrtTargetName,
   localSrtTargets,
   type PipelineReadings,
   switchHint,
@@ -29,42 +29,27 @@ import type {
 } from "../src/utils/srs.ts";
 import type { SrtRecentStats } from "../src/utils/srtRecent.ts";
 
-const SRT_PORT = 10080;
+const SRT_PORT = 10081;
 
 // The cases set only the fields they read of SRS's and the probe's larger records; this
 // gives such a partial record its type, in one place.
 const fake = <T>(fields: Partial<T>) => fields as T;
 
-describe("localSrtTargetResource", () => {
-  const resource = (url: string) => localSrtTargetResource(url, SRT_PORT);
+describe("localSrtTargetName", () => {
+  const resource = (url: string) => localSrtTargetName(url, SRT_PORT);
 
-  test("names the stream a local SRS SRT destination publishes into", () => {
+  test("names the stream a local SRT destination publishes into", () => {
+    assert.equal(resource("srt://127.0.0.1:10081?streamid=key01"), "key01");
     assert.equal(
-      resource("srt://127.0.0.1:10080?streamid=#!::r=live/key01,m=publish"),
-      "live/key01",
-    );
-    assert.equal(
-      resource("srt://localhost:10080?streamid=%23!::r=live/key01,m=publish"),
-      "live/key01",
-    );
-    assert.equal(
-      resource(
-        "srt://localhost:10080?streamid=%23%21%3A%3Ar%3Dlive%2Fkey01%2Cm%3Dpublish",
-      ),
-      "live/key01",
+      resource("srt://localhost:10081?latency=200&streamid=back%5Fkey01"),
+      "back_key01",
     );
   });
 
   test("ignores non-local hosts, other ports, other protocols and unparsable URLs", () => {
-    assert.equal(
-      resource("srt://192.0.2.10:10080?streamid=#!::r=live/key01,m=publish"),
-      null,
-    );
-    assert.equal(
-      resource("srt://127.0.0.1:10081?streamid=#!::r=live/key01,m=publish"),
-      null,
-    );
-    assert.equal(resource("rtmp://127.0.0.1:10080/live/key01"), null);
+    assert.equal(resource("srt://192.0.2.10:10081?streamid=key01"), null);
+    assert.equal(resource("srt://127.0.0.1:10008?streamid=key01"), null);
+    assert.equal(resource("rtmp://127.0.0.1:10081/live/key01"), null);
     assert.equal(resource("srt://[::1"), null);
   });
 });
@@ -83,7 +68,7 @@ describe("localSrtTargets and hasLocalSrtConflict", () => {
     id,
     pipelineId,
     desiredState: "running",
-    url: `srt://127.0.0.1:${SRT_PORT}?streamid=#!::r=live/${key},m=publish`,
+    url: `srt://127.0.0.1:${SRT_PORT}?streamid=${key}`,
     ...over,
   });
   const build = (
@@ -124,7 +109,7 @@ describe("localSrtTargets and hasLocalSrtConflict", () => {
       out(4, 2, "key01"),
       out(1, 1, "key01"),
     ]);
-    assert.deepEqual([...(index.get("live/key01") ?? [])].sort(), [1, 2]);
+    assert.deepEqual([...(index.get("key01") ?? [])].sort(), [1, 2]);
     assert.equal(hasLocalSrtConflict(index, 1, "key01"), true);
     assert.equal(hasLocalSrtConflict(index, 2, "key01"), true);
   });

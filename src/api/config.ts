@@ -9,7 +9,6 @@ import {
 } from "../utils/keyVaultConfig.ts";
 import { readRelayConfig } from "../utils/relayConfig.ts";
 import { rtmpPublishUrl, srtPublishUrl } from "../utils/srs.ts";
-import { readSrsConfigValues } from "../utils/srsConfig.ts";
 import { srtPassphrasePending } from "../utils/srtPassphrase.ts";
 
 // Defensive parse for a value the UI wrote via /api/settings/layout-order —
@@ -57,12 +56,7 @@ const backupInputOptionOf = (db: Pick<Db, "getSetting">): boolean =>
 
 export function registerConfigApi(app: Express, db: Db): void {
   app.get("/api/config", (_req, res) => {
-    // srtPassphrase feeds the relay URL (relay listener, port 10081);
-    // direct SRT publish URLs go to SRS itself, which enforces its own
-    // srt_server passphrase. The install script sets both to the same value,
-    // but each URL must reflect the config its endpoint actually checks.
     const srtPassphrase = readRelayConfig().passphrase || null;
-    const srsSrtPassphrase = readSrsConfigValues().srtPassphrase;
     // Empty until the operator sets it (the dashboard then asks for it); the
     // publish URLs fall back to localhost meanwhile.
     const publicHost = db.getSetting("publicHost") ?? "";
@@ -71,22 +65,22 @@ export function registerConfigApi(app: Express, db: Db): void {
       const name = inputStreamName(streamKey, input);
       return {
         rtmpPublishUrl: rtmpPublishUrl(name, host),
-        srtPublishUrl: srtPublishUrl(name, host, srsSrtPassphrase),
+        srtPublishUrl: srtPublishUrl(name, host, srtPassphrase),
         rtmpPublishUrlLocal: rtmpPublishUrl(name, "localhost"),
-        srtPublishUrlLocal: srtPublishUrl(name, "localhost", srsSrtPassphrase),
+        srtPublishUrlLocal: srtPublishUrl(name, "localhost", srtPassphrase),
       };
     };
     const pipelines = db.listPipelines().map((p) => ({
       ...p,
       rtmpPublishUrl: rtmpPublishUrl(p.streamKey, host),
-      srtPublishUrl: srtPublishUrl(p.streamKey, host, srsSrtPassphrase),
+      srtPublishUrl: srtPublishUrl(p.streamKey, host, srtPassphrase),
       // Pipeline-to-pipeline restream destinations stay on this same server,
       // so route them over localhost instead of bouncing off the public host.
       rtmpPublishUrlLocal: rtmpPublishUrl(p.streamKey, "localhost"),
       srtPublishUrlLocal: srtPublishUrl(
         p.streamKey,
         "localhost",
-        srsSrtPassphrase,
+        srtPassphrase,
       ),
       // Where encoders publish a backup pipeline's two inputs (refused while backup is off).
       inputs: {
@@ -102,7 +96,7 @@ export function registerConfigApi(app: Express, db: Db): void {
       encodings: Object.keys(ENCODINGS),
       serverName: serverNameOf(db),
       srtPassphrase,
-      // A reset is written to the files but SRS and Goryu run the old one until they restart.
+      // A reset is written to the file but Goryu runs the old one until it restarts.
       srtPassphrasePending: srtPassphrasePending(),
       publicHost,
       backupInputOption: backupInputOptionOf(db),

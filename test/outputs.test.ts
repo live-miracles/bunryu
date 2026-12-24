@@ -1369,7 +1369,7 @@ describe("output stop/start race", () => {
 
   test("an audio transcode logs how FFmpeg read its input once; a copy logs nothing", async (t) => {
     const block = [
-      "Input #0, mpegts, from 'srt://127.0.0.1:10080?streamid=#!::r=live/key08_secret':\n",
+      "Input #0, mpegts, from 'srt://127.0.0.1:10008?streamid=key08_secret':\n",
       "  Stream #0:1[0x101]: Audio: aac (LC), 48000 Hz, stereo, fltp, 130 kb/s\n",
       "Stream mapping:\n",
       "Press [q] to stop, [?] for help\n",
@@ -3519,7 +3519,7 @@ describe("shared renditions", async () => {
         "-rw_timeout",
         "600000000",
         "-i",
-        "srt://127.0.0.1:10080?streamid=#!::r=live/stream-key,m=request&latency=200000&transtype=live&timeout=600000000&passphrase=bunryu-default-srt-passphrase&pbkeylen=16",
+        "srt://127.0.0.1:10008?streamid=stream-key&latency=200000&transtype=live&timeout=600000000",
         "-progress",
         "pipe:1",
         "-map",
@@ -3619,7 +3619,7 @@ describe("shared renditions", async () => {
       assert.deepEqual(
         args,
         buildFfmpegArgs(
-          "srt://127.0.0.1:10080?streamid=#!::r=live/stream-key,m=request&latency=200000&transtype=live&timeout=600000000&passphrase=bunryu-default-srt-passphrase&pbkeylen=16",
+          "srt://127.0.0.1:10008?streamid=stream-key&latency=200000&transtype=live&timeout=600000000",
           RENDITION_URL,
           "1",
           "720p",

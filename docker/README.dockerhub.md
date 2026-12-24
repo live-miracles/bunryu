@@ -16,7 +16,7 @@ production servers use the native systemd install.
 
 ```bash
 docker run -d --name bunryu --restart unless-stopped \
-  -p 8080:8080 -p 21935:21935 -p 10080:10080/udp -p 10081:10081/udp \
+  -p 8080:8080 -p 21935:21935 -p 10081:10081/udp \
   -v bunryu-data:/data nandisha0/bunryu:latest
 docker logs bunryu 2>&1 | grep -A3 "generated the dashboard password"
 ```
@@ -29,8 +29,7 @@ choose the password yourself, add `-e BUNRYU_DASHBOARD_PASSWORD='choose-a-long-p
 | ----- | -------- | ---------------------- |
 | 8080  | TCP      | Dashboard and REST API |
 | 21935 | TCP      | RTMP input             |
-| 10080 | UDP      | SRT input              |
-| 10081 | UDP      | Bonded SRT input       |
+| 10081 | UDP      | SRT input              |
 
 Everything persistent (database, config, generated passphrase, diagnostics)
 lives in the `/data` volume.

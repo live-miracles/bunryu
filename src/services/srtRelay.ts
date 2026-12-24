@@ -1,6 +1,5 @@
 import type { DiagnosticsLogger } from "../utils/diagnostics.ts";
 import { readRelayConfig } from "../utils/relayConfig.ts";
-import { extractStreamResource } from "../utils/srs.ts";
 
 const SRT_RELAY_FETCH_TIMEOUT_MS = 2000;
 
@@ -623,19 +622,6 @@ export function createSrtRelayService(
     return refreshInFlight;
   }
 
-  // The stream id Goryu has for a stream: as given, or another way to write the same one.
-  function rawIdOf(streamId: string): string {
-    if (streamStates.has(streamId)) return streamId;
-    const wantedResource = extractStreamResource(streamId);
-    if (wantedResource) {
-      for (const rawStreamId of streamStates.keys()) {
-        if (extractStreamResource(rawStreamId) === wantedResource)
-          return rawStreamId;
-      }
-    }
-    return streamId;
-  }
-
   return {
     refresh,
 
@@ -644,17 +630,16 @@ export function createSrtRelayService(
     },
 
     getStreamStatus(streamId: string): SrtRelayStreamStatus {
-      return streamStates.get(rawIdOf(streamId)) ?? { ...EMPTY_STREAM_STATUS };
+      return streamStates.get(streamId) ?? { ...EMPTY_STREAM_STATUS };
     },
 
     getPublisher(streamId: string): SrtPublisher | null {
-      const id = rawIdOf(streamId);
-      if (!streamStates.get(id)?.inputActive) return null;
-      const session = publishers.get(id);
+      if (!streamStates.get(streamId)?.inputActive) return null;
+      const session = publishers.get(streamId);
       return session ? { id: session.id, recvKbps: recvKbpsOf(session) } : null;
     },
 
-    getReaders: (streamId: string) => readers.get(rawIdOf(streamId)) ?? [],
+    getReaders: (streamId: string) => readers.get(streamId) ?? [],
 
     shutdown(): void {
       stats = {

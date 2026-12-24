@@ -70,9 +70,9 @@ SRS_URL="https://github.com/ossrs/srs/releases/download/${SRS_RELEASE_TAG}/${SRS
 
 # Pinned goryu binary — published from the standalone relay repo.
 # The Dockerfile pins the same SRS, relay and FFmpeg builds; bump both together.
-SRT_RELEASE_TAG="${SRT_RELEASE_TAG:-v3.8.0}"
+SRT_RELEASE_TAG="${SRT_RELEASE_TAG:-v3.9.0}"
 SRT_FILENAME="goryu-linux-x86_64.tar.gz"
-SRT_SHA256="${SRT_SHA256:-ff2981758a30e26307071d44f0ef40765c53e5a44b43685828ea98a500714b30}"
+SRT_SHA256="${SRT_SHA256:-b9d30f23bf16fc9174b14f846f403e4c89fb89a47ff0f513c62bbb4eacab3e2d}"
 SRT_URL="${SRT_URL:-https://github.com/live-miracles/goryu/releases/download/${SRT_RELEASE_TAG}/${SRT_FILENAME}}"
 
 # Mirrored into our own releases since BtbN prunes autobuild tags after ~2 years.
@@ -358,51 +358,27 @@ fi
 echo "Build complete."
 
 step "8/9 Config and data"
-# SRT passphrase: the repo configs ship a public default, so on first install
-# (when these files don't exist yet at $CONF_DIR) generate a per-server secret
-# and write it to both. On reinstall, each file's currently-deployed
-# passphrase is read before it gets overwritten below and simply written
-# back — no comparisons, no syncing between the two files. Settings has a reset
-# button that rewrites both; to set your own or disable it (empty disables the
-# check), edit both files by hand and restart the services.
-NEW_SRT_PASSPHRASE="$(head -c 24 /dev/urandom | base64 | tr -dc 'A-Za-z0-9')"
-if [[ -f "$CONF_DIR/srs.conf" ]]; then
-  SRS_SRT_PASSPHRASE="$(as_service sed -n 's/^[[:space:]]*passphrase[[:space:]]\{1,\}\(.*\);[[:space:]]*$/\1/p' "$CONF_DIR/srs.conf" | head -1)"
-  echo "SRT passphrase (srs.conf): keeping existing value"
-else
-  SRS_SRT_PASSPHRASE="$NEW_SRT_PASSPHRASE"
-  echo "SRT passphrase (srs.conf): generated new secret"
-fi
+# SRT passphrase: the repo config ships a public default, so on first install generate a
+# per-server secret. On reinstall the deployed one is read before the file is overwritten
+# below, and written back. Settings has a reset button; to set your own or disable it (empty
+# disables the check), edit the file by hand and restart the services.
 if [[ -f "$CONF_DIR/goryu.json" ]]; then
-  RELAY_SRT_PASSPHRASE="$(as_service node -e 'const fs=require("fs");const c=JSON.parse(fs.readFileSync(process.argv[1],"utf8"));process.stdout.write(c.passphrase||"");' "$CONF_DIR/goryu.json")"
-  echo "SRT passphrase (goryu.json): keeping existing value"
-else
-  RELAY_SRT_PASSPHRASE="$NEW_SRT_PASSPHRASE"
-  echo "SRT passphrase (goryu.json): generated new secret"
+  SRT_PASSPHRASE="$(as_service node -e 'const fs=require("fs");const c=JSON.parse(fs.readFileSync(process.argv[1],"utf8"));process.stdout.write(c.passphrase||"");' "$CONF_DIR/goryu.json")"
 fi
-# The repo ships a public default passphrase for dev. Never keep it on a server:
-# if either deployed file still has it (an old install, or a hand-copied config),
-# replace it in both so the two stay in sync.
-PUBLIC_DEFAULT_SRT_PASSPHRASE=bunryu-default-srt-passphrase
-if [[ "$SRS_SRT_PASSPHRASE" == "$PUBLIC_DEFAULT_SRT_PASSPHRASE" || "$RELAY_SRT_PASSPHRASE" == "$PUBLIC_DEFAULT_SRT_PASSPHRASE" ]]; then
-  SRS_SRT_PASSPHRASE="$NEW_SRT_PASSPHRASE"
-  RELAY_SRT_PASSPHRASE="$NEW_SRT_PASSPHRASE"
-  echo "SRT passphrase: replaced the public default with a generated secret"
+# The public default is never kept on a server (an old install, or a hand-copied config).
+if [[ ! -f "$CONF_DIR/goryu.json" || "$SRT_PASSPHRASE" == bunryu-default-srt-passphrase ]]; then
+  SRT_PASSPHRASE="$(head -c 24 /dev/urandom | base64 | tr -dc 'A-Za-z0-9')"
+  echo "SRT passphrase: generated new secret"
+else
+  echo "SRT passphrase: keeping existing value"
 fi
 as_service cp "$APP_DIR/srs.conf" "$CONF_DIR/srs.conf"
-# goryu.json is replaced from the repository on every update. Bunryu does not use goryu's
-# optional "output_passphrase" (SRS on this host shares the one passphrase), so a key added
-# to the deployed file by hand would be dropped here; it would need an installer setting.
+# Both are replaced from the repository on every update; only the passphrase carries over.
 as_service cp "$APP_DIR/goryu.json" "$CONF_DIR/goryu.json"
 echo "Config: refreshed $CONF_DIR/srs.conf from repository"
 echo "Config: refreshed $CONF_DIR/goryu.json from repository"
-# Written via node, not sed -i: a hand-typed passphrase containing "&" or "\"
-# would otherwise be reinterpreted as sed replacement syntax and silently
-# corrupted instead of applied verbatim.
-as_service node -e 'const fs=require("fs");const [p,pass]=process.argv.slice(1);const c=fs.readFileSync(p,"utf8").replace(/^([ \t]*passphrase[ \t]+).*;/m,(_,prefix)=>prefix+pass+";");fs.writeFileSync(p,c);' \
-  "$CONF_DIR/srs.conf" "$SRS_SRT_PASSPHRASE"
 as_service node -e 'const fs=require("fs");const [p,pass]=process.argv.slice(1);const c=JSON.parse(fs.readFileSync(p,"utf8"));c.passphrase=pass;fs.writeFileSync(p,JSON.stringify(c,null,4)+"\n");' \
-  "$CONF_DIR/goryu.json" "$RELAY_SRT_PASSPHRASE"
+  "$CONF_DIR/goryu.json" "$SRT_PASSPHRASE"
 # App config, next to the other deployed configs and outside the git checkout.
 # The installer owns only what it must: the port (the units check it) and the file
 # paths. Every other key an operator added (trust_proxy behind a tunnel, watchdog
@@ -447,7 +423,7 @@ elif [[ "$fresh_db" == "no" ]]; then
 fi
 as_service touch "$DB_FILE"
 # The database holds the password hash, stream keys and destination URLs (platform
-# stream keys), and the two configs hold the SRT passphrase: nothing here is for
+# stream keys), and goryu.json holds the SRT passphrase: nothing here is for
 # other local users.
 as_service chmod 600 "$APP_CONFIG" "$DB_FILE"
 as_service chmod 640 "$CONF_DIR/srs.conf" "$CONF_DIR/goryu.json"
@@ -458,7 +434,7 @@ if [[ "$fresh_db" == "yes" ]]; then
     as_service node "$APP_DIR/dist/setPassword.js"
 fi
 unset DASHBOARD_PASSWORD
-echo "Config: $CONF_DIR/srs.conf"
+echo "Config: $CONF_DIR/srs.conf, $CONF_DIR/goryu.json"
 echo "App config: $APP_CONFIG"
 echo "Data:   $DB_FILE"
 
@@ -496,8 +472,8 @@ sysctl -q -p /etc/sysctl.d/90-bunryu.conf || echo "WARNING: could not apply /etc
 # need no capabilities (every port is above 1024) and only ordinary system calls; netlink
 # is for reading the host's addresses. ProcSubset is not set: SRS reads /proc/stat for the
 # summaries the dashboard shows. MemoryDenyWriteExecute needs binaries that do not ask for
-# an executable stack: with one (SRS 6.0) SRS keeps running while SRT is dead. At every SRS
-# upgrade, check SRT publish and play under the real unit.
+# an executable stack: with one (SRS 6.0) a server keeps running while its media is dead. At
+# every upgrade of either, check a publish and an output under the real unit.
 MEDIA_SANDBOX="NoNewPrivileges=true
 PrivateTmp=true
 PrivateDevices=true
@@ -522,6 +498,10 @@ SystemCallArchitectures=native
 SystemCallFilter=@system-service
 SystemCallErrorNumber=EPERM"
 
+# SRS and Goryu each take publishers only once the control plane answers, hooks included
+# (/api/ready); neither needs the other.
+WAIT_READY="ExecStartPre=/bin/sh -c 'for i in \$(seq 1 60); do curl -fsS http://127.0.0.1:8080/api/ready >/dev/null && exit 0; sleep 1; done; echo \"bunryu readiness check timed out\" >&2; exit 1'"
+
 cat > /etc/systemd/system/srs.service << EOF
 [Unit]
 Description=SRS Streaming Server
@@ -537,7 +517,7 @@ Group=$SERVICE_USER
 # SRS writes only its pid file, to ./objs.
 RuntimeDirectory=bunryu-srs bunryu-srs/objs
 WorkingDirectory=/run/bunryu-srs
-ExecStartPre=/bin/sh -c 'for i in \$(seq 1 60); do curl -fsS http://127.0.0.1:8080/api/ready >/dev/null && exit 0; sleep 1; done; echo "bunryu readiness check timed out" >&2; exit 1'
+$WAIT_READY
 # The per-source connection limit on the RTMP port. "+" runs it as root outside the sandbox;
 # "-" still starts SRS, without the limit, if it cannot load (the error is in this journal).
 ExecStartPre=-+/usr/sbin/nft -f $APP_DIR/rtmp-limit.nft
@@ -553,10 +533,10 @@ EOF
 
 cat > /etc/systemd/system/goryu.service << EOF
 [Unit]
-Description=Shared Goryu relay
-After=network-online.target bunryu.service srs.service
+Description=Goryu SRT Server
+After=network-online.target bunryu.service
 Wants=network-online.target
-Requires=bunryu.service srs.service
+Requires=bunryu.service
 StartLimitIntervalSec=0
 
 [Service]
@@ -564,8 +544,9 @@ Type=simple
 User=$MEDIA_USER
 Group=$SERVICE_USER
 WorkingDirectory=/
-Environment=LD_LIBRARY_PATH=$SRT_LIB_DIR
-ExecStart=/usr/local/bin/goryu $CONF_DIR/goryu.json
+$WAIT_READY
+# Its own libraries for Goryu alone: with Environment= the curl above would load them too.
+ExecStart=/usr/bin/env LD_LIBRARY_PATH=$SRT_LIB_DIR /usr/local/bin/goryu $CONF_DIR/goryu.json
 Restart=always
 RestartSec=2
 LimitNOFILE=1048576
@@ -643,13 +624,13 @@ fi
 echo "  Forgot it? sudo bash $APP_DIR/scripts/server-set-password.sh"
 echo "  Set your public host in Settings → Public Host"
 echo "App config: $APP_CONFIG"
-echo "Config:    $CONF_DIR/srs.conf"
+echo "Config:    $CONF_DIR/srs.conf, $CONF_DIR/goryu.json"
 echo "Data:      $DATA_DIR/db.sqlite"
 echo ""
 echo "Security:"
 echo "  RTMP now listens on 21935 (was 1935) - update your GCP firewall rule"
 echo "  and encoder URLs. The dashboard shows the current publish URLs."
-echo "  SRT requires a passphrase (see $CONF_DIR/srs.conf); it is included"
+echo "  SRT requires a passphrase (see $CONF_DIR/goryu.json); it is included"
 echo "  in the SRT publish URLs shown in the dashboard."
 echo ""
 echo "Check status:"

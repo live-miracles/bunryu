@@ -16,13 +16,13 @@ import {
 import { currentCrashRecord } from "../utils/lastError.ts";
 import { appendPipelineLogSafe } from "../utils/pipelineLog.ts";
 import { findPidsByExecutable } from "../utils/procStats.ts";
+import { readRelayConfig } from "../utils/relayConfig.ts";
 import {
   rtmpPublishUrl,
   rtmpPullUrl,
   srtPublishUrl,
   srtPullUrl,
 } from "../utils/srs.ts";
-import { readSrsConfigValues } from "../utils/srsConfig.ts";
 import type { InputProtocol } from "./inputState.ts";
 import type {
   JobDecl,
@@ -524,16 +524,14 @@ export function createSwitcher({
   };
 }
 
-// The Switcher with SRS on this host.
-export const srsSwitcherUrls: SwitcherUrls = {
+// The Switcher with this host's servers: SRS for RTMP, Goryu for SRT.
+export const localSwitcherUrls: SwitcherUrls = {
   pull: (name, protocol) =>
     protocol === "srt" ? srtPullUrl(name) : rtmpPullUrl(name),
-  publish: (name, protocol) => {
-    const srs = readSrsConfigValues();
-    return protocol === "srt"
-      ? srtPublishUrl(name, srs.rtmpHost, srs.srtPassphrase)
-      : rtmpPublishUrl(name, srs.rtmpHost);
-  },
+  publish: (name, protocol) =>
+    protocol === "srt"
+      ? srtPublishUrl(name, "127.0.0.1", readRelayConfig().passphrase)
+      : rtmpPublishUrl(name, "127.0.0.1"),
 };
 
 // A Switcher a previous instance of the server left running would hold its pipeline's Switcher stream

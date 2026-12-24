@@ -11,10 +11,10 @@ import type { SrtRelayStreamStatus } from "../services/srtRelay.ts";
 import type { Output, PipelineInput } from "../types.ts";
 import { INPUT_LABELS, otherInput } from "./inputKeys.ts";
 import {
-  extractStreamResource,
   type SrsClient,
   type SrsStream,
   type SrsStreamVideo,
+  srtStreamIdOf,
 } from "./srs.ts";
 import type { SrtRecentStats } from "./srtRecent.ts";
 
@@ -41,7 +41,7 @@ export function srsPublisherInfo(
   };
 }
 
-function isLocalSrsHost(hostname: string): boolean {
+function isLoopbackHost(hostname: string): boolean {
   const host = hostname.toLowerCase().replace(/^\[|\]$/g, "");
   return (
     host === "localhost" ||
@@ -53,9 +53,9 @@ function isLocalSrsHost(hostname: string): boolean {
   );
 }
 
-// The stream (`live/<key>`) an output destination publishes into on this server's own SRT
-// port, or null when it points anywhere else.
-export function localSrtTargetResource(
+// The stream name an output destination publishes into on this server's own SRT port, or
+// null when it points anywhere else.
+export function localSrtTargetName(
   url: string,
   srtPort: number,
 ): string | null {
@@ -64,16 +64,16 @@ export function localSrtTargetResource(
     const parsed = new URL(url);
     const port = parsed.port ? Number(parsed.port) : 0;
     if (port !== srtPort) return null;
-    if (!isLocalSrsHost(parsed.hostname)) return null;
+    if (!isLoopbackHost(parsed.hostname)) return null;
   } catch {
     return null;
   }
-  return extractStreamResource(url);
+  return srtStreamIdOf(url);
 }
 
-// Stream (`live/<key>`) → the pipelines whose running outputs publish into it over this
+// Stream name → the pipelines whose running outputs publish into it over this
 // server's SRT port. Built once per poll. `srtPort` is read only when a running SRT output
-// exists, so a poll without one never touches the SRS config.
+// exists, so a poll without one never reads the config.
 export function localSrtTargets(
   outputs: readonly Pick<
     Output,
@@ -89,11 +89,11 @@ export function localSrtTargets(
     if (!output.url.startsWith("srt://")) continue;
     if (!isRunning(output.id)) continue;
     port ??= srtPort();
-    const resource = localSrtTargetResource(output.url, port);
-    if (!resource) continue;
-    const pipelineIds = index.get(resource);
+    const name = localSrtTargetName(output.url, port);
+    if (!name) continue;
+    const pipelineIds = index.get(name);
     if (pipelineIds) pipelineIds.add(output.pipelineId);
-    else index.set(resource, new Set([output.pipelineId]));
+    else index.set(name, new Set([output.pipelineId]));
   }
   return index;
 }
@@ -104,7 +104,7 @@ export function hasLocalSrtConflict(
   pipelineId: number,
   streamName: string,
 ): boolean {
-  for (const id of index.get(`live/${streamName}`) ?? []) {
+  for (const id of index.get(streamName) ?? []) {
     if (id !== pipelineId) return true;
   }
   return false;

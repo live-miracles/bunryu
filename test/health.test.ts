@@ -452,6 +452,7 @@ async function loadHealthService(t: TestContext) {
     "listen 1935;\nhttp_api {\n    listen 1985;\n}\n",
     "utf8",
   );
+  fs.writeFileSync(path.join(tempDir, "goryu.json"), "{}");
   // No pipeline in these tests reaches the ffprobe-scheduling branch with a
   // real url unless explicitly connected+protocol'd; guard it anyway so a
   // real ffprobe binary is never shelled out to during this suite.
@@ -2800,7 +2801,7 @@ describe("createHealthService diagnostics and bonded-leg alerts", () => {
           desiredState: "running",
           videoEncoding: "copy",
           audioEncoding: "copy",
-          url: "srt://127.0.0.1:10080?streamid=key01",
+          url: "srt://127.0.0.1:10081?streamid=key01",
           lastError: null,
           hasErrorHistory: false,
           ...outputOverrides,
@@ -2856,7 +2857,7 @@ describe("createHealthService diagnostics and bonded-leg alerts", () => {
 
     test("does not when it points at another stream key", async (t) => {
       const other = await conflictSnapshot(t, {
-        url: "srt://127.0.0.1:10080?streamid=key09",
+        url: "srt://127.0.0.1:10081?streamid=key09",
       });
       assert.equal(other.localSrtPublisherConflict, false);
     });
@@ -3600,11 +3601,11 @@ describe("createHealthService diagnostics and bonded-leg alerts", () => {
           `Udp: 100 0 ${state.rcvbufErrors ?? 5} 50 ${state.rcvbufErrors ?? 5} 0\n`
         );
       }
-      // 0x2760 is 10080, the default SRT port; 0x1388 (5000) is not an ingest port.
+      // 0x2761 is 10081, the SRT port; 0x1388 (5000) is not an ingest port.
       if (file === "/proc/net/udp") {
         return (
           "  sl  local_address rem_address   st tx_queue rx_queue tr tm->when retrnsmt   uid  timeout inode ref pointer drops\n" +
-          "  12: 00000000:2760 00000000:0000 07 00000000:0000A000 00:00000000 00000000  1000 0 1 2 0000000000000000 7\n" +
+          "  12: 00000000:2761 00000000:0000 07 00000000:0000A000 00:00000000 00000000  1000 0 1 2 0000000000000000 7\n" +
           "  13: 00000000:1388 00000000:0000 07 00000000:00000000 00:00000000 00000000  1000 0 2 2 0000000000000000 9\n"
         );
       }
@@ -3927,7 +3928,7 @@ describe("createHealthService diagnostics and bonded-leg alerts", () => {
       cpuPressure: { some10: 0.88, some60: 0.38 },
       udp: {
         rcvbufErrors: 5,
-        sockets: [{ port: 10080, rxQueueBytes: 40960, drops: 7 }],
+        sockets: [{ port: 10081, rxQueueBytes: 40960, drops: 7 }],
         rcvbufErrorsDelta: null,
       },
     });

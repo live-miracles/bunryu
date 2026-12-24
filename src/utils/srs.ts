@@ -1,6 +1,6 @@
 import { INPUT_TIMEOUT_US } from "./ffmpeg.ts";
+import { readRelayConfig } from "./relayConfig.ts";
 import { readSrsConfigValues } from "./srsConfig.ts";
-import { readSrtStreamId } from "./srtStreamId.ts";
 
 const SRS_CLIENT_FETCH_TIMEOUT_MS = 3000;
 const SRS_CLIENT_HEALTH_FETCH_TIMEOUT_MS = 1000;
@@ -212,49 +212,44 @@ export function rtmpPullUrl(streamKey: string): string {
   return `rtmp://${srs.rtmpHost}:${srs.rtmpPort}/live/${streamKey}`;
 }
 
-// latency/transtype are required, not optional tuning. Without an explicit
-// receiver latency, ffmpeg's libsrt default is too tight for SRS's TSBPD send
-// timing: the SRT link tears down ("Timer expired" / SRTS_BROKEN) before any
-// payload arrives, so the pull reads 0 bytes. A 200 ms receiver buffer (with
-// transtype=live) lets the stream flow. This pulls the raw MPEG-TS untouched,
-// so every audio track survives (RTMP/srt_to_rtmp would collapse to one) and
-// the timestamps stay clean (no srt_to_rtmp jitter — ffmpeg demuxes the TS).
+// Where this host's processes read an SRT input: Goryu's reader port, which is on loopback
+// and takes no passphrase. It passes on the encoder's MPEG-TS untouched, so every audio
+// track and the timestamps survive.
 //
-// `timeout` (libsrt's own socket-I/O timeout, microseconds) bounds how long
-// ffmpeg will block on this pull when SRS holds the play session open but
-// stops sending payload (SRS 7 itself ends the session about 10 s after the
-// publisher went away) — the generic
-// `-rw_timeout` CLI flag used elsewhere does NOT apply to the srt:// protocol
-// (confirmed against ffmpeg's own protocol option list; libsrt has its own
-// `-timeout`), so without this the pull can block indefinitely. Defaults to
-// the same bound as `-rw_timeout` elsewhere.
+// A 200 ms receive buffer (`latency`, microseconds) rides out a busy host; libsrt's default
+// is 120 ms.
+//
+// `timeout` (libsrt's own socket-I/O timeout, microseconds) bounds how long ffmpeg blocks
+// when Goryu holds the connection open but sends nothing (Goryu itself closes a reader about
+// 10 s after the publisher went away). The generic `-rw_timeout` CLI flag used elsewhere does
+// NOT apply to the srt:// protocol (confirmed against ffmpeg's own protocol option list),
+// so without this the pull can block indefinitely. The same bound as `-rw_timeout`.
 export function srtPullUrl(streamKey: string): string {
-  const srs = readSrsConfigValues();
-  let url = `srt://${srs.rtmpHost}:${srs.srtPort}?streamid=#!::r=live/${streamKey},m=request&latency=200000&transtype=live&timeout=${INPUT_TIMEOUT_US}`;
-  if (srs.srtPassphrase) {
-    url += `&passphrase=${encodeURIComponent(srs.srtPassphrase)}&pbkeylen=16`;
-  }
-  return url;
+  return `srt://127.0.0.1:${readRelayConfig().reader_port}?streamid=${streamKey}&latency=200000&transtype=live&timeout=${INPUT_TIMEOUT_US}`;
 }
 
 export function rtmpPublishUrl(streamKey: string, host: string): string {
   return `rtmp://${host}:${readSrsConfigValues().rtmpPort}/live/${streamKey}`;
 }
 
-// An encoder's SRT stream id is the stream name alone, to SRS (srs.conf's `default_mode
-// publish`) and to the relay.
+// Goryu takes the SRT encoders; the stream id is the stream name alone.
 export function srtPublishUrl(
   streamKey: string,
   host: string,
   passphrase?: string | null,
 ): string {
-  const url = `srt://${host}:${readSrsConfigValues().srtPort}?streamid=${streamKey}`;
+  const url = `srt://${host}:${readRelayConfig().input_port}?streamid=${streamKey}`;
   if (!passphrase) return url;
   return `${url}&passphrase=${encodeURIComponent(passphrase)}&pbkeylen=16`;
 }
 
-// The `app/stream` an SRT stream id or SRT URL names, in any form SRS accepts, as
-// destinations may be written with any of them; null when there is none.
-export function extractStreamResource(value: string): string | null {
-  return readSrtStreamId(value)?.resource ?? null;
+// The stream id of an SRT URL, percent-encoded or not; null when it has none.
+export function srtStreamIdOf(url: string): string | null {
+  const id = /[?&]streamid=([^&]*)/.exec(url)?.[1];
+  if (!id) return null;
+  try {
+    return decodeURIComponent(id);
+  } catch {
+    return id;
+  }
 }

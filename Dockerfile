@@ -1,6 +1,6 @@
 # Single-container image: the Node.js control plane, SRS and goryu,
 # supervised by docker/entrypoint.sh with the same readiness ordering as the
-# systemd install (SRS starts only after /api/ready answers).
+# systemd install (SRS and goryu start only after /api/ready answers).
 #
 # Pinned media binaries match scripts/server-install.sh; bump both together.
 # x86_64 only, like the native installer.
@@ -20,8 +20,8 @@ FROM debian:bookworm-slim AS media
 ARG SRS_RELEASE_TAG=v7.0-r0
 ARG SRS_FILENAME=SRS-CentOS7-x86_64-7.0-r0.zip
 ARG SRS_SHA256=df96d78eaaf125f10b6d25815b7893527703772dad664bad45608d468c327e12
-ARG SRT_RELEASE_TAG=v3.8.0
-ARG SRT_SHA256=ff2981758a30e26307071d44f0ef40765c53e5a44b43685828ea98a500714b30
+ARG SRT_RELEASE_TAG=v3.9.0
+ARG SRT_SHA256=b9d30f23bf16fc9174b14f846f403e4c89fb89a47ff0f513c62bbb4eacab3e2d
 ARG FFMPEG_BUILD_TAG=ffmpeg-n7.1.4-7-gadcf20da26
 ARG FFMPEG_FILENAME=ffmpeg-n7.1.4-7-gadcf20da26-linux64-gpl-7.1.tar.xz
 ARG FFMPEG_SHA256=ce46c711e3ff79ae1e9318bf7daa54c77f41ce37b71010c44f4a0b38f1d7a29f
@@ -47,7 +47,7 @@ RUN set -eux; \
 
 FROM node:26-bookworm-slim
 # tini reaps orphaned ffmpeg processes and forwards signals; iproute2 provides
-# `ss` for the output socket watchdog; curl is the SRS readiness gate.
+# `ss` for the output socket watchdog; curl is the readiness gate.
 RUN apt-get update -q \
     && apt-get install -y -q --no-install-recommends tini iproute2 curl ca-certificates \
     && rm -rf /var/lib/apt/lists/*
@@ -66,8 +66,8 @@ USER bunryu
 WORKDIR /data
 VOLUME /data
 ENV NODE_ENV=production
-# Dashboard/API, RTMP input, SRT input, SRT relay input.
-EXPOSE 8080/tcp 21935/tcp 10080/udp 10081/udp
+# Dashboard/API, RTMP input, SRT input.
+EXPOSE 8080/tcp 21935/tcp 10081/udp
 HEALTHCHECK --interval=15s --timeout=5s --start-period=30s --retries=3 \
     CMD curl -fsS http://127.0.0.1:8080/api/ready || exit 1
 STOPSIGNAL SIGTERM

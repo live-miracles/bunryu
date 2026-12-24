@@ -26,9 +26,10 @@ fs.writeFileSync(
 );
 fs.writeFileSync(
   srsConfPath,
-  "listen 1935;\nsrs_log_file ./objs/srs.log;\nhttp_api {\n    enabled on;\n    listen 1985;\n}\nsrt_server {\n    enabled on;\n    listen 10080;\n}\n",
+  "listen 1935;\nsrs_log_file ./objs/srs.log;\nhttp_api {\n    enabled on;\n    listen 1985;\n}\n",
   "utf8",
 );
+fs.writeFileSync(path.join(tempDir, "goryu.json"), "{}");
 
 const {
   buildFfmpegArgs,
@@ -433,8 +434,8 @@ describe("buildSwitcherArgs", () => {
   });
 
   test("SRT: short probing, so the Switcher publishes within the hold, as MPEG-TS", () => {
-    const srtIn = "srt://127.0.0.1:10080?streamid=#!::r=live/k,m=request";
-    const srtOut = "srt://127.0.0.1:10080?streamid=#!::r=live/k,m=publish";
+    const srtIn = "srt://127.0.0.1:10008?streamid=k";
+    const srtOut = "srt://127.0.0.1:10081?streamid=swch_k";
     const args = buildSwitcherArgs(srtIn, srtOut, 0);
     const before = args.slice(0, args.indexOf("-i"));
     assert.deepEqual(
@@ -525,10 +526,10 @@ describe("URL builders", () => {
     assert.equal(rtmpPullUrl("mykey"), "rtmp://127.0.0.1:1935/live/mykey");
   });
 
-  test("srtPullUrl uses default host and SRT port", () => {
+  test("srtPullUrl reads Goryu's reader port on loopback, without a passphrase", () => {
     assert.equal(
       srtPullUrl("mykey"),
-      "srt://127.0.0.1:10080?streamid=#!::r=live/mykey,m=request&latency=200000&transtype=live&timeout=600000000",
+      "srt://127.0.0.1:10008?streamid=mykey&latency=200000&transtype=live&timeout=600000000",
     );
   });
 
@@ -542,55 +543,40 @@ describe("URL builders", () => {
   test("srtPublishUrl", () => {
     assert.equal(
       srtPublishUrl("mykey", "myhost"),
-      "srt://myhost:10080?streamid=mykey",
+      "srt://myhost:10081?streamid=mykey",
     );
   });
 
   test("srtPublishUrl includes passphrase settings when configured", () => {
     assert.equal(
       srtPublishUrl("mykey", "myhost", "secret value"),
-      "srt://myhost:10080?streamid=mykey&passphrase=secret%20value&pbkeylen=16",
+      "srt://myhost:10081?streamid=mykey&passphrase=secret%20value&pbkeylen=16",
     );
   });
 
-  test("SRT URLs use srs.conf srt_server listen port", async () => {
+  test("SRT URLs use the ports of goryu.json, and a pull never carries its passphrase", async () => {
+    const relayConf = path.join(tempDir, "goryu.json");
     fs.writeFileSync(
-      srsConfPath,
-      "listen 1935;\nsrs_log_file ./objs/srs.log;\nhttp_api {\n    enabled on;\n    listen 1985;\n}\nsrt_server {\n    enabled on;\n    listen 12080;\n}\n",
-      "utf8",
+      relayConf,
+      JSON.stringify({
+        input_port: 12081,
+        reader_port: 12008,
+        passphrase: "supersecretpass",
+      }),
     );
-    const {
-      srtPullUrl: configuredSrtPullUrl,
-      srtPublishUrl: configuredSrtPublishUrl,
-    } = await freshImport<typeof import("../src/utils/srs.ts")>(
-      "../src/utils/srs.ts",
-      import.meta.url,
-    );
-
-    assert.equal(
-      configuredSrtPullUrl("mykey"),
-      "srt://127.0.0.1:12080?streamid=#!::r=live/mykey,m=request&latency=200000&transtype=live&timeout=600000000",
-    );
-    assert.equal(
-      configuredSrtPublishUrl("mykey", "myhost"),
-      "srt://myhost:12080?streamid=mykey",
-    );
-  });
-
-  test("srtPullUrl includes srt_server passphrase from srs.conf", async () => {
-    fs.writeFileSync(
-      srsConfPath,
-      "listen 1935;\nsrs_log_file ./objs/srs.log;\nhttp_api {\n    enabled on;\n    listen 1985;\n}\nsrt_server {\n    enabled on;\n    listen 10080;\n    passphrase supersecretpass;\n}\n",
-      "utf8",
-    );
-    const { srtPullUrl: configuredSrtPullUrl } = await freshImport<
+    const { srtPullUrl: pull, srtPublishUrl: publish } = await freshImport<
       typeof import("../src/utils/srs.ts")
     >("../src/utils/srs.ts", import.meta.url);
 
     assert.equal(
-      configuredSrtPullUrl("mykey"),
-      "srt://127.0.0.1:10080?streamid=#!::r=live/mykey,m=request&latency=200000&transtype=live&timeout=600000000&passphrase=supersecretpass&pbkeylen=16",
+      pull("mykey"),
+      "srt://127.0.0.1:12008?streamid=mykey&latency=200000&transtype=live&timeout=600000000",
     );
+    assert.equal(
+      publish("mykey", "myhost"),
+      "srt://myhost:12081?streamid=mykey",
+    );
+    fs.writeFileSync(relayConf, "{}");
   });
 
   async function reloadSrs(confText: string) {
@@ -606,9 +592,7 @@ describe("URL builders", () => {
     // src/utils/srs.ts directly, so exercise it through kickSrsClientsByStream's
     // fetch target indirectly is overkill here — assert via rtmp/srt URLs still
     // resolving cleanly when the whole http_api block is absent.
-    const { rtmpPullUrl: pull } = await reloadSrs(
-      "listen 1935;\nsrt_server {\n    listen 10080;\n}\n",
-    );
+    const { rtmpPullUrl: pull } = await reloadSrs("listen 1935;\n");
     assert.equal(pull("k"), "rtmp://127.0.0.1:1935/live/k");
   });
 
@@ -617,14 +601,6 @@ describe("URL builders", () => {
       "http_api {\n    listen 1985;\n}\n",
     );
     assert.equal(pull("k"), "rtmp://127.0.0.1:1935/live/k");
-  });
-
-  test("missing srt_server block falls back to the default SRT port and no passphrase", async () => {
-    const { srtPullUrl: pull } = await reloadSrs("listen 1935;\n");
-    assert.equal(
-      pull("k"),
-      "srt://127.0.0.1:10080?streamid=#!::r=live/k,m=request&latency=200000&transtype=live&timeout=600000000",
-    );
   });
 
   test("an out-of-range port directive falls back to the default rather than being used verbatim", async () => {
@@ -652,17 +628,13 @@ describe("URL builders", () => {
   });
 
   test("an empty config file uses every default", async () => {
-    const { rtmpPullUrl: pull, srtPullUrl: srtPull } = await reloadSrs("");
+    const { rtmpPullUrl: pull } = await reloadSrs("");
     assert.equal(pull("k"), "rtmp://127.0.0.1:1935/live/k");
-    assert.equal(
-      srtPull("k"),
-      "srt://127.0.0.1:10080?streamid=#!::r=live/k,m=request&latency=200000&transtype=live&timeout=600000000",
-    );
   });
 
   test("ip:port listen entries (loopback-bound http_api) yield the port, not the default", async () => {
     await reloadSrs(
-      "listen 21935;\nhttp_api {\n    listen 127.0.0.1:31985;\n}\nsrt_server {\n    listen 0.0.0.0:31080;\n}\n",
+      "listen 21935;\nhttp_api {\n    listen 127.0.0.1:31985;\n}\n",
     );
     const { readSrsConfigValues } = await freshImport<
       typeof import("../src/utils/srsConfig.ts")
@@ -670,7 +642,6 @@ describe("URL builders", () => {
     const values = readSrsConfigValues();
     assert.equal(values.apiUrl, "http://127.0.0.1:31985");
     assert.equal(values.rtmpPort, 21935);
-    assert.equal(values.srtPort, 31080);
   });
 
   test("the shipped srs.conf binds the SRS API to loopback and parses to port 1985", async () => {
@@ -707,7 +678,7 @@ describe("createInputInfoCollector", () => {
   test("returns the input block once, with the pull URL masked", () => {
     const collector = createInputInfoCollector();
     const lines = [
-      "Input #0, mpegts, from 'srt://127.0.0.1:10080?streamid=#!::r=live/key08_secret,m=request':",
+      "Input #0, mpegts, from 'srt://127.0.0.1:10008?streamid=key08_secret':",
       "  Duration: N/A, start: 1.4, bitrate: N/A",
       "  Stream #0:1[0x101]: Audio: aac (LC), 48000 Hz, stereo, fltp, 130 kb/s",
       "Stream mapping:",

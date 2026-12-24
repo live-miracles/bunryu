@@ -281,7 +281,7 @@ describe("malformed input", () => {
   test("normalizeRelayConfig always returns a complete config", () => {
     const sample = {
       input_port: 10081,
-      output_host: "127.0.0.1",
+      input_host: "0.0.0.0",
       passphrase: "x",
     };
     fuzz(
@@ -291,7 +291,7 @@ describe("malformed input", () => {
         const config = normalizeRelayConfig(raw);
         for (const key of [
           "input_port",
-          "output_port",
+          "reader_port",
           "status_port",
         ] as const) {
           assert.ok(
@@ -300,11 +300,7 @@ describe("malformed input", () => {
               config[key] <= 65535,
           );
         }
-        for (const key of [
-          "input_host",
-          "output_host",
-          "passphrase",
-        ] as const) {
+        for (const key of ["input_host", "passphrase"] as const) {
           assert.equal(typeof config[key], "string");
         }
       },

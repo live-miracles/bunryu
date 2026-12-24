@@ -26,7 +26,7 @@ describe("pipeline source", () => {
 
     inputState.setPipelineState(1, true, "srt");
     assert.equal(pipelineSource.isReady(1), true);
-    assert.match(pipelineSource.stream(plain).url, /^srt:.*live\/key01,/);
+    assert.match(pipelineSource.stream(plain).url, /^srt:.*streamid=key01&/);
     assert.equal(pipelineSource.waitsForSwitcher(1), false);
   });
 
@@ -50,7 +50,7 @@ describe("pipeline source", () => {
     assert.equal(pipelineSource.stream(withBackup).name, "swch_key01");
     assert.match(
       pipelineSource.stream(withBackup).url,
-      /^srt:.*live\/swch_key01,/,
+      /^srt:.*streamid=swch_key01&/,
     );
     assert.equal(pipelineSource.isReady(1), true);
   });

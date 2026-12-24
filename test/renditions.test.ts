@@ -24,7 +24,7 @@ fs.writeFileSync(
 );
 fs.writeFileSync(
   path.join(tempDir, "srs.conf"),
-  "listen 21935;\nhttp_api {\n    enabled on;\n    listen 1985;\n}\nsrt_server {\n    enabled on;\n    listen 10080;\n}\n",
+  "listen 21935;\nhttp_api {\n    enabled on;\n    listen 1985;\n}\n",
   "utf8",
 );
 

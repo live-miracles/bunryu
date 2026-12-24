@@ -6,7 +6,7 @@ import type {
 } from "../types.ts";
 import { parseSingleTrack } from "./audio-encoding.ts";
 import { inputStreamName } from "./backup-input.ts";
-import { readSrtStreamId } from "./srt.ts";
+import { parseSrtUrl } from "./srt.ts";
 import { lastErrorLine } from "./status.ts";
 
 // Advice about how an output or pipeline is configured, as opposed to what is happening to
@@ -130,8 +130,7 @@ export function stoppedAdvice(output: OutputView): string[] {
 }
 
 // The protocol, host, port and stream key of a destination that publishes to a pipeline
-// key on `live/`: RTMP `.../live/<key>`, or SRT with a stream id in any form SRS takes as
-// a publish of it.
+// key: RTMP `.../live/<key>`, or SRT with the key as its stream id.
 const RTMP_INGEST = /^rtmps?:\/\/([^/:?#]+)(?::(\d+))?\/live\/([^/?#]+)/;
 const SRT_INGEST = /^srt:\/\/([^/:?#]+)(?::(\d+))?/;
 
@@ -147,10 +146,7 @@ function ingestParts(
       key: rtmp[3],
     };
   const srt = SRT_INGEST.exec(url);
-  const read = srt ? readSrtStreamId(url) : null;
-  const key = read?.publish
-    ? /^live\/([^/]+)$/.exec(read.resource)?.[1]
-    : undefined;
+  const key = parseSrtUrl(url).streamId;
   if (srt && key)
     return { proto: "srt", host: srt[1], port: srt[2] ?? "", key };
   return null;

@@ -5,8 +5,9 @@ import { readAppConfig } from "./appConfig.ts";
 export interface SrtBondingRelayConfig {
   input_host: string;
   input_port: number;
-  output_host: string;
-  output_port: number;
+  // Where this host's own processes read the streams: Goryu binds it to loopback and it
+  // takes no passphrase.
+  reader_port: number;
   status_port: number;
   passphrase: string;
   // Goryu asks it whether an encoder may publish a stream id (src/api/srs.ts).
@@ -16,8 +17,7 @@ export interface SrtBondingRelayConfig {
 export const DEFAULT_RELAY_CONFIG: SrtBondingRelayConfig = {
   input_host: "0.0.0.0",
   input_port: 10081,
-  output_host: "127.0.0.1",
-  output_port: 10080,
+  reader_port: 10008,
   status_port: 8081,
   passphrase: "",
   // bunryu.json's default hook_port; a changed one has to be written here too, as in srs.conf.
@@ -48,8 +48,7 @@ export function normalizeRelayConfig(raw: unknown): SrtBondingRelayConfig {
   return {
     input_host: asString(value.input_host, DEFAULT_RELAY_CONFIG.input_host),
     input_port: asPort(value.input_port, DEFAULT_RELAY_CONFIG.input_port),
-    output_host: asString(value.output_host, DEFAULT_RELAY_CONFIG.output_host),
-    output_port: asPort(value.output_port, DEFAULT_RELAY_CONFIG.output_port),
+    reader_port: asPort(value.reader_port, DEFAULT_RELAY_CONFIG.reader_port),
     status_port: asPort(value.status_port, DEFAULT_RELAY_CONFIG.status_port),
     passphrase: asString(value.passphrase, DEFAULT_RELAY_CONFIG.passphrase),
     // No Bunryu setting turns the check off: an empty value takes the default, and a

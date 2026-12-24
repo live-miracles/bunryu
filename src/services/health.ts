@@ -55,7 +55,6 @@ import {
   type SrsStreamAudio,
   type SrsStreamVideo,
 } from "../utils/srs.ts";
-import { readSrsConfigValues } from "../utils/srsConfig.ts";
 import {
   type PipelineAlert,
   type RaisedAlert,
@@ -701,7 +700,7 @@ export function createHealthService(
     const localTargets = localSrtTargets(
       outputRows,
       (outputId) => outputService.getStats(outputId).status === "running",
-      () => readSrsConfigValues().srtPort,
+      () => readRelayConfig().input_port,
     );
 
     await settledWithin([readSrs(), srtRelayService.refresh()], STATUS_WAIT_MS);
@@ -1083,21 +1082,10 @@ export function createHealthService(
       const host = readHostMemory();
       const dataDir = path.dirname(readAppConfig().databasePath);
       const dataDisk = readDiskUsage(dataDir);
-      // Kernel-side evidence for the SRT ingest sockets (the UDP buffer ceiling
+      // Kernel-side evidence for the SRT ingest socket (the UDP buffer ceiling
       // decision in the design docs): a rising rcvbufErrorsDelta or any socket
       // drops means datagrams were lost before SRT saw them.
-      const ingestPorts: number[] = [];
-      for (const readPort of [
-        () => readSrsConfigValues().srtPort,
-        () => readRelayConfig().input_port,
-      ]) {
-        try {
-          ingestPorts.push(readPort());
-        } catch {
-          /* config unreadable: that port is skipped */
-        }
-      }
-      const udp = readUdpStats(ingestPorts);
+      const udp = readUdpStats([readRelayConfig().input_port]);
       const rcvbufErrorsDelta =
         udp.rcvbufErrors != null && lastRcvbufErrors != null
           ? Math.max(0, udp.rcvbufErrors - lastRcvbufErrors)
