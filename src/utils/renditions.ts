@@ -20,7 +20,8 @@ export interface Recipe {
   key: string;
 }
 
-type RecipeFields = Pick<Output, "videoEncoding" | "audioEncoding">;
+type EncodingFields = Pick<Output, "videoEncoding" | "audioEncoding">;
+type RecipeFields = EncodingFields & Pick<Output, "url">;
 
 const RENDITION_STREAM_RE = /^r\d+_[a-z0-9_]+_a[a-z0-9]+$/;
 
@@ -33,10 +34,16 @@ function makeRecipe(videoEncoding: string, audioEncoding: string): Recipe {
 }
 
 // The recipe an output needs an encode for, or null when it never goes through
-// one: plain copy and multi-track selections (RTMP/FLV carries one audio track, so
-// they cannot go through an internal RTMP stream).
+// one: plain copy, and anything that can carry several audio tracks (a multi-track
+// selection, or copied audio to SRT), since the internal RTMP stream carries one.
 export function encodeRecipe(output: RecipeFields): Recipe | null {
-  const { videoEncoding, audioEncoding } = output;
+  if (output.audioEncoding === "copy" && output.url.startsWith("srt://"))
+    return null;
+  return recipeFor(output);
+}
+
+function recipeFor(fields: EncodingFields): Recipe | null {
+  const { videoEncoding, audioEncoding } = fields;
   // An unknown preset is built as copy by buildFfmpegArgs, so it is not an encode.
   if (!isKnownEncoding(videoEncoding)) return null;
   if (audioEncoding !== "copy" && !parseSingleTrack(audioEncoding)) return null;
@@ -63,7 +70,7 @@ export function sharedRecipe(
 }
 
 // The recipe a shared encode (or a view of one) is made with.
-export function recipeOfRendition(fields: RecipeFields): Recipe {
+export function recipeOfRendition(fields: EncodingFields): Recipe {
   return makeRecipe(fields.videoEncoding, fields.audioEncoding);
 }
 
@@ -78,7 +85,7 @@ export function parseSharedEncodeId(
 ): { pipelineId: number; recipe: Recipe } | null {
   const m = /^(\d+):([a-z0-9_]+)_a([a-z0-9]+)$/.exec(id);
   if (!m) return null;
-  const recipe = encodeRecipe({ videoEncoding: m[2]!, audioEncoding: m[3]! });
+  const recipe = recipeFor({ videoEncoding: m[2]!, audioEncoding: m[3]! });
   return recipe ? { pipelineId: Number(m[1]), recipe } : null;
 }
 

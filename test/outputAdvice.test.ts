@@ -165,6 +165,21 @@ describe("outputAdvice", () => {
     );
   });
 
+  test("an audio track with no data stops an SRT output that copies the audio", () => {
+    const input = {
+      connected: true,
+      isSrt: true,
+      audioTracks: [48000, 0, 0].map((sampleRate) => ({ sampleRate })),
+    } as InputHealth;
+    const advice = (url: string, audioEncoding: string) =>
+      outputAdvice(out("1-1", "YT", url, { audioEncoding }), input, none);
+    assert.deepEqual(advice("srt://a:1", "copy"), [
+      "Input audio tracks 2, 3 have no data, so copy cannot start: fix it on the encoder or select a track instead.",
+    ]);
+    assert.deepEqual(advice("srt://a:1", "0"), []);
+    assert.doesNotMatch(advice("rtmp://a/x", "copy").join(), /no data/);
+  });
+
   test("an SRT input with fewer audio tracks than the output selects", () => {
     const advice = outputAdvice(
       out("1-1", "YT", "rtmp://a/x", { audioEncoding: "1,3" }),

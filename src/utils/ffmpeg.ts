@@ -143,8 +143,11 @@ function buildSinkMapArgs(audioTrack: string, isSrt: boolean): string[] {
   return ["-map", "0:v:0?", "-map", `0:a:${idx}`];
 }
 
+// To SRT 'copy' sends every audio track; without a map ffmpeg would pick one. A track the
+// input declares but sends no data on makes ffmpeg exit ("sample rate not set"): the
+// dashboard's advice line names it.
 function buildAudioMapArgs(audioTrack: string): string[] {
-  if (audioTrack === "copy") return [];
+  if (audioTrack === "copy") return ["-map", "0:v:0?", "-map", "0:a?"];
   const indices = audioTrack
     .split(",")
     .map((s) => s.trim())

@@ -122,7 +122,7 @@ answer. Before that, a failure is a `500`.
 ## Shared encodes
 
 Outputs of one pipeline that need the same encode (the same `videoEncoding` plus
-the same single audio track and channel, and not plain copy or multi-track)
+the same single audio track and channel, and not plain copy, multi-track, or `copy` audio to an SRT URL, which sends every track)
 share one upstream FFmpeg, a _shared encode_. It is not an output: it has no row
 in the database and no entry in `outputs`. The server derives it from the outputs
 that want it:

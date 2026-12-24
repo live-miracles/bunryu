@@ -110,6 +110,14 @@ describe("encodeRecipe", () => {
     );
   });
 
+  test("copied audio to SRT keeps every track, so it never goes through an encode", () => {
+    const srt = "srt://h:1?mode=caller";
+    assert.equal(encodeRecipe(out("720p", "copy", srt)), null);
+    assert.equal(encodeRecipe(out("720p", "1", srt))?.key, "720p_a1");
+    const pair = [out("720p", "copy", srt), out("720p", "copy", srt)];
+    assert.equal(sharedRecipe(pair[0], pair), null);
+  });
+
   test("an unknown video preset behaves as copy and is not shared", () => {
     assert.equal(encodeRecipe(out("bogus", "copy")), null);
   });
@@ -224,8 +232,9 @@ describe("shared encode id", () => {
 
   test("one channel of a track is its own encode, with an id that parses back", () => {
     const recipe = recipeOf("copy", "0c1");
-    assert.equal(sharedRecipe(recipe, [recipe, recipeOf("copy", "0")]), null);
-    assert.equal(sharedRecipe(recipe, [recipe, recipe])?.key, "copy_a0c1");
+    const o = out("copy", "0c1");
+    assert.equal(sharedRecipe(o, [o, out("copy", "0")]), null);
+    assert.equal(sharedRecipe(o, [o, o])?.key, "copy_a0c1");
     assert.equal(renditionStreamName(3, recipe), "r3_copy_a0c1");
     assert.deepEqual(parseSharedEncodeId("3:copy_a0c1"), {
       pipelineId: 3,
@@ -259,12 +268,14 @@ describe("frontend sharedRecipeKey twin", () => {
     const audios = ["copy", "0", "1", "12", "0c1", "0,1", "0c1,1", "", "x"];
     for (const videoEncoding of videos) {
       for (const audioEncoding of audios) {
-        const o = { videoEncoding, audioEncoding };
-        assert.equal(
-          sharedRecipeKeyFrontend(o, Object.keys(ENCODINGS)),
-          encodeRecipe(o)?.key ?? null,
-          JSON.stringify(o),
-        );
+        for (const url of ["rtmp://h/live/x", "srt://h:1?mode=caller"]) {
+          const o = out(videoEncoding, audioEncoding, url);
+          assert.equal(
+            sharedRecipeKeyFrontend(o, Object.keys(ENCODINGS)),
+            encodeRecipe(o)?.key ?? null,
+            JSON.stringify(o),
+          );
+        }
       }
     }
   });

@@ -68,10 +68,14 @@ measured on a GCP `n2` and depend on the content; see
 
 | Audio setting                | Result                                                                                                                                   |
 | ---------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------- |
-| `copy`                       | Forwards the input's default audio track unchanged                                                                                       |
+| `copy`                       | Forwards the audio unchanged: every track to an SRT destination, the first track to RTMP, which carries only one                         |
 | Track number (`0`, `1`, ...) | Forwards that track, re-encoded to AAC 128 kbps stereo 48 kHz. Outputs on the same track (and video encoding) share the encode           |
 | One channel (`0c1`)          | Forwards that audio channel of the track (here Track 1, Ch 2) on both the left and the right, re-encoded the same way                    |
 | Several tracks (`0,1`)       | Forwards each listed track; SRT destinations only, since RTMP carries a single audio track. Never shared: each output encodes on its own |
+
+With `copy` to SRT, an audio track that the input declares but sends no data on stops the
+output from starting. The card names the track while such an input is connected: fix it on
+the encoder, or select a track.
 
 When an SRT input is forwarded to an RTMP destination, select a track instead of
 `copy`: re-encoding absorbs the timestamp jitter that SRT inputs can carry, and
@@ -115,12 +119,13 @@ pipeline input ──► shared encode "720p · T2" (encodes once)
 video encoding and the same single audio track and channel) **and at least two outputs of
 the pipeline are configured with it**, whether they are running or not.
 
-| Output                                                         | Shared?                                                              |
-| -------------------------------------------------------------- | -------------------------------------------------------------------- |
-| Video `copy` and audio `copy` (plain passthrough)              | No: pulls the input directly, as before                              |
-| Any video encoding (not `copy`) with audio `copy` or one track | Yes, once a second output of the pipeline has the same recipe        |
-| Video `copy` with one audio track                              | Yes, once a second output of the pipeline has the same recipe        |
-| Several audio tracks (`0,1`)                                   | No: RTMP/FLV carries one audio track, so these keep their own encode |
+| Output                                                                             | Shared?                                                                     |
+| ---------------------------------------------------------------------------------- | --------------------------------------------------------------------------- |
+| Video `copy` and audio `copy` (plain passthrough)                                  | No: pulls the input directly, as before                                     |
+| Any video encoding (not `copy`) with one audio track, or with audio `copy` to RTMP | Yes, once a second output of the pipeline has the same recipe               |
+| Any video encoding (not `copy`) with audio `copy` to SRT                           | No: it sends every audio track, which the encode's RTMP stream cannot carry |
+| Video `copy` with one audio track                                                  | Yes, once a second output of the pipeline has the same recipe               |
+| Several audio tracks (`0,1`)                                                       | No: RTMP/FLV carries one audio track, so these keep their own encode        |
 
 A recipe used by a single output is **not** shared: that output encodes on its
 own, as it always did, because an encode with one reader would only add a process
@@ -219,7 +224,7 @@ A card can also carry **advice** about how the output is set up, separate from w
 happening to the stream: the same destination as another output, a destination that
 publishes back into this pipeline's own input (a loop; it cannot work), a destination on another pipeline's Switcher stream (it competes with that pipeline's Switcher for the name; use its Main or Backup input unless that is deliberate), a track selection the
 input cannot supply (an RTMP input has one audio track; an SRT input may have fewer than you
-chose), an audio channel the selected track does not have (the output is silent), Track 1 re-encoding the audio (costs CPU), SRT to RTMP with copy audio (can
+chose), an audio channel the selected track does not have (the output is silent), an audio track with no data on an SRT output with copy audio (it cannot start), Track 1 re-encoding the audio (costs CPU), SRT to RTMP with copy audio (can
 jitter), and an output that was stopped after repeated failed attempts (the one line such an output shows: after how many attempts, to check the link and stream key, update the output and start it again, then its last error; it has no red error line and no time, which are in its History). Each is one yellow line on the card. The output's dot on its card and on the **Status** view, and its status
 on the **Overview**, get a yellow outline (a stopped output is a grey dot with the outline
 instead of the dash), and the lines are listed in the dot's hover text and in the Overview's
