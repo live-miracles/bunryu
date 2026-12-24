@@ -137,7 +137,7 @@ node scripts/test-faults.mjs churn      # 10 healthy while 45 outputs are added,
 node scripts/test-faults.mjs publisher-drop  # 10 healthy while the publisher disappears for 3 s and 25 s
 node scripts/test-faults.mjs srs-crash  # 10 healthy while SRS is SIGKILLed and restarted after 2 s and after 40 s
 node scripts/test-faults.mjs goryu-crash # Goryu SIGKILLed for 2 s and 40 s, with a plain and a bonded SRT input
-node scripts/test-faults.mjs protocol-move     # Goryu stays dead and the encoder moves its key to RTMP
+node scripts/test-faults.mjs protocol-move     # Goryu stays dead and the encoder of an SRT input moves to RTMP: ignored
 node scripts/test-faults.mjs passphrase-reset  # the SRT passphrase is reset and Goryu restarted
 node scripts/test-faults.mjs full-restart      # app, SRS and Goryu all stop; the app is back before the servers
 node scripts/test-faults.mjs srt         # 10 healthy + three SRT outputs: silent, frozen and non-reading destinations
@@ -186,9 +186,9 @@ They start extra SRS instances as the destinations and remove them when they end
   SRT input is still tested.
 - `goryu-crash` expects the RTMP input's outputs to keep their FFmpeg, and at most 3 starts per output
   of the SRT inputs (measured: 1 per output, data again about 30 s after Goryu returns).
-- `protocol-move` expects the RTMP publish to be refused for the 10 s in which Goryu still holds the key
-  ([ADR 0014](../../docs/adr/0014-goryu-is-the-only-srt-server.md)), and the old SRT encoder
-  to be refused when Goryu returns.
+- `protocol-move` expects the RTMP encoder to be accepted and ignored
+  ([ADR 0015](../../docs/adr/0015-the-input-type-decides-which-stream-is-read.md)): no FFmpeg starts for it,
+  and the input is live again once Goryu and an SRT encoder are back.
 - `passphrase-reset` leaves the stack with the new passphrase; `test-stack.sh publish` and
   `test-switch.mjs` read it from `$WORK/goryu.json`.
 - `full-restart` also saves an output into its own pipeline's input, which the API accepts and
