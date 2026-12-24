@@ -5125,15 +5125,11 @@ describe("SRS and Goryu are read each for itself", () => {
       const held = () =>
         h.db.logs.filter((l) => l.event === "auto_switch_held").length;
       assert.equal(held(), 0);
-      // Readable again: suggested, but the other protocol is for an operator to confirm.
+      // Readable again: switched to, although it has another protocol.
       h.goryu.state = "up";
       await polls(t, 1);
-      assert.match(
-        (await h.snapshot()).pipelines[1].switchHint ?? "",
-        /Backup is live/,
-      );
-      assert.equal(held(), 1);
-      assert.deepEqual(h.autoSwitches, []);
+      assert.deepEqual(h.autoSwitches, ["backup"]);
+      assert.equal(held(), 0);
     });
 
     test("the pipeline follows an operator's switch away from an input whose server is down", async (t) => {

@@ -13,6 +13,9 @@
 //   ignored   an encoder on the protocol that is not the input's type, on the on-air input and
 //             on the standby one, connecting, leaving and returning: shown and recorded, and
 //             nothing restarts
+//   auto      automatic switching, with a backup of another resolution, one over SRT and one
+//             of both: the main encoder stops, the pipeline switches by itself, every running
+//             output restarts once and the stopped one stays stopped (about 5 minutes)
 //   drop      the on-air encoder stops and starts again: the Switcher idles (no failure) and
 //             runs again when the input publishes; the standby input doing the same changes nothing
 //   crash     the Switcher's FFmpeg is killed while the input is live: only it restarts
@@ -27,7 +30,7 @@
 //             each running output restarts once, not once for each rule
 //
 // Usage:  scripts/test-stack.sh start
-//         node scripts/test-switch.mjs [switch|mismatch|ignored|srt|srtswap|both|drop|crash|toggle|all] [--switches N]
+//         node scripts/test-switch.mjs [switch|mismatch|ignored|srt|srtswap|both|drop|crash|toggle|auto|all] [--switches N]
 //         scripts/test-stack.sh stop
 //
 // The stack's own pipeline 1 is left alone; this creates its own. Exits 1 if a check fails, 2 if the setup never comes up.
@@ -710,6 +713,110 @@ async function scenarioBoth(backup) {
   return other;
 }
 
+// Automatic switching from a main input that stops to a backup that differs: nobody confirms,
+// each running output restarts once and a stopped one is left alone.
+async function scenarioAuto(main, backup) {
+  const name = `Switch_Test_${pipelineId}`;
+  const setAuto = (backupType) =>
+    api(
+      "POST",
+      `/api/pipelines/${pipelineId}`,
+      { name, autoSwitch: true, backupType },
+      [409],
+    );
+  let other = backup;
+  for (const [label, options, pattern] of [
+    ["format", { size: "320x180" }, /differ in format/],
+    ["protocol", { srt: true }, /differ in protocol/],
+    [
+      "protocol and format",
+      { srt: true, size: "320x180" },
+      /differ in protocol .* and format/,
+    ],
+  ]) {
+    console.log(`\n== automatic switch, ${label} difference ==`);
+    await returnToMain();
+    await stopEncoder(other);
+    other = encoder(`back_${streamKey}`, { pattern: "testsrc2", ...options });
+    // The setting changes only with no output in use; a shared encode stops 15 s after its last.
+    await api("POST", `/api/pipelines/${pipelineId}/outputs/stop-all`);
+    check(
+      "automatic switching is turned on",
+      !!(await waitFor(
+        async () =>
+          (await setAuto(options.srt ? "srt" : "rtmp")).status === 200,
+        60_000,
+        2000,
+      )),
+    );
+    await api("POST", `/api/pipelines/${pipelineId}/outputs/start-all`);
+    const stoppedId = Object.keys((await pipelineHealth()).outputs)[0];
+    await api("POST", `/api/pipelines/${pipelineId}/outputs/${stoppedId}/stop`);
+    const advised = await waitFor(async () => {
+      const h = await pipelineHealth();
+      return pattern.test(h.inputMismatch ?? "") ? h : null;
+    }, 40_000);
+    check(`${label}: the pipeline shows the Advice`, !!advised);
+    const running = Object.keys((await pipelineHealth()).outputs).filter(
+      (id) => id !== stoppedId,
+    );
+    await waitFor(async () => {
+      const h = await pipelineHealth();
+      return running.every((id) => h.outputs[id].status === "running");
+    }, 40_000);
+    const before = outputSnapshot(await pipelineHealth());
+    const since = Date.now();
+    main.kill("SIGTERM");
+    const switched = await waitFor(
+      async () => (await pipelineHealth()).switcher.input === "backup",
+      60_000,
+    );
+    check(`${label}: the pipeline switched by itself`, !!switched);
+    await waitFor(async () => {
+      const now = outputSnapshot(await pipelineHealth());
+      return running.every(
+        (id) => now[id].pid && now[id].pid !== before[id].pid,
+      );
+    }, 60_000);
+    await sleep(POLL_WAIT_MS * 3);
+    const health = await pipelineHealth();
+    const starts = {};
+    for (const e of diagnosticsEvents("ffmpeg-started", since)) {
+      if (!Object.hasOwn(before, e.outputId)) continue;
+      starts[e.outputId] = (starts[e.outputId] ?? 0) + 1;
+    }
+    console.log(`     starts per output: ${JSON.stringify(starts)}`);
+    check(
+      `${label}: each running output restarted exactly once`,
+      running.every((id) => starts[id] === 1),
+    );
+    check(
+      `${label}: every running output runs again`,
+      running.every((id) => health.outputs[id].status === "running"),
+    );
+    check(
+      `${label}: the stopped output stayed stopped`,
+      health.outputs[stoppedId].status === "stopped" && !starts[stoppedId],
+      health.outputs[stoppedId].status,
+    );
+    const logs = (await api("GET", `/api/pipelines/${pipelineId}/logs`)).body;
+    const line = logs.find(
+      (l) => l.event === "switched_auto" && l.ts >= since,
+    )?.message;
+    check(
+      `${label}: the pipeline log says the outputs restart and why`,
+      /outputs restart/.test(line ?? "") && pattern.test(line ?? ""),
+      line,
+    );
+    main = encoder(streamKey, { pattern: "testsrc" });
+    await sleep(POLL_WAIT_MS * 2);
+    check(
+      `${label}: the returning main input is not switched back to`,
+      (await pipelineHealth()).switcher.input === "backup",
+    );
+  }
+}
+
 // The on-air encoder goes away: FFmpeg of the Switcher ends with its input, which is the input
 // leaving and no failure of the Switcher.
 async function scenarioDrop(main) {
@@ -884,6 +991,7 @@ if (scenario === "drop" || scenario === "all") {
 }
 if (scenario === "crash" || scenario === "all") await scenarioCrash();
 if (scenario === "toggle" || scenario === "all") await scenarioToggle(backup);
+if (scenario === "auto") await scenarioAuto(main, backup);
 if (scenario === "srtswap")
   await scenarioSwitch({ label: "SRT", maxGapMs: 5000, srt: true });
 if (scenario === "all") await scenarioSrtSwap();

@@ -627,12 +627,14 @@ it is neither a disconnect nor a reconnect. The standby input dropping or return
 - **A different format or protocol restarts the outputs once.** A switch between inputs
   that differ in probed format restarts the running outputs by the
   [changed-format rule](#encoder-restarts-do-not-restart-outputs) (200 ms apart, with no
-  once-a-minute limit for a switch). One that differs in protocol (RTMP and SRT) restarts them by
+  once-a-minute limit for a switch; the [automatic switch](#automatic-switch) itself is made at
+  most once a minute). One that differs in protocol (RTMP and SRT) restarts them by
   a rule of its own, with no rate limit, because an output reads the Switcher stream over the
   protocol it was started with. Both wait until the Switcher carries the changed input (for an
   encoder that changed format on the same input, a Switcher process older than the change is
   restarted first), and restart only the outputs older than that Switcher process, so each restarts
-  exactly once. The API refuses such a switch until the request confirms it, and the health field
+  exactly once. The API refuses such a manual switch until the request confirms it (an automatic
+  switch needs no confirmation), and the health field
   `inputMismatch` warns beforehand; it is advice, never a problem or a verdict.
 - **Outputs are not blamed for a missing Switcher.** While the input is live but the Switcher is not
   carrying it (starting, switching or failing), an output that is waiting checks again every second,
@@ -687,7 +689,7 @@ that carries the on-air input being unreadable restarts the 4 s wait.
 - **Evidence, bounded.** A switch raises the `input-auto-switched` warning alert for 5 minutes
   (an alert episode, ended after 6 quiet polls like the others), a `switched_auto` pipeline
   log line, the Switcher History entry and the `switcher-switched` and `auto-switch`
-  diagnostics events. A reason for not switching (`mismatch`, `rate-limited`, `refused`) is one
+  diagnostics events. A reason for not switching (`rate-limited`, `refused`) is one
   `auto_switch_held` log line and one `auto-switch-held` diagnostics event per reason per pipeline
   per 5 minutes, however long it lasts. An error in the decision is an `auto-switch-failed`
   event (then `auto-switch-recovered`), and the poll carries on. Turning the setting off, or

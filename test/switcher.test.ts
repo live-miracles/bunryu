@@ -746,18 +746,28 @@ describe("Switcher: automatic switches", () => {
     );
   });
 
-  test("an automatic switch never confirms a restart of the outputs on its own", async (t) => {
+  test("an automatic switch between inputs that differ is made, and says that the outputs restart and why", async (t) => {
     const h = await setup(t);
     const o = h.db.createOutput({ pipelineId: 1, name: "O", url: "rtmp://x" });
     h.db.setOutputDesiredState(o.id, "running");
-    h.setMismatch("Main and Backup differ");
+    h.setMismatch("Main and Backup differ in format");
+    await h.settle();
+    await h.running();
     const result = h.switcher.requestAutoSwitch(
       1,
       "backup",
       "Main stopped publishing",
     );
-    assert.equal(result.ok, false);
-    assert.equal(h.onAir(), "main");
+    assert.equal(result.ok && result.outputsRestart, true);
+    assert.equal(h.onAir(), "backup");
+    await h.settle();
+    const text =
+      "Switched from main to backup automatically: Main stopped publishing; the running outputs restart. Main and Backup differ in format";
+    assert.equal(h.history().at(-1)?.message, text);
+    assert.deepEqual(h.logs.at(-1), { event: "switched_auto", message: text });
+    const event = h.events.find((e) => e.event === "switcher-switched");
+    assert.equal(event?.outputsRestart, true);
+    assert.equal(event?.differences, "Main and Backup differ in format");
   });
 });
 

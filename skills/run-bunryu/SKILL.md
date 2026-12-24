@@ -98,7 +98,8 @@ node scripts/test-switch.mjs both                 # SRT and another resolution a
 node scripts/test-switch.mjs drop                 # the on-air encoder stops and returns: Switcher idles, no failure; the standby too: no change
 node scripts/test-switch.mjs crash                # the Switcher's FFmpeg is killed while the input is live: only it restarts
 node scripts/test-switch.mjs toggle               # backup off and on: refused while outputs run, main encoder stays connected
-node scripts/test-switch.mjs all                  # the eight (about 15 minutes)
+node scripts/test-switch.mjs auto                 # automatic switch across a format, a protocol and a combined difference: one restart each
+node scripts/test-switch.mjs all                  # every scenario but auto (about 15 minutes)
 $H stop
 ```
 
