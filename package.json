@@ -20,7 +20,7 @@
     "server-install": "bash scripts/server-install.sh",
     "server-down": "bash scripts/server-down.sh",
     "typecheck": "npx tsc -p tsconfig.backend.json --noEmit && npx tsc -p tsconfig.json --noEmit && npx tsc -p tsconfig.test.json",
-    "test": "npm run test:unit && npm run test:integration",
+    "test": "npm run test:unit; unit=$?; npm run test:integration && exit $unit",
     "test:unit": "node --test --test-concurrency=4 test/*.test.ts",
     "test:integration": "node --test test/integration/*.test.ts",
     "lint": "oxlint && node scripts/shellcheck.ts",
