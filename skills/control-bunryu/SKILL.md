@@ -30,7 +30,7 @@ session cookie.
 ## Connect
 
 `BUNRYU_URL` is the dashboard base URL: `http://localhost:8080` for `npm run dev`,
-`http://localhost:18080` (password `admin`) for the
+`http://localhost:18080` (plus its `PORT_OFFSET`; password `admin`) for the
 [test stack](../run-bunryu/SKILL.md), and the user's public dashboard address for
 production. Ask the user for the password; do not guess it.
 

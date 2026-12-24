@@ -84,5 +84,5 @@ Goryu output) to that file.
 
 `scripts/test-stack.sh` starts an isolated local stack (its own SRS, control
 plane and fresh database, with a fake output FFmpeg) that does not touch a
-developer's own `npm run dev`. It is documented in
+developer's own `npm run dev`; `PORT_OFFSET` runs several side by side. It is documented in
 [`skills/run-bunryu/SKILL.md`](../../skills/run-bunryu/SKILL.md).

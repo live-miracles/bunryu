@@ -2,6 +2,7 @@
 // starts. Shared by scripts/test-stack-cdp.ts and skills/review-dashboard-messages/capture.mts.
 // No playwright needed: Node's global WebSocket.
 import fs from "node:fs";
+import { PORTS } from "./stack-env.ts";
 
 type CdpReply = {
   id: number;
@@ -20,11 +21,9 @@ export type Page = {
 export const sleep = (ms: number) =>
   new Promise<void>((r) => setTimeout(r, ms));
 
-export async function connectPage(
-  port = Number(process.env.CDP_PORT ?? 9333),
-): Promise<Page> {
+export async function connectPage(): Promise<Page> {
   const targets = (await (
-    await fetch(`http://127.0.0.1:${port}/json`)
+    await fetch(`http://127.0.0.1:${PORTS.CDP_PORT}/json`)
   ).json()) as Array<{ type: string; webSocketDebuggerUrl: string }>;
   const target = targets.find((t) => t.type === "page");
   if (!target) throw new Error("no page target on the DevTools port");
