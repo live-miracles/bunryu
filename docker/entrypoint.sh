@@ -17,6 +17,9 @@ set -uo pipefail
 # Files the app creates (database, HLS previews, diagnostics) are private, as
 # with UMask=0077 in the systemd units.
 umask 077
+# SRS refuses to start when max_connections (srs.conf) does not fit the open file limit, and
+# newer Docker versions give a container 1024 (the systemd units raise it too).
+ulimit -n 65536 || echo "[entrypoint] could not raise the open file limit from $(ulimit -n); SRS may refuse to start" >&2
 
 DATA_DIR=/data
 APP_DIR=/app
