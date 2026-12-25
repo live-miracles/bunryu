@@ -7,7 +7,11 @@ import type {
 } from "../types.ts";
 import { readAppConfig } from "../utils/appConfig.ts";
 import type { DiagnosticsLogger } from "../utils/diagnostics.ts";
-import { buildSwitcherArgs, isSwitcherFfmpegArgs } from "../utils/ffmpeg.ts";
+import {
+  buildSwitcherArgs,
+  isSwitcherFfmpegArgs,
+  switcherOffsetSec,
+} from "../utils/ffmpeg.ts";
 import {
   inputStreamName,
   inputTypeOf,
@@ -50,10 +54,16 @@ import type { PipelineInputs } from "./pipelineInputs.ts";
 // never two publishers on the stream (both servers refuse a second one). Retries with back-off, the
 // stall, socket and memory watchdogs, History and the stats are the Job module's.
 
-// The timestamp offset counts from the pipeline's epoch, the start of its first process. With
+// The timestamp offset counts from the pipeline's epoch, the start of its first process. The
+// timestamps after it follow the encoder's clock, not this server's: when the last process
+// ended ahead of the server's clock, the next one starts from that end. With
 // no process for this long the readers of the stream have had a gap longer than any swap, so a
 // new epoch starts: the offset must not grow for ever (FLV timestamps wrap at 49 days).
 const EPOCH_IDLE_RESET_MS = 60_000;
+// Drift is seconds a day, and the burst an RTMP reader starts with adds a GOP per switch. An
+// end further ahead than this is an input's broken timestamps, which the next process must not
+// carry on: it returns to the clock.
+const MAX_AHEAD_SEC = 60;
 const SHORT_ERROR_CHARS = 200;
 
 // running: a process on the on-air input. switching: a swap is under way (old one stopping,
@@ -195,6 +205,12 @@ interface Planned {
   starts: number;
 }
 
+// Where the Switcher stream's timestamps had got to, and when.
+interface TimelineEnd {
+  sec: number;
+  atMs: number;
+}
+
 export function createSwitcher({
   db,
   inputs,
@@ -204,6 +220,7 @@ export function createSwitcher({
 }: SwitcherDeps): Switcher {
   const planned = new Map<number, Planned>();
   const epochMs = new Map<number, number>();
+  const ends = new Map<number, TimelineEnd>();
   const lastRunningAt = new Map<number, number>();
   // Pipelines being deleted: nothing is wanted of them (see Switcher.retire).
   const retiring = new Set<number>();
@@ -259,7 +276,7 @@ export function createSwitcher({
     list(): JobDecl[] {
       const pipelines = db.listPipelines();
       const present = new Set(pipelines.map((p) => p.id));
-      for (const map of [planned, epochMs, lastRunningAt]) {
+      for (const map of [planned, epochMs, ends, lastRunningAt]) {
         for (const id of map.keys()) if (!present.has(id)) map.delete(id);
       }
       for (const id of retiring) if (!present.has(id)) retiring.delete(id);
@@ -304,9 +321,24 @@ export function createSwitcher({
       ) {
         epoch = at;
         epochMs.set(pipeline.id, epoch);
+        ends.delete(pipeline.id);
       }
       lastRunningAt.set(pipeline.id, at);
-      const offsetSec = (at - epoch) / 1000;
+      // The time since the last report is added: that far the old process may have got
+      // without saying so, and the gap stays in the timeline.
+      const end = ends.get(pipeline.id);
+      const clockSec = (at - epoch) / 1000;
+      const endSec = end ? end.sec + (at - end.atMs) / 1000 : 0;
+      const broken = endSec - clockSec > MAX_AHEAD_SEC;
+      if (broken) {
+        ends.delete(pipeline.id);
+        diagnostics?.event("switcher-timeline-reset", {
+          pipelineId: pipeline.id,
+          aheadSec: Math.round(endSec - clockSec),
+          maxAheadSec: MAX_AHEAD_SEC,
+        });
+      }
+      const offsetSec = broken ? clockSec : Math.max(clockSec, endSec);
       const streamName = inputStreamName(pipeline.streamKey, input);
       const inputUrl = urls.pull(streamName, protocol);
       const destination = urls.publish(
@@ -329,6 +361,12 @@ export function createSwitcher({
       };
     },
     eventFields: () => ({}),
+    onExit(id, args, reached): void {
+      ends.set(switcherPipelineIdOf(id), {
+        sec: switcherOffsetSec(args) + reached.outTimeUs / 1_000_000,
+        atMs: reached.atMs,
+      });
+    },
     onFailed(id: string, reason: string): void {
       const pipelineId = switcherPipelineIdOf(id);
       if (failureLogged.has(pipelineId)) return;

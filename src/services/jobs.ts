@@ -238,6 +238,15 @@ export interface JobOwner {
   eventFields(decl: JobDecl, upstream: string | null): Record<string, unknown>;
   // The Job's process failed on its own (not a stop, not shutdown).
   onFailed?(id: string, reason: string): void;
+  // The Job's process ended, however it did: the arguments it ran with, the last media time
+  // its -progress reported and when. Not called for a process that reported none.
+  onExit?(id: string, args: readonly string[], reached: MediaTime): void;
+}
+
+// FFmpeg's `out_time`, which does not include -output_ts_offset.
+export interface MediaTime {
+  outTimeUs: number;
+  atMs: number;
 }
 
 // waiting: wanted, held back by its source or by an exiting process on its
@@ -1929,6 +1938,14 @@ export function createJobRunner(
       // timestamp-warning burst now to record it on the exit event.
       const openBurst = progress.get(id)?.timestampBurst ?? null;
       if (openBurst) recordBurstEnd(id, openBurst, "ended with ffmpeg exit");
+      // 'close' comes after stdout has ended, so the final report has been read.
+      const last = progress.get(id);
+      if (last?.lastOutTimeMs != null && last.lastOutTimeWallMs != null) {
+        owner.onExit?.(id, plan.args, {
+          outTimeUs: last.lastOutTimeMs,
+          atMs: last.lastOutTimeWallMs,
+        });
+      }
       processes.delete(id);
       spawned.delete(id);
       setStatus(id, status, null);

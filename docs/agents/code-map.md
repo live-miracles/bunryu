@@ -42,8 +42,8 @@ only: correct an entry when a change makes it stale, and add one only for a new 
   source is `direct` (it reads its own stream, gated only by the owner's `list()`, not by the
   pipeline source's readiness), so supervision, back-off, watchdogs and History are the Job's.
   `createSwitcher` takes the runner and the clock; it owns the switch (`jobs.restart`: stop,
-  wait for exit, start), `retire`/`resume` for a pipeline being deleted, the epoch behind
-  `-output_ts_offset` and `stream` (which input and protocol the running process carries, since when, and
+  wait for exit, start), `retire`/`resume` for a pipeline being deleted, the epoch and the last process's
+  end (`onExit`) behind `-output_ts_offset`, and `stream` (which input and protocol the running process carries, since when, and
   whether it is ready; SRS's own protocol is not trusted, it keeps the first publisher's).
   `buildSwitcherArgs` and `isSwitcherFfmpegArgs` are in `utils/ffmpeg.ts` (the
   latter finds orphans at startup, `killOrphanedSwitchers`). `health.ts` shows its state as

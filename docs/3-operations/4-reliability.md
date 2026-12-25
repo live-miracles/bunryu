@@ -669,8 +669,12 @@ the Switcher's warning (`warningReason`), and its History is stored like an outp
 deleted with the pipeline. The Overview lists it in the Pipeline processes table. Starting and
 stopping the server starts and stops the Switchers, and a Switcher FFmpeg left behind by a
 crashed server is killed at startup. Timestamps: the Switcher shifts the input's timeline with
-`-output_ts_offset` by the seconds since the pipeline's first Switcher start, so the Switcher stream's
-timeline continues across a switch (the epoch restarts after 60 s without a process).
+`-output_ts_offset` by the seconds since the pipeline's first Switcher start, or, when the last
+process's timestamps ended later than that (an encoder whose clock runs fast), to just where
+they ended, so the Switcher stream's timeline continues across a switch and does not step back
+(the epoch restarts after 60 s without a process). An end more than 60 s ahead of the server's
+clock is not carried on: the next process returns to the clock, with a `switcher-timeline-reset`
+diagnostics event.
 
 A switch from an SRT input is cut anywhere in the GOP (Goryu keeps no GOP cache), so
 the first seconds can show decoder errors until the next keyframe. See

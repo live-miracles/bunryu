@@ -2392,7 +2392,7 @@ has the reasoning; a credential of the Switcher's own is the way out if that is 
 
 **Decision (December 2026,** [ADR 0012](../adr/0012-a-backup-pipelines-outputs-read-the-switcher-stream.md)**):**
 each pipeline with backup on has one Switcher, a copy-mode FFmpeg
-(`-map 0 -c copy -output_ts_offset <seconds since the pipeline's first Switcher start>`) that
+(`-map 0 -c copy -output_ts_offset <seconds>`, see the timestamp offset below) that
 reads `<key>` or `back_<key>` from the input's server on loopback and publishes it onto
 `swch_<key>` over the same protocol (`-f flv` for RTMP; `-f mpegts` with `-analyzeduration 1000000
 -probesize 500000` for SRT, because the default probing delays the publish by 5 s or more and
@@ -2401,8 +2401,21 @@ the outputs gave up). Outputs, shared encodes and the default preview read `swch
 of them looks at the backup setting. A switch stops the Switcher, waits for it to exit
 (SRS refuses a second publisher on a busy name; a new publish succeeds at once after the old
 one exits), then starts the next. `-rw_timeout` is 10 s, so a dead input ends the process
-instead of hanging it. The epoch of the timestamp offset restarts after 60 s with no
-Switcher process (FLV timestamps wrap at 49 days).
+instead of hanging it.
+
+**The timestamp offset** is the later of the seconds since the pipeline's first Switcher start
+(its epoch) and the point where the last process's timestamps ended: its own offset, plus the
+`out_time` of its last `-progress` report, plus the time since that report. Between switches the
+timestamps follow the encoder's clock, so the server's clock alone stepped them back once a fast
+encoder had drifted further than the gap of the switch (about 1 s; at 50 ppm, some 5 hours on one
+process). Measured over SRT with an encoder 3% fast: steps back of 1.21 s and 0.58 s, and
+discontinuity and out-of-order warnings in every reader; with the later of the two, none. RTMP
+readers saw no step either way (SRS corrects timestamp jumps for them by default). A fixed
+margin added at every switch was rejected: an SRT to RTMP output (`-readrate 1`) would wait out
+each jump and add it to its delay. An end more than 60 s ahead of the clock is no drift but an
+input's broken timestamps: the next process returns to the clock and a `switcher-timeline-reset`
+diagnostics event says so. The epoch restarts after 60 s with no Switcher process (FLV
+timestamps wrap at 49 days).
 
 This supersedes [ADR 0009](../adr/0009-switch-inputs-by-republishing-onto-the-pipelines-own-key.md),
 which republished onto the pipeline's plain key and moved the main encoder to a second name: an

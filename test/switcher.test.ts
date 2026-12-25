@@ -584,6 +584,46 @@ describe("Switcher: switching", () => {
     );
   });
 
+  test("timestamps that ran ahead of the clock are continued from their end, not from the clock", async (t) => {
+    const h = await setup(t);
+    await h.running();
+    // An encoder whose clock runs fast: FFmpeg has written more media time than has passed.
+    h.procs[0].stdout.write("out_time_ms=30000000\n");
+    await h.advance(10);
+    h.switcher.requestSwitch(1, "backup", false);
+    await h.settle();
+    const second = h.procs[1].offset;
+    assert.equal(second >= 30 && second < 31, true, `offset ${second}`);
+
+    // The next one counts from that offset, and the time since the last report passes too: a
+    // process that died without a final report does not give its time back.
+    await h.advance(SEC);
+    h.procs[1].stdout.write("out_time_ms=20000000\n");
+    h.procs[1].starved = true;
+    await h.advance(2 * SEC);
+    h.switcher.requestSwitch(1, "main", false);
+    await h.settle();
+    const third = h.procs[2].offset;
+    assert.equal(
+      third >= second + 22 && third < second + 23,
+      true,
+      `offset ${third}`,
+    );
+  });
+
+  test("timestamps far ahead of the clock are a fault of the input: the next process returns to the clock", async (t) => {
+    const h = await setup(t);
+    await h.running();
+    h.procs[0].stdout.write("out_time_ms=90000000000\n");
+    await h.advance(10);
+    h.switcher.requestSwitch(1, "backup", false);
+    await h.settle();
+    assert.equal(h.procs[1].offset < 5, true, `offset ${h.procs[1].offset}`);
+    const reset = h.events.filter((e) => e.event === "switcher-timeline-reset");
+    assert.equal(reset.length, 1);
+    assert.equal(reset[0].pipelineId, 1);
+  });
+
   test("the epoch restarts after a minute with no Switcher", async (t) => {
     const h = await setup(t);
     await h.settle();

@@ -231,11 +231,11 @@ const SWITCHER_INPUT_TIMEOUT_US = 10 * 1_000_000;
 
 // The command of a Switcher (services/switcher.ts): copy everything the input has onto the
 // pipeline's own stream key, with timestamps shifted by `offsetSec`, the time since the
-// pipeline's switch epoch, so they keep increasing across the swap of one Switcher for the
-// next and the readers of the key see no step back. `-progress pipe:1` is also the SIGPIPE
-// coupling that ends an orphan (see createOutputService). Over SRT the format probe is cut
-// short: with the default (over 5 s) the new publisher comes too late for the readers of
-// the key, which close (ADR 0012).
+// pipeline's switch epoch or, if later, where the last Switcher's timestamps ended, so the
+// readers of the key see no step back across the swap of one Switcher for the next.
+// `-progress pipe:1` is also the SIGPIPE coupling that ends an orphan (see
+// createOutputService). Over SRT the format probe is cut short: with the default (over 5 s)
+// the new publisher comes too late for the readers of the key, which close (ADR 0012).
 export function buildSwitcherArgs(
   inputUrl: string,
   publishUrl: string,
@@ -265,6 +265,11 @@ export function buildSwitcherArgs(
     isSrt ? "mpegts" : "flv",
     publishUrl,
   ];
+}
+
+// The `offsetSec` a command line of buildSwitcherArgs was built with.
+export function switcherOffsetSec(args: readonly string[]): number {
+  return Number(args[args.indexOf("-output_ts_offset") + 1]);
 }
 
 // True for the command line of an FFmpeg that buildSwitcherArgs built: no other FFmpeg of
