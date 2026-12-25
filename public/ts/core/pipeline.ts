@@ -10,7 +10,11 @@ import type {
   SrtBondingStatus,
   StatusVerdict,
 } from "../types.ts";
-import { renditionKey, sharedRecipeKey } from "./renditions.ts";
+import {
+  renditionKey,
+  sharedEncodeLabel,
+  sharedRecipeKey,
+} from "./renditions.ts";
 import { toOutputStatusVerdict, toStatusVerdict } from "./status.ts";
 
 const EMPTY_INPUT: InputHealth = {
@@ -130,6 +134,63 @@ export const INPUT_ALERT_CODES = new Set([
   "switcher-failing",
 ]);
 
+// The shared encodes the saved outputs call for (two or more with one recipe, see
+// sharedRecipe in src/utils/renditions.ts) that the server does not list, because none of
+// those outputs is started: shown grey, so it is visible beforehand which outputs will
+// share. The server's list holds only encodes that exist, and it blocks changes by them,
+// so these are made here and are never "in use".
+function idleSharedEncodes(
+  pipelineId: string,
+  outs: readonly OutputView[],
+  encodings: readonly string[],
+  listed: readonly OutputView[],
+): OutputView[] {
+  const byKey = new Map<string, OutputView[]>();
+  for (const o of outs) {
+    const key = sharedRecipeKey(o, encodings);
+    if (!key) continue;
+    byKey.set(key, [...(byKey.get(key) ?? []), o]);
+  }
+  const existing = new Set(listed.map(renditionKey));
+  return [...byKey]
+    .filter(([key, users]) => users.length >= 2 && !existing.has(key))
+    .map(([key, [first]]) => {
+      const { videoEncoding, audioEncoding } = first!;
+      return {
+        id: `${pipelineId}:${key}`,
+        pipelineId,
+        name: `Shared encode ${sharedEncodeLabel({ videoEncoding, audioEncoding })}`,
+        desiredState: "stopped",
+        videoEncoding,
+        audioEncoding,
+        url: "",
+        watchUrl: "",
+        status: "stopped",
+        pid: null,
+        bitrateKbps: null,
+        startedAtMs: null,
+        failures: 0,
+        nextRetryAtMs: null,
+        warningReason: null,
+        warningSinceMs: null,
+        lastError: null,
+        hasErrorHistory: false,
+        lastErrorAt: null,
+        memoryUsageBytes: null,
+        memoryLimitBytes: null,
+        cpuPercent: null,
+        speed: null,
+        renditionId: null,
+        ready: false,
+        readers: 0,
+        isSharedEncode: true,
+        dependents: [],
+        sharedEncode: null,
+        verdict: { status: "off", issues: [] },
+      };
+    });
+}
+
 export function parsePipelines(
   config: Partial<ConfigData>,
   health: Partial<HealthData>,
@@ -201,9 +262,8 @@ export function parsePipelines(
     // are kept out of `outs` so nothing counted or listed per output (status dots,
     // start/stop-all, copy/paste, layout order) sees them.
     const outs = views;
-    const renditions: OutputView[] = Object.entries(ph?.sharedEncodes ?? {})
-      .sort(([a], [b]) => a.localeCompare(b))
-      .map(([id, e]) => {
+    const listed: OutputView[] = Object.entries(ph?.sharedEncodes ?? {}).map(
+      ([id, e]) => {
         const err = parseLastError(e.lastError);
         return {
           id,
@@ -237,8 +297,16 @@ export function parsePipelines(
           sharedEncode: null,
           verdict: toOutputStatusVerdict(health.verdicts?.outputs[id]),
         };
-      });
+      },
+    );
     const encodings = config.encodings ?? [];
+    // Not before the first health report: an encode could be running unknown to us.
+    const idle = ph
+      ? idleSharedEncodes(String(p.id), outs, encodings, listed)
+      : [];
+    const renditions = [...listed, ...idle].sort((a, b) =>
+      a.id.localeCompare(b.id),
+    );
     const renditionByKey = new Map(renditions.map((r) => [renditionKey(r), r]));
     for (const o of outs) {
       const key = sharedRecipeKey(o, encodings);

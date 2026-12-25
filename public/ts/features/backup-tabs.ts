@@ -26,25 +26,6 @@ export interface BackupTabHandlers {
   switchTo(pipelineId: string, to: PipelineInput): void;
 }
 
-// The elements that stack in the pipeline column. With backup on the open input's cards come
-// first (preview, media, relay, publish) and the pipeline's own after them (Switcher, shared
-// encodes), so `order` puts them in that sequence; with it off the markup's own order stands.
-const COLUMN_ORDER = [
-  "preview-section",
-  "input-stats-container",
-  "srt-bonding-card",
-  "publish-card",
-  "switcher-card",
-  "shared-encodes-card",
-];
-
-function setColumnOrder(backupOn: boolean): void {
-  COLUMN_ORDER.forEach((id, index) => {
-    const el = document.getElementById(id);
-    if (el) el.style.order = backupOn ? String(index + 1) : "";
-  });
-}
-
 // The "On backup" badge, the tabs, the Switch button and the notices. `shown` is the input
 // whose tab is open.
 export function renderBackupHeader(
@@ -63,7 +44,6 @@ export function renderBackupHeader(
     "input-switch-btn",
   ) as HTMLButtonElement | null;
   const notices = document.getElementById("input-notices");
-  setColumnOrder(tabs.length > 0);
   if (notices) renderNotices(notices, pipeline, shown);
   if (!bar || !list || !switchBtn) return;
   bar.classList.toggle("hidden", tabs.length === 0);
@@ -188,14 +168,15 @@ function rowHtml(pipeline: PipelineView, row: SwitcherRow): string {
       `<span class="badge badge-sm badge-error shrink-0" title="Failures in a row">${row.failures}</span>`,
     );
   }
-  const lines = row.idle
-    ? '<div class="text-xs leading-snug text-muted">Idle: the on-air input is not publishing.</div>'
-    : issueLinesHtml([...row.switcher.issues, ...row.input.issues], true);
-  return `<div class="bg-base-100 px-2.5 py-1.5 border border-base-content/10 rounded-lg w-full min-w-0" data-switcher>
+  const lines = issueLinesHtml(
+    [...row.switcher.issues, ...row.input.issues],
+    true,
+  );
+  return `<div class="bg-base-100 px-2.5 py-1.5 border border-base-content/10 rounded-lg w-full min-w-0 group/row" data-switcher>
         <div class="flex flex-wrap items-center gap-x-2 gap-y-1">
             <div class="flex items-center gap-2 shrink-0 font-semibold">${dot}${restartBtn}</div>
             ${parts.join("")}
-            <div class="flex items-center gap-1 ml-auto shrink-0">
+            <div class="flex items-center gap-1 ml-auto shrink-0 [@media(hover:hover)]:opacity-0 group-hover/row:opacity-100 focus-within:opacity-100">
                 <button class="btn btn-xs btn-square btn-ghost" data-action="switcher-history" title="History" aria-label="History">${ICON_HISTORY}</button>
             </div>
         </div>

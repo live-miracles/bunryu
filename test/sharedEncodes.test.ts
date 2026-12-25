@@ -230,6 +230,32 @@ describe("parsePipelines: shared encodes", () => {
     );
   });
 
+  test("two stopped outputs with one recipe show an idle encode: grey, linked, not in use", () => {
+    const pair = ["1", "2"].map((id) =>
+      outputRow(id, { audioEncoding: "0", desiredState: "stopped" }),
+    );
+    const stopped = outputHealth({ status: "stopped", startedAtMs: null });
+    const p = parse({
+      outputs: pair,
+      health: { "1": stopped, "2": stopped },
+      encodes: {},
+    });
+
+    const [idle] = p.renditions;
+    assert.equal(idle.id, "1:copy_a0");
+    assert.equal(idle.name, "Shared encode T1");
+    assert.equal(idle.verdict.status, "off");
+    assert.equal(idle.dependents.length, 2);
+    assert.equal(outOf(p, "1").sharedEncode?.id, idle.id);
+    assert.equal(pipelineBusyHint(p, "Stop all outputs"), null);
+    const html = renderSharedEncodeRows(p, { restartLocked: () => false });
+    assert.match(html, /2 outs · 0 reads/);
+    assert.match(html, /data-action="restart-shared"[^>]*disabled/);
+
+    const single = parse({ outputs: pair.slice(0, 1), encodes: {} });
+    assert.deepEqual(single.renditions, []);
+  });
+
   test("a shared encode wanted running keeps delete and key change disabled after the outputs stop", () => {
     const stop = "Stop all outputs before deleting";
     const user = (desiredState: "running" | "stopped") =>
@@ -624,7 +650,7 @@ describe("Shared encodes card", () => {
       );
     });
 
-    test("an encode nobody uses is grey on both sides and says it is idle", () => {
+    test("an encode nobody uses is grey on both sides", () => {
       const html = renderSharedEncodeRows(
         withSides(
           pipelineWith({
@@ -641,10 +667,6 @@ describe("Shared encodes card", () => {
         dot(html),
         /var\(--dot-off\) 0 45%, transparent 45% 55%, var\(--dot-off\) 55% 100%/,
       );
-      assert.match(
-        issues(html),
-        /Idle: it starts with the first output that uses it\./,
-      );
       assert.ok(
         !/>z</.test(html),
         "the input problem is not listed while idle",
@@ -656,14 +678,12 @@ describe("Shared encodes card", () => {
     const rendition = pipelineWith().renditions[0];
     const input = side("error", [{ severity: "error", message: "z" }]);
     const live = sharedEncodeIndicator(rendition, side("good"), input);
-    assert.equal(live.idle, false);
     assert.equal(live.input.status, "error");
     const idle = sharedEncodeIndicator(
       { ...rendition, desiredState: "stopped" },
       side("good"),
       input,
     );
-    assert.equal(idle.idle, true);
     assert.deepEqual([idle.ffmpeg.status, idle.input.status], ["off", "off"]);
     assert.deepEqual(idle.input.issues, []);
   });

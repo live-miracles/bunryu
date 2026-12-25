@@ -265,8 +265,6 @@ export interface SwitcherRow {
   switcher: StatusVerdict;
   // The right half: the on-air input, which is what the Switcher copies.
   input: StatusVerdict;
-  // Nothing to copy because the on-air input is not publishing: both halves are grey.
-  idle: boolean;
   // The input its process reads ("Main" or "Backup"); null while there is none.
   from: string | null;
   startedAtMs: number | null;
@@ -283,13 +281,13 @@ const GREY: StatusVerdict = { status: "off", issues: [] };
 export function switcherRow(pipeline: PipelineView): SwitcherRow | null {
   const status = pipeline.backup ? pipeline.switcher : null;
   if (!status) return null;
-  const idle = status.state === "idle";
   return {
     switcher: status.verdict,
-    input: idle
-      ? GREY
-      : (pipeline.inputTabs?.[pipeline.onAir].input.verdict ?? GREY),
-    idle,
+    // Nothing to copy while the on-air input is not publishing: grey.
+    input:
+      status.state === "idle"
+        ? GREY
+        : (pipeline.inputTabs?.[pipeline.onAir].input.verdict ?? GREY),
     from: status.input ? LABELS[status.input] : null,
     startedAtMs: status.startedAtMs,
     failures: status.failures,

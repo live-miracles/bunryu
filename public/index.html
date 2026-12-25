@@ -1229,6 +1229,24 @@
             </div>
           </div>
 
+          <!-- Publish: the URLs of the input's type -->
+          <div
+            id="publish-card"
+            class="border-base-content/10 bg-base-100/50 rounded-lg border p-2.5"
+          >
+            <div class="mb-2 flex items-center gap-2">
+              <span class="text-muted text-xs font-semibold"
+                >Publish to this input</span
+              >
+              <span
+                class="badge badge-sm badge-soft"
+                id="publish-type"
+                title="The input type, set in the pipeline's settings. Only this protocol is read."
+              ></span>
+            </div>
+            <div class="flex flex-col gap-1" id="publish-rows"></div>
+          </div>
+
           <!-- Switcher: the copy-mode FFmpeg that puts the on-air input on the Switcher stream the outputs read -->
           <div
             id="switcher-card"
@@ -1247,24 +1265,6 @@
               Shared encodes
             </div>
             <div id="shared-encodes-list" class="flex flex-col gap-2"></div>
-          </div>
-
-          <!-- Publish: the URLs of the input's type -->
-          <div
-            id="publish-card"
-            class="border-base-content/10 bg-base-100/50 rounded-lg border p-2.5"
-          >
-            <div class="mb-2 flex items-center gap-2">
-              <span class="text-muted text-xs font-semibold"
-                >Publish to this input</span
-              >
-              <span
-                class="badge badge-sm badge-soft"
-                id="publish-type"
-                title="The input type, set in the pipeline's settings. Only this protocol is read."
-              ></span>
-            </div>
-            <div class="flex flex-col gap-1" id="publish-rows"></div>
           </div>
         </div>
 

@@ -35,9 +35,6 @@ export interface SharedEncodeSide {
 export interface SharedEncodeIndicator {
   ffmpeg: SharedEncodeSide;
   input: SharedEncodeSide;
-  // True while the encode is stopped because no output uses it: nothing is wrong,
-  // so both halves are grey whatever the input is doing.
-  idle: boolean;
 }
 
 // The status dot of a shared encode is split: the left half is
@@ -50,14 +47,15 @@ export function sharedEncodeIndicator(
   ffmpeg: SharedEncodeSide,
   input: SharedEncodeSide,
 ): SharedEncodeIndicator {
+  // Stopped because no output uses it: nothing is wrong, so both halves are grey
+  // whatever the input is doing.
   if (rendition.desiredState === "stopped") {
     return {
       ffmpeg: { status: "off", issues: [] },
       input: { status: "off", issues: [] },
-      idle: true,
     };
   }
-  return { ffmpeg, input, idle: false };
+  return { ffmpeg, input };
 }
 
 export function sharedEncodeUsage(rendition: OutputView): string {
@@ -68,8 +66,8 @@ function plural(n: number, one: string, many: string): string {
   return `${n} ${n === 1 ? one : many}`;
 }
 
-// The two-half dot, and under the row the problems behind each half (or that the encode is
-// idle), like the SRT input card: the text is on the card, not in a hover.
+// The two-half dot, and under the row the problems behind each half, like the SRT input
+// card: the text is on the card, not in a hover.
 function renderStatus(
   rendition: OutputView,
   input: PipelineView["input"],
@@ -85,12 +83,10 @@ function renderStatus(
     statusColor(indicator.input.status),
   );
   const dot = `<div aria-label="status" title="Left half: this encode's FFmpeg. Right half: the pipeline's input." class="split-dot mx-1" style="background-image: ${gradient}"></div>`;
-  const lines = indicator.idle
-    ? '<div class="text-xs leading-snug text-muted">Idle: it starts with the first output that uses it.</div>'
-    : issueLinesHtml(
-        [...indicator.ffmpeg.issues, ...indicator.input.issues],
-        true,
-      );
+  const lines = issueLinesHtml(
+    [...indicator.ffmpeg.issues, ...indicator.input.issues],
+    true,
+  );
   return {
     dot,
     issues: lines
@@ -162,7 +158,7 @@ function renderRow(
   // the card is too narrow for them. The card's own title already says "Shared
   // encodes", so the row shows just the encoding.
   return `
-    <div class="bg-base-100 px-2.5 py-1.5 border border-base-content/10 rounded-lg w-full min-w-0 space-y-0" data-shared-encode="${escapeHtml(rendition.id)}">
+    <div class="bg-base-100 px-2.5 py-1.5 border border-base-content/10 rounded-lg w-full min-w-0 space-y-0 group/row" data-shared-encode="${escapeHtml(rendition.id)}">
         <div class="flex flex-wrap items-center gap-x-2 gap-y-1">
             <div class="flex items-center gap-2 shrink-0 font-semibold">
                 ${status.dot}
@@ -175,7 +171,7 @@ function renderRow(
             ${uptime}
             ${counts}
             ${badges.join("")}
-            <div class="flex items-center gap-1 ml-auto shrink-0">
+            <div class="flex items-center gap-1 ml-auto shrink-0 [@media(hover:hover)]:opacity-0 group-hover/row:opacity-100 focus-within:opacity-100">
                 ${historyBtn}
             </div>
         </div>

@@ -430,7 +430,6 @@ describe("the Switcher card's row", () => {
     assert.equal(row?.switcher.status, "good");
     assert.equal(row?.input.status, "good");
     assert.equal(row?.from, "Main");
-    assert.equal(row?.idle, false);
     assert.equal(row?.canRestart, true);
   });
 
@@ -473,7 +472,6 @@ describe("the Switcher card's row", () => {
       }),
     );
     const row = switcherRow(p);
-    assert.equal(row?.idle, true);
     assert.equal(row?.switcher.status, "off");
     assert.equal(row?.input.status, "off");
     assert.equal(row?.canRestart, false);
