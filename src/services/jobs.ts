@@ -129,7 +129,7 @@ const BURST_HISTORY_INTERVAL_MS = 10 * 60_000;
 // bursts are shown on the card and written to History less eagerly.
 const TIMESTAMP_WARNING_PATTERNS: { pattern: RegExp; timing: boolean }[] = [
   { pattern: /timestamp discontinuity/i, timing: true },
-  { pattern: /non[- ]monotonous DTS/i, timing: true },
+  { pattern: /non-monotonic DTS/i, timing: true },
   { pattern: /invalid DTS/i, timing: true },
   { pattern: /corrupt input/i, timing: false },
   { pattern: /non-existing PPS/i, timing: false },

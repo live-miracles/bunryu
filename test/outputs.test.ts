@@ -2755,7 +2755,7 @@ describe("output diagnostics events", () => {
       "total_size=4096\nout_time_ms=1000000\nbitrate=3200.0kbits/s\n",
     );
     proc.stderr.write(
-      "Application provided invalid, non monotonically increasing dts to muxer in stream 0: non-monotonous DTS\n",
+      "[vost#0:0/copy @ 0x5c4063a05240] Non-monotonic DTS; previous: 11121, current: 11106; changing to 11121. This may result in incorrect timestamps in the output file.\n",
     );
 
     await sleep(80);
@@ -2780,7 +2780,7 @@ describe("output diagnostics events", () => {
 
     const warning = diagnostics.events[1];
     assert.equal(warning.outputId, 1);
-    assert.match(warning.line, /non-monotonous DTS/i);
+    assert.match(warning.line, /Non-monotonic DTS/);
 
     const restart = diagnostics.events[2];
     assert.equal(restart.outputId, 1);
@@ -2844,7 +2844,7 @@ describe("output diagnostics events", () => {
       "total_size=4096\nout_time_ms=1000000\nbitrate=3200.0kbits/s\n",
     );
     proc.stderr.write(
-      "Application provided invalid, non monotonically increasing dts to muxer in stream 0: non-monotonous DTS\n",
+      "[vost#0:0/copy @ 0x5c4063a05240] Non-monotonic DTS; previous: 11121, current: 11106; changing to 11121. This may result in incorrect timestamps in the output file.\n",
     );
     await sleep(80);
 
@@ -2875,10 +2875,10 @@ describe("output diagnostics events", () => {
     );
 
     await service.start(1);
-    proc.stderr.write("Application provided invalid, non monoton");
+    proc.stderr.write("[vost#0:0/copy @ 0x5c4063a05240] Non-monoton");
     await sleep(5);
     proc.stderr.write(
-      "ically increasing dts to muxer in stream 0: non-monotonous DTS\n",
+      "ic DTS; previous: 11121, current: 11106; changing to 11121.\n",
     );
     await sleep(15);
 
@@ -2888,7 +2888,7 @@ describe("output diagnostics events", () => {
     assert.equal(warnings.length, 1);
     assert.match(
       warnings[0].line,
-      /^Application provided invalid.*non-monotonous DTS$/,
+      /^\[vost#0:0.*Non-monotonic DTS; .*changing to 11121\.$/,
     );
 
     service.shutdown();

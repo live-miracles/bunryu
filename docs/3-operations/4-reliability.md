@@ -414,7 +414,7 @@ from it, and their Job waits for the encode's Job to be ready.
 The server detects when an input's audio/video timestamps become inconsistent
 (for example after an encoder drops and reconnects with its audio and video
 clocks out of step). FFmpeg reports this on every copy output as
-`timestamp discontinuity` / non-monotonous or invalid DTS warnings, at up to tens
+`timestamp discontinuity` / non-monotonic or invalid DTS warnings, at up to tens
 of lines per second per output, so the control plane groups them instead of
 logging each line:
 
