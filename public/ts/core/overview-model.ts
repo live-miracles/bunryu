@@ -246,8 +246,8 @@ export function buildOverviewModel(input: OverviewModelInput): OverviewModel {
     filter,
     "",
     {
-      noIssues: "No SRT input issues.",
-      noActive: "No active SRT inputs.",
+      noIssues: "No SRT link issues.",
+      noActive: "No active SRT links.",
       none: null,
     },
   );

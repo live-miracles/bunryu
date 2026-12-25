@@ -784,7 +784,7 @@ export const catalog: Entry[] = [
     id: "relay-leg-noflow",
     section: "SRT input",
     title: "Leg … is connected but has stopped delivering packets.",
-    when: "A leg whose state is running delivered no new packets for 10 s. Leg health = warn; the SRT inputs table shows the leg’s reason with its IP (the bonded-leg-no-flow alert itself is hidden to avoid a duplicate).",
+    when: "A leg whose state is running delivered no new packets for 10 s. Leg health = warn; the SRT links table shows the leg’s reason with its IP (the bonded-leg-no-flow alert itself is hidden to avoid a duplicate).",
     shots: [{ kind: "ov-relay" }, { kind: "status-dot", dot: "input" }],
     apply: (c) => {
       relay(c, {}, [

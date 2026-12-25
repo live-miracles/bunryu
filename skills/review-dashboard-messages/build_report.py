@@ -40,7 +40,7 @@ intro = {
     'Banners and top bar': 'Shown on every page, above the content. Banners stack if several apply. The host alerts (CPU, memory, disk) are computed by the server; the banners and the top bar’s colours both read them.',
     'Input status': 'The input’s own state. Overview → Inputs table (Issues column), the left half of the pipeline dot, and the input dot on the Status page.',
     'Input alerts': 'Alerts raised about the live input. They are merged into the input’s status, so they colour the dot and count in the Issues view. Each has a hint on the Overview and in the pipeline-list tooltip.',
-    'SRT input': 'Only for SRT inputs. Overview → SRT inputs table, which lists a pipeline once the SRT server has seen it.',
+    'SRT input': 'Only for SRT inputs. Overview → SRT links table, which lists a pipeline once the SRT server has seen it.',
     'SRT input alerts': 'Per-interval alerts computed every 5 s from Goryu’s counters. Each has a severity (warning, or error for heavy drops, loss or a bitrate collapse), stays for 30 s after it was last raised, and raises the SRT input card’s status to that severity, so it colours the dots and counts in Issues. See change N3.',
     'Output status': 'One row per output in Overview → Outputs, one dot per output on the Status page.',
     'Output warnings': 'An output that is running but reports a warning. Only one warning is shown at a time, in this order of importance: destination socket, memory, timestamp/decode, falling behind.',
@@ -53,7 +53,7 @@ intro = {
 captions = {
     'banner': 'Banner at the top of the page', 'topbar': 'Top bar',
     'ov-inputs': 'Overview → Inputs table', 'ov-outputs': 'Overview → Outputs table',
-    'ov-relay': 'Overview → SRT inputs table', 'ov-shared': 'Overview → Pipeline processes table',
+    'ov-relay': 'Overview → SRT links table', 'ov-shared': 'Overview → Pipeline processes table',
     'status-card': 'Status page → pipeline card', 'status-top': 'Status page → top',
     'backup-panel': 'Pipeline page → header, Main/Backup tabs and Switcher card',
     'sidebar-dot': 'Pipeline list → hover on the dot', 'pipeline-input': 'Pipeline page → the input', 'relay-card': 'Pipeline page → SRT input card (its problems are listed in it)', 'card-hint': 'Pipeline page → hover on the ⓘ next to the problem (the hint)', 'out-card': 'Pipeline page → output card',

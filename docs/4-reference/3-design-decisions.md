@@ -1226,7 +1226,7 @@ offline input when outputs of its pipeline are in trouble, and the heading badge
   read the same URL. The match is local to the browser; nothing is sent.
 
 **Not adopted:** matching statuses, regular expressions, and a search that also covers
-the SRT inputs table.
+the SRT links table.
 
 **Tested:** 50 pipelines and 500 outputs on the test stack, typing during the 5 s
 refresh (focus, text and caret survive it).
@@ -1555,7 +1555,7 @@ the Outputs filter each had their own idea of a Problem, and only the filter cou
 repeated failures (since dropped, see above). Six commits had moved or patched this rule before it had one home.
 
 The Overview's input rows
-stay on the server's verdict, because SRT inputs have their own table there. The sidebar's output
+stay on the server's verdict, because SRT links have their own table there. The sidebar's output
 badges stay status-only so they match the dots.
 
 **Revisit when:** a second client needs the roll-up, or the server takes over the SRT link's

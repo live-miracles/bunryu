@@ -100,7 +100,7 @@ async function takeShot(
       const title = {
         "ov-inputs": "Inputs",
         "ov-outputs": "Outputs",
-        "ov-relay": "SRT inputs",
+        "ov-relay": "SRT links",
         "ov-shared": "Pipeline processes",
       }[shot.kind];
       const sec = `(${sectionExpr(title)})`;

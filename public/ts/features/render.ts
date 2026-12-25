@@ -979,7 +979,7 @@ function renderOverview(): void {
     model.relay.total === 0
       ? ""
       : `
-        <h2 class="mb-2 text-lg font-bold">SRT inputs <span class="badge badge-neutral badge-sm ml-1">${model.relay.total}</span></h2>
+        <h2 class="mb-2 text-lg font-bold">SRT links <span class="badge badge-neutral badge-sm ml-1">${model.relay.total}</span></h2>
         <div class="overflow-x-auto mb-6">
             <table class="table table-sm table-relay">
                 ${thead(["Pipeline", "Status", "Issues", "Uptime", '<span title="Over the last 10 minutes. Bonded group inputs show the packets still missing after the legs backed each other up (Drop); non-bonded inputs show Loss / Rexmit / Drop"><span class="whitespace-nowrap">In L / R / D</span> <span class="font-normal text-muted">10 min</span></span>', "State", model.relay.legIpHeader, '<span title="Loss / Rexmit / Drop on this link over the last 10 minutes"><span class="whitespace-nowrap">L / R / D</span> <span class="font-normal text-muted">10 min</span></span>', "RTT", "Rate", "Buffer", "Latency"])}
@@ -987,7 +987,7 @@ function renderOverview(): void {
             </table>
         </div>`;
 
-  // No pipeline processes at all: omit the section, like the SRT inputs'. The Outputs
+  // No pipeline processes at all: omit the section, like the SRT links'. The Outputs
   // search box filters it too, so it has none of its own.
   const processesSectionHtml =
     model.processes.total === 0
