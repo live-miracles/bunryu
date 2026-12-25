@@ -70,9 +70,9 @@ SRS_URL="https://github.com/ossrs/srs/releases/download/${SRS_RELEASE_TAG}/${SRS
 
 # Pinned goryu binary — published from the standalone relay repo.
 # The Dockerfile pins the same SRS, relay and FFmpeg builds; bump both together.
-SRT_RELEASE_TAG="${SRT_RELEASE_TAG:-v4.0.0}"
+SRT_RELEASE_TAG="${SRT_RELEASE_TAG:-v4.1.0}"
 SRT_FILENAME="goryu-linux-x86_64.tar.gz"
-SRT_SHA256="${SRT_SHA256:-3c31dcb622d501bedda73a3b125b841c3c2c47f8bb1392aa40c6067090578b33}"
+SRT_SHA256="${SRT_SHA256:-5e818c6b6895a9a9fe32bf4b47fc3286ce0186b60639fb92ea82f69b7eb63277}"
 SRT_URL="${SRT_URL:-https://github.com/live-miracles/goryu/releases/download/${SRT_RELEASE_TAG}/${SRT_FILENAME}}"
 
 # Mirrored into our own releases since BtbN prunes autobuild tags after ~2 years.

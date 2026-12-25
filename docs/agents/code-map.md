@@ -139,7 +139,7 @@ only: correct an entry when a change makes it stale, and add one only for a new 
 - `src/services/supportBundle.ts` - the support bundle: the lists of what goes in (host commands,
   state fields), collecting it into a private folder, streaming `tar`'s archive, and cleaning up
   however it ends. `api/supportBundle.ts` only serves it.
-- `src/services/srtRelay.ts` (Goryu's status, read by the health poll through `refresh`: streams, readers, and each publisher's session id and bitrate, which Goryu does not report; a plain SRT input is presented as one link), `preview.ts`
+- `src/services/srtRelay.ts` (Goryu's status, read by the health poll through `refresh`: streams, readers, and each publisher's session id, which Goryu does not report, and its 30 s bitrate; a plain SRT input is presented as one link), `preview.ts`
   (HLS previews with a keepalive TTL),
   `rejectedPublishes.ts`.
   `src/utils/logThrottle.ts` is the shared "log the first, count the rest" rule (rejected

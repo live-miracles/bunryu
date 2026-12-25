@@ -385,8 +385,8 @@ function samePublisher(
   );
 }
 
-// The rate from the packets counted. Goryu's own `recvRateMbps` is libsrt's average since
-// the encoder connected, which hides a collapse, and a bonded group has none.
+// The rate from the packets counted. Goryu's own `recvRateMbps` covers only its last two
+// samples, about a second, and a bonded group has none.
 function recvKbpsOf({ packets }: PublisherSession): number | null {
   const first = packets[0];
   const last = packets.at(-1);
