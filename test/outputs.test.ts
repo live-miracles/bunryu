@@ -3132,7 +3132,7 @@ describe("output diagnostics events", () => {
       assert.deepEqual(procs[0].killSignals, [], "only a warning");
       assert.match(
         String(service.getStats(1).warningReason),
-        /^Audio and video may be out of sync/,
+        /^Audio and video may be out of sync\. Check, and restart "YouTube" only/,
       );
 
       await fault(procs[0], { gap: true });

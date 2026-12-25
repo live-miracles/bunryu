@@ -145,9 +145,10 @@ const TIMESTAMP_WARNING_PATTERNS: { pattern: RegExp; timing: boolean }[] = [
 ];
 
 // What an operator should do about a flood of discontinuity warnings that is not certainly a
-// desync (see utils/avDesync.ts): the output may well be fine.
-const MAYBE_OUT_OF_SYNC =
-  "Audio and video may be out of sync. Check the output and restart it only if they are.";
+// desync (see utils/avDesync.ts): the output may well be fine. It names the Job because the
+// outputs reading a shared encode show its warning too, and restarting them does not help.
+const maybeOutOfSync = (label: string): string =>
+  `Audio and video may be out of sync. Check, and restart "${label}" only if they are.`;
 // A Job stuck out of sync is restarted at most once per interval, so an input whose video
 // keeps stopping cannot keep its outputs restarting.
 const DESYNC_RESTART_INTERVAL_MS = 10 * 60_000;
@@ -1264,7 +1265,7 @@ export function createJobRunner(
       p.lastTimestampWarningAtMs = now;
       noteDiscontinuity(p.avDesync, now, line);
       p.lastTimestampWarning = isTimestampFlood(p.avDesync)
-        ? `${MAYBE_OUT_OF_SYNC} FFmpeg reported: ${line}`
+        ? `${maybeOutOfSync(labelOf(id))} FFmpeg reported: ${line}`
         : `FFmpeg reported: ${line}`;
       const burst = (p.timestampBurst ??= {
         startedAtMs: now,

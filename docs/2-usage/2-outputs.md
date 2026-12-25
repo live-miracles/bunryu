@@ -163,7 +163,8 @@ draws each encode as a square dot before the pipeline's output dots, with a thin
 not counted among the outputs or the problems, since the outputs reading a failed encode show
 the failure themselves. While an output's encode is not up, the
 output shows a warning ("Waiting for Shared encode …", or "Shared encode failed:
-…"), not an error. The pipeline's "N readers" counts only what reads the input
+…"), not an error. A warning on a running encode also shows on every output reading it, as "From
+Shared encode …: …"; if it calls for a restart, restart the encode, not the output. The pipeline's "N readers" counts only what reads the input
 itself, not outputs that read a shared encode.
 
 **When a shared encode fails,** every output that uses it is restarted and waits

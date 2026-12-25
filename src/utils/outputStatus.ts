@@ -272,7 +272,21 @@ export function outputHealth(
   if (o.status === "running") {
     if (includeInput && !input.connected)
       return warn("Output is running but input is not live.");
-    if (o.warningReason !== null) return warn(o.warningReason);
+    // What is wrong with the shared encode it reads is wrong with its stream as well. A
+    // warning of its own comes first.
+    const encode = o.sharedEncode;
+    const warnings = [
+      o.warningReason,
+      encode?.status === "running" && encode.warningReason !== null
+        ? `From ${encode.name}: ${encode.warningReason}`
+        : null,
+    ].filter((message) => message !== null);
+    if (warnings.length > 0) {
+      return {
+        status: "warn",
+        issues: warnings.map((message) => ({ severity: "warning", message })),
+      };
+    }
     if (o.bitrateKbps !== null && o.bitrateKbps >= LOW_BITRATE_KBPS) {
       return { status: "good", issues: [] };
     }

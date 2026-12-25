@@ -163,6 +163,27 @@ describe("outputHealth", () => {
     assert.equal(failed.issues[0].message, "Shared encode failed: boom");
   });
 
+  test("an output shows the warning of the shared encode it reads, after its own", () => {
+    const sharedEncode = output({
+      name: "Shared encode 720p",
+      isSharedEncode: true,
+      ready: true,
+      warningReason: "High memory usage",
+    });
+    const fromEncode = {
+      severity: "warning",
+      message: "From Shared encode 720p: High memory usage",
+    };
+    assert.deepEqual(verdict({ sharedEncode }), {
+      status: "warn",
+      issues: [fromEncode],
+    });
+    assert.deepEqual(
+      verdict({ sharedEncode, warningReason: "Falling behind" }).issues,
+      [{ severity: "warning", message: "Falling behind" }, fromEncode],
+    );
+  });
+
   // Every state an output can be in, for the checks that hold whatever the state.
   function* states() {
     for (const desiredState of ["running", "stopped"] as const)

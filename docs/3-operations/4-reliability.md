@@ -425,7 +425,8 @@ logging each line:
 | Recovered | No timestamp warning for 30 s                  | `ffmpeg-timestamp-recovered` event with duration and total count. If the process exits mid-burst, the burst's duration and count are added to the `ffmpeg-exited` event instead |
 
 From 100 warnings on, the output's warning says that audio and video **may** be out of sync: check
-the output, and restart it (or the shared encode it reads) only if they are. Often they are not.
+the output, and restart what the warning names only if they are. Often they are not. A shared
+encode's warning also shows on the outputs that read it, as "From Shared encode …: …".
 
 Decode-error lines (`non-existing PPS`, `decode_slice_header error`, `corrupt
 input`) go through the same grouping, but are treated as less serious, since

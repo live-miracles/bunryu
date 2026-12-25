@@ -116,9 +116,10 @@ of sync. The measurements and limits are in
 3. **Automatic recovery (done, not deployed):** see above. The
    [2026-10-04 report](2026-10-04-srt-reconnect-av-timestamp-discontinuity-flood.md) decided
    against a restart on the warnings alone, which still holds.
-4. **Dashboard (partly done):** the warning now says in plain words that audio and video may be out
-   of sync and what to do. Still open: show a shared encode's warning on the outputs that read it.
+4. **Dashboard (done, not deployed):** the warning says in plain words that audio and video may be
+   out of sync and what to restart, and a shared encode's warning also shows on the outputs that
+   read it.
 
 ## Status
 
-The fix is implemented and tested on `master`, not deployed. Follow-up 1 and part of 4 are open.
+The fix is implemented and tested on `master`, not deployed. Follow-up 1 is open.
