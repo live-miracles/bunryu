@@ -2,12 +2,16 @@
 
 - **Date:** 2026-12-19 (times below are IST, UTC+05:30)
 - **Component:** SRT input, shared encode FFmpeg, its two outputs, dashboard
-- **Trigger:** Video stopped reaching FFmpeg while audio continued, twice within a minute. Where the video was lost is unknown.
+- **Trigger:** Video stopped reaching FFmpeg while audio continued, twice within a minute. The encoder had lost the correct signal on its SDI input.
 - **Impact:** Pipeline 8, outputs to YouTube and VdoCipher. They were down for about 30 seconds (14:36:39 to 14:37:09), then had audio and video out of step from 14:37:25 until a manual restart at 15:00:08 (about 23 minutes). No other pipeline logged a failure.
 
 Deployed version: commit `6959613` (package 3.3.0), FFmpeg 7.1.4.
 
 ## Summary
+
+The encoder's SDI input for this pipeline lost its 1080p50 signal twice and received 1080i59.94
+instead. The encoder is set up for 1080p50, so it sent the audio but no video. The likely reason is
+that vMix, the source of that signal, was closed for a moment (not confirmed).
 
 The pipeline's two destination outputs read one shared encode (copy video, one audio track).
 
@@ -30,10 +34,14 @@ crash, the first and longer gap would very likely have left the old process stuc
 | Time (IST)           | Event                                                                                             |
 | -------------------- | ------------------------------------------------------------------------------------------------- |
 | 12:51                | Input live: bonded SRT, two links, 1280x720 at 25 fps.                                            |
+| 14:36:24             | Encoder: 1080p50 lost on SDI input 3; from 14:36:25 it detects 1080i59.94. First gap starts.      |
 | 14:36:39             | SRS: `publish timeout 5000ms` on the shared encode's publish.                                     |
 | 14:36:41             | Shared encode exits with code 224 (`Broken pipe`); both outputs are restarted.                    |
 | 14:36:42 to 14:37:00 | Restarted encode finds no video parameters (`unspecified size`) and exits with code 234.          |
+| 14:36:58             | Encoder: 1080p50 is back, for 9 seconds.                                                          |
 | 14:37:01 to 14:37:09 | Shared encode and both outputs start again.                                                       |
+| 14:37:07             | Encoder: 1080p50 lost again, mostly 1080i59.94. Second gap starts.                                |
+| 14:37:21             | Encoder: 1080p50 is back for good.                                                                |
 | 14:37:25             | Timestamp discontinuity flood begins on the shared encode: video +11.457 s, audio delta -10.81 s. |
 | 14:38:05 to 14:38:10 | Outputs marked recovered, with the flood still running.                                           |
 | 15:00:08             | Operator restarts the shared encode (`restarted by user`). 55,560 warnings by then. Flood stops.  |
@@ -67,18 +75,32 @@ Server side (`health-snapshot`, once a minute):
 - The input stayed connected, with no unrecovered packet loss (`recvDropTotal` 0), no UDP drops
   and no input alerts.
 - The SRT server forwarded 17,380 to 17,471 packets every minute, gap minutes included, at
-  about 3.0 to 3.4 Mbps. This suggests a constant bitrate encoder that pads the stream, so a
-  steady input bitrate does not show that video was in it. The encoder's setting was not
-  checked.
+  about 3.0 to 3.4 Mbps. The encoder sends at a constant bitrate (`rcMode` CBR), so a steady
+  input bitrate does not show that video was in it.
+
+Encoder (AJA Bridge Live, its own log for this channel, read on 2026-12-25):
+
+```text
+14:36:24.745 No valid input video format detected
+14:36:25.499 Reporting detected input video format for ( width: 1920, height: 1080, scanRate: 59.94, scan: interlaced
+14:36:25.499 Video standard changed and the new parameters don't match the parameters configured
+```
+
+- The second gap lasted 13.7 s. The encoder set its clock back by 2.3 s in total during it, which
+  leaves 11.4 s: the 11.457 s jump that FFmpeg reported.
+- The other three SDI inputs on the same card had no signal loss at that time. The encoder's system
+  log has no error, and nobody changed its settings that day.
 
 ### What is fact, inference and unknown
 
 - **Seen in logs:** the publish timeout, the crash, the missing video parameters after the
   restart, the 11.457 s video jump, and the manual restart.
-- **Inferred:** that the first failure was also a video-only gap (packets kept arriving, and
-  the restart moments later found no video; reproduced with a video-only gap).
-- **Unknown:** whether the video was lost in the encoder, its video source, or SRS. Network
-  loss is unlikely. What viewers saw on the platforms was not checked.
+- **Also seen in logs:** the encoder losing 1080p50 on this input and detecting 1080i59.94, in both
+  gaps. The video was therefore missing before it reached Bunryu.
+- **Likely, not confirmed:** vMix was closed for a moment. Its signal goes through an AJA Kona card
+  and a video mixer to the encoder, and the operator believes that chain gives 1080i59.94 when vMix
+  is not running. The wrong format held steady for 30 s, which fits this better than a bad cable.
+- **Unknown:** what viewers saw on the platforms was not checked.
 
 ## Dashboard
 
@@ -109,8 +131,9 @@ of sync. The measurements and limits are in
 
 ## Findings and follow-ups
 
-1. **Encoder (open, outside this repo):** check its logs from 14:36:30 to 14:37:30 for video
-   signal loss or dropped frames, and whether it sends at a constant bitrate.
+1. **Encoder logs (done):** the video was lost before the encoder, see above.
+   **Signal chain (open, outside this repo):** close vMix when no event is live and see whether the
+   encoder detects 1080i59.94. If so, set the Kona card and the mixer output to stay at 1080p50.
 2. **Silence in a gap (done, not deployed):** see above. Video encodes and Switchers still hold
    the audio for up to 10 s.
 3. **Automatic recovery (done, not deployed):** see above. The
@@ -122,4 +145,4 @@ of sync. The measurements and limits are in
 
 ## Status
 
-The fix is implemented and tested on `master`, not deployed. Follow-up 1 is open.
+The fix is implemented and tested on `master`, not deployed. The signal chain test in follow-up 1 is open.
