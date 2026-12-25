@@ -106,6 +106,8 @@ const pipeline = (
     alerts: [],
     srtBonding: idleBonding(),
     input,
+    mainType: input.isSrt ? "srt" : "rtmp",
+    backup: false,
     outs,
     renditions: [],
     ...extra,

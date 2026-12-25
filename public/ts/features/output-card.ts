@@ -20,7 +20,7 @@ import {
   formatLocalDateTime,
   formatUptime,
 } from "../core/utils.ts";
-import type { InputHealth, OutputView } from "../types.ts";
+import type { OutputView, PipelineView } from "../types.ts";
 import {
   ICON_EXTERNAL_LINK,
   ICON_HISTORY,
@@ -93,10 +93,11 @@ function outputWarnings(
 
 export function renderOutputCard(
   output: OutputView,
-  input: InputHealth,
+  pipeline: PipelineView,
   dupUrls: Map<string, DupRef[]>,
   deps: OutputCardDeps,
 ): string {
+  const { input } = pipeline;
   const isStopped = output.desiredState === "stopped";
   const status = output.verdict.status;
   const statusHex = statusColor(status);
@@ -172,7 +173,7 @@ export function renderOutputCard(
     : "";
   const advice = outputAdvice(
     output,
-    input,
+    pipeline,
     dupUrls,
     deps.loops,
     deps.restreams,

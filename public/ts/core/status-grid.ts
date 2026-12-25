@@ -30,8 +30,6 @@ export interface StatusCard {
   id: string;
   name: string;
   groupId: number | null;
-  // "RTMP", "SRT" or "Bonded" (an SRT input of one link or several) while the input is connected, else ''.
-  type: string;
   inputStatus: InputStatus;
   inputMessage: string;
   // The input dot's tooltip: what is wrong with the input and the link in.
@@ -53,12 +51,6 @@ export interface StatusCard {
   active: boolean;
 }
 
-export function inputTypeLabel(p: PipelineView): string {
-  if (!p.input.connected) return "";
-  if (!p.input.isSrt) return "RTMP";
-  return p.srtBonding.input.bonded ? "Bonded" : "SRT";
-}
-
 // What an SRT input needs to be judged: whether the SRT server runs, and the time.
 export interface RelayContext {
   relayProcessRunning: boolean;
@@ -76,7 +68,6 @@ export function buildStatusCards(
       id: p.id,
       name: p.name,
       groupId: p.groupId,
-      type: inputTypeLabel(p),
       inputStatus: rolled.input.status,
       inputMessage: rolled.input.message,
       inputIssues: rolled.input.issues,

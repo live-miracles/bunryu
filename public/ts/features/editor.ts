@@ -8,6 +8,7 @@ import {
 import {
   backupFormState,
   inputTypesNote,
+  inputTypesOf,
   restartConfirmation,
   switchConfirmation,
 } from "../core/backup-input.ts";
@@ -57,7 +58,6 @@ import {
 } from "../core/utils.ts";
 import type {
   ActivityEvent,
-  AudioTrackInfo,
   InputProtocol,
   InputSettings,
   OutputView,
@@ -701,30 +701,28 @@ function outVideoEncodingOptions(selected: string): string {
     .join("");
 }
 
-// Tracks for the pipeline whose output modal is currently open, keyed by index.
-// Captured when the modal opens so the global add-sink handler can build new
-// rows with the same list. Only used to enrich track labels with real
-// metadata (language/codec/channels) when it happens to be known — the option
-// list itself is a static range (see MAX_AUDIO_TRACKS) so it doesn't depend on
-// the input ever having been probed.
-let currentSinkTracks: AudioTrackInfo[] = [];
-
 // Build the audio-track <option>s for one sink. "copy" is a literal stream copy.
 // "Track N" force-transcodes that track (also the fix for SRT-origin timestamp
-// jitter — see encodeAudioArgs in ffmpeg.ts) and is offered for every pipeline
-// up to MAX_AUDIO_TRACKS regardless of origin protocol or probe state, since
-// outputs are frequently configured before the input has connected; entries
-// are enriched with real track metadata for indices we do have probe data
-// for. Always preserves the currently selected value even when it falls
-// outside that range (e.g. a stale multi-track list), so editing a saved
-// output doesn't silently reset its track to copy.
-function audioOptionsHtml(tracks: AudioTrackInfo[], selected: string): string {
+// jitter — see encodeAudioArgs in ffmpeg.ts). The range follows from the inputs'
+// types, not the probe, since outputs are frequently configured before the input
+// has connected: only Track 1 when every input is RTMP, else up to
+// MAX_AUDIO_TRACKS. Entries are enriched with real track metadata for indices we
+// do have probe data for. Always preserves the currently selected value even
+// when it falls outside that range (e.g. a stale multi-track list), so editing a
+// saved output doesn't silently reset its track to copy.
+function audioOptionsHtml(
+  pipeline: PipelineView | undefined,
+  selected: string,
+): string {
+  const tracks = pipeline?.input.audioTracks ?? [];
+  const trackCount =
+    pipeline && !inputTypesOf(pipeline).includes("srt") ? 1 : MAX_AUDIO_TRACKS;
   const byIndex = new Map(tracks.map((t) => [t.index, t] as const));
   const options = [
     `<option value="copy"${selected === "copy" ? " selected" : ""}>copy</option>`,
   ];
   let matched = selected === "copy";
-  for (let i = 0; i < MAX_AUDIO_TRACKS; i++) {
+  for (let i = 0; i < trackCount; i++) {
     const val = String(i);
     if (val === selected) matched = true;
     const t = byIndex.get(i);
@@ -785,10 +783,11 @@ function audioSelects(): {
   };
 }
 
-function fillAudioSelects(audioEncoding: string): void {
+function fillAudioSelects(pipelineId: string, audioEncoding: string): void {
+  const pipeline = state.pipelines.find((p) => p.id === pipelineId);
   const selects = audioSelects();
   const { track, channel } = splitAudioEncoding(audioEncoding);
-  selects.track.innerHTML = audioOptionsHtml(currentSinkTracks, track);
+  selects.track.innerHTML = audioOptionsHtml(pipeline, track);
   selects.channel.innerHTML = audioChannelOptionsHtml(channel);
   onOutAudioChange();
 }
@@ -806,25 +805,24 @@ export function onOutAudioChange(): void {
 }
 
 function populateDestinationDetected(
-  tracks: AudioTrackInfo[],
+  pipelineId: string,
   server: ServerId,
   key: string,
   audioEncoding: string,
 ): void {
-  currentSinkTracks = tracks;
   const container = document.getElementById("out-sinks-container");
   if (container) container.innerHTML = sinkRowHtmlForServer(server, key);
   syncSrtHostVisibility();
-  fillAudioSelects(audioEncoding);
+  fillAudioSelects(pipelineId, audioEncoding);
 }
 
 function populateDestination(
-  tracks: AudioTrackInfo[],
+  pipelineId: string,
   destination: { url: string; audioEncoding: string } | null,
 ): void {
   const { server, key } = destinationOf(destination?.url, restreamTargets());
   populateDestinationDetected(
-    tracks,
+    pipelineId,
     server,
     key,
     destination?.audioEncoding ?? "copy",
@@ -856,12 +854,6 @@ export function onSinkKeyPaste(event: ClipboardEvent): void {
   refreshSaveLabel();
 }
 
-function pipelineTracks(pipelineId: string): AudioTrackInfo[] {
-  return (
-    state.pipelines.find((p) => p.id === pipelineId)?.input.audioTracks ?? []
-  );
-}
-
 // Fills the output modal from what the model says it opens with, and opens it.
 function showOutputForm(
   pipelineId: string,
@@ -883,7 +875,7 @@ function showOutputForm(
     document.getElementById("out-video-encoding-input") as HTMLSelectElement
   ).innerHTML = outVideoEncodingOptions(init.videoEncoding);
   populateDestinationDetected(
-    pipelineTracks(pipelineId),
+    pipelineId,
     init.destination.server,
     init.destination.key,
     init.audioEncoding,
@@ -1653,7 +1645,7 @@ export async function pasteOutputIntoForm(): Promise<void> {
     ).innerHTML = outVideoEncodingOptions(payload.videoEncoding);
   }
   const audioEncoding = payload.audioEncoding ?? readAudioEncoding();
-  populateDestination(pipelineTracks(pipelineId), {
+  populateDestination(pipelineId, {
     url: payload.url,
     audioEncoding,
   });

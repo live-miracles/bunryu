@@ -23,6 +23,20 @@ export const inputTypeOf = (
 ): InputProtocol =>
   input === "main" ? settings.mainType : settings.backupType;
 
+// The types of the inputs that can feed the pipeline: the Backup's only with backup on.
+export const inputTypesOf = (
+  settings: Pick<InputSettings, "backup" | "mainType" | "backupType">,
+): InputProtocol[] =>
+  settings.backup
+    ? [settings.mainType, settings.backupType]
+    : [settings.mainType];
+
+// The type of the input the pipeline's outputs read (the server's onAirInputType).
+export const onAirInputType = (
+  pipeline: Pick<PipelineView, "mainType" | "backupType" | "backup" | "onAir">,
+): InputProtocol =>
+  inputTypeOf(pipeline, pipeline.backup ? pipeline.onAir : "main");
+
 // What the dashboard draws for a pipeline with a backup input (see GLOSSARY.md): the Main and
 // Backup tabs, the badge, the Input column. The server decides every status and sentence
 // (ADR 0006); these rules only choose which of its answers a view shows. Pure, no DOM.
@@ -114,8 +128,17 @@ export interface InputLine {
   // input.
   onAir: boolean;
   status: InputStatus;
+  // The Overview's Type: the input's type, or "Bonded" while a bonded group feeds it.
+  type: string;
   // The pipeline-level advice (pipelineNotices), on the on-air line only.
   notices: string[];
+}
+
+function typeLabel(view: PipelineView, input: PipelineInput): string {
+  if (inputTypeOf(view, input) === "rtmp") return "RTMP";
+  return view.input.connected && view.srtBonding.input.bonded
+    ? "Bonded"
+    : "SRT";
 }
 
 // The lines of the Overview's inputs table for a pipeline: one without backup, Main and Backup
@@ -129,17 +152,22 @@ export function inputLines(pipeline: PipelineView): InputLine[] {
         label: null,
         onAir: true,
         status: pipeline.input.verdict.status,
+        type: typeLabel(pipeline, "main"),
         notices: [],
       },
     ];
   }
-  return tabs.map((tab) => ({
-    view: inputTabView(pipeline, tab.input),
-    label: tab.label,
-    onAir: tab.onAir,
-    status: tab.status,
-    notices: tab.onAir ? pipelineNotices(pipeline) : [],
-  }));
+  return tabs.map((tab) => {
+    const view = inputTabView(pipeline, tab.input);
+    return {
+      view,
+      label: tab.label,
+      onAir: tab.onAir,
+      status: tab.status,
+      type: typeLabel(view, tab.input),
+      notices: tab.onAir ? pipelineNotices(pipeline) : [],
+    };
+  });
 }
 
 export interface SwitchControl {

@@ -64,7 +64,6 @@ import {
   type StatusIssue,
   statusColor,
 } from "../core/status.ts";
-import { inputTypeLabel } from "../core/status-grid.ts";
 import {
   copyText,
   escapeHtml,
@@ -388,9 +387,6 @@ function renderPipelineList(): void {
       p.input.connected && p.input.uptimeMs !== null
         ? `<span class="tabular-nums text-xs text-muted shrink-0">${formatUptime(p.input.uptimeMs)}</span>`
         : "";
-    const inputTypeBadge = p.input.connected
-      ? `<span class="badge badge-sm badge-outline shrink-0">${inputTypeLabel(p)}</span>`
-      : "";
 
     // History, edit and delete show while the row is hovered or has keyboard focus (like
     // a group's); a touch screen has no hover and is for looking, so it never shows them.
@@ -416,7 +412,6 @@ function renderPipelineList(): void {
                 ${statusBadge(outOff, "badge-ghost")}
                 <span class="truncate min-w-0">${name}</span>
                 ${uptimeSpan}
-                ${inputTypeBadge}
                 ${isOnBackup(p) ? '<span class="badge badge-sm badge-warning shrink-0" title="The outputs are fed by the Backup input">On backup</span>' : ""}
                 ${tools}
             </div>
@@ -789,7 +784,6 @@ function renderOverview(): void {
           const affectedHere = line.onAir ? affected : 0;
           const isWarn = line.status === "warn" || affectedHere > 0;
           const isError = line.status === "error";
-          const protocolLabel = inputTypeLabel(line.view) || null;
           const audioTracks =
             inp.audioTracks.length > 0 ? inp.audioTracks : null;
           const spec = streamSpec(inp.video, audioTracks, inp.audio);
@@ -807,7 +801,7 @@ function renderOverview(): void {
                 <td>${renderOverviewIssues(affectedHere > 0 ? [{ severity: "warning", message: `No publisher is connected; ${affectedHere} output${affectedHere === 1 ? "" : "s"} affected.` }] : inp.verdict.issues, line.notices)}</td>
                 <td class="tabular-nums text-xs">${inp.connected ? formatUptime(inp.uptimeMs) : "—"}</td>
                 <td class="tabular-nums text-xs">${inp.connected ? formatBitrate(displayInputBitrateKbps(inp)) : "—"}</td>
-                <td>${typeBadge(protocolLabel)}</td>
+                <td>${typeBadge(line.type)}</td>
                 <td class="font-mono text-xs">${spec}</td>
             </tr>`;
         })
@@ -1546,7 +1540,7 @@ function renderOutputsList(pipeline: PipelineView): void {
   const advice = new Map(
     pipeline.outs.map((o) => [
       o.id,
-      outputAdvice(o, pipeline.input, dupUrls, loops, restreams),
+      outputAdvice(o, pipeline, dupUrls, loops, restreams),
     ]),
   );
   const rows = pipelineProblems(pipeline, { ...ctx, advice }).outputs.map(
@@ -1574,7 +1568,7 @@ function renderOutputsList(pipeline: PipelineView): void {
       ? `<p class="text-sm text-muted">${escapeHtml(noMatchingOutputsText(query, filter))}</p>`
       : visible
           .map(({ output }) =>
-            renderOutputCard(output, pipeline.input, dupUrls, {
+            renderOutputCard(output, pipeline, dupUrls, {
               pendingOutputs,
               loops,
               restreams,

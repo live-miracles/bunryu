@@ -39,7 +39,10 @@ const tab = (
     connected,
     verdict: verdict(status),
   } as unknown as InputTab["input"],
-  srtBonding: { inputActive: connected } as unknown as SrtBondingStatus,
+  srtBonding: {
+    inputActive: connected,
+    input: { bonded: false },
+  } as unknown as SrtBondingStatus,
 });
 const backupPipeline = (
   onAir: PipelineInput,
@@ -48,6 +51,8 @@ const backupPipeline = (
 ) =>
   asPipeline({
     backup: true,
+    mainType: "srt",
+    backupType: "rtmp",
     onAir,
     streamKey: "key01_abc",
     inputs: {
@@ -68,8 +73,11 @@ const backupPipeline = (
 const plainPipeline = () =>
   asPipeline({
     backup: false,
+    mainType: "srt",
+    backupType: "srt",
     onAir: "main",
     input: { connected: true, verdict: verdict("good") },
+    srtBonding: { input: { bonded: false } },
     inputTabs: null,
   });
 
@@ -181,6 +189,28 @@ describe("what the views say about backup", () => {
       [plain.label, plain.onAir, plain.notices],
       [null, true, []],
     );
+  });
+});
+
+describe("the Overview's Type", () => {
+  const bonded = {
+    input: { bonded: true },
+  } as unknown as SrtBondingStatus;
+
+  test("is each input's configured type, whether or not an encoder is connected", () => {
+    const p = backupPipeline("main", tab(false, "off"), tab(false, "off"));
+    assert.deepEqual(
+      inputLines(p).map((line) => line.type),
+      ["SRT", "RTMP"],
+    );
+  });
+
+  test("reads Bonded while a bonded group feeds an SRT input", () => {
+    const p = plainPipeline();
+    p.srtBonding = bonded;
+    assert.equal(inputLines(p)[0].type, "Bonded");
+    p.input = { ...p.input, connected: false };
+    assert.equal(inputLines(p)[0].type, "SRT");
   });
 });
 

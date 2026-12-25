@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { describe, test } from "node:test";
 import type { DupRef } from "../public/ts/core/output-advice.ts";
 import { renderOutputCard } from "../public/ts/features/output-card.ts";
-import type { InputHealth, OutputView } from "../public/ts/types.ts";
+import type { OutputView, PipelineView } from "../public/ts/types.ts";
 import { withInputVerdict, withVerdict } from "./helpers/verdicts.ts";
 
 const output = (over: Partial<OutputView> = {}): Partial<OutputView> => ({
@@ -29,6 +29,17 @@ const rtmpInput = {
   audioTracks: [],
 };
 const deps = { pendingOutputs: new Set<string>() };
+// The card's pipeline: no backup, its input type the one the health fixture shows.
+const pipelineOf = (input: object) => {
+  const type = (input as { isSrt?: boolean }).isSrt ? "srt" : "rtmp";
+  return {
+    input,
+    mainType: type,
+    backupType: type,
+    backup: false,
+    onAir: "main",
+  } as unknown as PipelineView;
+};
 // The fixtures set only the fields the card reads, so they meet the card's real view
 // types here, in one place.
 const card = (
@@ -39,7 +50,7 @@ const card = (
 ) =>
   renderOutputCard(
     out as unknown as OutputView,
-    input as unknown as InputHealth,
+    pipelineOf(input),
     dupUrls,
     cardDeps,
   );
@@ -78,13 +89,13 @@ describe("RTMP input with Track 1 audio on an RTMP output", () => {
     assert.ok(!/re-encodes the audio/.test(html));
   });
 
-  test("no warning while the input is not connected", () => {
+  test("warns before the input is connected", () => {
     const html = render(
       { audioEncoding: "0" },
       { ...rtmpInput, connected: false },
     );
 
-    assert.ok(!/re-encodes the audio/.test(html));
+    assert.match(html, /re-encodes the audio/);
   });
 });
 

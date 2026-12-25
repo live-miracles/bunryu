@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { describe, test } from "node:test";
 import { state } from "../public/ts/core/state.ts";
 import { renderOutputCard } from "../public/ts/features/output-card.ts";
-import type { InputHealth, OutputView, Pipeline } from "../public/ts/types.ts";
+import type { OutputView, Pipeline, PipelineView } from "../public/ts/types.ts";
 import { noInputUrls } from "./helpers/inputUrls.ts";
 import { withInputVerdict, withVerdict } from "./helpers/verdicts.ts";
 
@@ -35,11 +35,18 @@ const input: {
 const deps = { pendingOutputs: new Set<string>() };
 // The card reads many more fields than these fixtures set, so the partial view and input
 // are cast to the real types here, once.
-const inputView = () => withInputVerdict(input) as unknown as InputHealth;
+const pipelineView = () =>
+  ({
+    input: withInputVerdict(input),
+    mainType: "rtmp",
+    backupType: "rtmp",
+    backup: false,
+    onAir: "main",
+  }) as unknown as PipelineView;
 const card = (view: OutputFixture) =>
   renderOutputCard(
     withVerdict(view, input) as unknown as OutputView,
-    inputView(),
+    pipelineView(),
     new Map(),
     deps,
   );

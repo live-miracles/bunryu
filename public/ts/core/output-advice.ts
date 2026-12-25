@@ -1,12 +1,17 @@
 import type {
-  InputHealth,
   InputProtocol,
   OutputView,
   PipelineInput,
   PipelineView,
 } from "../types.ts";
 import { parseSingleTrack } from "./audio-encoding.ts";
-import { inputLabel, inputStreamName, inputTypeOf } from "./backup-input.ts";
+import {
+  inputLabel,
+  inputStreamName,
+  inputTypeOf,
+  inputTypesOf,
+  onAirInputType,
+} from "./backup-input.ts";
 import { parseSrtUrl } from "./srt.ts";
 import { lastErrorLine } from "./status.ts";
 
@@ -54,38 +59,59 @@ export function duplicateDestinations(
   return byUrl;
 }
 
-// Audio settings that do not suit the input and the output's protocol.
-function encodingAdvice(output: OutputView, input: InputHealth): string[] {
-  if (!output.url || !input.connected) return [];
+// What the audio advice reads of a pipeline: the inputs' types and what was probed.
+type AdvicePipeline = Pick<
+  PipelineView,
+  "input" | "mainType" | "backupType" | "backup" | "onAir"
+>;
+
+// Audio settings that do not suit the input and the output's protocol. Those that follow from
+// an input's type check every input, so a switch holds no surprise, and show with no encoder
+// connected; those about tracks and channels need the on-air input's probe.
+function encodingAdvice(
+  output: OutputView,
+  pipeline: AdvicePipeline,
+): string[] {
+  if (!output.url) return [];
+  const type = onAirInputType(pipeline);
+  const types = inputTypesOf(pipeline);
+  const hasRtmp = types.includes("rtmp");
+  const hasSrt = types.includes("srt");
+  // The input of a type, for a line about one of two inputs that differ.
+  const named = (of: InputProtocol) =>
+    inputLabel(pipeline.mainType === of ? "main" : "backup");
+  const { connected, audioTracks } = pipeline.input;
+  const tracks = connected ? audioTracks : [];
   const advice: string[] = [];
   const outIsSrt = output.url.startsWith("srt://");
   const single = parseSingleTrack(output.audioEncoding);
 
-  if (!input.isSrt && output.audioEncoding !== "copy" && single?.track !== 0) {
+  if (hasRtmp && output.audioEncoding !== "copy" && single?.track !== 0) {
+    const input = hasSrt
+      ? `${named("rtmp")} input is RTMP, which has only one audio track`
+      : "RTMP input only has one audio track";
     advice.push(
-      "RTMP input only has one audio track — use copy or Track 1, not a different track selection.",
+      `${input} — use copy or Track 1, not a different track selection.`,
     );
   }
   // One channel of the track needs the re-encode, so only the plain track is advised against.
-  if (
-    !input.isSrt &&
-    !outIsSrt &&
-    single?.track === 0 &&
-    single.channel === null
-  ) {
+  if (!hasSrt && !outIsSrt && single?.track === 0 && single.channel === null) {
     advice.push(
       "Track 1 re-encodes the audio, which costs extra CPU — use copy unless the audio must be re-encoded.",
     );
   }
-  if (input.isSrt && !outIsSrt && output.audioEncoding === "copy") {
+  if (hasSrt && !outIsSrt && output.audioEncoding === "copy") {
+    const subject = hasRtmp
+      ? `${named("srt")} input is SRT, so this RTMP output`
+      : "SRT-to-RTMP output";
     advice.push(
-      "SRT-to-RTMP output should not use copy audio — it can cause audio jitter; select a track instead.",
+      `${subject} should not use copy audio — it can cause audio jitter; select a track instead.`,
     );
   }
   // The probe reports sample rate 0 for a track the input declares but sends no data on.
   // Copy to SRT sends every track, and FFmpeg exits on one it knows nothing about.
   if (outIsSrt && output.audioEncoding === "copy") {
-    const empty = input.audioTracks.flatMap((track, i) =>
+    const empty = tracks.flatMap((track, i) =>
       track.sampleRate === 0 ? [i + 1] : [],
     );
     if (empty.length > 0) {
@@ -94,16 +120,16 @@ function encodingAdvice(output: OutputView, input: InputHealth): string[] {
       );
     }
   }
-  if (input.isSrt && input.audioTracks.length > 0) {
+  if (type === "srt" && tracks.length > 0) {
     const outOfRange = (single ? String(single.track) : output.audioEncoding)
       .split(",")
       .map((value) => value.trim())
       .filter((value) => /^\d+$/.test(value))
       .map(Number)
-      .filter((index) => index >= input.audioTracks.length);
+      .filter((index) => index >= tracks.length);
     if (outOfRange.length > 0) {
       const trackLabel = outOfRange.map((index) => index + 1).join(", ");
-      const count = input.audioTracks.length;
+      const count = tracks.length;
       advice.push(
         `Output selects track ${trackLabel}, but the input only has ${count} audio track${count === 1 ? "" : "s"}.`,
       );
@@ -112,7 +138,7 @@ function encodingAdvice(output: OutputView, input: InputHealth): string[] {
   // FFmpeg sends silence for a channel the track doesn't have, without an error. A track
   // whose channel count is not known (0) gets no line.
   if (single && single.channel !== null) {
-    const count = input.audioTracks[single.track]?.channels;
+    const count = tracks[single.track]?.channels;
     if (count && single.channel >= count) {
       advice.push(
         `Output selects channel ${single.channel + 1}, but Track ${single.track + 1} only has ${count} channel${count === 1 ? "" : "s"}, so its audio is silent.`,
@@ -313,7 +339,7 @@ export function restreamLoops(
 // settings.
 export function outputAdvice(
   output: OutputView,
-  input: InputHealth,
+  pipeline: AdvicePipeline,
   dupUrls: Map<string, DupRef[]>,
   loops: ReadonlyMap<string, string> = new Map(),
   restreams: ReadonlyMap<string, string> = new Map(),
@@ -330,7 +356,7 @@ export function outputAdvice(
       ? [`Same destination as ${others.map(refLabel).join(", ")}`]
       : []),
     ...stoppedAdvice(output),
-    ...encodingAdvice(output, input),
+    ...encodingAdvice(output, pipeline),
   ];
 }
 
@@ -345,7 +371,7 @@ export function adviceByOutput(
   const byOutput = new Map<string, string[]>();
   for (const p of pipelines) {
     for (const o of p.outs) {
-      const lines = outputAdvice(o, p.input, dupUrls, loops, restreams);
+      const lines = outputAdvice(o, p, dupUrls, loops, restreams);
       if (lines.length > 0) byOutput.set(o.id, lines);
     }
   }

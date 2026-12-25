@@ -76,6 +76,9 @@ measured on a GCP `n2` and depend on the content; see
 | One channel (`0c1`)          | Forwards that audio channel of the track (here Track 1, Ch 2) on both the left and the right, re-encoded the same way                    |
 | Several tracks (`0,1`)       | Forwards each listed track; SRT destinations only, since RTMP carries a single audio track. Never shared: each output encodes on its own |
 
+When every input of the pipeline has the [input type](1-publishing.md#input-type) RTMP, the output
+form offers only `copy` and Track 1. A saved output with another selection keeps it.
+
 With `copy` to SRT, an audio track that the input declares but sends no data on stops the
 output from starting. The card names the track while such an input is connected: fix it on
 the encoder, or select a track.
@@ -228,7 +231,12 @@ happening to the stream: the same destination as another output, a destination t
 publishes back into this pipeline's own input (a loop; it cannot work), a destination on another pipeline's Switcher stream (it competes with that pipeline's Switcher for the name; use its Main or Backup input unless that is deliberate), a track selection the
 input cannot supply (an RTMP input has one audio track; an SRT input may have fewer than you
 chose), an audio channel the selected track does not have (the output is silent), an audio track with no data on an SRT output with copy audio (it cannot start), Track 1 re-encoding the audio (costs CPU), SRT to RTMP with copy audio (can
-jitter), and an output that was stopped after repeated failed attempts (the one line such an output shows: after how many attempts, to check the link and stream key, update the output and start it again, then its last error; it has no red error line and no time, which are in its History). Each is one yellow line on the card. The output's dot on its card and on the **Status** view, and its status
+jitter), and an output that was stopped after repeated failed attempts (the one line such an output shows: after how many attempts, to check the link and stream key, update the output and start it again, then its last error; it has no red error line and no time, which are in its History). Advice that follows from an
+[input type](1-publishing.md#input-type) shows before an encoder connects; with a backup input it
+covers both inputs, so a switch brings no surprise, and names the input when the two types differ
+(the Track 1 hint shows only when neither is SRT). Advice about audio tracks and channels needs
+the on-air input connected.
+Each is one yellow line on the card. The output's dot on its card and on the **Status** view, and its status
 on the **Overview**, get a yellow outline (a stopped output is a grey dot with the outline
 instead of the dash), and the lines are listed in the dot's hover text and in the Overview's
 Issues column. It does not tint the card or change a colour, and it is not in the pipeline

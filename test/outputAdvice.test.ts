@@ -40,17 +40,23 @@ const pipeline = (id: number, name: string, outs: OutputView[]) =>
     outs,
   }) as PipelineView;
 
-const rtmpInput = {
-  connected: true,
-  isSrt: false,
-  audioTracks: [{}],
-} as InputHealth;
-const srtInput = (tracks = 2) =>
+// A pipeline without backup whose input has this type and this probe result.
+const feeds = (type: "srt" | "rtmp", input: object) =>
   ({
+    input,
+    mainType: type,
+    backupType: type,
+    backup: false,
+    onAir: "main",
+  }) as PipelineView;
+const rtmpHealth = { connected: true, audioTracks: [{}] } as InputHealth;
+const rtmpInput = feeds("rtmp", rtmpHealth);
+const srtInput = (tracks = 2) =>
+  feeds("srt", {
     connected: true,
-    isSrt: true,
     audioTracks: Array.from({ length: tracks }, () => ({})),
-  }) as InputHealth;
+  });
+const offline = { connected: false, audioTracks: [] };
 
 describe("refLabel", () => {
   test("names the output after its pipeline, or just the pipeline", () => {
@@ -166,11 +172,10 @@ describe("outputAdvice", () => {
   });
 
   test("an audio track with no data stops an SRT output that copies the audio", () => {
-    const input = {
+    const input = feeds("srt", {
       connected: true,
-      isSrt: true,
       audioTracks: [48000, 0, 0].map((sampleRate) => ({ sampleRate })),
-    } as InputHealth;
+    });
     const advice = (url: string, audioEncoding: string) =>
       outputAdvice(out("1-1", "YT", url, { audioEncoding }), input, none);
     assert.deepEqual(advice("srt://a:1", "copy"), [
@@ -200,51 +205,104 @@ describe("outputAdvice", () => {
   });
 
   test("a channel the selected track does not have, on either input protocol", () => {
-    const withChannels = (isSrt: boolean, ...channels: number[]) =>
-      ({
+    const withChannels = (type: "srt" | "rtmp", ...channels: number[]) =>
+      feeds(type, {
         connected: true,
-        isSrt,
         audioTracks: channels.map((n) => ({ channels: n })),
-      }) as InputHealth;
-    const advice = (audioEncoding: string, input: InputHealth) =>
+      });
+    const advice = (audioEncoding: string, input: PipelineView) =>
       outputAdvice(
         out("1-1", "YT", "rtmp://a/x", { audioEncoding }),
         input,
         none,
       );
-    assert.deepEqual(advice("0c1", withChannels(false, 1)), [
+    assert.deepEqual(advice("0c1", withChannels("rtmp", 1)), [
       "Output selects channel 2, but Track 1 only has 1 channel, so its audio is silent.",
     ]);
-    assert.deepEqual(advice("1c2", withChannels(true, 6, 2)), [
+    assert.deepEqual(advice("1c2", withChannels("srt", 6, 2)), [
       "Output selects channel 3, but Track 2 only has 2 channels, so its audio is silent.",
     ]);
     // One it has needs the re-encode, so there is no advice to use copy either.
-    assert.deepEqual(advice("0c1", withChannels(false, 2)), []);
+    assert.deepEqual(advice("0c1", withChannels("rtmp", 2)), []);
     // Unknown channel count.
-    assert.deepEqual(advice("0c1", withChannels(false, 0)), []);
-    assert.deepEqual(advice("2c0", withChannels(true, 2, 2)), [
+    assert.deepEqual(advice("0c1", withChannels("rtmp", 0)), []);
+    assert.deepEqual(advice("2c0", withChannels("srt", 2, 2)), [
       "Output selects track 3, but the input only has 2 audio tracks.",
     ]);
   });
 
-  test("nothing about the audio until an input is connected, or for an output with no URL", () => {
-    const off = {
-      connected: false,
-      isSrt: false,
-      audioTracks: [],
-    } as unknown as InputHealth;
-    assert.deepEqual(
+  test("what follows from the input type shows before an encoder connects", () => {
+    const advice = (type: "srt" | "rtmp", audioEncoding: string) =>
       outputAdvice(
-        out("1-1", "YT", "rtmp://a/x", { audioEncoding: "1" }),
-        off,
+        out("1-1", "YT", "rtmp://a/x", { audioEncoding }),
+        feeds(type, offline),
         none,
-      ),
-      [],
-    );
+      ).join();
+    assert.match(advice("srt", "copy"), /^SRT-to-RTMP output should not/);
+    assert.match(advice("rtmp", "0"), /^Track 1 re-encodes/);
+    assert.match(advice("rtmp", "1"), /^RTMP input only has one audio track/);
+    assert.equal(advice("rtmp", "copy"), "");
+  });
+
+  test("nothing about the tracks until an input is connected, or for an output with no URL", () => {
+    const stale = {
+      connected: false,
+      audioTracks: [{ channels: 1, sampleRate: 0 }],
+    };
+    for (const [url, audioEncoding] of [
+      ["srt://a:1", "copy"],
+      ["rtmp://a/x", "3"],
+      ["rtmp://a/x", "0c1"],
+    ]) {
+      assert.deepEqual(
+        outputAdvice(
+          out("1-1", "YT", url, { audioEncoding }),
+          feeds("srt", stale),
+          none,
+        ),
+        [],
+        `${url} ${audioEncoding}`,
+      );
+    }
     assert.deepEqual(
       outputAdvice(
         out("1-1", "YT", "", { audioEncoding: "1" }),
         rtmpInput,
+        none,
+      ),
+      [],
+    );
+  });
+
+  test("with backup on, both inputs' types are advised for, naming the input when they differ", () => {
+    const mixed = (onAir: "main" | "backup") =>
+      ({
+        ...feeds("srt", offline),
+        backupType: "rtmp",
+        backup: true,
+        onAir,
+      }) as PipelineView;
+    const advice = (onAir: "main" | "backup", audioEncoding: string) =>
+      outputAdvice(
+        out("1-1", "YT", "rtmp://a/x", { audioEncoding }),
+        mixed(onAir),
+        none,
+      );
+    for (const onAir of ["main", "backup"] as const) {
+      assert.deepEqual(advice(onAir, "1"), [
+        "Backup input is RTMP, which has only one audio track — use copy or Track 1, not a different track selection.",
+      ]);
+      assert.deepEqual(advice(onAir, "copy"), [
+        "Main input is SRT, so this RTMP output should not use copy audio — it can cause audio jitter; select a track instead.",
+      ]);
+      // Track 1 is what the SRT input needs, so it is not advised against.
+      assert.deepEqual(advice(onAir, "0"), []);
+    }
+    // Without backup the other input's type says nothing.
+    assert.deepEqual(
+      outputAdvice(
+        out("1-1", "YT", "rtmp://a/x", { audioEncoding: "1" }),
+        { ...feeds("srt", offline), backupType: "rtmp" } as PipelineView,
         none,
       ),
       [],
@@ -295,14 +353,9 @@ describe("an output stopped after repeated failed attempts", () => {
   });
 
   test("does not need the input: it is about the destination", () => {
-    const off = {
-      connected: false,
-      isSrt: false,
-      audioTracks: [],
-    } as unknown as InputHealth;
     const advice = outputAdvice(
       stopped("Stopped after 22 failed attempts"),
-      off,
+      feeds("rtmp", offline),
       none,
     );
     assert.equal(
@@ -450,7 +503,7 @@ describe("restreamAdvice", () => {
     ({
       ...pipeline(id, name, outs),
       streamKey: key,
-      input: rtmpInput,
+      input: rtmpHealth,
       backup,
       mainType: "rtmp",
       backupType: "rtmp",

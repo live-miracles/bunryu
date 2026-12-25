@@ -1502,7 +1502,7 @@ export const catalog: Entry[] = [
     id: "adv-rtmp-track",
     section: "Output advice",
     title: "RTMP input only has one audio track — use copy or Track 1",
-    when: "The input is RTMP and the output’s audio is set to a track selection other than copy or Track 1.",
+    when: "An input’s type (Main or Backup) is RTMP and the output’s audio is set to a track selection other than copy or Track 1, whether or not an encoder is connected. When the two types differ, the line names the RTMP input.",
     shots: [
       { kind: "out-card", out: 0 },
       { kind: "status-dot", dot: 0 },
@@ -1515,7 +1515,7 @@ export const catalog: Entry[] = [
     id: "adv-rtmp-track1",
     section: "Output advice",
     title: "Track 1 re-encodes the audio, which costs extra CPU — use copy",
-    when: "RTMP input, RTMP output, audio set to Track 1 (“0”) instead of copy.",
+    when: "Every input’s type is RTMP, RTMP output, audio set to Track 1 (“0”) instead of copy, whether or not an encoder is connected.",
     shots: [
       { kind: "out-card", out: 0 },
       { kind: "status-dot", dot: 0 },
@@ -1528,7 +1528,7 @@ export const catalog: Entry[] = [
     id: "adv-srt-copy",
     section: "Output advice",
     title: "SRT-to-RTMP output should not use copy audio",
-    when: "The input is SRT and the output is RTMP with audio copy: copying the SRT audio can cause jitter in RTMP; select a track instead.",
+    when: "An input’s type (Main or Backup) is SRT and the output is RTMP with audio copy, whether or not an encoder is connected: copying the SRT audio can cause jitter in RTMP; select a track instead. When the two types differ, the line names the SRT input.",
     shots: [
       { kind: "out-card", out: 0 },
       { kind: "status-dot", dot: 0 },

@@ -156,7 +156,6 @@ describe("buildStatusCards", () => {
         },
       ]),
     ]);
-    assert.equal(card.type, "Bonded");
     assert.equal(card.inputStatus, "warn");
     assert.match(
       card.inputMessage,
@@ -256,7 +255,6 @@ describe("buildStatusCards", () => {
     );
     assert.equal(card.hasIssue, false);
     assert.equal(card.severity, "none");
-    assert.equal(card.type, "RTMP");
   });
 
   test("a dot carries the output name and what is wrong", () => {
@@ -381,7 +379,6 @@ describe("buildStatusCards", () => {
     ]);
     assert.equal(card.inputStatus, "off");
     assert.equal(card.hasIssue, false);
-    assert.equal(card.type, "");
   });
 
   test("an offline input whose outputs should be running is an issue through them", () => {
@@ -400,28 +397,6 @@ describe("buildStatusCards", () => {
     assert.equal(card.inputMessage, "No video");
     assert.equal(card.hasIssue, true);
     assert.equal(card.severity, "error");
-  });
-
-  test("the type shows how the input arrives", () => {
-    const type = (p: PipelineView) => cardsOf([p])[0].type;
-    assert.equal(type(pipeline(1, liveInput(), [])), "RTMP");
-    const relay = (bonded: boolean) => ({ input: { bonded } });
-    assert.equal(
-      type(
-        pipeline(1, liveInput({ isSrt: true }), [], {
-          srtBonding: relay(true),
-        }),
-      ),
-      "Bonded",
-    );
-    assert.equal(
-      type(
-        pipeline(1, liveInput({ isSrt: true }), [], {
-          srtBonding: relay(false),
-        }),
-      ),
-      "SRT",
-    );
   });
 });
 
