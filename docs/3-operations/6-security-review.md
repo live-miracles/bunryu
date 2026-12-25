@@ -115,8 +115,8 @@ encrypted with a per-server passphrase checked at the handshake. The RTMP port i
 non-default one to keep scanner noise out of the logs.
 
 A pipeline with backup on takes a second name for its backup encoder, `back_<key>`, with the
-same secret and the same handling: refused unless the pipeline has backup on, disconnected and
-refused after a regenerate or a delete, and masked in the dashboard except for the `back_` prefix.
+same secret and the same handling: refused unless the pipeline has backup on, retired by a
+regenerate or a delete as below, and masked in the dashboard except for the `back_` prefix.
 Its Switcher stream, `swch_<key>`, is accepted only from this host
 ([below](#with-backup-on-the-switcher-stream-is-accepted-from-loopback-not-from-the-switcher-alone)).
 
@@ -126,9 +126,12 @@ cannot disturb the one on air or an output, and the dashboard and the pipeline l
 address when known. An SRT encoder also needs the passphrase; an RTMP one gets in with the key alone
 on an input set to SRT, so a passphrase does not keep such publishers off the server.
 
-A leaked key is retired by regenerating it in the pipeline's Edit dialog. The old key stops
-working at once, whoever still publishes with it is disconnected (RTMP and SRT), and its
-reconnects are refused as an unknown key and listed in the rejected publishers. A key belongs
+A leaked key is retired by regenerating it in the pipeline's Edit dialog. Nothing
+reads the old key from then on, and new connections with it are refused as an unknown key and
+listed in the rejected publishers. Whoever still publishes with it over RTMP is disconnected at
+once. An SRT publisher stays connected, using incoming bandwidth, until it drops by itself, because
+Goryu cannot be told to disconnect it ([known issues](5-known-issues.md)); restarting
+`bunryu.service` ends it, and every other live stream with it. A key belongs
 to one pipeline and goes away with it; a pipeline created later gets a new random key, never
 a deleted one's. Regenerating is refused while the pipeline's outputs run, so the operator
 chooses the moment, and the encoder has to be given the new key. The recommended setup also

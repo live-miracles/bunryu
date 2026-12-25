@@ -18,12 +18,13 @@ its pipeline (a pipeline created later never gets it back).
 
 To retire a key (an encoder was misconfigured, or the key leaked), open the pipeline's **Edit**
 dialog and press **Regenerate key**. The pipeline keeps its number and gets a new random part,
-and whoever is still publishing with the old key is disconnected at once. Its reconnects are
+and nothing reads the old key any more. An RTMP encoder still publishing with it is disconnected
+at once; an SRT encoder [stays connected](../3-operations/5-known-issues.md) until it drops or you restart it. Reconnects are
 refused (the **Rejected publishers** list shows them as an unknown key) until the encoder is
 given the new key, so have the new URL ready. The input may be live, but regenerating is
 refused while any output of the pipeline is running, shared encodes included, because every
 output pulls the input by its key: stop them first, then start them again. Deleting a pipeline
-disconnects its publisher the same way.
+treats its publisher the same way.
 
 ## Input type
 
@@ -100,8 +101,8 @@ on (the hook cannot tell the Switcher from another local publisher, see the
 [security review](../3-operations/6-security-review.md#with-backup-on-the-switcher-stream-is-accepted-from-loopback-not-from-the-switcher-alone)). The setting alone decides; the server never guesses from which name an
 encoder used. A refused attempt is listed under **Rejected publishers** with its reason, "backup is
 off for this pipeline" or "this name is the Switcher's". Turning backup on or off never disconnects
-the main encoder; turning it off disconnects the backup encoder. Turning it either way also stops a
-running preview. Regenerating the key or deleting the pipeline disconnects all three names.
+the main encoder; turning it off disconnects an RTMP backup encoder, while an SRT one stays connected, unread. Turning it either way also stops a
+running preview. Regenerating the key or deleting the pipeline does the same to all three names.
 
 ### Switching inputs
 
