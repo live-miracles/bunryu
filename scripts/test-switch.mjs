@@ -553,11 +553,28 @@ async function mismatchSwitch(label, advicePattern) {
 
 // Main on air again, whatever the inputs: confirmed, since they may differ.
 async function returnToMain() {
-  await api("POST", `/api/pipelines/${pipelineId}/switch`, {
+  const before = outputSnapshot(await pipelineHealth());
+  const { body } = await api("POST", `/api/pipelines/${pipelineId}/switch`, {
     to: "main",
     confirmRestart: true,
   });
   await settled("main");
+  // Inputs that differ restart the outputs, a few seconds after the Switcher has settled. A
+  // scenario that compares FFmpegs must not start from the ones about to go.
+  if (body.outputsRestart) {
+    const ids = Object.keys(before).filter((id) => before[id].pid);
+    const restarted = await waitFor(async () => {
+      const now = outputSnapshot(await pipelineHealth());
+      return ids.every(
+        (id) =>
+          now[id]?.status === "running" &&
+          (now[id].pid !== before[id].pid ||
+            now[id].startedAtMs !== before[id].startedAtMs),
+      );
+    }, 60_000);
+    if (!restarted)
+      check("back on main, every output restarted and runs again", false);
+  }
   await sleep(POLL_WAIT_MS);
 }
 
@@ -979,6 +996,9 @@ if (scenario === "mismatch" || scenario === "all")
   backup = await scenarioMismatch(backup);
 if (scenario === "ignored" || scenario === "all")
   backup = await scenarioIgnored(backup);
+// Before the backup input becomes SRT: turning backup off disconnects an RTMP encoder only, since
+// Goryu cannot be told to disconnect one (docs/3-operations/5-known-issues.md).
+if (scenario === "toggle" || scenario === "all") await scenarioToggle(backup);
 if (scenario === "srt" || scenario === "all")
   backup = await scenarioSrt(backup);
 if (scenario === "both" || scenario === "all")
@@ -988,7 +1008,6 @@ if (scenario === "drop" || scenario === "all") {
   backup = await scenarioStandby(backup);
 }
 if (scenario === "crash" || scenario === "all") await scenarioCrash();
-if (scenario === "toggle" || scenario === "all") await scenarioToggle(backup);
 if (scenario === "auto") await scenarioAuto(main, backup);
 if (scenario === "srtswap")
   await scenarioSwitch({ label: "SRT", maxGapMs: 5000, srt: true });
