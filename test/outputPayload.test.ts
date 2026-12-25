@@ -5,8 +5,10 @@ import {
   outputsToCopy,
   parseOutputsPayload,
   parseSingleOutputPayload,
+  pastedAudioEncoding,
   pasteResultMessage,
   splitNewOutputs,
+  withPastedAudio,
 } from "../public/ts/core/output-payload.ts";
 
 // The pasted output, or undefined when the paste was refused.
@@ -47,8 +49,8 @@ describe("parseOutputsPayload", () => {
         "Each output must have a non-empty url.",
       ],
       [
-        JSON.stringify([{ ...item, audioEncoding: undefined }]),
-        "Each output must have an audioEncoding.",
+        JSON.stringify([{ ...item, audioEncoding: 1 }]),
+        "Each output audioEncoding must be a string.",
       ],
     ];
     for (const [text, error] of cases) {
@@ -75,6 +77,39 @@ describe("parseOutputsPayload", () => {
     assert.deepEqual(parseOutputsPayload(text), {
       error: "Each output must have a non-empty url.",
     });
+  });
+});
+
+describe("pastedAudioEncoding", () => {
+  test("copy becomes Track 1 for an RTMP destination when an input is SRT", () => {
+    const rtmp = "rtmp://h/app/k";
+    assert.equal(pastedAudioEncoding("copy", rtmp, ["srt"]), "0");
+    assert.equal(
+      pastedAudioEncoding("copy", "rtmps://h/app/k", ["rtmp", "srt"]),
+      "0",
+    );
+  });
+
+  test("an RTMP input, an SRT destination and a chosen track stay as they are", () => {
+    const rtmp = "rtmp://h/app/k";
+    assert.equal(pastedAudioEncoding("copy", rtmp, ["rtmp"]), "copy");
+    assert.equal(pastedAudioEncoding("copy", " srt://h:1", ["srt"]), "copy");
+    assert.equal(pastedAudioEncoding("2c0", rtmp, ["srt"]), "2c0");
+  });
+});
+
+describe("withPastedAudio", () => {
+  test("fills only the audio an output names none of", () => {
+    const { audioEncoding, ...bare } = { ...item, url: "rtmp://h/app/k" };
+    assert.equal(audioEncoding, "copy");
+    const parsed = parseOutputsPayload(
+      JSON.stringify([bare, { ...bare, url: "srt://h:1" }, item]),
+    );
+    assert.ok("outputs" in parsed);
+    const audio = (types: ("srt" | "rtmp")[]) =>
+      withPastedAudio(parsed.outputs, types).map((o) => o.audioEncoding);
+    assert.deepEqual(audio(["srt"]), ["0", "copy", "copy"]);
+    assert.deepEqual(audio(["rtmp"]), ["copy", "copy", "copy"]);
   });
 });
 

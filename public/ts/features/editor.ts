@@ -37,8 +37,10 @@ import {
   outputsToCopy,
   parseOutputsPayload,
   parseSingleOutputPayload,
+  pastedAudioEncoding,
   pasteResultMessage,
   splitNewOutputs,
+  withPastedAudio,
 } from "../core/output-payload.ts";
 import { pipelineBusyHint } from "../core/pipeline.ts";
 import { pipelineSections } from "../core/pipeline-sections.ts";
@@ -1644,7 +1646,14 @@ export async function pasteOutputIntoForm(): Promise<void> {
       document.getElementById("out-video-encoding-input") as HTMLSelectElement
     ).innerHTML = outVideoEncodingOptions(payload.videoEncoding);
   }
-  const audioEncoding = payload.audioEncoding ?? readAudioEncoding();
+  const pipeline = state.pipelines.find((p) => p.id === pipelineId);
+  const audioEncoding =
+    payload.audioEncoding ??
+    pastedAudioEncoding(
+      readAudioEncoding(),
+      payload.url,
+      pipeline ? inputTypesOf(pipeline) : [],
+    );
   populateDestination(pipelineId, {
     url: payload.url,
     audioEncoding,
@@ -1727,8 +1736,13 @@ export async function pasteOutputs(
     return;
   }
 
+  const pipeline = state.pipelines.find((p) => p.id === pipelineId);
+  const outputs = withPastedAudio(
+    fresh,
+    pipeline ? inputTypesOf(pipeline) : [],
+  );
   await withBusy(btn, async () => {
-    const created = await api.createOutputsBulk(pipelineId, fresh);
+    const created = await api.createOutputsBulk(pipelineId, outputs);
     if (!created) return;
     await refreshAfterMutation();
     showNotice(

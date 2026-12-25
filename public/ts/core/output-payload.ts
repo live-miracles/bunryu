@@ -1,3 +1,4 @@
+import type { InputProtocol } from "../types.ts";
 import { isDestinationUrl } from "./destination.ts";
 
 // What the Copy / Paste buttons put on the clipboard and read back: a JSON array of outputs
@@ -22,6 +23,39 @@ export interface OutputPastePayload {
   watchUrl?: string;
 }
 
+// An output of a pasted list: it may name no audio setting (see withPastedAudio).
+export type PastedOutput = Omit<OutputPayloadFields, "audioEncoding"> & {
+  audioEncoding?: string;
+};
+
+// The audio selection after pasting a destination that names none, as a URL or a Key Vault
+// copy does: "copy" from an SRT input to RTMP can jitter (see output-advice.ts), so Track 1
+// takes its place. Any other choice in the form stays.
+export function pastedAudioEncoding(
+  current: string,
+  url: string,
+  inputTypes: readonly InputProtocol[],
+): string {
+  const toRtmp = !url.trim().startsWith("srt://");
+  return current === "copy" && toRtmp && inputTypes.includes("srt")
+    ? "0"
+    : current;
+}
+
+// A pasted list's outputs with the audio of those that name none filled in: "copy", or
+// Track 1 by the rule above.
+export function withPastedAudio(
+  outputs: readonly PastedOutput[],
+  inputTypes: readonly InputProtocol[],
+): OutputPayloadFields[] {
+  return outputs.map((output) => ({
+    ...output,
+    audioEncoding:
+      output.audioEncoding ??
+      pastedAudioEncoding("copy", output.url, inputTypes),
+  }));
+}
+
 // The outputs Copy puts on the clipboard: the operator's own (a shared encode is not an
 // output; the server makes it again by itself).
 export function outputsToCopy<T extends OutputPayloadFields>(
@@ -38,9 +72,7 @@ export function outputsToCopy<T extends OutputPayloadFields>(
   );
 }
 
-function parseOutputItem(
-  item: unknown,
-): OutputPayloadFields | { error: string } {
+function parseOutputItem(item: unknown): PastedOutput | { error: string } {
   if (!item || typeof item !== "object")
     return { error: "Invalid output format in clipboard." };
   const { name, videoEncoding, url, audioEncoding, watchUrl } = item as Record<
@@ -56,8 +88,8 @@ function parseOutputItem(
   if (typeof url !== "string" || !url.trim()) {
     return { error: "Each output must have a non-empty url." };
   }
-  if (typeof audioEncoding !== "string") {
-    return { error: "Each output must have an audioEncoding." };
+  if (audioEncoding !== undefined && typeof audioEncoding !== "string") {
+    return { error: "Each output audioEncoding must be a string." };
   }
   // A list copied before the watch link existed has none.
   if (watchUrl !== undefined && typeof watchUrl !== "string") {
@@ -72,13 +104,10 @@ function parseOutputItem(
   };
 }
 
-// Validates a list of outputs from the clipboard. A list copied before Copy left them out may
-// hold shared encodes: they are made again by themselves, and the server refuses their
-// internal destination, so they are dropped. May return an empty list.
-export function parseOutputItems(
+function parsePastedItems(
   items: unknown[],
-): { outputs: OutputPayloadFields[] } | { error: string } {
-  const outputs: OutputPayloadFields[] = [];
+): { outputs: PastedOutput[] } | { error: string } {
+  const outputs: PastedOutput[] = [];
   for (const item of items) {
     const output = parseOutputItem(item);
     if ("error" in output) return output;
@@ -87,11 +116,29 @@ export function parseOutputItems(
   return { outputs };
 }
 
-// The bulk paste-all-outputs flow: every output being created needs an explicit
-// name and encoding.
+// Validates a list of outputs from the clipboard. A list copied before Copy left them out may
+// hold shared encodes: they are made again by themselves, and the server refuses their
+// internal destination, so they are dropped. May return an empty list.
+export function parseOutputItems(
+  items: unknown[],
+): { outputs: OutputPayloadFields[] } | { error: string } {
+  const parsed = parsePastedItems(items);
+  if ("error" in parsed) return parsed;
+  const outputs: OutputPayloadFields[] = [];
+  for (const { audioEncoding, ...output } of parsed.outputs) {
+    if (audioEncoding === undefined) {
+      return { error: "Each output must have an audioEncoding." };
+    }
+    outputs.push({ ...output, audioEncoding });
+  }
+  return { outputs };
+}
+
+// The bulk paste-all-outputs flow: every output being created needs an explicit name, video
+// encoding and destination.
 export function parseOutputsPayload(
   text: string,
-): { outputs: OutputPayloadFields[] } | { error: string } {
+): { outputs: PastedOutput[] } | { error: string } {
   let parsed: unknown;
   try {
     parsed = JSON.parse(text);
@@ -100,7 +147,7 @@ export function parseOutputsPayload(
   }
   if (!Array.isArray(parsed))
     return { error: "Expected a JSON array of outputs." };
-  const result = parseOutputItems(parsed);
+  const result = parsePastedItems(parsed);
   if ("error" in result) return result;
   if (result.outputs.length === 0)
     return { error: "No outputs found in clipboard." };
@@ -110,13 +157,13 @@ export function parseOutputsPayload(
 // Pasting appends to the pipeline's outputs. An output whose destination one of them already
 // has is left out, and so is a later pasted output with the same destination as an earlier
 // one, so a paste never creates a duplicate.
-export function splitNewOutputs(
+export function splitNewOutputs<T extends { url: string }>(
   existingUrls: Iterable<string>,
-  pasted: OutputPayloadFields[],
-): { fresh: OutputPayloadFields[]; skipped: OutputPayloadFields[] } {
+  pasted: readonly T[],
+): { fresh: T[]; skipped: T[] } {
   const seen = new Set([...existingUrls].map((url) => url.trim()));
-  const fresh: OutputPayloadFields[] = [];
-  const skipped: OutputPayloadFields[] = [];
+  const fresh: T[] = [];
+  const skipped: T[] = [];
   for (const output of pasted) {
     const url = output.url.trim();
     if (seen.has(url)) {
