@@ -1,3 +1,4 @@
+import type { InputProtocol } from "../types.ts";
 import type { DiagnosticsLogger } from "../utils/diagnostics.ts";
 import { readRelayConfig } from "../utils/relayConfig.ts";
 
@@ -243,13 +244,23 @@ const EMPTY_INPUT_STATUS: SrtRelayInputStatus = {
   legs: [],
 };
 
-const EMPTY_STREAM_STATUS: SrtRelayStreamStatus = {
+// The status of a stream nobody publishes, which is also what an input that is not SRT has.
+export const IDLE_STREAM_STATUS: SrtRelayStreamStatus = {
   inputActive: false,
   lastInputPacketAt: null,
   input: EMPTY_INPUT_STATUS,
   lastErrorAt: null,
   lastError: null,
 };
+
+// Goryu's status of one input's stream. An SRT encoder on an RTMP input is ignored, its
+// link included.
+export const inputStreamStatus = (
+  relay: Pick<SrtRelayService, "getStreamStatus">,
+  name: string,
+  type: InputProtocol,
+): SrtRelayStreamStatus =>
+  type === "srt" ? relay.getStreamStatus(name) : IDLE_STREAM_STATUS;
 
 function parsePeer(
   peer: RelayStatusResponseInput["peer"],
@@ -546,7 +557,7 @@ export function createSrtRelayService(
     },
 
     getStreamStatus(streamId: string): SrtRelayStreamStatus {
-      return streamStates.get(streamId) ?? { ...EMPTY_STREAM_STATUS };
+      return streamStates.get(streamId) ?? { ...IDLE_STREAM_STATUS };
     },
 
     getPublisher(streamId: string): SrtPublisher | null {

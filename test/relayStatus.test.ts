@@ -41,8 +41,6 @@ const pipeline = (
     input: { isSrt: true },
     srtBonding: {
       inputActive: true,
-      publishConflict: false,
-      localSrtPublisherConflict: false,
       lastInputPacketAt: FRESH,
       lastError: null,
       input: { bonded: false, expectedLegs: 1, legs: [leg()], ...input },
@@ -165,27 +163,6 @@ describe("relayHealth", () => {
         "No input packets received recently",
       ]);
     });
-  });
-
-  test("a key live over both protocols is an error that says which one is used", () => {
-    const srt = health(pipeline({ publishConflict: true }));
-    assert.equal(srt.status, "error");
-    assert.deepEqual(messages(srt), [
-      "This stream key is live over both RTMP and SRT. The SRT one is used: stop the other.",
-    ]);
-    const onRtmp = pipeline({ publishConflict: true });
-    onRtmp.input.isSrt = false;
-    assert.deepEqual(messages(health(onRtmp)), [
-      "This stream key is live over both RTMP and SRT. The RTMP one is used: stop the other.",
-    ]);
-    const local = pipeline({
-      publishConflict: true,
-      localSrtPublisherConflict: true,
-    });
-    local.input.isSrt = false;
-    assert.deepEqual(messages(health(local)), [
-      "This stream key is live over both RTMP and SRT. The RTMP one is used: stop the other. The SRT one is another pipeline's output.",
-    ]);
   });
 
   describe("server alerts", () => {

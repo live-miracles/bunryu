@@ -23,6 +23,7 @@ const input = (over: Partial<InputStatusEntry> = {}): InputStatusEntry => ({
   recvBitrateKbps: 6000,
   audioTracks: [{ index: 0 }],
   audio: null,
+  ignoredPublisher: null,
   ...over,
 });
 const alert = (
@@ -144,6 +145,61 @@ describe("inputHealth", () => {
     assert.equal(error.issues.length, 2);
   });
 
+  test("an ignored publisher warns beside the input's own stream, and is an error without it", () => {
+    const ignoredPublisher = {
+      protocol: "rtmp",
+      ip: "203.0.113.9",
+      inputLive: true,
+    } as const;
+    const beside = inputHealth(input({ ignoredPublisher }));
+    assert.equal(beside.status, "warn");
+    assert.deepEqual(beside.issues, [
+      {
+        severity: "warning",
+        message:
+          "An encoder is also connected over RTMP from 203.0.113.9 and is ignored: this input is set to SRT.",
+        code: "ignored-publisher",
+      },
+    ]);
+    const alone = inputHealth(
+      input({
+        connected: false,
+        ignoredPublisher: { protocol: "srt", ip: null, inputLive: false },
+      }),
+    );
+    assert.equal(alone.status, "error");
+    assert.deepEqual(alone.issues, [
+      {
+        severity: "error",
+        message:
+          "Receiving SRT, but this input is set to RTMP: change the encoder or the input type.",
+        code: "ignored-publisher",
+      },
+    ]);
+    assert.equal(
+      inputHealth(input({ ignoredPublisher, mediaError: "boom" })).status,
+      "error",
+      "a warning does not lower the input's own error",
+    );
+  });
+
+  test("what the Key Vault is sent of an ignored publisher does not carry its address", () => {
+    const sent = reportedInputState(
+      input({
+        connected: false,
+        ignoredPublisher: {
+          protocol: "rtmp",
+          ip: "203.0.113.9",
+          inputLive: false,
+        },
+      }),
+      [],
+      false,
+    );
+    assert.equal(sent.status, "error");
+    assert.match(sent.message, /^Receiving RTMP, but/);
+  });
+
   test("an alert about the relay link is not part of the input status", () => {
     assert.deepEqual(
       inputHealth(input(), [alert("srt-packets-dropped", "error")]),
@@ -229,6 +285,7 @@ describe("toInputStatusEntry", () => {
       uptimeMs: null,
       audioTracks: [],
       audio: null,
+      ignoredPublisher: null,
     });
   });
 

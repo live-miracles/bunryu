@@ -29,6 +29,8 @@ const pipelines: Pipeline[] = [
     backup: false,
     autoSwitch: false,
     onAir: "main",
+    mainType: "rtmp",
+    backupType: "rtmp",
   },
 ];
 
@@ -257,6 +259,8 @@ describe("health verdicts", () => {
           backup: false,
           autoSwitch: false,
           onAir: "main",
+          mainType: "rtmp",
+          backupType: "rtmp",
         },
       ],
       outputs: [row(1), row(2), row(3, { pipelineId: 2 })],
@@ -292,6 +296,8 @@ describe("health verdicts: one that cannot be worked out", () => {
             backup: false,
             autoSwitch: false,
             onAir: "main",
+            mainType: "rtmp",
+            backupType: "rtmp",
           },
         ],
         outputs: [row(1), row(2), row(3, { pipelineId: 2 })],

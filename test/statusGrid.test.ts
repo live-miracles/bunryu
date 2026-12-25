@@ -37,6 +37,7 @@ const liveInput = (overrides: Partial<InputHealth> = {}): InputHealth => ({
   video: null,
   audio: null,
   audioTracks: [{} as AudioTrackInfo],
+  ignoredPublisher: null,
   ...overrides,
 });
 
@@ -110,8 +111,6 @@ const relayPipeline = (
   pipeline(1, liveInput({ isSrt: true }), [output("a")], {
     srtBonding: {
       inputActive: true,
-      publishConflict: false,
-      localSrtPublisherConflict: false,
       lastInputPacketAt: NOW - 1000,
       lastError: null,
       input: { bonded: true, expectedLegs: legs.length, legs },
@@ -178,12 +177,19 @@ describe("buildStatusCards", () => {
     assert.match(card.inputMessage, /1 of 2 bonded legs down/);
   });
 
-  test("a key live over both protocols makes the card an error", () => {
+  test("an ignored publisher colours the card although no input is live", () => {
     const [card] = cardsOf([
-      relayPipeline([okLeg("a"), okLeg("b")], { publishConflict: true }),
+      pipeline(
+        1,
+        liveInput({
+          connected: false,
+          ignoredPublisher: { protocol: "rtmp", ip: null, inputLive: false },
+        }),
+        [],
+      ),
     ]);
     assert.equal(card.inputStatus, "error");
-    assert.match(card.inputMessage, /live over both RTMP and SRT/);
+    assert.match(card.inputMessage, /Receiving RTMP.*set to SRT/);
     assert.equal(card.severity, "error");
   });
 
@@ -501,8 +507,8 @@ describe("active pipelines", () => {
 
   test("a relay problem on an offline input makes it active", () => {
     const p = relayPipeline(
-      [okLeg("a"), okLeg("b")],
-      { publishConflict: true },
+      [okLeg("a"), { ...okLeg("b"), health: "error", healthReason: "Down" }],
+      {},
       { input: offInput() },
     );
     assert.equal(active(p), true);

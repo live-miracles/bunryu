@@ -8,13 +8,15 @@ import type {
   ProbeStatus,
 } from "../src/services/probeScheduler.ts";
 import type { SrtRelayStreamStatus } from "../src/services/srtRelay.ts";
-import type { PipelineInput } from "../src/types.ts";
+import type { InputProtocol, PipelineInput } from "../src/types.ts";
 
 const PIPELINE = {
   id: 1,
   streamKey: "key01_aaaa",
   backup: true,
   onAir: "main" as PipelineInput,
+  mainType: "rtmp" as InputProtocol,
+  backupType: "rtmp" as InputProtocol,
 };
 
 function live(
@@ -84,7 +86,7 @@ function setup() {
   });
   const poll = (
     streams: [string, LiveStream][],
-    pipeline: { id: number; streamKey: string; backup: boolean } = PIPELINE,
+    pipeline = PIPELINE,
     known = true,
   ) => {
     const staggers = { ffprobe: 0, restart: 0 };
@@ -111,13 +113,33 @@ describe("pipeline inputs (main and backup)", () => {
     assert.equal(inputs.isLive(1, "backup"), false);
   });
 
-  test("the protocol of an input follows how it publishes, per input", () => {
-    const { inputs, poll } = setup();
-    poll([live("key01_aaaa", { protocol: "srt" }), live("back_key01_aaaa")]);
-    assert.equal(inputs.getProtocol(1, "main"), "srt");
-    assert.equal(inputs.getProtocol(1, "backup"), "rtmp");
-    poll([live("back_key01_aaaa")]);
-    assert.equal(inputs.getProtocol(1, "main"), null);
+  test("each input is asked of the server of its own type, and probed over it", () => {
+    const { inputs, main, backup } = setup();
+    const asked: string[] = [];
+    inputs.observe(
+      { ...PIPELINE, backupType: "srt" },
+      {
+        input: (name, type) => {
+          asked.push(`${name} ${type}`);
+          return { known: true, stream: live(name, { protocol: type })[1] };
+        },
+      },
+      { ffprobe: 0 },
+    );
+    assert.deepEqual(asked, ["key01_aaaa rtmp", "back_key01_aaaa srt"]);
+    assert.deepEqual(main.calls, ["ensure 1 key01_aaaa rtmp"]);
+    assert.deepEqual(backup.calls, ["ensure 1 back_key01_aaaa srt"]);
+  });
+
+  test("an input whose type was changed is forgotten, the other one is not", () => {
+    const { inputs, main, backup, poll } = setup();
+    poll([live("key01_aaaa"), live("back_key01_aaaa")]);
+    main.calls.length = 0;
+    backup.calls.length = 0;
+    inputs.forgetInput(1, "backup");
+    assert.equal(inputs.isLive(1, "backup"), false);
+    assert.equal(inputs.isLive(1, "main"), true);
+    assert.deepEqual([main.calls, backup.calls], [[], ["clear 1"]]);
   });
 
   test("a live input is probed on its own stream name and only its own scheduler is asked", () => {
@@ -186,25 +208,29 @@ describe("pipeline inputs (main and backup)", () => {
 
   test("an input's status carries its probe and the relay's view of its stream id", () => {
     const { inputs, main, relayAsked, poll } = setup();
-    poll([live("key01_aaaa", { protocol: "srt" })]);
+    const srtMain = { ...PIPELINE, mainType: "srt" as const };
+    poll([live("key01_aaaa", { protocol: "srt" })], srtMain);
     const probe = { ok: true } as unknown as ProbeStatus;
     main.statuses.set(1, probe);
-    const status = inputs.status(PIPELINE, "main");
+    const status = inputs.status(srtMain, "main");
     assert.equal(status.live, true);
     assert.equal(status.protocol, "srt");
     assert.equal(status.probe, probe);
     assert.equal(status.relay.inputActive, true);
     assert.deepEqual(relayAsked, ["key01_aaaa"]);
-    const idle = inputs.status(PIPELINE, "backup");
+    const idle = inputs.status(srtMain, "backup");
     assert.equal(idle.live, false);
     assert.equal(idle.probe, null);
     assert.equal(idle.protocol, null);
+    assert.equal(idle.relay.inputActive, false, "nothing of an RTMP input");
+    assert.deepEqual(relayAsked, ["key01_aaaa"]);
   });
 
   test("transitions of an input are written to diagnostics with the input named", () => {
     const { events, poll } = setup();
-    poll([live("back_key01_aaaa", { protocol: "srt" })]);
-    poll([]);
+    const srtBackup = { ...PIPELINE, backupType: "srt" as const };
+    poll([live("back_key01_aaaa", { protocol: "srt" })], srtBackup);
+    poll([], srtBackup);
     const input: PipelineInput = "backup";
     assert.deepEqual(
       events.map((e) => [e.event, e.pipelineId, e.input, e.from, e.to]),
@@ -263,6 +289,7 @@ describe("mismatch between the main and the backup input", () => {
       failingSince: null,
     };
   };
+  const mixed = { ...PIPELINE, backupType: "srt" as const };
   const both = (over: Partial<LiveStream> = {}) => [
     live("key01_aaaa"),
     live("back_key01_aaaa", over),
@@ -278,9 +305,9 @@ describe("mismatch between the main and the backup input", () => {
 
   test("a different protocol is named, and says that switching restarts the outputs", () => {
     const { inputs, poll } = setup();
-    poll(both({ protocol: "srt" }));
+    poll(both({ protocol: "srt" }), mixed);
     assert.equal(
-      inputs.mismatch(PIPELINE),
+      inputs.mismatch(mixed),
       "Main and Backup differ in protocol (rtmp vs srt): switching between them restarts the outputs",
     );
   });
@@ -298,11 +325,11 @@ describe("mismatch between the main and the backup input", () => {
 
   test("protocol and format together are one sentence", () => {
     const { inputs, main, backup, poll } = setup();
-    poll(both({ protocol: "srt" }));
+    poll(both({ protocol: "srt" }), mixed);
     main.statuses.set(1, probeOf(1920));
     backup.statuses.set(1, probeOf(1280));
     assert.match(
-      inputs.mismatch(PIPELINE) ?? "",
+      inputs.mismatch(mixed) ?? "",
       /differ in protocol \(.*\) and format \(/,
     );
   });

@@ -1,5 +1,5 @@
-import type { InputProtocol } from "../services/inputState.ts";
 import type { ProbeResult } from "../services/mediaProbe.ts";
+import type { InputProtocol } from "../types.ts";
 
 // The part of a probe that running outputs depend on, as one comparable string: what a
 // copy output writes into its codec headers once, at start (video codec, profile, level
@@ -35,19 +35,19 @@ export function inputFormatOf(result: ProbeResult): string {
 }
 
 // What of an input decides whether outputs that run on it can follow a swap to another one: how
-// it publishes and the format its outputs' headers depend on. A field is null while it is not
+// it is read and the format its outputs' headers depend on. The format is null while it is not
 // known (nothing probed yet), and what is not known does not differ.
 export interface InputShape {
-  protocol: InputProtocol | null;
+  protocol: InputProtocol;
   format: string | null;
 }
 
 // How two inputs differ in a way that restarts the outputs, one phrase for each difference
 // ("protocol (rtmp vs srt)"); empty when nothing known differs. The one comparison behind the
-// confirmation of a switch, the automatic switch's refusal and the advice in the health snapshot.
+// confirmation of a switch, the automatic switch's notice of a restart and the advice in the health snapshot.
 export function inputDifferences(a: InputShape, b: InputShape): string[] {
   const differences: string[] = [];
-  if (a.protocol && b.protocol && a.protocol !== b.protocol) {
+  if (a.protocol !== b.protocol) {
     differences.push(`protocol (${a.protocol} vs ${b.protocol})`);
   }
   if (a.format && b.format && a.format !== b.format) {

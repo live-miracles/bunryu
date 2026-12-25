@@ -1,12 +1,9 @@
 # Publishing to a pipeline
 
 A **pipeline** is one live input. The **+** at the top of the sidebar opens a form for its
-name, group and [backup input](#backup-input), and saving it creates the pipeline with a stream key of its own.
-The pipeline panel's **Publish to this input** card shows one input mode at a
-time (**RTMP** or **SRT**), chosen with the buttons at its top. It
-follows the encoder: when a publisher connects the card switches to the mode it is
-using (marked with a green dot), and until the mode changes
-again a mode you picked stays. Each row shows a value, shortened with an ellipsis if it is long, and a
+name, group, [input type](#input-type) and [backup input](#backup-input), and saving it creates the pipeline with a stream key of its own.
+The pipeline panel's **Publish to this input** card names the input type and shows the URLs of that
+type only. Each row shows a value, shortened with an ellipsis if it is long, and a
 copy button (two overlapping squares): server URL, key, stream ID or passphrase separately for encoders
 that ask for them in separate fields, and the full publish URL (SRT has two: **Single-link URL** for an ordinary encoder, and **Bonded URL** for one that sends over several links). The stream key, the
 key in the stream ID and the passphrase are masked whole (`••••••••`; an input of a pipeline with
@@ -28,13 +25,43 @@ refused while any output of the pipeline is running, shared encodes included, be
 output pulls the input by its key: stop them first, then start them again. Deleting a pipeline
 disconnects its publisher the same way.
 
+## Input type
+
+Each input has a type, **SRT** (the default) or **RTMP**, set in the pipeline's **Add** or **Edit**
+dialog (the API's `mainType` and `backupType`). It alone decides which server Bunryu reads the input
+from; nothing is guessed from what the encoder does. Choose it before the event: like the backup
+setting it changes only while no output of the pipeline is in use. A change disconnects no encoder,
+but it stops a running preview.
+
+A valid key is accepted over both protocols. An encoder on the one that is not the input's type is
+an **ignored publisher**: it stays connected and its stream is not read, probed or previewed. It never
+starts, stops or restarts an output. The dashboard shows it with its protocol and, when known, its IP:
+
+| On the input's own type | On the other type               | Shown as                                                                     |
+| ----------------------- | ------------------------------- | ---------------------------------------------------------------------------- |
+| Live                    | Live                            | Warning: an encoder is also connected over the other protocol and is ignored |
+| Not live                | Live                            | Error: change the encoder or the input type                                  |
+| Any                     | Not live, or its server is down | Nothing                                                                      |
+
+While the server of the input's own type cannot be read, its last known state stands: an input that
+was live keeps the warning, and otherwise nothing is said.
+
+For a standby input this shows on that input only, never as a Problem of the pipeline. The pipeline
+log has one line when an ignored publisher appears and one when it is gone.
+
+There is no fallback to the other protocol. To survive losing one of the two servers, use a backup
+input of the other type; switching between the two restarts the outputs (see
+[Switching inputs](#switching-inputs)).
+
 ## Backup input
 
 A pipeline can have a **main input** and a **backup input**. Tick **Backup input** in the
 pipeline's **Add** or **Edit** dialog (the API's `backup` setting, `POST /api/pipelines/:id`).
 Below it, **Switch automatically when the on-air input is down** is the `autoSwitch` setting,
 off by default and only for a pipeline with backup on: see [Automatic switch](#automatic-switch).
-Both change only while no output of the pipeline is in use, as for a key, and the dialog
+The backup input has an [input type](#input-type) of its own, which starts as the main input's; the
+dialog says so when the two differ, because a switch then restarts the outputs.
+These settings change only while no output of the pipeline is in use, as for a key, and the dialog
 disables them with that reason while one is; turning backup off puts the main input on air.
 The main encoder keeps publishing to the pipeline's stream key; backup only adds a second name for
 the backup encoder. The **Switcher** (one copy FFmpeg per pipeline with backup on) reads the on-air
@@ -66,8 +93,8 @@ makes the pipeline a Problem. The "switch in the Backup tab" line and the format
 advice, listed in the hover text and the Overview's Issues column but not counted as problems.
 
 With backup on, the main encoder publishes to `<stream-key>` as before and the backup encoder to
-`back_<stream-key>` (the URLs in the table below with that name in place of the key), over RTMP or
-SRT, with the same secret (masked as `back_••••••••`). With backup off `back_` is refused. The
+`back_<stream-key>` (the URLs in the table below with that name in place of the key), each over its
+input's type, with the same secret (masked as `back_••••••••`). With backup off `back_` is refused. The
 Switcher stream `swch_<stream-key>` takes only a publisher on the server itself, and only with backup
 on (the hook cannot tell the Switcher from another local publisher, see the
 [security review](../3-operations/6-security-review.md#with-backup-on-the-switcher-stream-is-accepted-from-loopback-not-from-the-switcher-alone)). The setting alone decides; the server never guesses from which name an
@@ -81,8 +108,10 @@ running preview. Regenerating the key or deleting the pipeline disconnects all t
 In the dashboard, **Switch to Backup** (or **Main**) asks first: "Outputs stay connected; viewers
 see a short freeze." When Main and Backup differ in format and an output is wanted running, the dialog says
 "Switching restarts N outputs." instead, and the confirmed switch restarts them once (see
-`inputMismatch` below). The input panel shows the difference below the tabs while it exists. An automatic switch shows as a warning on the pipeline (see
-[Automatic switch](#automatic-switch)). The rest of this section is the API behind the button.
+`inputMismatch` below). The input panel shows the difference below the tabs while it exists, and with
+automatic switching on it adds that an automatic switch will restart the outputs. An automatic switch
+shows as a warning on the pipeline (see [Automatic switch](#automatic-switch)). The rest of this
+section is the API behind the button.
 
 `POST /api/pipelines/:id/switch` with `{ "to": "main" | "backup" }` puts that input on air (`onAir`
 in `GET /api/config`). The Switcher stops its FFmpeg, waits for it to exit (SRS takes one
@@ -94,13 +123,13 @@ encoder has been publishing all along, so a switch is not reported as a disconne
 - A switch to the input already on air is a no-op and answers `200` with `switched: false`.
 - `409` with `reason: "not-publishing"` when the other input has no publisher, and
   `"backup-off"` when backup is off. A pipeline that does not exist is `404`.
-- When Main and Backup differ in protocol (RTMP and SRT) or in stream format (codec, resolution,
+- When Main and Backup differ in input type (RTMP and SRT) or in stream format (codec, resolution,
   frame rate, audio layout, as probed), the outputs cannot follow a switch without a restart, and
   the pipeline's health says so in `inputMismatch`. The switch is then refused with `409`,
   `reason: "needs-confirmation"` and `outputsRestart: true`, until the request repeats with
   `"confirmRestart": true`; the running outputs are then restarted once, when the Switcher carries the
   new input.
-  Make both encoders send the same format and `inputMismatch` stays `null`.
+  Give both inputs one type and make both encoders send the same format, and `inputMismatch` stays `null`.
 - An SRT input is cut mid-GOP: Goryu keeps no GOP cache, so the first frames after a switch
   can show decoder errors (for example "non-existing PPS") until the next keyframe.
 - A Switcher that crashes is restarted after a back-off ([Reliability](../3-operations/4-reliability.md#the-switcher-of-a-pipeline-with-backup-on)),
@@ -120,7 +149,7 @@ encoder has been publishing all along, so a switch is not reported as a disconne
 With `autoSwitch` on, the pipeline switches by itself when the on-air input has stopped
 publishing and the other input is publishing with a passing probe (ffprobe has read it). It
 works both ways, Main to Backup and Backup to Main, and uses the same switch as above, so
-outputs keep running. It is decided from the 5 s health poll: the on-air input is seen down at
+outputs keep running when the inputs match. It is decided from the 5 s health poll: the on-air input is seen down at
 one poll and the switch is made at the next, **5 to 10 s after the drop**. An encoder that
 stays connected but sends nothing is cut by its server after the publish timeout first (5 s by SRS
 over RTMP, 10 s by Goryu over SRT). An encoder that reconnects within a poll or two is not switched away
@@ -133,15 +162,16 @@ from.
   input drops again inside the minute, the switch waits for the minute to end. A switch you make
   yourself is always allowed and is not counted. The bound is kept in memory only: a restart of
   the server clears it.
-- It never switches between inputs that differ in protocol or format (see
-  [Switching inputs](#switching-inputs)), because that restarts the outputs and needs your
-  confirmation. The other input is compared with the on-air one as it last looked while it
-  published, so this holds while the on-air input is down. The input then stays down, and the
-  pipeline log says why (`auto_switch_held`).
+- It also switches between inputs that differ in protocol or format (see
+  [Switching inputs](#switching-inputs)), with no confirmation: the running outputs restart once,
+  and stopped ones stay stopped. The pipeline has had no input since the on-air one went down,
+  so holding back would not keep the destinations fed. If the first input returns shortly after,
+  the outputs have been restarted and stay on the other input until you switch back.
 - Every automatic switch raises the `input-auto-switched` warning on the pipeline, "Switched to
   Backup automatically: Main stopped publishing", for 5 minutes. The pipeline log has it as a
   `switched_auto` warning (in Events), the Switcher's History says "automatically" with the
-  reason, and a `switcher-switched` diagnostics event carries `automatic: true`. It never
+  reason, and a `switcher-switched` diagnostics event carries `automatic: true`. When the outputs
+  restart, all three say so and how the inputs differ. It never
   switches back by itself when the first input returns: switch back by hand, or let it do so
   if the input now on air drops.
 
@@ -180,13 +210,10 @@ single-link URL; the dashboard shows it as an "SRT input" with the encoder's IP,
 instead of a bonded group. Both URLs use the one SRT port; there is no second SRT
 port to fall back to.
 
-A key is live over one protocol at a time: while an encoder publishes it over SRT, an RTMP
-publish on it is refused, and the other way round. If the SRT server is down, move the encoder to
-RTMP with the same key: it is accepted once the SRT server has been away for 10 seconds (and SRT
-likewise while SRS is down). When the SRT server returns, the key stays with RTMP until that encoder stops.
+Publish over the [input's type](#input-type): the other protocol is accepted but nothing reads it.
 
-While an encoder is publishing over SRT, the pipeline shows the SRT input card
-under the input's video and audio details, whichever Publish mode is selected. It keeps a compact summary
+While an encoder is publishing to an SRT input, the pipeline shows the SRT input card
+under the input's video and audio details. It keeps a compact summary
 visible; select the **Detailed stats** icon (bars) in the card's top right corner to open a dialog sized to its
 input, per-leg, output and graph content, within the screen width. It refreshes live statistics with the dashboard's regular poll.
 At the top of the dialog each leg has its own loss and drop charts, each with its own value axis, so a
@@ -194,7 +221,7 @@ leg with far larger counts does not flatten the others. The axis spans the count
 window, not zero up, so a new drop stands out even after hours of accumulated ones. A leg's two
 charts sit side by side when the dialog is wide enough. They cover up to 24 hours, with the
 same range buttons, arrows and zoom as the [Overview's charts](2-outputs.md#overview).
-What is wrong with the link (a leg down, dropped packets, the key live over RTMP too) is listed in the card under the legs, with an info icon for the advice, as
+What is wrong with the link (a leg down, dropped packets) is listed in the card under the legs, with an info icon for the advice, as
 the input's problems are above; a healthy link lists nothing. The card's circle only shows the colour.
 
 The card's **L / R / D** figures (packets lost, retransmitted and dropped) count the
@@ -235,7 +262,7 @@ next line, and every change is in the diagnostics.
 ## Pipeline buttons
 
 Hover a pipeline in the sidebar to show its **Log** (clock icon: input online and offline,
-probe results, legs joining or leaving), **Edit** (name, group, Regenerate key, [backup input](#backup-input))
+probe results, legs joining or leaving), **Edit** (name, group, Regenerate key, [input type](#input-type), [backup input](#backup-input))
 and **Delete** buttons. Delete is greyed out while any of its outputs is running. A touch
 screen does not show them.
 
@@ -263,18 +290,19 @@ the sidebar's order, under a heading per group once groups are in use.
 **Settings → Configuration** has two buttons that copy every group, pipeline and output of
 this server and add them to another one, to set up a second Bunryu without retyping:
 
-- **Copy configuration** puts the groups, each pipeline with its group, its backup input
-  settings (`backup`, `autoSwitch`; not which input is on air) and its outputs on the
-  clipboard. Stream keys are not copied: every pipeline gets its own where it is created.
+- **Copy configuration** puts the groups, each pipeline with its group, its input
+  settings (`mainType`, `backup`, `backupType`, `autoSwitch`; not which input is on air) and its
+  outputs on the clipboard. Stream keys are not copied: every pipeline gets its own where it is created.
 - **Paste configuration** adds what the clipboard has and this server lacks. Groups and
   pipelines are matched by name, ignoring case. A pipeline that exists gets the pasted
   outputs it does not have yet (an output whose destination it already uses is skipped, as
   when pasting outputs) and, only if it is in no group, the pasted group; one that is in a
-  group stays there. It also gets the pasted backup input settings, unless an output of it is
+  group stays there. It also gets the pasted input settings, unless an output of it is
   in use: it then keeps its settings and the paste says so. A pipeline that does not exist is
-  created, in its group (which is created too if missing) and with the pasted backup settings
+  created, in its group (which is created too if missing) and with the pasted input settings
   (on the main input), with a new stream key of its own. The pasted outputs start stopped, and
-  nothing running is touched.
+  nothing running is touched. A copy without the input types (from an older Bunryu) is refused:
+  copy it again from an updated server.
 
 Point each encoder at the new server's pipeline key and URL after pasting.
 
@@ -285,7 +313,7 @@ one has is refused.
 
 These `ffmpeg` commands publish a test stream. Replace `localhost` with the
 server address, and `<stream-key>` / `<passphrase>` with the values from the
-dashboard.
+dashboard. The RTMP ones need a pipeline whose [input type](#input-type) is RTMP.
 
 ### Without a camera, file or destination
 
@@ -303,7 +331,7 @@ ffmpeg -re -f lavfi -i testsrc2=size=1280x720:rate=30 \
 To see an output run without a real destination, forward one pipeline into
 another on the same server:
 
-1. Create two pipelines, A and B.
+1. Create two pipelines, A and B, both with the input type RTMP.
 2. Add an output to A with the destination
    `rtmp://localhost:21935/live/<stream-key-of-B>`. An output may connect to
    loopback only on the server's own RTMP/SRT ports. An output cannot point back at

@@ -171,6 +171,12 @@ async function scenario(d) {
   await say("1   Create a pipeline: one input with its own stream key");
   await d.click('button[data-click="add-pipeline"]', { wait: 900 });
   await fill("#pipe-name-input", "Main Stage");
+  // The film is published over RTMP; a new pipeline's input is SRT
+  await d.moveTo("#pipe-main-type-select");
+  await d.js(
+    `(() => { const s = document.getElementById('pipe-main-type-select'); s.value = 'rtmp'; s.dispatchEvent(new Event('change', { bubbles: true })); })()`,
+  );
+  await d.sleep(600);
   await d.click("#pipe-save-btn", { wait: 1500 });
   await shot("pipeline-created");
 

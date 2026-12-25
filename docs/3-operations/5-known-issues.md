@@ -49,8 +49,8 @@ the history records are expected after an input outage.
 ## Limits of the one SRT server
 
 - **No fallback SRT port.** Goryu is the only SRT server, so while it is down no SRT input
-  works. RTMP keeps running; an encoder that can do RTMP can use the same key, accepted
-  10 s after the SRT server stopped answering.
+  works. RTMP inputs keep running. Workaround: a backup input of type RTMP; or stop the outputs,
+  change the [input type](../2-usage/1-publishing.md#input-type) to RTMP and move the encoder.
 - **An SRT encoder on a replaced key stays connected.** After a key is regenerated or a
   pipeline deleted, Goryu cannot be told to disconnect it: it looks healthy on the encoder
   until it drops by itself, then it is refused. Nothing reads its stream. An RTMP encoder

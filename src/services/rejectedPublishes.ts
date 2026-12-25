@@ -1,3 +1,4 @@
+import type { InputProtocol } from "../types.ts";
 // Remembers recent publish attempts that a publish hook (SRS's for RTMP, Goryu's for SRT)
 // rejected because the stream name is not a pipeline's key, and play attempts rejected
 // from outside, so the dashboard can show them. An encoder on a key that is no longer a
@@ -14,7 +15,6 @@
 
 import { createHash } from "node:crypto";
 import { createLogThrottle } from "../utils/logThrottle.ts";
-import type { InputProtocol } from "./inputState.ts";
 
 export type RejectedPublishReason =
   | "assigned"

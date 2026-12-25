@@ -177,7 +177,8 @@ carries the SRT inputs. Each poll reads both, each on its own: it waits at most 
 that has not answered by then counts as it last answered, so a slow one does not delay the other's
 inputs. The rules, the same for both servers (`services/liveStreams.ts`):
 
-- **An input is judged only by the server that carries it.** While that server cannot be read, the
+- **An input is judged only by the server of its [type](../2-usage/1-publishing.md#input-type).** What the
+  other server says never changes what is read or restarts an output. While that server cannot be read, the
   input keeps its last known state: no disconnect line, no restart, no automatic switch. The
   dashboard shows it as not connected, and nothing that reads it is started; what runs is left to
   its watchdogs, which pause. A bonded input's lost legs stay counted too, until Goryu can be
@@ -193,12 +194,12 @@ inputs. The rules, the same for both servers (`services/liveStreams.ts`):
 - **When the app starts** while a server cannot be read, its inputs have no known state and wait
   for the first answer. Goryu starts after the app, so it is reported as unreachable (Server
   events, log, `relay-transition`) once it has not answered for 30 s.
-- **An encoder can move to the other protocol while its server is down.** A server that has
-  been unreadable for 10 s no longer holds its keys: the other server's hook accepts a publish
-  on them, and that stream becomes the input. When the first server returns, the key stays
-  with the protocol now on air and the other is refused.
-- **A key live over both protocols** keeps the one that was on air first (RTMP if both appear at
-  once) and is shown as a conflict.
+- **There is no fallback to the other protocol.** An encoder that publishes over it is an
+  [ignored publisher](../2-usage/1-publishing.md#input-type), shown as an error while the input has no
+  publisher of its own and as a warning otherwise. Its start and its end are each one pipeline log
+  line and one diagnostics event (`ignored-publisher-started`, `ignored-publisher-ended`). To move the
+  input, stop its outputs and change its type; to be ready for losing a server, have a backup input of
+  the other type.
 
 ## Key Vault status reporting
 
@@ -626,12 +627,14 @@ it is neither a disconnect nor a reconnect. The standby input dropping or return
 - **A different format or protocol restarts the outputs once.** A switch between inputs
   that differ in probed format restarts the running outputs by the
   [changed-format rule](#encoder-restarts-do-not-restart-outputs) (200 ms apart, with no
-  once-a-minute limit for a switch). One that differs in protocol (RTMP and SRT) restarts them by
+  once-a-minute limit for a switch; the [automatic switch](#automatic-switch) itself is made at
+  most once a minute). One that differs in protocol (RTMP and SRT) restarts them by
   a rule of its own, with no rate limit, because an output reads the Switcher stream over the
   protocol it was started with. Both wait until the Switcher carries the changed input (for an
   encoder that changed format on the same input, a Switcher process older than the change is
   restarted first), and restart only the outputs older than that Switcher process, so each restarts
-  exactly once. The API refuses such a switch until the request confirms it, and the health field
+  exactly once. The API refuses such a manual switch until the request confirms it (an automatic
+  switch needs no confirmation), and the health field
   `inputMismatch` warns beforehand; it is advice, never a problem or a verdict.
 - **Outputs are not blamed for a missing Switcher.** While the input is live but the Switcher is not
   carrying it (starting, switching or failing), an output that is waiting checks again every second,
@@ -686,7 +689,7 @@ that carries the on-air input being unreadable restarts the 4 s wait.
 - **Evidence, bounded.** A switch raises the `input-auto-switched` warning alert for 5 minutes
   (an alert episode, ended after 6 quiet polls like the others), a `switched_auto` pipeline
   log line, the Switcher History entry and the `switcher-switched` and `auto-switch`
-  diagnostics events. A reason for not switching (`mismatch`, `rate-limited`, `refused`) is one
+  diagnostics events. A reason for not switching (`rate-limited`, `refused`) is one
   `auto_switch_held` log line and one `auto-switch-held` diagnostics event per reason per pipeline
   per 5 minutes, however long it lasts. An error in the decision is an `auto-switch-failed`
   event (then `auto-switch-recovered`), and the poll carries on. Turning the setting off, or

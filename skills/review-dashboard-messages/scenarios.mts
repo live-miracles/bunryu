@@ -52,6 +52,8 @@ const cfgOut = (c: Ctx, id: number, patch: Record<string, unknown>) =>
     c.config.outputs.find((o: any) => o.id === id),
     patch,
   );
+const pipe = (c: Ctx) =>
+  c.config.pipelines.find((p: any) => String(p.id) === "1");
 const stored = (msg: string, agoMs = 4000) => `${now() - agoMs}\n${msg}`;
 const alert = (
   c: Ctx,
@@ -90,6 +92,7 @@ const INPUT_OFF = {
   audio: null,
   audioTracks: [],
   keyframes: null,
+  ignoredPublisher: null,
 };
 interface BackupFixture {
   onAir?: "main" | "backup";
@@ -107,8 +110,7 @@ function backupOn(c: Ctx, f: BackupFixture = {}): void {
     main: { input: { ...live, ...f.main }, srtBonding: P(c).srtBonding },
     backup: { input: { ...live, ...f.backup }, srtBonding: P(c).srtBonding },
   };
-  const config = c.config.pipelines.find((p: any) => String(p.id) === "1");
-  Object.assign(config, { backup: true, onAir, autoSwitch: false });
+  Object.assign(pipe(c), { backup: true, onAir, autoSwitch: false });
   Object.assign(P(c), {
     input: { ...inputs[onAir].input },
     inputs,
@@ -130,6 +132,7 @@ function backupOn(c: Ctx, f: BackupFixture = {}): void {
 }
 
 function srtInput(c: Ctx): void {
+  Object.assign(pipe(c), { mainType: "srt", backupType: "srt" });
   inp(c, {
     isSrt: true,
     publisherType: "srt-publish",
@@ -175,8 +178,6 @@ function relay(
   const l = legs ?? [leg("198.51.100.11"), leg("198.51.100.12")];
   Object.assign(P(c).srtBonding, {
     inputActive: true,
-    publishConflict: false,
-    localSrtPublisherConflict: false,
     lastInputPacketAt: now() - 400,
     lastError: null,
     ...over,
@@ -387,7 +388,7 @@ export const catalog: Entry[] = [
     id: "bk-mismatch",
     section: "Backup input",
     title: "Main and Backup differ in format",
-    when: "The server’s `inputMismatch`: the two inputs differ in protocol or in probed stream format, so a switch restarts the outputs. A yellow line under the tabs states the difference, and the Switch button’s confirmation says “Switching restarts N outputs.” (N = outputs wanted running). Advice only.",
+    when: "The server’s `inputMismatch`: the two inputs differ in protocol or in probed stream format, so a switch restarts the outputs. A yellow line under the tabs states the difference, and the Switch button’s confirmation says “Switching restarts N outputs.” (N = outputs wanted running). With automatic switching on, the line adds “An automatic switch will restart the outputs”. Advice only.",
     clears: "When both encoders send the same format.",
     shots: [{ kind: "backup-panel", tab: "backup" }, { kind: "ov-inputs" }],
     apply: (c) =>
@@ -416,10 +417,29 @@ export const catalog: Entry[] = [
     apply: (c) => backupOn(c, { backup: { recvBitrateKbps: 96 } }),
   },
   {
+    id: "bk-standby-ignored",
+    section: "Backup input",
+    title: "Standby input receives the wrong protocol",
+    when: "The standby input has no publisher on its type and an encoder publishes to it over the other protocol. The error shows on its own tab, with a red dot, and on its own row of the Overview’s Inputs table; the pipeline’s status and counts do not change.",
+    clears: "When the encoder or the input type is changed.",
+    shots: [{ kind: "backup-panel", tab: "backup" }, { kind: "ov-inputs" }],
+    apply: (c) =>
+      backupOn(c, {
+        backup: {
+          ...INPUT_OFF,
+          ignoredPublisher: {
+            protocol: "srt",
+            ip: "203.0.113.7",
+            inputLive: false,
+          },
+        },
+      }),
+  },
+  {
     id: "bk-auto-switched",
     section: "Backup input",
     title: "Switched to Backup automatically",
-    when: "Automatic switching moved the pipeline to the other input (the `input-auto-switched` alert, kept for 5 minutes): a yellow warning on the input, “Switched to Backup automatically: Main stopped publishing”, with a hint. The Switcher’s History says “automatically”.",
+    when: "Automatic switching moved the pipeline to the other input (the `input-auto-switched` alert, kept for 5 minutes): a yellow warning on the input, “Switched to Backup automatically: Main stopped publishing”, with a hint. The Switcher’s History says “automatically”, and also that the outputs restarted and why when the inputs differ.",
     clears: "5 minutes after the switch.",
     shots: [{ kind: "backup-panel" }, { kind: "ov-inputs" }],
     apply: (c) => {
@@ -589,6 +609,47 @@ export const catalog: Entry[] = [
     apply: (c) => {
       inp(c, { audio: null, audioTracks: [] });
     },
+  },
+  {
+    id: "in-ignored-beside",
+    section: "Input status",
+    title:
+      "An encoder is also connected over SRT from <IP> and is ignored: this input is set to RTMP.",
+    when: "The input is live on its own type and an encoder also publishes its key over the other protocol. Nothing reads that one, and it restarts no output. The IP is shown when it is known (not for a bonded SRT group). Warning.",
+    clears:
+      "At the first 5 s poll that no longer sees the ignored encoder, or cannot read its server.",
+    shots: [{ kind: "ov-inputs" }, { kind: "status-dot", dot: "input" }],
+    apply: (c) =>
+      inp(c, {
+        ignoredPublisher: {
+          protocol: "srt",
+          ip: "203.0.113.7",
+          inputLive: true,
+        },
+      }),
+  },
+  {
+    id: "in-ignored-alone",
+    section: "Input status",
+    title:
+      "Receiving SRT from <IP>, but this input is set to RTMP: change the encoder or the input type.",
+    when: "The input has no publisher on its own type while an encoder publishes its key over the other protocol: the encoder looks connected on its side and nothing is received. Error, and a Problem in the Issues view, also when no output should run.",
+    clears:
+      "When an encoder publishes on the input’s type (then it is the warning above), the ignored one leaves, or the type is changed.",
+    shots: [
+      { kind: "ov-inputs" },
+      { kind: "status-dot", dot: "input" },
+      { kind: "status-card" },
+    ],
+    apply: (c) =>
+      inp(c, {
+        ...INPUT_OFF,
+        ignoredPublisher: {
+          protocol: "srt",
+          ip: "203.0.113.7",
+          inputLive: false,
+        },
+      }),
   },
   {
     id: "in-low-fps",
@@ -814,26 +875,6 @@ export const catalog: Entry[] = [
     when: "Goryu has received no packet from the encoder for more than 15 s while the input is still active. Status = warning.",
     shots: [{ kind: "ov-relay" }, { kind: "status-dot", dot: "input" }],
     apply: (c) => relay(c, { lastInputPacketAt: now() - 45_000 }),
-  },
-  {
-    id: "relay-conflict",
-    section: "SRT input",
-    title:
-      "This stream key is live over both RTMP and SRT. The SRT one is used: stop the other.",
-    when: "An encoder publishes the pipeline’s key over RTMP and another one over SRT. Each server refuses a key that is live over the other protocol, so this needs two encoders that connect within one health poll. The protocol that was on air first stays; the message names it. Error.",
-    clears: "When one of the two publishers goes away.",
-    shots: [{ kind: "ov-relay" }, { kind: "status-dot", dot: "input" }],
-    apply: (c) => relay(c, { publishConflict: true }),
-  },
-  {
-    id: "relay-conflict-local",
-    section: "SRT input",
-    title:
-      "This stream key is live over both RTMP and SRT. … The SRT one is another pipeline's output.",
-    when: "The same conflict, when the SRT publisher is one of this server’s own outputs (a restream into this key). Error.",
-    shots: [{ kind: "ov-relay" }, { kind: "status-dot", dot: "input" }],
-    apply: (c) =>
-      relay(c, { publishConflict: true, localSrtPublisherConflict: true }),
   },
   {
     id: "relay-alert-dropped",
@@ -1540,6 +1581,34 @@ export const catalog: Entry[] = [
         ],
       });
       cfgOut(c, 1, { audioEncoding: "2" });
+    },
+  },
+  {
+    id: "adv-restream-protocol",
+    section: "Output advice",
+    title:
+      'Publishes over RTMP, but the input of "<pipeline>" is set to SRT, so it is ignored there…',
+    when: "The output’s destination is another pipeline of this server, over the protocol that is not the type of that input. Advice only: it is not refused and changes no status.",
+    clears: "When the destination or the input’s type is changed.",
+    shots: [
+      { kind: "out-card", out: 0 },
+      { kind: "status-dot", dot: 0 },
+      { kind: "ov-outputs" },
+    ],
+    pipelineView: true,
+    apply: (c) => {
+      const url = "rtmp://localhost:1935/live/other";
+      c.config.pipelines.push({
+        ...JSON.parse(JSON.stringify(pipe(c))),
+        id: 2,
+        name: "Overflow",
+        streamKey: "other",
+        mainType: "srt",
+        backupType: "srt",
+        rtmpPublishUrl: url,
+        rtmpPublishUrlLocal: url,
+      });
+      cfgOut(c, 1, { url });
     },
   },
   {

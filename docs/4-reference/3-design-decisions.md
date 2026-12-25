@@ -220,18 +220,15 @@ readers share one libsrt sending thread
 ([ceiling](../1-getting-started/4-sizing.md#srt-readers-have-a-ceiling)). The control
 plane follows streams on two servers, by these rules:
 
-- Each protocol's own server decides whether an input is live and who reads it: SRS for
-  RTMP, Goryu for SRT. A shared encode of an SRT input needs both, since it publishes its
+- The input's type, a setting, decides which server is asked whether it is live and who reads
+  it: SRS for RTMP, Goryu for SRT ([ADR 0015](../adr/0015-the-input-type-decides-which-stream-is-read.md),
+  which replaced working it out from the live encoder). A shared encode of an SRT input needs both, since it publishes its
   result to SRS.
 - A server whose status cannot be read changes nothing: the last known state stands and
   nothing is restarted.
-- After 10 s unreadable it no longer holds its keys, so an encoder can move to the other
-  protocol with the same key. Shorter, and one failed status read would let a stray second
-  encoder take the air. With nothing live on the other server, the last known state stands
-  however long it lasts. When the first server returns, the protocol on air stays.
 
 **Not adopted:** SRS's SRT port as a fallback while Goryu is down (a second path to keep
-working, without statistics; RTMP is the fallback), and a setting to choose the old path.
+working, without statistics; a backup input of type RTMP covers it), and a setting to choose the old path.
 
 **Revisit when:** the SRT readers reach the sending thread's ceiling, or Goryu being the
 one SRT server causes an incident.
@@ -2365,7 +2362,8 @@ through shows up in practice.
 ### The backup input settings and the two input names (the main input and the backup input)
 
 **Decision (December 2026):** a pipeline stores `backup`, `auto_switch` and `on_air` as
-columns (schema version 7). The main encoder publishes to the plain `<key>` with backup on or off;
+columns, and since schema version 11 `main_type` and `backup_type`
+([ADR 0015](../adr/0015-the-input-type-decides-which-stream-is-read.md)). The main encoder publishes to the plain `<key>` with backup on or off;
 with it on the hook also takes `back_<key>`, and `swch_<key>` from loopback. The setting alone
 decides, so what the hook does never depends on which input is live. The settings change only while
 no output is in use (the rule behind regenerating a key), because the stream the outputs read and
@@ -2437,7 +2435,7 @@ readers (found on the test stack: after an SRT swap its stats still said rtmp), 
 the Switcher stream is taken from what the Switcher was started with, not from SRS. Either restart
 waits until the Switcher carries the changed input, then restarts only the outputs older than that
 process: an earlier restart would read the old input and need a second one. The API refuses a
-mismatched switch with `409 needs-confirmation` until the request says `confirmRestart: true`, and
+mismatched manual switch with `409 needs-confirmation` until the request says `confirmRestart: true`, and
 health carries the same fact as `inputMismatch`, computed on the server from the two inputs'
 protocol and probes (while the other input publishes, against the on-air input as it last looked
 while it published, so a switch away from a dead input asks too; advice, not a problem, so it is in
@@ -2458,9 +2456,7 @@ switch, restart and failure is also written to the diagnostics and the persisted
 that comes with the on-air input going away is not a failure: FFmpeg ends when its input does, so
 the next health poll decides between that and a crash, and the Switcher idles until the input
 publishes again. A Switcher that fails while its input is live is shown as the pipeline's
-`switcher-failing` error, not as a disconnected input. The publish
-hook's cross-protocol check does not apply to `swch_<key>`, which would otherwise refuse the
-Switcher's own swap. The Switcher's FFmpeg is started with piped stdio and `-progress pipe:1`, so a
+`switcher-failing` error, not as a disconnected input. The Switcher's FFmpeg is started with piped stdio and `-progress pipe:1`, so a
 dead server ends it by SIGPIPE, and a startup sweep kills one left behind. Redaction removes the key
 and the passphrase from everything it writes.
 
@@ -2494,8 +2490,8 @@ Switcher's History should record the switches too (it holds crashes only).
 pipeline with `autoSwitch` on switches to its other input when the on-air input has been seen
 down at two health polls in a row and the other is publishing with a passing probe. The
 decision is `services/autoSwitch.ts`, called once per pipeline per poll before the input
-lifecycle looks at the pipeline (which then follows the new on-air input); it asks the Switcher for `requestAutoSwitch`, the manual
-switch marked as automatic and never allowed to confirm a restart of the outputs.
+lifecycle looks at the pipeline (which then follows the new on-air input); it asks the Switcher for `requestAutoSwitch`, the
+confirmed manual switch marked as automatic.
 
 - **The wait is 4 s.** The poll runs every 5 s, so the first poll that sees the input down
   starts the wait and the next one ends it: 5 to 10 s after the drop, with a 5 s SRS publish
@@ -2522,23 +2518,29 @@ switch marked as automatic and never allowed to confirm a restart of the outputs
   bound and the 5-minute alert window are chosen, not measured: no incident or benchmark sits
   behind them. Revisit if operators see a switch held back too long or a warning that outlives
   its use.
-- **Never to the other input only because it came back, and never across a mismatch.** The
-  first is the rule's own shape (only an on-air input that is down acts). The second: a switch
-  to an input of another protocol or format restarts the running outputs, and an automatic
-  action that interrupts every destination is worse than the input being down, so an operator
-  confirms it. The reference is the last on-air input as seen while it was up (the comparison
-  is `PipelineInputs.mismatch`, the one a manual switch asks too); with nothing known, as after
-  a restart, the outputs are waiting on the input anyway and the switch is made. The refusal is one `auto_switch_held` line, so
-  the operator knows the backup was ready.
+- **Never to the other input only because it came back.** That is the rule's own shape: only an
+  on-air input that is down acts.
+- **Across a difference in protocol or format too**
+  ([#69](https://github.com/live-miracles/bunryu/issues/69)). Such a switch restarts the running
+  outputs, and was at first held for an operator to confirm, on the view that interrupting every
+  destination is worse than the input being down. But an automatic switch only happens once the
+  on-air input has been gone for 5 to 10 s: the destinations already receive nothing, and an
+  output without input ends by itself after about 10 s. The hold was also inconsistent: after a
+  restart of the server the old input's format is not known, and the switch was made. So the
+  switch is made and the outputs restart once, by the same path as a confirmed manual switch.
+  **Accepted cost:** an on-air input that returns shortly after finds the outputs restarted on the
+  other input, until an operator switches back. A manual switch still asks, since the on-air
+  input may be fine then.
 - **The alert is a timestamp.** `input-auto-switched` is a warning for 5 minutes after the
   switch (the flapping alert's window), derived from the time of the last switch rather than
   held by an alert hold: nothing to clear and nothing sticky. It is an input alert, so it
   turns the pipeline's input to a warning.
 
 **Evidence:** unit tests drive the decision with a clock and fakes (both directions, the wait,
-the bound, an unusable other input, both down, a mismatch, a refused and a throwing switch,
-manual switches not counted); `test/health.test.ts` runs it through the poll. Not run on the
-real stack.
+the bound, an unusable other input, both down, a refused and a throwing switch,
+manual switches not counted); `test/switcher.test.ts` covers a switch between inputs that differ,
+and `test/health.test.ts` runs it through the poll. `scripts/test-switch.mjs auto` runs it on the
+test stack with real FFmpeg.
 
 ## Ingest protection
 

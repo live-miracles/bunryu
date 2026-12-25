@@ -1,22 +1,27 @@
-import type { PipelineInput } from "../types.ts";
+import type {
+  InputProtocol,
+  Pipeline,
+  PipelineInput,
+  PipelineStreams,
+} from "../types.ts";
 import type { DiagnosticsLogger } from "../utils/diagnostics.ts";
 import {
   INPUT_LABELS,
   inputStreamName,
+  inputTypeOf,
   otherInput,
   PIPELINE_INPUTS,
 } from "../utils/inputKeys.ts";
-import {
-  type InputShape,
-  inputDifferences,
-  inputFormatOf,
-} from "../utils/inputShape.ts";
+import { inputDifferences, inputFormatOf } from "../utils/inputShape.ts";
 import { createPipelineMaps } from "../utils/pipelineMaps.ts";
 import type { PollStaggers } from "./inputLifecycle.ts";
-import type { InputProtocol } from "./inputState.ts";
 import type { LiveStreams } from "./liveStreams.ts";
 import type { ProbeScheduler, ProbeStatus } from "./probeScheduler.ts";
-import type { SrtRelayService, SrtRelayStreamStatus } from "./srtRelay.ts";
+import {
+  inputStreamStatus,
+  type SrtRelayService,
+  type SrtRelayStreamStatus,
+} from "./srtRelay.ts";
 
 // What is known about one input of a pipeline that has backup on: whether it has a
 // publisher on its stream name, how it publishes, what ffprobe says about it and what the
@@ -41,23 +46,26 @@ export interface PipelineInputs {
   // input's last known state stands. A probe launch moves
   // `staggers.ffprobe` on, like the lifecycle's.
   observe(
-    pipeline: { id: number; streamKey: string; backup: boolean },
+    pipeline: PipelineStreams,
     streams: Pick<LiveStreams, "input">,
     staggers: Pick<PollStaggers, "ffprobe">,
   ): void;
   // Why switching to the pipeline's other input would change what the outputs read (the inputs
-  // differ in protocol, or in the format the outputs' headers depend on): a sentence, or null
+  // differ in type, or in the format the outputs' headers depend on): a sentence, or null
   // when they match, or the other one is not publishing or not yet probed. The on-air input
   // counts as it was when it last published, so the answer holds while it is down.
-  mismatch(pipeline: { id: number; onAir: PipelineInput }): string | null;
+  mismatch(
+    pipeline: Pick<Pipeline, "id" | "onAir" | "mainType" | "backupType">,
+  ): string | null;
   isLive(pipelineId: number, input: PipelineInput): boolean;
   // Live, and the server that carries it can be read: it can be pulled now.
   isReady(pipelineId: number, input: PipelineInput): boolean;
-  getProtocol(pipelineId: number, input: PipelineInput): InputProtocol | null;
   status(
-    pipeline: { id: number; streamKey: string },
+    pipeline: Pick<Pipeline, "id" | "streamKey" | "mainType" | "backupType">,
     input: PipelineInput,
   ): PipelineInputStatus;
+  // The input's type was changed: it is not live until a poll sees it on the new one.
+  forgetInput(pipelineId: number, input: PipelineInput): void;
   // Forgets every pipeline that is not in the set (the ones that were deleted).
   keepOnly(activePipelineIds: Set<number>): void;
   // Stops the probes; results stay readable.
@@ -99,11 +107,11 @@ export function createPipelineInputs({
     main: pipelineMaps.map<boolean>(),
     backup: pipelineMaps.map<boolean>(),
   };
-  // How each input last looked while it published, kept after it goes away: what a switch
-  // away from a dead on-air input is compared with.
-  const lastShapes: Record<PipelineInput, Map<number, InputShape>> = {
-    main: pipelineMaps.map<InputShape>(),
-    backup: pipelineMaps.map<InputShape>(),
+  // The format each input last had while it published (inputFormatOf), kept after it goes
+  // away: what a switch away from a dead on-air input is compared with.
+  const lastFormats: Record<PipelineInput, Map<number, string>> = {
+    main: pipelineMaps.map<string>(),
+    backup: pipelineMaps.map<string>(),
   };
 
   function forget(pipelineId: number, input: PipelineInput): void {
@@ -111,15 +119,10 @@ export function createPipelineInputs({
     probes[input].clear(pipelineId);
   }
 
-  // What the input is now, for the parts that are known now; null while it is not publishing.
-  function currentShape(id: number, input: PipelineInput): InputShape | null {
-    const publisher = publishers[input].get(id);
-    if (!publisher) return null;
-    const probe = probes[input].status(id);
-    return {
-      protocol: publisher.protocol,
-      format: probe?.ok && probe.result ? inputFormatOf(probe.result) : null,
-    };
+  // The input's format now; null while it is not publishing or not probed.
+  function currentFormat(id: number, input: PipelineInput): string | null {
+    const probe = publishers[input].has(id) ? probes[input].status(id) : null;
+    return probe?.ok && probe.result ? inputFormatOf(probe.result) : null;
   }
 
   return {
@@ -127,7 +130,7 @@ export function createPipelineInputs({
       const { id } = pipeline;
       if (!pipeline.backup) {
         for (const input of PIPELINE_INPUTS) {
-          lastShapes[input].delete(id);
+          lastFormats[input].delete(id);
           known[input].delete(id);
           if (publishers[input].has(id) || probes[input].status(id)) {
             forget(id, input);
@@ -137,7 +140,8 @@ export function createPipelineInputs({
       }
       for (const input of PIPELINE_INPUTS) {
         const name = inputStreamName(pipeline.streamKey, input);
-        const reading = streams.input(name);
+        const type = inputTypeOf(pipeline, input);
+        const reading = streams.input(name, type);
         known[input].set(id, reading.known);
         const previous = publishers[input].get(id);
         // The last known state is that of the name: after its key was replaced the input is
@@ -157,7 +161,7 @@ export function createPipelineInputs({
           }
           continue;
         }
-        const { protocol, publisherId: cid } = stream;
+        const { publisherId: cid } = stream;
         // A different publisher on the stream name: what was probed belongs to the old one.
         const publisherChanged =
           previous !== undefined &&
@@ -171,39 +175,40 @@ export function createPipelineInputs({
             input,
             from: "offline",
             to: "live",
-            protocol,
+            protocol: type,
           });
         }
         publishers[input].set(id, {
           name,
           cid: cid ?? previous?.cid ?? null,
-          protocol,
+          protocol: type,
           sinceMs: previous?.sinceMs ?? Date.now(),
         });
-        if (probes[input].ensure(id, name, protocol, staggers.ffprobe)) {
+        if (probes[input].ensure(id, name, type, staggers.ffprobe)) {
           staggers.ffprobe++;
         }
-        const shape = currentShape(id, input);
-        if (shape) {
-          lastShapes[input].set(id, {
-            protocol: shape.protocol,
-            format: shape.format ?? lastShapes[input].get(id)?.format ?? null,
-          });
-        }
+        const format = currentFormat(id, input);
+        if (format) lastFormats[input].set(id, format);
       }
     },
 
     mismatch(pipeline) {
       const onAir = pipeline.onAir;
-      const other = currentShape(pipeline.id, otherInput(onAir));
-      if (!other) return null;
-      const last = lastShapes[onAir].get(pipeline.id);
-      const now = currentShape(pipeline.id, onAir);
-      const reference: InputShape = {
-        protocol: now?.protocol ?? last?.protocol ?? null,
-        format: now?.format ?? last?.format ?? null,
-      };
-      const differences = inputDifferences(reference, other);
+      const other = otherInput(onAir);
+      if (!publishers[other].has(pipeline.id)) return null;
+      const differences = inputDifferences(
+        {
+          protocol: inputTypeOf(pipeline, onAir),
+          format:
+            currentFormat(pipeline.id, onAir) ??
+            lastFormats[onAir].get(pipeline.id) ??
+            null,
+        },
+        {
+          protocol: inputTypeOf(pipeline, other),
+          format: currentFormat(pipeline.id, other),
+        },
+      );
       return differences.length === 0
         ? null
         : `${INPUT_LABELS.main} and ${INPUT_LABELS.backup} differ in ${differences.join(" and ")}: switching between them restarts the outputs`;
@@ -215,9 +220,6 @@ export function createPipelineInputs({
       publishers[input].has(pipelineId) &&
       known[input].get(pipelineId) === true,
 
-    getProtocol: (pipelineId, input) =>
-      publishers[input].get(pipelineId)?.protocol ?? null,
-
     status(pipeline, input) {
       const publisher = publishers[input].get(pipeline.id);
       return {
@@ -226,10 +228,17 @@ export function createPipelineInputs({
         protocol: publisher?.protocol ?? null,
         liveSinceMs: publisher?.sinceMs ?? null,
         probe: probes[input].status(pipeline.id),
-        relay: relay.getStreamStatus(
+        relay: inputStreamStatus(
+          relay,
           inputStreamName(pipeline.streamKey, input),
+          inputTypeOf(pipeline, input),
         ),
       };
+    },
+
+    forgetInput(pipelineId, input) {
+      forget(pipelineId, input);
+      lastFormats[input].delete(pipelineId);
     },
 
     keepOnly(activePipelineIds) {

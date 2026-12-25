@@ -14,6 +14,7 @@ export function pipelineDiagnosticsOf(
         mediaOk: pipelineHealth.input.mediaOk,
         recvBitrateKbps: pipelineHealth.input.recvBitrateKbps,
         sendBitrateKbps: pipelineHealth.input.sendBitrateKbps,
+        ignoredPublisher: pipelineHealth.input.ignoredPublisher,
       },
       bonding: {
         inputActive: pipelineHealth.srtBonding.inputActive,

@@ -1,6 +1,6 @@
 # `inputState` stays separate from the health poll
 
-Status: accepted, 2026-10-30. Nothing was changed; this records why not.
+Status: accepted, 2026-10-30. Nothing was changed; this records why not. Since [ADR 0015](0015-the-input-type-decides-which-stream-is-read.md) the publish hooks no longer read `inputState` or refuse a cross-protocol publish; the rest stands.
 
 `inputState.ts` (which inputs are live, their protocol and resolution, whether SRS is reachable) and the input lifecycle (`inputLifecycle.ts`, driven by the health poll) both track whether a pipeline's input is up, and an architecture review proposed merging them. The overlap is real but mild: the lifecycle keeps its own "connected" map, and writes it together with `inputState`'s live flag in the same step, only while SRS is reachable.
 

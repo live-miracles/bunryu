@@ -62,37 +62,37 @@ only: correct an entry when a change makes it stale, and add one only for a new 
 - `src/services/health.ts` - the 5 s poll behind `/api/health`: SRS and Goryu state,
   alerts, the per-minute diagnostics snapshot. It reads state from these modules:
   - `liveStreams.ts` is the one place that says whether an input is live, from the two servers
-    that carry them (SRS for RTMP, Goryu for SRT), with its publisher, bitrate and readers; it holds
-    the rules for a server that cannot be read and for a key live over both protocols, which the
-    publish hooks ask too (`heldBy`). The
-    three modules below are given its answer.
+    that carry them (SRS for RTMP, Goryu for SRT), with its publisher, bitrate and readers. It
+    answers for a stream name and an input type, from that type's server alone, and says when the
+    server cannot be read. The modules below are given its answer.
+  - `ignoredPublishers.ts` finds each input's encoder on the other protocol, for the
+    `ignored-publisher` issue (`utils/inputStatus.ts`), and records its start and end. It has no path to an output.
   - `inputLifecycle.ts` keeps each pipeline's input between polls (connect and
     disconnect transitions, publisher and format changes, the frame-rate, keyframe and
     flapping alerts) and acts on them through the output service, the probe scheduler and
     `inputState`. A new publisher whose probed format differs from the last one restarts
-    the running outputs, and so does a live input that changes protocol (`restartRunningOutputs`).
+    the running outputs, and so does a switch to an input of the other type (`restartRunningOutputs`).
     It follows the on-air input (a switch is neither a disconnect nor a reconnect), and with backup
-    on it restarts outputs for a format or protocol change only once the Switcher carries the
+    on it restarts outputs for a format or type change only once the Switcher carries the
     changed input.
   - `probeScheduler.ts` owns each publisher's ffprobe lifecycle: when to probe, the
     retries, the once-per-publisher keyframe check, the one re-probe an output watchdog asks
     for (`suspect()`, read from `jobs.ts`'s `takeInputFault` by `inputLifecycle.ts`), and
     cancelling it all when the publisher changes (`mediaProbe.ts` is the runner and parser).
-  - `inputState.ts` holds each pipeline's readiness (live, and its server readable), protocol and resolution and builds pull URLs.
+  - `inputState.ts` holds each pipeline's readiness (live, and its server readable) and resolution, and builds pull URLs from the input type.
     It, `inputLifecycle.ts` and the probe scheduler describe the on-air input only (with backup off,
     the main input), which verdicts, restarts and alerts follow.
   - `pipelineInputs.ts` is the same for the two inputs of a pipeline with backup on
-    (`<key>`, `back_<key>`): per (pipeline, input) whether it has a publisher, its
-    protocol, an ffprobe result and Goryu's status for its stream id, and how each input last
+    (`<key>`, `back_<key>`): per (pipeline, input) whether it has a publisher on its
+    type, an ffprobe result and Goryu's status for its stream id, and how each input last
     looked, for `mismatch` (the one comparison of two inputs, `utils/inputShape.ts`). It is a separate
     module on purpose, so it cannot change what the on-air observation does: it restarts
     no output, sets no verdict and writes no pipeline log line. Its probes are two more
     `probeScheduler` instances (`keyframeChecks: false`, no feed to the format-restart rule),
     run only for pipelines with backup on. `health.ts` creates it, calls `observe` once per
-    pipeline per poll and exposes it as `pipelineInputs`; the publish hook reads its
-    `isLive`/`getProtocol` for the per-input protocol rule. `utils/inputKeys.ts` is the one
+    pipeline per poll and exposes it as `pipelineInputs`. `utils/inputKeys.ts` is the one
     place that tells a stream name's three forms (plain, `back_`, `swch_`) apart
-    (`matchStreamName`; `onAirStreamName`, `switcherStreamName`, `allStreamNames`): the hook, the key kicks, the restream loop check and the plays' key
+    (`matchStreamName`; `onAirStreamName`, `switcherStreamName`, `allStreamNames`) and which type an input has (`inputTypeOf`, `onAirInputType`): the hook, the key kicks, the restream loop check and the plays' key
     labelling use it.
   - `legTracker.ts` keeps each pipeline's SRT legs between polls (the group's size, which
     legs stopped delivering, health, history, and the pipeline-log lines for a leg joining, leaving or
@@ -105,8 +105,7 @@ only: correct an entry when a change makes it stale, and add one only for a new 
     in the health payload; `utils/relayErrorLog.ts` turns Goryu's per-stream `lastError`
     into merged pipeline-log lines.
   - `utils/pipelineHealth.ts` puts one pipeline's input and SRT link blocks together from what the
-    poll read (`buildPipelineHealth`: the displayed media, the leg join) and builds once per poll the index of local
-    SRT outputs that publish into another pipeline's key (`localSrtTargets`). Pure: the poll
+    poll read (`buildPipelineHealth`: the displayed media, the leg join). Pure: the poll
     keeps every call with a side effect and its order.
   - `hostMonitor.ts` turns the host's memory, CPU (busy and pressure) and disk readings into
     host alerts (warning from 70%, error from 90%, which `/api/health` carries as `hostAlerts`
@@ -144,15 +143,14 @@ only: correct an entry when a change makes it stale, and add one only for a new 
   (HLS previews with a keepalive TTL),
   `rejectedPublishes.ts`.
   `src/utils/logThrottle.ts` is the shared "log the first, count the rest" rule (rejected
-  publishes, cross-protocol refusals, shared-encode reconcile errors); `utils/pipelineLog.ts`
+  publishes, shared-encode reconcile errors); `utils/pipelineLog.ts`
   writes a pipeline log line without letting a failure break the caller, and reports the
   failures to the journal through it.
 - `src/api/*` - REST routes (`utils/parseId.ts` reads the numeric ids in their paths); `errors.ts` is the JSON error handler (also on the hook app). `securityHeaders.ts` has the
   response headers on every dashboard answer and the refusal of cross-site writes. `events.ts`
   serves the Logs page's Events table, which `utils/activityFeed.ts` merges on request from the
-  pipeline log lines, each output's History and the Server events. `srs.ts` has the SRS `on_publish`/`on_play` hooks and Goryu's `publish_hook` endpoint, which share one set of stream key rules (`ruleOnKey`)
-  and one way to admit a publish (`admit`: a key live over the other protocol, by
-  `liveStreams.heldBy`, is refused), and journal log tails (with the connections `rtmp-limit.nft`, the native install's per-source RTMP cap, refused); `auth.ts` login/sessions. `src/setPassword.ts` is the set-password command
+  pipeline log lines, each output's History and the Server events. `srs.ts` has the SRS `on_publish`/`on_play` hooks and Goryu's `publish_hook` endpoint, which share one set of stream key rules (`ruleOnKey`; the protocol
+  is not part of them), and journal log tails (with the connections `rtmp-limit.nft`, the native install's per-source RTMP cap, refused); `auth.ts` login/sessions. `src/setPassword.ts` is the set-password command
   (`scripts/server-set-password.sh`, and the installer on a fresh database).
 - `src/utils/destination.ts` is the output destination policy (blocked and loopback hosts,
   the reserved `internal` app, `ownIngestKey`: the stream key a destination publishes into on
@@ -174,8 +172,8 @@ only: correct an entry when a change makes it stale, and add one only for a new 
   replaced by `POST /api/pipelines/:id/regenerate-key`; when a key stops being a pipeline's (replaced or
   deleted), `api/pipelines.ts` disconnects its publisher with `utils/boundedKick.ts`, the bounded kick
   (one sweep at a time, one kick per stream per window) the SRS hooks also use for refused publishers;
-  it kicks the plain key and the `back_` and `swch_` names. A pipeline's backup input settings
-  (`backup`, `auto_switch`) and its on-air input (`on_air`) are columns too; `POST /api/pipelines/:id`
+  it kicks the plain key and the `back_` and `swch_` names. A pipeline's input settings
+  (`main_type`, `backup`, `backup_type`, `auto_switch`), with the defaults in `utils/inputSettings.ts`, and its on-air input (`on_air`) are columns too; `POST /api/pipelines/:id`
   changes the settings only while no output is in use.
 - `public/input.css` - the dashboard's design tokens (`light-dark()` pairs, in the style of
   Linear) and its few components (`btn`, `badge`, `input`, `modal`, `tabs`, `table`, `banner`),
@@ -219,7 +217,7 @@ only: correct an entry when a change makes it stale, and add one only for a new 
   `core/backup-input.ts` is the pure rules of a pipeline with backup on (the Main and Backup tabs and
   their dots, `inputTabView`, which turns a tab into the view of that input, the Switch button and
   its confirmations, the advice lines `pipelineNotices`, the Overview inputs table's rows `inputLines`, the Switcher card's row and the settings
-  checkboxes' state); `features/backup-tabs.ts` draws the header badge, tabs, Switch button and
+  fields' state); `features/backup-tabs.ts` draws the header badge, tabs, Switch button and
   Switcher card, and `features/editor.ts` makes the switch, Restart and History calls. The
   server's per-input data is `pipelines[id].inputs` (`services/health.ts`, `backupInputHealth`)
   and `verdicts.backupInputs`; `utils/pipelineHealth.ts` has `switchHint`.
@@ -238,8 +236,7 @@ only: correct an entry when a change makes it stale, and add one only for a new 
   (every group, pipeline and output to another instance): the clipboard format, the plan (match by
   name, an existing pipeline keeps its group, new ones are created with keys of their own) and
   the calls that apply it.
-  `core/publish-modes.ts` has the Publish card's modes (which one the live input is on) and
-  its rows, with the secrets masked.
+  `core/publish-modes.ts` has the Publish card's rows for an input's type, with the secrets masked.
   `core/destination.ts` and `core/srt.ts` are the output form's rules between its fields and the
   stored destination URL, both ways (server presets, the SRT fields), without the DOM.
   `core/output-form.ts` is the output modal's rules without the DOM (`addOutputForm` and
@@ -260,7 +257,7 @@ only: correct an entry when a change makes it stale, and add one only for a new 
   `core/audio-meter.ts` has the preview meter's level maths (peak dBFS, release
   fall-off), ported from live-gallery.
   `core/output-advice.ts` is the advice about how an output or pipeline is configured (a
-  destination another output uses, a destination on a backup pipeline's own key, audio settings that do not suit the input): pure, dashboard-only, never part of a status or of the Key Vault report.
+  destination another output uses, a restream into a pipeline here on a key or over a protocol it does not read, audio settings that do not suit the input): pure, dashboard-only, never part of a status or of the Key Vault report.
   Every line is one yellow line on the output card, and a "notice" elsewhere (`adviceByOutput`: a
   yellow outline round the output's dot on the Status view and the Overview, the lines in its
   tooltip and Issues cell): it tints neither the card nor a dot's colour and reaches no pipeline

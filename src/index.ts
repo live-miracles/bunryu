@@ -183,11 +183,7 @@ const outputService = createOutputService(
 const resourceUsage = createResourceUsage({
   relayPid: () => srtRelayService.getStats().pid,
 });
-const previewService = createPreviewService(db, pipelineSource, {
-  // The health service is made after this one: it is asked when a preview starts.
-  inputProtocol: (pipelineId, input) =>
-    healthService.pipelineInputs.getProtocol(pipelineId, input),
-});
+const previewService = createPreviewService(db, pipelineSource);
 // The Switchers read which inputs publish from the health service, which in turn reads
 // what each Switcher carries and reports its status: each is handed the other through a call
 // made after both exist.
@@ -198,8 +194,6 @@ const switcher = createSwitcher({
       healthService.pipelineInputs.isLive(pipelineId, input),
     isReady: (pipelineId, input) =>
       healthService.pipelineInputs.isReady(pipelineId, input),
-    getProtocol: (pipelineId, input) =>
-      healthService.pipelineInputs.getProtocol(pipelineId, input),
     mismatch: (pipeline) => healthService.pipelineInputs.mismatch(pipeline),
   },
   urls: localSwitcherUrls,
@@ -254,7 +248,6 @@ const kickStream = createBoundedKicker();
 registerPublishHooks(
   hookApp,
   db,
-  healthService.liveStreams,
   kickStream,
   sharedEncodes,
   rejectedPublishes,
@@ -284,6 +277,7 @@ registerPipelineApi(
   kickStream,
   diagnostics,
   switcher,
+  healthService,
 );
 registerOutputApi(app, db, outputService, sharedEncodes);
 registerPreviewApi(app, previewService);

@@ -45,6 +45,14 @@ function fakeElement(value = ""): FakeElement {
 const globals = globalThis as unknown as Record<string, unknown>;
 const settle = () => new Promise((resolve) => setImmediate(resolve));
 
+// The input settings of a new pipeline.
+const PLAIN = {
+  mainType: "srt",
+  backup: false,
+  backupType: "srt",
+  autoSwitch: false,
+};
+
 describe("the Add Pipeline form", () => {
   let elements: Record<string, FakeElement>;
   let requests: { url: string; method: string; body: unknown }[];
@@ -70,7 +78,11 @@ describe("the Add Pipeline form", () => {
       "pipe-key-fieldset": fakeElement(),
       "pipe-regenerate-key-btn": fakeElement(),
       "pipe-group-select": fakeElement(),
+      "pipe-main-type-select": fakeElement(),
       "pipe-backup-input": fakeElement(),
+      "pipe-backup-type-select": fakeElement(),
+      "pipe-backup-type-row": fakeElement(),
+      "pipe-input-types-note": fakeElement(),
       "pipe-auto-switch-input": fakeElement(),
       "pipe-backup-hint": fakeElement(),
       "error-msg": fakeElement(),
@@ -176,7 +188,7 @@ describe("the Add Pipeline form", () => {
     assert.equal(requests.length, 0);
   });
 
-  test("Save creates the pipeline with the name and group only, selects it and closes the form", async () => {
+  test("Save creates an SRT pipeline with the name and group, selects it and closes the form", async () => {
     editor().openAddPipeline();
     elements["pipe-name-input"].value = "  Stage ";
     elements["pipe-group-select"].value = "5";
@@ -188,7 +200,7 @@ describe("the Add Pipeline form", () => {
       {
         url: "/api/pipelines",
         method: "POST",
-        body: { name: "Stage", groupId: 5 },
+        body: { name: "Stage", groupId: 5, ...PLAIN },
       },
     ]);
     assert.deepEqual(urlParams, ["?p=12"]);
@@ -226,8 +238,7 @@ describe("the Add Pipeline form", () => {
         id: "7",
         name: "Hall",
         groupId: null,
-        backup: false,
-        autoSwitch: false,
+        ...PLAIN,
         outs: [],
         renditions: [],
       },
@@ -245,13 +256,12 @@ describe("the Add Pipeline form", () => {
     assert.deepEqual(requests[0].body, {
       name: "Hall 2",
       groupId: null,
-      backup: false,
-      autoSwitch: false,
+      ...PLAIN,
     });
     assert.equal(modalClosed, 1);
   });
 
-  describe("Backup input", () => {
+  describe("Input settings", () => {
     const hall = (fields: object, outs: unknown[] = []) => {
       const { state } =
         require("../public/ts/core/state.ts") as typeof import("../public/ts/core/state.ts");
@@ -274,9 +284,11 @@ describe("the Add Pipeline form", () => {
       assert.equal(elements["pipe-auto-switch-input"].disabled, true);
     });
 
-    test("Save creates it with backup on when the box is ticked, and clearing backup clears automatic switching", async () => {
+    test("Save creates it with a backup of the main input's type when the box is ticked, and clearing backup clears automatic switching", async () => {
       editor().openAddPipeline();
       elements["pipe-name-input"].value = "Stage";
+      elements["pipe-main-type-select"].value = "rtmp";
+      editor().onInputTypeChange();
       elements["pipe-backup-input"].checked = true;
       editor().onBackupToggle();
       assert.equal(elements["pipe-auto-switch-input"].disabled, false);
@@ -286,7 +298,9 @@ describe("the Add Pipeline form", () => {
       await settle();
       assert.deepEqual(requests[0].body, {
         name: "Stage",
+        mainType: "rtmp",
         backup: true,
+        backupType: "rtmp",
         autoSwitch: true,
       });
 
@@ -305,13 +319,32 @@ describe("the Add Pipeline form", () => {
       assert.equal(elements["pipe-auto-switch-input"].disabled, false);
     });
 
-    test("both boxes are disabled, with the reason, while an output is in use", () => {
+    test("inputs of different types are noted: switching restarts the outputs", () => {
+      hall({
+        mainType: "srt",
+        backup: true,
+        backupType: "rtmp",
+        autoSwitch: false,
+      });
+      const note = elements["pipe-input-types-note"];
+      editor().openEditPipeline("7");
+      assert.match(note.textContent, /restarts the outputs/);
+      assert.ok(!note.classList.contains("hidden"));
+
+      elements["pipe-backup-type-select"].value = "srt";
+      editor().onInputTypeChange();
+      assert.ok(note.classList.contains("hidden"));
+    });
+
+    test("every input setting is disabled, with the reason, while an output is in use", () => {
       hall({ backup: true, autoSwitch: false }, [
         { desiredState: "running", status: "running" },
       ]);
       editor().openEditPipeline("7");
       assert.equal(elements["pipe-backup-input"].disabled, true);
       assert.equal(elements["pipe-auto-switch-input"].disabled, true);
+      assert.equal(elements["pipe-main-type-select"].disabled, true);
+      assert.equal(elements["pipe-backup-type-select"].disabled, true);
       assert.match(elements["pipe-backup-input"].title, /Stop all outputs/);
       assert.match(
         elements["pipe-backup-hint"].textContent,

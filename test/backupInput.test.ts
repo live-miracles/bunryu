@@ -6,6 +6,7 @@ import {
   inputTabModels,
   inputTabView,
   isOnBackup,
+  pipelineNotices,
   restartConfirmation,
   shownInput,
   switchConfirmation,
@@ -180,6 +181,19 @@ describe("what the views say about backup", () => {
       [plain.label, plain.onAir, plain.notices],
       [null, true, []],
     );
+  });
+});
+
+describe("the advice that the two inputs differ", () => {
+  test("with automatic switching on it adds that an automatic switch restarts the outputs", () => {
+    const p = backupPipeline("main");
+    p.inputMismatch = "Main and Backup differ";
+    p.autoSwitch = false;
+    assert.deepEqual(pipelineNotices(p), ["Main and Backup differ"]);
+    p.autoSwitch = true;
+    assert.deepEqual(pipelineNotices(p), [
+      "Main and Backup differ. An automatic switch will restart the outputs",
+    ]);
   });
 });
 

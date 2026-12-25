@@ -29,8 +29,8 @@
 //              those are untouched, the SRT inputs' outputs recover by themselves, one FFmpeg
 //              each, without a restart storm
 //   protocol-move
-//              Goryu stays dead and the encoder moves its key to RTMP: refused for the
-//              first 10 s, accepted after; Goryu's return does not give the key back
+//              Goryu stays dead and the encoder of an SRT input moves to RTMP: accepted and
+//              ignored, starts nothing; the input is live again with Goryu and an SRT encoder
 //   passphrase-reset
 //              the SRT passphrase is reset: refused while anything runs; after Goryu's
 //              restart only the new one gets in, and the app log never has either
@@ -1184,9 +1184,9 @@ async function setupSrtPipelines() {
   else kinds.push("bonded");
   const pipelines = [];
   for (const kind of kinds) {
-    const { id, streamKey } = await api("POST", "/api/pipelines");
-    await api("POST", `/api/pipelines/${id}`, {
+    const { id, streamKey } = await api("POST", "/api/pipelines", {
       name: `${FAULT_PIPELINE}${kind}`,
+      mainType: "srt",
     });
     await api("POST", `/api/pipelines/${id}/outputs/bulk`, {
       outputs: ["copy", "720p", "720p"].map((videoEncoding, i) => ({
@@ -1411,68 +1411,69 @@ async function goryuCrash({ healthyIds }) {
   }
 }
 
-// How long a server that cannot be read keeps its keys (KEY_HOLD_MS in src/services/liveStreams.ts).
-const KEY_HOLD_MS = 10_000;
-
 async function protocolMove({ healthyIds }) {
   restoreStackAfterwards();
   const pipelines = await setupSrtPipelines();
   const baseline = await baselineOf(healthyIds);
   const [moving] = pipelines;
+  const ignoredIssue = async () => {
+    const { verdicts } = await api("GET", "/api/health");
+    return verdicts.inputs[moving.id].issues.find(
+      (i) => i.code === "ignored-publisher",
+    )?.severity;
+  };
+  const shows = (severity) =>
+    waitFor(
+      `ignored publisher: ${severity}`,
+      async () => (await ignoredIssue()) === severity,
+      20_000,
+      1000,
+    );
 
   console.log("Goryu is killed; the plain SRT encoder moves to RTMP");
   killServer(GORYU_STATUS_PORT);
-  const t0 = Date.now();
   moving.encoder.stop();
-  let refusals = 0;
-  let acceptedAfterMs = null;
-  while (acceptedAfterMs === null && Date.now() - t0 < 45_000) {
-    const startedAfterMs = Date.now() - t0;
-    const encoder = startEncoder("rtmp", moving.key);
-    // SRS closes a refused publish at once.
-    if (await waitFor("refusal", () => encoder.ended, 3000, 100)) {
-      refusals++;
-      await sleep(1000);
-    } else acceptedAfterMs = startedAfterMs;
-  }
+  const overRtmp = startEncoder("rtmp", moving.key);
   check(
-    "the key is refused over RTMP for the first 10 s without Goryu",
-    refusals > 0 &&
-      (acceptedAfterMs === null || acceptedAfterMs >= KEY_HOLD_MS),
-    `${refusals} refusals`,
+    "the encoder is accepted and ignored: a warning, as the SRT input was live when last read",
+    !!(await shows("warning")),
   );
+  // Past the first retries, made before a poll had seen that Goryu is gone.
+  await sleep(6000);
+  const since = Date.now();
+  await sleep(15_000);
+  const starts = diagnosticsEvents("ffmpeg-started", undefined, since).length;
+  const input = await inputOf(moving.id);
   check(
-    "it is accepted after that",
-    acceptedAfterMs !== null,
-    acceptedAfterMs === null
-      ? "never in 45 s"
-      : `${(acceptedAfterMs / 1000).toFixed(1)} s after the crash`,
+    "it stays connected, nothing reads it and nothing is started",
+    !overRtmp.ended && !input.connected && starts === 0,
+    `${starts} FFmpeg starts; connected ${input.connected}`,
   );
-  const overRtmp = async () => {
-    const input = await inputOf(moving.id);
-    return input.connected && !input.isSrt;
-  };
-  check(
-    "the pipeline is live over RTMP",
-    !!(await waitFor("live over RTMP", overRtmp, 20_000, 1000)),
-  );
-  const moved = await waitForData([moving], 90_000);
-  check("its outputs carry the RTMP input", moved.ok, moved.detail);
 
-  console.log("Goryu is back, and so is the old SRT encoder");
-  const logged = appLog().length;
+  console.log("Goryu is back, without the SRT encoder and then with it");
   serve("goryu");
   await goryuUp();
-  await sleep(6000); // one health poll reads it again
-  const old = startEncoder("srt", moving.key);
   check(
-    "the old SRT encoder is refused: the key stays with RTMP",
-    !!(await waitFor("refusal", () => old.ended, 10_000, 100)) &&
-      /already live via rtmp/.test(appLog().slice(logged)),
+    "with Goryu readable and no SRT encoder it is an error",
+    !!(await shows("error")),
   );
+  const back = Date.now();
+  keepPublishing("srt", moving.key);
   const flowing = await waitForData(pipelines, 90_000);
-  check("every output carries data", flowing.ok, flowing.detail);
-  check("the pipeline is still live over RTMP", await overRtmp());
+  check("every output carries data again", flowing.ok, flowing.detail);
+  check(
+    "the pipeline is live over SRT, with the RTMP encoder still ignored",
+    (await inputOf(moving.id)).isSrt &&
+      !overRtmp.ended &&
+      !!(await shows("warning")),
+  );
+  const jobs = (await jobsOf(pipelines)).length;
+  const restarts = diagnosticsEvents("ffmpeg-started", undefined, back).length;
+  check(
+    "the recovery starts at most 3 FFmpeg per output",
+    restarts <= jobs * 3,
+    `${restarts} starts for ${jobs} outputs and shared encodes`,
+  );
   await checkOneFfmpegEach("after the move", pipelines);
   await checkUntouched("by the move", baseline);
 }

@@ -1,8 +1,8 @@
 import type {
   ActivityEvent,
-  BackupSettings,
   ConfigData,
   HealthData,
+  InputSettings,
   KeyVaultStatusData,
   LayoutOrderEntry,
   LegHistoryData,
@@ -199,7 +199,7 @@ export const deletePipelineGroup = (id: number) =>
 export const createPipeline = (opts?: {
   name: string;
   groupId: number | null;
-  backup: BackupSettings;
+  inputs?: InputSettings;
 }) =>
   apiRequest<{ id: string }>("/api/pipelines", {
     method: "POST",
@@ -208,27 +208,26 @@ export const createPipeline = (opts?: {
           body: {
             name: opts.name,
             ...(opts.groupId !== null ? { groupId: opts.groupId } : {}),
-            // Off is what the server makes of a pipeline anyway.
-            ...(opts.backup.backup ? opts.backup : {}),
+            ...opts.inputs,
           },
         }
       : {}),
   });
 
-// `backup` sets the pipeline's backup input settings too; the server refuses a change of them
+// `inputs` sets the pipeline's input settings too; the server refuses a change of them
 // while an output is in use, and takes the unchanged ones always.
 export const updatePipeline = (
   id: string,
   name: string,
   groupId?: number | null,
-  backup?: BackupSettings,
+  inputs?: InputSettings,
 ) =>
   apiRequest(`/api/pipelines/${id}`, {
     method: "POST",
     body: {
       name,
       ...(groupId !== undefined ? { groupId } : {}),
-      ...backup,
+      ...inputs,
     },
   });
 
@@ -269,15 +268,15 @@ export const getSwitcherHistory = (pipelineId: string) =>
     `/api/pipelines/${pipelineId}/switcher/history`,
   );
 
-// Sets the pipeline's backup input settings; the server refuses while an output is in use.
-export const updatePipelineBackup = (
+// Sets the pipeline's input settings; the server refuses while an output is in use.
+export const updatePipelineInputs = (
   id: string,
   name: string,
-  backup: BackupSettings,
+  inputs: InputSettings,
 ) =>
   apiRequest(`/api/pipelines/${id}`, {
     method: "POST",
-    body: { name, ...backup },
+    body: { name, ...inputs },
   });
 
 export const deletePipeline = (id: string) =>

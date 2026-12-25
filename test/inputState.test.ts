@@ -10,7 +10,6 @@ describe("input state", () => {
     state.setPipelineState(1, true, "srt");
     assert.equal(state.isLive(1), true);
     assert.equal(state.isReady(1), false);
-    assert.equal(state.getProtocol(1), "srt");
 
     state.setReadable("rtmp", true);
     assert.equal(state.isReady(1), false, "an SRT input is not SRS's");
@@ -21,12 +20,10 @@ describe("input state", () => {
     state.setPipelineState(1, false, "rtmp");
     assert.equal(state.isLive(1), false);
     assert.equal(state.isReady(1), false);
-    assert.equal(state.getProtocol(1), "rtmp");
 
     state.clearPipeline(1);
     assert.equal(state.isLive(1), false);
     assert.equal(state.isReady(1), false);
-    assert.equal(state.getProtocol(1), null);
   });
 
   test("flags 4K inputs by their larger dimension, including portrait sources", () => {
@@ -68,11 +65,10 @@ describe("input state", () => {
     assert.equal(state.isHighRes(1), false);
   });
 
-  test("isLive/isReady/getProtocol default safely for a pipeline that was never touched", () => {
+  test("isLive/isReady default safely for a pipeline that was never touched", () => {
     const state = createInputState();
     assert.equal(state.isLive(42), false);
     assert.equal(state.isReady(42), false);
-    assert.equal(state.getProtocol(42), null);
   });
 
   test("keepOnly forgets the pipelines that no longer exist, whatever was recorded for them", () => {
@@ -87,10 +83,8 @@ describe("input state", () => {
 
     assert.equal(state.isLive(1), false);
     assert.equal(state.isReady(1), false);
-    assert.equal(state.getProtocol(1), null);
     assert.equal(state.isHighRes(1), false);
     assert.equal(state.isReady(2), true);
-    assert.equal(state.getProtocol(2), "srt");
     assert.equal(state.isHighRes(2), true);
   });
 });

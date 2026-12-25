@@ -1,4 +1,4 @@
-import type { PipelineInput } from "../types.ts";
+import type { InputProtocol, Pipeline, PipelineInput } from "../types.ts";
 
 // The SRS app inputs are published, read and probed under.
 export const INPUT_APP = "live";
@@ -14,6 +14,9 @@ export const INPUT_LABELS: Record<PipelineInput, string> = {
 export function otherInput(input: PipelineInput): PipelineInput {
   return input === "main" ? "backup" : "main";
 }
+
+export const otherProtocol = (protocol: InputProtocol): InputProtocol =>
+  protocol === "srt" ? "rtmp" : "srt";
 
 // The SRS stream names of a pipeline, all in the `live` app. The main input is published to
 // the pipeline's plain `<streamKey>`, backup on or off. With backup on the backup input is
@@ -58,6 +61,21 @@ export function onAirStreamName(pipeline: {
     pipeline.streamKey,
     pipeline.backup ? pipeline.onAir : "main",
   );
+}
+
+// The type of one input: the protocol it is read over (ADR 0015).
+export function inputTypeOf(
+  pipeline: Pick<Pipeline, "mainType" | "backupType">,
+  input: PipelineInput,
+): InputProtocol {
+  return input === "main" ? pipeline.mainType : pipeline.backupType;
+}
+
+// The type of the input `onAirStreamName` names.
+export function onAirInputType(
+  pipeline: Pick<Pipeline, "mainType" | "backupType" | "backup" | "onAir">,
+): InputProtocol {
+  return inputTypeOf(pipeline, pipeline.backup ? pipeline.onAir : "main");
 }
 
 export interface StreamNameMatch<T> {

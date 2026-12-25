@@ -1,11 +1,12 @@
 import type {
   InputHealth,
+  InputProtocol,
   OutputView,
   PipelineInput,
   PipelineView,
 } from "../types.ts";
 import { parseSingleTrack } from "./audio-encoding.ts";
-import { inputStreamName } from "./backup-input.ts";
+import { inputLabel, inputStreamName, inputTypeOf } from "./backup-input.ts";
 import { parseSrtUrl } from "./srt.ts";
 import { lastErrorLine } from "./status.ts";
 
@@ -148,7 +149,7 @@ const SRT_INGEST = /^srt:\/\/([^/:?#]+)(?::(\d+))?/;
 
 function ingestParts(
   url: string,
-): { proto: "rtmp" | "srt"; host: string; port: string; key: string } | null {
+): { proto: InputProtocol; host: string; port: string; key: string } | null {
   const rtmp = RTMP_INGEST.exec(url);
   if (rtmp)
     return {
@@ -165,6 +166,12 @@ function ingestParts(
 
 type IngestName = PipelineInput | "switcher";
 
+interface IngestTarget {
+  pipeline: PipelineView;
+  name: IngestName;
+  proto: InputProtocol;
+}
+
 // Where a destination publishes on this server: the pipeline whose key it names and which of
 // its names it is (the plain key is the main input). The server refuses
 // nothing here and is the one that resolves any spelling of the address (a decimal IP, a name
@@ -173,13 +180,10 @@ type IngestName = PipelineInput | "switcher";
 // host or the loopback one, `localhost` and `127.0.0.1` alike) and a stream name.
 function ingestResolver(
   pipelines: readonly PipelineView[],
-): (url: string) => { pipeline: PipelineView; name: IngestName } | undefined {
+): (url: string) => IngestTarget | undefined {
   const loopback = new Set(["localhost", "127.0.0.1"]);
   const endpoints = new Set<string>();
-  const byName = new Map<
-    string,
-    { pipeline: PipelineView; name: IngestName }
-  >();
+  const byName = new Map<string, Omit<IngestTarget, "proto">>();
   for (const p of pipelines) {
     byName.set(p.streamKey, { pipeline: p, name: "main" });
     if (p.backup) {
@@ -205,17 +209,24 @@ function ingestResolver(
   }
   return (url) => {
     const parts = ingestParts(url);
-    return parts && endpoints.has(`${parts.proto}:${parts.host}:${parts.port}`)
-      ? byName.get(parts.key)
-      : undefined;
+    if (!parts || !endpoints.has(`${parts.proto}:${parts.host}:${parts.port}`))
+      return undefined;
+    const found = byName.get(parts.key);
+    return found && { ...found, proto: parts.proto };
   };
 }
 
-// Output id → the advice line for each output that publishes onto the Switcher stream of
-// another pipeline with backup on. That name takes one publisher: the output and that
-// pipeline's Switcher compete for it. It is allowed, as it may be deliberate. Into its own
-// pipeline's Switcher stream it is a loop (restreamLoops).
-export function switcherNameAdvice(
+// Whether the pipeline reads what a destination publishes to it: an input is read over its
+// type only, the Switcher stream over either protocol.
+const isRead = ({ pipeline, name, proto }: IngestTarget): boolean =>
+  name === "switcher" || inputTypeOf(pipeline, name) === proto;
+
+// Output id → the advice line for each output that restreams into a pipeline of this
+// server in a way that may not arrive. Onto a pipeline's Switcher stream: that name takes one
+// publisher, so the output and that pipeline's Switcher compete for it. Into an input over the
+// protocol that is not its type: nothing reads it. Both are allowed, as they may be
+// deliberate. Into its own pipeline, what is read is a loop (restreamLoops).
+export function restreamAdvice(
   pipelines: readonly PipelineView[],
 ): Map<string, string> {
   const resolve = ingestResolver(pipelines);
@@ -223,12 +234,23 @@ export function switcherNameAdvice(
   for (const p of pipelines) {
     for (const o of p.outs) {
       const target = resolve(o.url);
-      if (target?.name === "switcher" && target.pipeline.id !== p.id) {
+      if (!target) continue;
+      if (target.pipeline.id === p.id && isRead(target)) continue;
+      const { pipeline, name, proto } = target;
+      if (name === "switcher") {
         advice.set(
           o.id,
-          `Publishes to the swch_ stream name of "${target.pipeline.name}", which its Switcher uses: the output competes for it (the first to connect wins, the other retries). Use its Main or Backup input unless this is deliberate.`,
+          `Publishes to the swch_ stream name of "${pipeline.name}", which its Switcher uses: the output competes for it (the first to connect wins, the other retries). Use its Main or Backup input unless this is deliberate.`,
         );
+        continue;
       }
+      if (isRead(target)) continue;
+      const type = inputTypeOf(pipeline, name);
+      const input = pipeline.backup ? `${inputLabel(name)} input` : "input";
+      advice.set(
+        o.id,
+        `Publishes over ${proto.toUpperCase()}, but the ${input} of "${pipeline.name}" is set to ${type.toUpperCase()}, so it is ignored there: change this destination or the input type.`,
+      );
     }
   }
   return advice;
@@ -241,9 +263,11 @@ export function restreamLoops(
   pipelines: readonly PipelineView[],
 ): Map<string, string> {
   const resolve = ingestResolver(pipelines);
-  // The pipeline a destination publishes into, or undefined.
-  const targetPipeline = (url: string): PipelineView | undefined =>
-    resolve(url)?.pipeline;
+  // The pipeline that reads what a destination publishes, or undefined.
+  const targetPipeline = (url: string): PipelineView | undefined => {
+    const target = resolve(url);
+    return target && isRead(target) ? target.pipeline : undefined;
+  };
 
   const loops = new Map<string, string>();
   for (const p of pipelines) {
@@ -284,8 +308,7 @@ export function restreamLoops(
 }
 
 // The advice for one output, one line each: a loop back into its own pipeline (`loops` is
-// restreamLoops), a destination on another pipeline's Switcher stream (`switcherNames` is
-// switcherNameAdvice), the other outputs with the same destination (`dupUrls` is
+// restreamLoops), a restream that may not arrive (`restreams` is restreamAdvice), the other outputs with the same destination (`dupUrls` is
 // duplicateDestinations), what to do about a stop after repeated failures, then the audio
 // settings.
 export function outputAdvice(
@@ -293,16 +316,16 @@ export function outputAdvice(
   input: InputHealth,
   dupUrls: Map<string, DupRef[]>,
   loops: ReadonlyMap<string, string> = new Map(),
-  switcherNames: ReadonlyMap<string, string> = new Map(),
+  restreams: ReadonlyMap<string, string> = new Map(),
 ): string[] {
   const others = (output.url ? (dupUrls.get(output.url) ?? []) : []).filter(
     (ref) => ref.outputId !== output.id,
   );
   const loop = loops.get(output.id);
-  const switcherName = switcherNames.get(output.id);
+  const restream = restreams.get(output.id);
   return [
     ...(loop ? [loop] : []),
-    ...(switcherName ? [switcherName] : []),
+    ...(restream ? [restream] : []),
     ...(others.length > 0
       ? [`Same destination as ${others.map(refLabel).join(", ")}`]
       : []),
@@ -318,11 +341,11 @@ export function adviceByOutput(
 ): Map<string, string[]> {
   const dupUrls = duplicateDestinations(pipelines);
   const loops = restreamLoops(pipelines);
-  const switcherNames = switcherNameAdvice(pipelines);
+  const restreams = restreamAdvice(pipelines);
   const byOutput = new Map<string, string[]>();
   for (const p of pipelines) {
     for (const o of p.outs) {
-      const lines = outputAdvice(o, p.input, dupUrls, loops, switcherNames);
+      const lines = outputAdvice(o, p.input, dupUrls, loops, restreams);
       if (lines.length > 0) byOutput.set(o.id, lines);
     }
   }

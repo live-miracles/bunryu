@@ -137,6 +137,8 @@ function parse({
       backup: false,
       autoSwitch: false,
       onAir: "main",
+      mainType: "rtmp",
+      backupType: "rtmp",
     },
   ];
   const pipelines: Pipeline[] = [
@@ -148,6 +150,8 @@ function parse({
       backup: false,
       autoSwitch: false,
       onAir: "main",
+      mainType: "rtmp",
+      backupType: "rtmp",
       rtmpPublishUrl: "",
       srtPublishUrl: "",
       rtmpPublishUrlLocal: "",

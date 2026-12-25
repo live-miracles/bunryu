@@ -41,8 +41,8 @@ $H start          # builds the dashboard, starts SRS+app, logs in, creates pipel
 $H status         # per-output status/warning, shared encodes (status, ready, readers)
                   # and pipeline alerts from /api/health
 K=$(cat $WORK/key)                 # the pipeline's stream key
-$H unpublish $K                    # stop the test encoder, wait for the health poll (~7 s)
-$H publish $K srt testsrc2         # publish again over SRT, another lavfi pattern
+$H unpublish $K                    # stop the test encoder
+$H publish $K rtmp testsrc2        # publish again, another lavfi pattern
 $H flood on       # fake ffmpeg starts emitting ~80 discontinuity lines/s/output
 $H flood off
 $H shot $WORK/shot.png "history.replaceState({},'','/?p=1')" 1500
@@ -108,13 +108,15 @@ the real Switcher (the shim runs the real `objs/ffmpeg` for the Switcher's comma
 $H start
 node scripts/test-switch.mjs switch --switches 8   # outputs keep their FFmpeg across switches both ways
 node scripts/test-switch.mjs mismatch             # another resolution: advice, 409, confirmRestart, one restart
+node scripts/test-switch.mjs ignored              # encoders on the protocol that is not the input's type: shown, nothing restarts
 node scripts/test-switch.mjs srt                  # an SRT backup next to an RTMP main, and back
 node scripts/test-switch.mjs srtswap --switches 20 # both inputs SRT (its own pipeline): outputs keep their FFmpeg
 node scripts/test-switch.mjs both                 # SRT and another resolution at once: one restart each
 node scripts/test-switch.mjs drop                 # the on-air encoder stops and returns: Switcher idles, no failure; the standby too: no change
 node scripts/test-switch.mjs crash                # the Switcher's FFmpeg is killed while the input is live: only it restarts
 node scripts/test-switch.mjs toggle               # backup off and on: refused while outputs run, main encoder stays connected
-node scripts/test-switch.mjs all                  # the eight (about 15 minutes)
+node scripts/test-switch.mjs auto                 # automatic switch across a format, a protocol and a combined difference: one restart each
+node scripts/test-switch.mjs all                  # every scenario but auto (about 15 minutes)
 $H stop
 ```
 
@@ -135,7 +137,7 @@ node scripts/test-faults.mjs churn      # 10 healthy while 45 outputs are added,
 node scripts/test-faults.mjs publisher-drop  # 10 healthy while the publisher disappears for 3 s and 25 s
 node scripts/test-faults.mjs srs-crash  # 10 healthy while SRS is SIGKILLed and restarted after 2 s and after 40 s
 node scripts/test-faults.mjs goryu-crash # Goryu SIGKILLed for 2 s and 40 s, with a plain and a bonded SRT input
-node scripts/test-faults.mjs protocol-move     # Goryu stays dead and the encoder moves its key to RTMP
+node scripts/test-faults.mjs protocol-move     # Goryu stays dead and the encoder of an SRT input moves to RTMP: ignored
 node scripts/test-faults.mjs passphrase-reset  # the SRT passphrase is reset and Goryu restarted
 node scripts/test-faults.mjs full-restart      # app, SRS and Goryu all stop; the app is back before the servers
 node scripts/test-faults.mjs srt         # 10 healthy + three SRT outputs: silent, frozen and non-reading destinations
@@ -184,9 +186,9 @@ They start extra SRS instances as the destinations and remove them when they end
   SRT input is still tested.
 - `goryu-crash` expects the RTMP input's outputs to keep their FFmpeg, and at most 3 starts per output
   of the SRT inputs (measured: 1 per output, data again about 30 s after Goryu returns).
-- `protocol-move` expects the RTMP publish to be refused for the 10 s in which Goryu still holds the key
-  ([ADR 0014](../../docs/adr/0014-goryu-is-the-only-srt-server.md)), and the old SRT encoder
-  to be refused when Goryu returns.
+- `protocol-move` expects the RTMP encoder to be accepted and ignored
+  ([ADR 0015](../../docs/adr/0015-the-input-type-decides-which-stream-is-read.md)): no FFmpeg starts for it,
+  and the input is live again once Goryu and an SRT encoder are back.
 - `passphrase-reset` leaves the stack with the new passphrase; `test-stack.sh publish` and
   `test-switch.mjs` read it from `$WORK/goryu.json`.
 - `full-restart` also saves an output into its own pipeline's input, which the API accepts and
@@ -269,7 +271,10 @@ Run the repo's own tests separately with `npm test` (not part of this harness).
   sustained flood pushed the machine into thrashing (load average >80, the
   publisher died). Check `free -m` first, keep floods to a few minutes, and
   `stop` when done.
-- The test input is RTMP. To exercise the SRT _pull_ path, `unpublish` it and `publish <key> srt`;
+- The stack's inputs are of type RTMP, so `publish <key> srt` is an ignored publisher (a way to see
+  that warning). To exercise the SRT _pull_ path, stop the outputs, set the type
+  (`curl -b $WORK/cj -H 'content-type: application/json' -d '{"name":"Test_Live","mainType":"srt"}' $B/api/pipelines/1`,
+  `B=http://127.0.0.1:18080`) and `publish <key> srt`;
   that uses the pinned `objs/ffmpeg` (7.1; the system ffmpeg 8 can stall on SRT pulls).
 
 ## Troubleshooting

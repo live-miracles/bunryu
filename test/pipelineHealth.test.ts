@@ -11,13 +11,9 @@ import type {
   SrtRelayLegStatus,
   SrtRelayStreamStatus,
 } from "../src/services/srtRelay.ts";
-import type { Output } from "../src/types.ts";
 import {
   buildPipelineHealth,
   displayedMedia,
-  hasLocalSrtConflict,
-  localSrtTargetName,
-  localSrtTargets,
   type PipelineReadings,
   switchHint,
 } from "../src/utils/pipelineHealth.ts";
@@ -28,123 +24,9 @@ import type {
 } from "../src/utils/srs.ts";
 import type { SrtRecentStats } from "../src/utils/srtRecent.ts";
 
-const SRT_PORT = 10081;
-
 // The cases set only the fields they read of SRS's and the probe's larger records; this
 // gives such a partial record its type, in one place.
 const fake = <T>(fields: Partial<T>) => fields as T;
-
-describe("localSrtTargetName", () => {
-  const resource = (url: string) => localSrtTargetName(url, SRT_PORT);
-
-  test("names the stream a local SRT destination publishes into", () => {
-    assert.equal(resource("srt://127.0.0.1:10081?streamid=key01"), "key01");
-    assert.equal(
-      resource("srt://localhost:10081?latency=200&streamid=back%5Fkey01"),
-      "back_key01",
-    );
-  });
-
-  test("ignores non-local hosts, other ports, other protocols and unparsable URLs", () => {
-    assert.equal(resource("srt://192.0.2.10:10081?streamid=key01"), null);
-    assert.equal(resource("srt://127.0.0.1:10008?streamid=key01"), null);
-    assert.equal(resource("rtmp://127.0.0.1:10081/live/key01"), null);
-    assert.equal(resource("srt://[::1"), null);
-  });
-});
-
-describe("localSrtTargets and hasLocalSrtConflict", () => {
-  type TargetOutput = Pick<
-    Output,
-    "id" | "pipelineId" | "desiredState" | "url"
-  >;
-  const out = (
-    id: number,
-    pipelineId: number,
-    key: string,
-    over: Partial<TargetOutput> = {},
-  ): TargetOutput => ({
-    id,
-    pipelineId,
-    desiredState: "running",
-    url: `srt://127.0.0.1:${SRT_PORT}?streamid=${key}`,
-    ...over,
-  });
-  const build = (
-    outputs: TargetOutput[],
-    isRunning = () => true,
-    srtPort = () => SRT_PORT,
-  ) => localSrtTargets(outputs, isRunning, srtPort);
-
-  test("another pipeline's running output into this key is a conflict", () => {
-    const index = build([out(3, 2, "key01")]);
-    assert.equal(hasLocalSrtConflict(index, 1, "key01"), true);
-  });
-
-  test("a pipeline's own output, another key or no outputs are not", () => {
-    const index = build([out(1, 1, "key01"), out(3, 2, "key02")]);
-    assert.equal(hasLocalSrtConflict(index, 1, "key01"), false);
-    assert.equal(hasLocalSrtConflict(index, 3, "key03"), false);
-    assert.equal(hasLocalSrtConflict(build([]), 1, "key01"), false);
-  });
-
-  test("only an output that is desired running and running counts", () => {
-    const stopped = out(3, 2, "key01", { desiredState: "stopped" });
-    assert.equal(hasLocalSrtConflict(build([stopped]), 1, "key01"), false);
-    const crashed = out(4, 2, "key01");
-    assert.equal(
-      hasLocalSrtConflict(
-        build([crashed], () => false),
-        1,
-        "key01",
-      ),
-      false,
-    );
-  });
-
-  test("two outputs of one pipeline conflict with another one once", () => {
-    const index = build([
-      out(3, 2, "key01"),
-      out(4, 2, "key01"),
-      out(1, 1, "key01"),
-    ]);
-    assert.deepEqual([...(index.get("key01") ?? [])].sort(), [1, 2]);
-    assert.equal(hasLocalSrtConflict(index, 1, "key01"), true);
-    assert.equal(hasLocalSrtConflict(index, 2, "key01"), true);
-  });
-
-  test("the SRT port is read only when a running SRT output exists", () => {
-    let reads = 0;
-    const port = () => {
-      reads += 1;
-      return SRT_PORT;
-    };
-    build(
-      [out(1, 1, "k", { url: "rtmp://a.example/live/k" })],
-      () => true,
-      port,
-    );
-    build([out(1, 1, "k", { desiredState: "stopped" })], () => true, port);
-    build([out(1, 1, "k")], () => false, port);
-    assert.equal(reads, 0);
-    build([out(1, 1, "k"), out(2, 1, "k")], () => true, port);
-    assert.equal(reads, 1, "once for the whole poll");
-  });
-
-  test("a failing port read fails the build, as the config check does", () => {
-    assert.throws(
-      () =>
-        build(
-          [out(1, 1, "k")],
-          () => true,
-          () => {
-            throw new Error("Failed to read SRS config");
-          },
-        ),
-      /Failed to read SRS config/,
-    );
-  });
-});
 
 describe("what the dashboard shows of the media", () => {
   const probed = fake<ProbeStatus>({
@@ -200,9 +82,9 @@ describe("buildPipelineHealth", () => {
     over: Partial<PipelineReadings> = {},
   ): PipelineReadings => ({
     stream: null,
-    publishConflict: false,
+    ignoredPublisher: null,
     connected: false,
-    protocol: null,
+    type: "rtmp",
     uptimeMs: 5000,
     probe: { status: null, inFlightSince: null, keyframes: null },
     relay: {
@@ -211,7 +93,6 @@ describe("buildPipelineHealth", () => {
       legHealth: new Map(),
       recent: recent(),
     },
-    localSrtPublisherConflict: false,
     ...over,
   });
 
@@ -249,7 +130,7 @@ describe("buildPipelineHealth", () => {
       readings({
         stream,
         connected: true,
-        protocol: "rtmp",
+        type: "rtmp",
         probe: {
           status: fake<ProbeStatus>({
             ok: true,
@@ -300,27 +181,21 @@ describe("buildPipelineHealth", () => {
     assert.equal(input.mediaError, "x");
   });
 
-  test("the relay block says when the key is live over both protocols", () => {
-    const srt = buildPipelineHealth(
-      readings({ connected: true, protocol: "srt" }),
+  test("an input is SRT by its type, once connected, and names its ignored publisher", () => {
+    const ignoredPublisher = {
+      protocol: "rtmp",
+      ip: "203.0.113.9",
+      inputLive: true,
+    } as const;
+    const { input } = buildPipelineHealth(
+      readings({ connected: true, type: "srt", ignoredPublisher }),
     );
-    assert.equal(srt.input.isSrt, true);
-    assert.equal(srt.srtBonding.publishConflict, false);
+    assert.equal(input.isSrt, true);
+    assert.deepEqual(input.ignoredPublisher, ignoredPublisher);
     const idle = buildPipelineHealth(
-      readings({ connected: false, protocol: "srt" }),
+      readings({ connected: false, type: "srt" }),
     );
     assert.equal(idle.input.isSrt, false);
-
-    const conflict = buildPipelineHealth(
-      readings({
-        connected: true,
-        protocol: "rtmp",
-        publishConflict: true,
-        localSrtPublisherConflict: true,
-      }),
-    );
-    assert.equal(conflict.srtBonding.publishConflict, true);
-    assert.equal(conflict.srtBonding.localSrtPublisherConflict, true);
   });
 
   test("a leg's health is looked up by ip:port and its recent counters by ip", () => {

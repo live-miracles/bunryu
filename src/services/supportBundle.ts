@@ -205,6 +205,8 @@ const STATE_FILES: StateFile[] = [
             "streamKey",
             "groupId",
             "backup",
+            "mainType",
+            "backupType",
             "autoSwitch",
             "onAir",
           ]),

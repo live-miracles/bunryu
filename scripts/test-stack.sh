@@ -6,6 +6,8 @@
 # PORT_OFFSET=2000 (a multiple of 1000) on every call runs a second stack beside this one, on
 # other ports and in another WORK (scripts/stack-env.ts has both).
 # BACKUP=1 start turns the backup input on and publishes to both inputs, <key> and back_<key>.
+# The stack's pipeline is of input type RTMP: `publish <key> srt` is an ignored publisher until its
+# type is changed (POST /api/pipelines/1 with mainType or backupType, no output in use).
 set -euo pipefail
 HERE=$(cd "$(dirname "$0")" && pwd)
 REPO=$(cd "$HERE/.." && pwd)
@@ -267,7 +269,7 @@ SHIM
     KEY=$(python3 -c "import json;print(json.load(open('$WORK/pipe.json'))['streamKey'])")
     backup=false
     [ -z "${BACKUP:-}" ] || backup=true
-    curl -s -b "$WORK/cj" -H 'content-type: application/json' -d "{\"name\":\"Test_Live\",\"backup\":$backup}" \
+    curl -s -b "$WORK/cj" -H 'content-type: application/json' -d "{\"name\":\"Test_Live\",\"mainType\":\"rtmp\",\"backup\":$backup}" \
       "$B/api/pipelines/1" > /dev/null
     echo "$KEY" > "$WORK/key"
     for n in A_YT B_YT A_FB B_FB; do
@@ -294,9 +296,6 @@ SHIM
   publish) publish "$(pubname "${2:?key}")" "$2" "${3:-rtmp}" "${4:-testsrc}" && echo "publishing to $2" ;;
   unpublish)
     unpublish "$(pubname "${2:?key}")"
-    # The publish hook refuses another protocol on a key the health poll (every 5 s) still sees
-    # live, so wait for one poll: a `publish <key> srt` right after then goes through.
-    sleep 6
     echo "stopped publishing to $2"
     ;;
   flood)

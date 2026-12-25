@@ -8,7 +8,7 @@ import type { LiveStream } from "../src/services/liveStreams.ts";
 import type { ProbeResult } from "../src/services/mediaProbe.ts";
 import type { ProbeScheduler } from "../src/services/probeScheduler.ts";
 import type { SwitcherStream } from "../src/services/switcher.ts";
-import type { PipelineInput } from "../src/types.ts";
+import type { InputProtocol, PipelineInput } from "../src/types.ts";
 import type { SrsStream, SrsStreamVideo } from "../src/utils/srs.ts";
 
 const START = 1_700_000_000_000;
@@ -19,6 +19,8 @@ const pipeline = {
   streamKey: "key01",
   backup: false,
   onAir: "main" as PipelineInput,
+  mainType: "rtmp" as InputProtocol,
+  backupType: "rtmp" as InputProtocol,
 };
 
 interface FormatRestart {
@@ -159,12 +161,22 @@ function setup(t: TestContext) {
     },
   });
   const staggers = { ffprobe: 0, restart: 0 };
+  // The input is of the type of the stream it is given (LiveStreams answers for no other).
   const observe = (s: LiveStream | null, known = true) =>
-    lifecycle.observe(pipeline, { known, stream: s }, staggers);
+    lifecycle.observe(
+      { ...pipeline, mainType: s?.protocol ?? pipeline.mainType },
+      { known, stream: s },
+      staggers,
+    );
   // A poll of the same pipeline with backup on: `s` is the stream of the input on air.
   const observeOn = (onAir: PipelineInput, s: LiveStream | null) =>
     lifecycle.observe(
-      { ...pipeline, backup: true, onAir },
+      {
+        ...pipeline,
+        backup: true,
+        onAir,
+        [`${onAir}Type`]: s?.protocol ?? "rtmp",
+      },
       { known: true, stream: s },
       staggers,
     );
@@ -731,7 +743,7 @@ describe("input lifecycle: a pipeline with backup on", () => {
       switcherStart,
       "an output that started on the new Switcher process is left alone",
     );
-    assert.match(restarted[0].why, /protocol changed.*; .*format changed/);
+    assert.match(restarted[0].why, /type changed.*; .*format changed/);
     h.tick(5 * SEC);
     h.observeOn("backup", back({ protocol: "srt" }));
     assert.equal(restarted.length, 1);
@@ -784,70 +796,23 @@ describe("input lifecycle: a pipeline with backup on", () => {
   });
 });
 
-describe("input lifecycle: protocol change under a live input", () => {
-  test("the input changing protocol restarts the running outputs once", (t) => {
-    const { observe, formatRestarts, restarts, tick } = setup(t);
-    observe(stream());
-    restarts.length = 0;
-    tick(3 * SEC);
-    const changedAt = Date.now();
-    observe(
-      stream({
-        protocol: "srt",
-        publisherId: "cid-2",
-      }),
-    );
-    assert.equal(formatRestarts.length, 1);
-    assert.equal(formatRestarts[0].since, changedAt);
-    assert.match(formatRestarts[0].why, /protocol changed from rtmp to srt/);
-    assert.equal(restarts.length, 0);
+describe("input lifecycle: the input's settings changed", () => {
+  test("a forgotten input is neither a disconnect nor a reconnect: it goes live like a first connect", (t) => {
+    const h = setup(t);
+    h.observe(stream());
+    h.lifecycle.noteProbe(1, probeResult(1920));
+    const before = h.logs.length;
+    h.lifecycle.forget(1);
+    assert.equal(h.inputState.isLive(1), false);
+    assert.equal(h.logs.length, before);
 
-    observe(
-      stream({
-        protocol: "srt",
-        publisherId: "cid-2",
-      }),
+    h.observe(stream({ protocol: "srt", publisherId: "cid-2" }));
+    h.lifecycle.noteProbe(1, probeResult(1280));
+    assert.deepEqual(
+      h.logs.slice(before).map((l) => l.event),
+      ["online"],
     );
-    assert.equal(formatRestarts.length, 1, "only on the change");
-  });
-
-  // The protocol rule restarts at once, the format rule when the new publisher has been
-  // probed. Both restart the outputs that started before the publisher changed, and an output
-  // the first restarted starts after it, so the second finds it started late enough.
-  test("an encoder that changes protocol and format at once restarts each output once, not once per rule", (t) => {
-    const { observe, lifecycle, formatRestarts, tick } = setup(t);
-    observe(stream());
-    lifecycle.noteProbe(1, probeResult(1920));
-    tick(3 * SEC);
-    const changedAt = Date.now();
-    observe(
-      stream({
-        protocol: "srt",
-        publisherId: "cid-2",
-      }),
-    );
-    // The outputs the first rule restarted are running again from here on.
-    const restartedStartAt = changedAt + 1;
-    tick(2 * SEC);
-    lifecycle.noteProbe(1, probeResult(1280));
-    assert.equal(formatRestarts.length, 2);
-    assert.match(formatRestarts[0].why, /protocol changed/);
-    assert.match(formatRestarts[1].why, /format changed/);
-    assert.ok(
-      formatRestarts[1].since <= restartedStartAt,
-      "the format rule leaves an output the protocol rule restarted alone",
-    );
-  });
-
-  test("a first connect, or the same protocol again, restarts nothing", (t) => {
-    const { observe, formatRestarts } = setup(t);
-    observe(stream({ protocol: "srt" }));
-    observe(
-      stream({
-        protocol: "srt",
-        publisherId: "cid-2",
-      }),
-    );
-    assert.equal(formatRestarts.length, 0);
+    assert.deepEqual(h.formatRestarts, []);
+    assert.deepEqual(h.alerts(), []);
   });
 });

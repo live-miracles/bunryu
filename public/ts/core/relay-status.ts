@@ -103,7 +103,6 @@ function linkStatus(
 ): OutStatus {
   if (!relayProcessRunning) return "off";
   if (!pipeline.srtBonding.inputActive) return "off";
-  if (pipeline.srtBonding.publishConflict) return "error";
   if (pipeline.srtBonding.input.legs.some((leg) => leg.health === "error"))
     return "error";
   if (pipeline.srtBonding.input.legs.some((leg) => leg.health === "warn"))
@@ -120,13 +119,6 @@ function linkStatus(
   return "good";
 }
 
-function conflictReason({ input, srtBonding }: PipelineView): string {
-  const reason = `This stream key is live over both RTMP and SRT. The ${input.isSrt ? "SRT" : "RTMP"} one is used: stop the other.`;
-  return srtBonding.localSrtPublisherConflict
-    ? `${reason} The SRT one is another pipeline's output.`
-    : reason;
-}
-
 // Every independent problem of the link, collected rather than short-circuited on the
 // first match: a leg outage and a stalled feed are unrelated causes and both deserve to
 // show up instead of one hiding the other.
@@ -134,9 +126,6 @@ function linkReasons(pipeline: PipelineView, nowMs: number): string[] {
   const { bonded, legs, expectedLegs } = pipeline.srtBonding.input;
   const down = downLegCount(pipeline);
   const reasons: string[] = [];
-
-  if (pipeline.srtBonding.publishConflict)
-    reasons.push(conflictReason(pipeline));
 
   for (const leg of legs) {
     if (leg.health !== "ok" && leg.healthReason) {
