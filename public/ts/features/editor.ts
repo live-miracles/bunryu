@@ -483,8 +483,12 @@ export async function submitPipelineForm(
   });
 }
 
-// The Edit dialog's "Regenerate key": the pipeline gets a new stream key and whoever publishes
-// on the old one is disconnected, so the confirmation says the encoder needs the new key.
+// What becomes of an encoder on a retired key: only SRS can be told to disconnect one, Goryu cannot.
+const RETIRED_KEY_ENCODERS =
+  "An RTMP encoder still using it is disconnected now; an SRT encoder stays connected until it is stopped, but its stream is not used.";
+
+// The Edit dialog's "Regenerate key": the pipeline gets a new stream key and nothing reads the old
+// one any more, so the confirmation says the encoder needs the new key.
 export async function regeneratePipelineKeyBtn(
   btn?: HTMLButtonElement,
 ): Promise<void> {
@@ -495,7 +499,7 @@ export async function regeneratePipelineKeyBtn(
   if (!pipeline) return;
   const confirmed = await confirmDialog({
     title: "Regenerate stream key?",
-    message: `Pipeline "${pipeline.name}" gets a new stream key and the old one stops working. Whoever is publishing with the old key is disconnected now, and cannot publish again until its encoder is given the new key.`,
+    message: `Pipeline "${pipeline.name}" gets a new stream key and the old one stops working. ${RETIRED_KEY_ENCODERS} Give the encoder the new key to publish again.`,
     confirmLabel: "Regenerate",
     danger: true,
   });
@@ -517,8 +521,8 @@ export async function confirmDeletePipeline(
   const confirmed = await confirmDialog({
     title: "Delete pipeline?",
     message: pipeline
-      ? `Pipeline "${pipeline.name}" and all its outputs will be deleted, and its stream key stops working: whoever is publishing with it is disconnected.`
-      : "This pipeline and all its outputs will be deleted, and its stream key stops working: whoever is publishing with it is disconnected.",
+      ? `Pipeline "${pipeline.name}" and all its outputs will be deleted, and its stream key stops working. ${RETIRED_KEY_ENCODERS}`
+      : `This pipeline and all its outputs will be deleted, and its stream key stops working. ${RETIRED_KEY_ENCODERS}`,
     confirmLabel: "Delete",
     danger: true,
   });

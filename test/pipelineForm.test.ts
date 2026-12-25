@@ -388,7 +388,7 @@ describe("the Add Pipeline form", () => {
 
       assert.match(
         elements["confirm-modal-message"].textContent,
-        /disconnected now.*given the new key/,
+        /RTMP encoder .*disconnected now.*SRT encoder stays connected.*new key/,
       );
       assert.deepEqual(
         requests.map((r) => [r.method, r.url]),
