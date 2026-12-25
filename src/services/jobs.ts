@@ -4,6 +4,14 @@ import type { Db } from "../types.ts";
 import { green, red, yellow } from "../utils/ansiColor.ts";
 import { outputMemoryLimitBytes, readAppConfig } from "../utils/appConfig.ts";
 import {
+  type AvDesyncTracker,
+  createAvDesyncTracker,
+  isTimestampFlood,
+  noteDiscontinuity,
+  noteOutputReport,
+  stuckDesyncMs,
+} from "../utils/avDesync.ts";
+import {
   createLoopFailureReporter,
   type DiagnosticsLogger,
 } from "../utils/diagnostics.ts";
@@ -135,6 +143,14 @@ const TIMESTAMP_WARNING_PATTERNS: { pattern: RegExp; timing: boolean }[] = [
   { pattern: /non-existing PPS/i, timing: false },
   { pattern: /decode_slice_header error/i, timing: false },
 ];
+
+// What an operator should do about a flood of discontinuity warnings that is not certainly a
+// desync (see utils/avDesync.ts): the output may well be fine.
+const MAYBE_OUT_OF_SYNC =
+  "Audio and video may be out of sync. Check the output and restart it only if they are.";
+// A Job stuck out of sync is restarted at most once per interval, so an input whose video
+// keeps stopping cannot keep its outputs restarting.
+const DESYNC_RESTART_INTERVAL_MS = 10 * 60_000;
 
 // Strips memory addresses and numbers so repeats of the same warning (which
 // differ only in offsets/ids) fold into one kind.
@@ -370,6 +386,7 @@ interface JobProgress {
   lastTimestampWarningAtMs: number | null;
   lastTimestampWarning: string | null;
   timestampBurst: TimestampBurst | null;
+  avDesync: AvDesyncTracker;
 }
 
 interface SocketWarning {
@@ -447,6 +464,8 @@ export function createJobRunner(
   let socketSnapshotInProgress = false;
   const stopRequested = new Set<string>();
   const burstHistoryAtMs = new Map<string, number>();
+  // When each Job was last restarted for being out of sync.
+  const desyncRestartAtMs = new Map<string, number>();
   // Open episodes of the card-only warnings (see warningStarted).
   const warningEpisodes = new Map<
     string,
@@ -971,6 +990,15 @@ export function createJobRunner(
     // watchdog only compares it monotonically so the unit doesn't affect
     // behavior, but error messages must label it as µs.
     const outTimeMs = parseProgressNumber(line, "out_time_ms=");
+    // `total_size` comes before it in each report.
+    if (outTimeMs != null && p.lastTotalSize != null) {
+      noteOutputReport(
+        p.avDesync,
+        p.lastProgressAtMs,
+        outTimeMs,
+        p.lastTotalSize,
+      );
+    }
     if (
       outTimeMs != null &&
       (p.lastOutTimeMs == null || outTimeMs > p.lastOutTimeMs)
@@ -1234,7 +1262,10 @@ export function createJobRunner(
       );
       if (!match) continue;
       p.lastTimestampWarningAtMs = now;
-      p.lastTimestampWarning = `FFmpeg reported: ${line}`;
+      noteDiscontinuity(p.avDesync, now, line);
+      p.lastTimestampWarning = isTimestampFlood(p.avDesync)
+        ? `${MAYBE_OUT_OF_SYNC} FFmpeg reported: ${line}`
+        : `FFmpeg reported: ${line}`;
       const burst = (p.timestampBurst ??= {
         startedAtMs: now,
         lastAtMs: now,
@@ -1293,6 +1324,23 @@ export function createJobRunner(
       sourceText,
       stderr ? `ffmpeg stderr tail:\n${stderr}` : "ffmpeg stderr tail: <empty>",
       `Restarting output: no ffmpeg output progress for ${stalledForSec}s`,
+    ].join("\n");
+  }
+
+  function buildDesyncError(
+    proc: ChildProcess,
+    p: JobProgress,
+    apartMs: number,
+    sourceText: string,
+  ): string {
+    const stderr = p.stderrTail.trim();
+    return [
+      `watchdog: audio and video about ${Math.round(apartMs / 1000)}s out of sync; restarting process`,
+      `pid=${proc.pid ?? "unknown"}`,
+      "The input's video or audio stopped for that long while the other went on, and FFmpeg cannot get back in sync by itself.",
+      `timestamp_warnings=${p.avDesync.flood?.count ?? 0}`,
+      sourceText,
+      stderr ? `ffmpeg stderr tail:\n${stderr}` : "ffmpeg stderr tail: <empty>",
     ].join("\n");
   }
 
@@ -1704,6 +1752,29 @@ export function createJobRunner(
         updateMemoryWarning(id, rssBytes, limitBytes);
       }
 
+      const apartMs = stuckDesyncMs(p.avDesync, now);
+      const lastDesyncRestart = desyncRestartAtMs.get(id);
+      if (
+        apartMs !== null &&
+        (lastDesyncRestart === undefined ||
+          now - lastDesyncRestart >= DESYNC_RESTART_INTERVAL_MS)
+      ) {
+        desyncRestartAtMs.set(id, now);
+        restartStuckJob(
+          decl,
+          proc,
+          "audio and video out of sync",
+          `${tag(id)} (${decl.label}) audio and video about ${Math.round(apartMs / 1000)}s out of sync, killing pid=${proc.pid} for retry`,
+          (sourceText) => buildDesyncError(proc, p, apartMs, sourceText),
+          {
+            apartMs: Math.round(apartMs),
+            gapMs: p.avDesync.flood?.gapMs,
+            warnings: p.avDesync.flood?.count,
+          },
+        );
+        continue;
+      }
+
       if (now - startedAtMs < OUTPUT_WATCHDOG_WARMUP_MS) continue;
       if (
         now - Math.max(p.lastOutputProgressAtMs, p.stallCountsFromMs) <=
@@ -1864,6 +1935,7 @@ export function createJobRunner(
       lastTimestampWarningAtMs: null,
       lastTimestampWarning: null,
       timestampBurst: null,
+      avDesync: createAvDesyncTracker(),
       lastOutTimeWallMs: null,
     });
     console.log(green(`${tag(id)} (${decl.label}) started pid=${child.pid}`));

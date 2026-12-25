@@ -157,6 +157,8 @@ only: correct an entry when a change makes it stale, and add one only for a new 
   this server); `restreamLoop.ts` uses it to find an output that feeds its own pipeline's
   input, directly or through other pipelines (the startup re-check stops a running one). The outputs API does not refuse it: the dashboard marks it
   on the card (`restreamLoops` in `core/output-advice.ts`).
+- `src/utils/avDesync.ts` is the rule that tells an FFmpeg stuck out of sync (`jobs.ts` restarts it)
+  from a harmless flood of timestamp warnings.
 - `src/utils/ffmpeg.ts` builds FFmpeg arguments and the minimal environment every
   FFmpeg/ffprobe child gets (`ffmpegEnv`); `ffmpegCheck.ts` is the startup check of the
   build's protocols, encoders and filters; `appConfig.ts` reads

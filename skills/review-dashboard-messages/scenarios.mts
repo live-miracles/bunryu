@@ -1154,7 +1154,7 @@ export const catalog: Entry[] = [
     section: "Output warnings",
     title:
       "FFmpeg reported: … Timestamp discontinuity / non-monotonous DTS / invalid DTS",
-    when: "FFmpeg printed a timing warning for this output within the last 30 s. Warning text is “FFmpeg reported: ” plus the line. Repeats are counted, not repeated; it clears 30 s after the last warning. If it hits several outputs it is a symptom of the input’s timestamps.",
+    when: "FFmpeg printed a timing warning for this output within the last 30 s. Warning text is “FFmpeg reported: ” plus the line; from 100 discontinuities on, it starts with “Audio and video may be out of sync. Check the output and restart it only if they are.” Repeats are counted, not repeated; it clears 30 s after the last warning. If it hits several outputs it is a symptom of the input’s timestamps.",
     clears: "30 s after the last such line.",
     shots: [{ kind: "ov-outputs" }, { kind: "status-dot", dot: 0 }],
     apply: (c) =>

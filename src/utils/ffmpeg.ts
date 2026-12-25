@@ -210,6 +210,13 @@ function outputTimeoutArgs(url: string): string[] {
     : [];
 }
 
+// How long the muxer holds one stream back to wait for the other: an input's video can stop
+// for seconds while its audio goes on
+// (fail-reports/2026-12-19-video-gap-av-desync-shared-encode.md). The default, 10 s, is
+// longer than the 5 s of silence after which SRS drops a publisher. Copied video only: an
+// encoder's own delay can exceed 1 s, and FFmpeg then fails at start.
+const COPY_INTERLEAVE_WAIT_US = 1_000_000;
+
 // True for the command line of an FFmpeg that buildFfmpegArgs built: it always reads
 // its input with the long `-rw_timeout` and reports `-progress pipe:1`, which no
 // other FFmpeg of ours (a preview has no progress pipe) does together. Used to find
@@ -347,8 +354,8 @@ export function buildFfmpegArgs(
   const isRtmpDestination =
     url.startsWith("rtmp://") || url.startsWith("rtmps://");
   const isSrtOrigin = inputUrl.startsWith("srt://");
-  const encArgs =
-    ENCODINGS[isKnownEncoding(videoEncoding) ? videoEncoding : "copy"].args;
+  const preset = isKnownEncoding(videoEncoding) ? videoEncoding : "copy";
+  const encArgs = ENCODINGS[preset].args;
   const args: string[] = [
     // Keep stderr quiet: '-nostats' drops the ~2/s "frame=…bitrate=…" line and
     // '-loglevel warning' the one-time info banner. With hundreds of outputs
@@ -409,6 +416,9 @@ export function buildFfmpegArgs(
     ...mapArgs,
     ...encArgs,
     ...audioArgs,
+    ...(preset === "copy"
+      ? ["-max_interleave_delta", String(COPY_INTERLEAVE_WAIT_US)]
+      : []),
     ...fmt,
     ...outputTimeoutArgs(url),
     url,

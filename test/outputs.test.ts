@@ -3086,6 +3086,74 @@ describe("output diagnostics events", () => {
       service.shutdown();
     });
 
+    test("an output stuck out of sync after a video gap is restarted, at most once per interval; the same flood without a gap is not", async (t) => {
+      const clock = startWithClock(t);
+      const procs: FakeFfmpeg[] = [];
+      const diagnostics = makeDiagnosticsSpy();
+      const db = makeDb();
+      const createOutputService = await loadOutputService(
+        t,
+        () => {
+          const proc = new FakeFfmpeg(1234 + procs.length);
+          procs.push(proc);
+          return proc;
+        },
+        { progressStallMs: 1e9, socketWarmupMs: 1e9 },
+      );
+      const service = createOutputService(
+        db,
+        makeReadyInputState(),
+        diagnostics,
+      );
+      let size = 0;
+      let position = 0;
+      // 15 s in which the output's position stands still, then 16 s of flood.
+      const fault = async (proc: FakeFfmpeg, { gap }: { gap: boolean }) => {
+        for (let i = 0; i < 7; i++) {
+          clock.now += 3000;
+          if (gap || i < 2) size += 50_000;
+          if (i < 2) position += 3_000_000;
+          proc.stdout.write(
+            `total_size=${size}\nout_time_ms=${position}\nprogress=continue\n`,
+          );
+          await sleep(5);
+        }
+        for (let i = 0; i < 5; i++) {
+          proc.stderr.write(flood(30));
+          await sleep(5);
+          clock.now += 4000;
+        }
+        proc.stderr.write(flood(1));
+        await sleep(40);
+      };
+
+      await service.start(1);
+      await fault(procs[0], { gap: false });
+      assert.deepEqual(procs[0].killSignals, [], "only a warning");
+      assert.match(
+        String(service.getStats(1).warningReason),
+        /^Audio and video may be out of sync/,
+      );
+
+      await fault(procs[0], { gap: true });
+      assert.deepEqual(procs[0].killSignals, ["SIGTERM"]);
+      const [restart] = eventsNamed(diagnostics, "ffmpeg-restart");
+      assert.equal(restart.reason, "audio and video out of sync");
+      assert.equal(restart.apartMs, 14_980);
+      const crash = db.errorRecords.find((r) => r.kind === "crash");
+      assert.match(String(crash?.message), /about 15s out of sync/);
+
+      await sleep(1200);
+      assert.equal(procs.length, 2, "started again");
+      await fault(procs[1], { gap: true });
+      assert.deepEqual(procs[1].killSignals, [], "not again so soon");
+      clock.now += 10 * 60_000;
+      await fault(procs[1], { gap: true });
+      assert.deepEqual(procs[1].killSignals, ["SIGTERM"]);
+
+      service.shutdown();
+    });
+
     test("decode errors alone are logged, shown on the card only once sustained", async (t) => {
       const clock = startWithClock(t);
       const proc = new FakeFfmpeg();
@@ -3498,6 +3566,8 @@ describe("shared renditions", async () => {
         "copy",
         "-c:a",
         "copy",
+        "-max_interleave_delta",
+        "1000000",
         "-f",
         "flv",
         // The output-side bound on a blocked destination (OUTPUT_IO_TIMEOUT_US).
@@ -3540,6 +3610,8 @@ describe("shared renditions", async () => {
         "2",
         "-ar",
         "48000",
+        "-max_interleave_delta",
+        "1000000",
         "-f",
         "mpegts",
         "srt://dest.example:9000?mode=caller",

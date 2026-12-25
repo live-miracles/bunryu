@@ -679,6 +679,51 @@ default does not verify).
 platform (raise the value), or FFmpeg is upgraded (the regression test checks the
 mechanism).
 
+### An output is restarted for being out of sync only when a gap in one stream proves it
+
+**Decision (December 2026):** outputs that copy the video run with `-max_interleave_delta 1000000`
+(1 s), and the watchdog restarts an FFmpeg stuck with audio and video out of sync
+(`utils/avDesync.ts`). Any other flood of `timestamp discontinuity` warnings only shows a warning.
+
+An input's video can stop for seconds while its audio goes on
+([fail report](../../fail-reports/2026-12-19-video-gap-av-desync-shared-encode.md)). FFmpeg's
+defaults then fail twice. The muxer holds the audio for up to 10 s, longer than the 5 s after which
+SRS drops a silent publisher; the option cuts that to 1 s. And a jump over 10 s is corrected with one
+offset that audio and video share, so FFmpeg corrects back and forth on every packet, out of sync
+until it is restarted.
+
+The same flood also appears when the output is fine, so the warning alone proves nothing. The
+`-progress` reports tell the cases apart: while only one stream is stopped, `out_time` (the stream
+furthest behind) stands still and `total_size` grows.
+
+**Evidence** (FFmpeg 7.1.4, the command `buildFfmpegArgs` builds, fed in real time):
+
+| Input                                                     | Warnings | Output           | `out_time` still, size growing |
+| --------------------------------------------------------- | -------- | ---------------- | ------------------------------ |
+| Video (or audio) stops for 11.5 to 21 s                   | flood    | apart by the gap | for about the gap              |
+| One stream's timestamps jump 15 s, nothing missing        | flood    | in sync          | no                             |
+| Whole input stops 15 s, one stream's timestamps then jump | flood    | in sync          | no                             |
+| Video stops for less than 10 s                            | none     | in sync          | for about the gap              |
+
+A restart needs all of: a gap in one stream, ending where the flood starts, about as long as the
+timestamp jump, and a flood of 15 s. In 40 runs, 24 of them with random faults, no output that was
+in sync was restarted.
+
+**Costs.** A desync that does not fit the rule only warns: a jump that differs from the gap, or a
+gap in a video encode or Switcher, whose muxer still holds the other stream for 10 s. An output is
+restarted for this at most once per 10 minutes, so an input whose video keeps stopping cannot keep
+its outputs restarting; a second desync within that time waits.
+
+**Not for video encodes:** with 1 s, a 720p encode failed at start ("Error submitting a packet to
+the muxer: Invalid argument"), most likely because x264's own delay is longer.
+
+**Rejected:** `-dts_delta_threshold 30` keeps an output in sync through a gap of up to 30 s, but
+breaks the harmless case: a 15 s jump with nothing missing gave 15 s of silence and an output 15 s
+out of sync. `-copyts`: after a timestamp reset the output's timeline stays stuck. Restarting on
+every flood: it interrupts healthy outputs.
+
+**Revisit when:** FFmpeg is upgraded (`test/videoGap.test.ts` checks that a gap is still recognised).
+
 ### An output that never connected is reported as waiting for input, and restarts record the input source
 
 **Decision (October 2026):** when the socket watchdog finds no destination socket on

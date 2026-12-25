@@ -139,6 +139,17 @@ describe("buildFfmpegArgs", () => {
     assert.ok(!copy.includes("-hide_banner"));
   });
 
+  test("copied video lets audio through after 1 s without video; an encode, whose own delay can be longer, does not", () => {
+    for (const url of ["rtmp://out", "srt://out:10080"]) {
+      const copy = buildFfmpegArgs("srt://in:10080", url, "0", "copy");
+      assert.equal(copy[copy.indexOf("-max_interleave_delta") + 1], "1000000");
+    }
+    for (const encoding of ["720p", "1080p", "vertical_rotate"]) {
+      const encode = buildFfmpegArgs("srt://in", "rtmp://out", "0", encoding);
+      assert.ok(!encode.includes("-max_interleave_delta"), encoding);
+    }
+  });
+
   test("includes input URL after -i", () => {
     const args = buildFfmpegArgs("rtmp://in", "rtmp://out", "copy");
     assert.equal(args[args.indexOf("-i") + 1], "rtmp://in");

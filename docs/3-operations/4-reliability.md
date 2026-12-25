@@ -424,6 +424,9 @@ logging each line:
 | Summary   | Further warnings in the same burst             | One `ffmpeg-timestamp-warning-summary` event every 30 s with the suppressed line count per kind, so the volume stays small while the total stays exact                          |
 | Recovered | No timestamp warning for 30 s                  | `ffmpeg-timestamp-recovered` event with duration and total count. If the process exits mid-burst, the burst's duration and count are added to the `ffmpeg-exited` event instead |
 
+From 100 warnings on, the output's warning says that audio and video **may** be out of sync: check
+the output, and restart it (or the shared encode it reads) only if they are. Often they are not.
+
 Decode-error lines (`non-existing PPS`, `decode_slice_header error`, `corrupt
 input`) go through the same grouping, but are treated as less serious, since
 they also appear briefly when an output joins mid-GOP: FFmpeg probes the
@@ -461,10 +464,16 @@ record in the output's History. These share the 5 warning slots and the
 10-minute-per-kind limit above. A warning that escalates to a watchdog restart
 therefore appears twice: the build-up as a `warning`, then the restart as a crash.
 
-This is detection and reporting only: outputs are not restarted automatically,
-because the offset originates in the incoming stream and restarting would drop
-the destination connections during a live event. The fix is on the encoder side; in the
-observed incident, reconnecting the encoder cleared the condition.
+The watchdog restarts an output, shared encode or Switcher for these warnings in one case only: when
+FFmpeg's progress shows that it is stuck out of sync. That is when the input's video or audio
+stopped for 10 s or more while the other went on, the timestamps then jumped by about as much, and
+the warnings have lasted 15 s. The History records "audio and video about N s out of sync"; the
+`ffmpeg-restart` event has the reason `audio and video out of sync`. It happens at most once per 10
+minutes per output ([why, and the limits](../4-reference/3-design-decisions.md#an-output-is-restarted-for-being-out-of-sync-only-when-a-gap-in-one-stream-proves-it)).
+
+Otherwise nothing is restarted, because the output may be fine and a restart would drop the
+destination connections during a live event. In the October 2026 incident, reconnecting the encoder
+cleared the warnings.
 
 ## Input frame rate
 
