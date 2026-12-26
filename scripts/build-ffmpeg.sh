@@ -75,16 +75,18 @@ make -j"$(nproc)" > /out/make.log 2>&1 || {
   exit 1
 }
 
-# A real publish: FFmpeg's own server announces 128-byte chunks, and every frame has to arrive.
-./ffmpeg -nostdin -v error -f lavfi -i testsrc2=size=1280x720:rate=25 -f lavfi -i sine -t 4 \
+# A real publish: FFmpeg's own server announces 128-byte chunks, and every frame has to arrive. That
+# server stops with "Broken pipe" when the publisher leaves while it still reads, with or without the
+# option, so publish in real time (-re) and leave the last second out of the comparison.
+./ffmpeg -nostdin -v error -f lavfi -i testsrc2=size=1280x720:rate=25 -f lavfi -i sine -t 5 \
   -c:v libx264 -preset veryfast -b:v 8M -c:a aac -f flv /tmp/in.flv
 timeout 60 ./ffmpeg -nostdin -v fatal -listen 1 -i rtmp://127.0.0.1:19350/live/test -c copy -f framemd5 /tmp/got.md5 &
 sleep 2
-timeout 50 ./ffmpeg -nostdin -v error -i /tmp/in.flv -c copy -f flv -rtmp_chunk_size 4096 rtmp://127.0.0.1:19350/live/test
+timeout 50 ./ffmpeg -nostdin -v error -re -i /tmp/in.flv -c copy -f flv -rtmp_chunk_size 4096 rtmp://127.0.0.1:19350/live/test
 wait
-hashes() { awk -F, '!/^#/ { print $1, $5, $6 }' "$1" | sort; }
+hashes() { awk -F, '!/^#/ && $2 < 4000 { print $1, $5, $6 }' "$1" | sort; }
 ./ffmpeg -nostdin -v error -i /tmp/in.flv -c copy -f framemd5 /tmp/sent.md5
-[ -n "$(hashes /tmp/sent.md5)" ] && diff <(hashes /tmp/sent.md5) <(hashes /tmp/got.md5) > /dev/null || {
+[ -n "$(hashes /tmp/sent.md5)" ] && diff <(hashes /tmp/sent.md5) <(hashes /tmp/got.md5) >&2 || {
   echo "ERROR: a publish with -rtmp_chunk_size did not arrive intact" >&2
   exit 1
 }
