@@ -67,7 +67,7 @@ docker compose logs bunryu | grep -A3 "generated the dashboard password"
 
 Open `http://localhost:8080`, log in with the password the log shows (or set your own with `BUNRYU_DASHBOARD_PASSWORD='…' docker compose up -d`), create a pipeline and publish to the URL the dashboard shows. No camera? [Publish a test card](docs/2-usage/1-publishing.md#without-a-camera-file-or-destination) with FFmpeg.
 
-Install on a server (Debian/Ubuntu, x86_64, systemd), the supported setup for production:
+Install on a server (Debian/Ubuntu, x86_64, systemd; Ubuntu 24.04 LTS recommended), the supported setup for production:
 
 ```bash
 sudo git clone https://github.com/live-miracles/bunryu /opt/bunryu

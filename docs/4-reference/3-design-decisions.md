@@ -2290,18 +2290,18 @@ every 2 s until someone fixes it.
 
 **Not adopted:**
 
-- `RestartSteps=` and `RestartMaxDelaySec=`: they need systemd 254. The production VM
-  runs Ubuntu 22.04 with systemd 249, where a throwaway unit with `RestartSec=1`,
+- `RestartSteps=` and `RestartMaxDelaySec=`: Ubuntu 24.04, the production target, has them
+  (systemd 255), but the reasons above still hold. They need systemd 254: on Ubuntu 22.04
+  (249) they are silently ignored, and a throwaway unit with `RestartSec=1`,
   `RestartSteps=4` and `RestartMaxDelaySec=8` restarted 21 times in 25 s at a constant
-  gap of about 1.2 s. The directives are silently ignored.
+  gap of about 1.2 s.
 - A delay computed in `ExecStartPre` from `NRestarts`: systemd only resets that counter
   on a manual start or stop, so a crash a week into an event would inherit the delay.
 - `StartLimitIntervalSec` and `StartLimitBurst`: the unit would give up and stay down,
   which is what `StartLimitIntervalSec=0` exists to prevent.
 
-**Revisit when:** the production VM moves to systemd 254 or later (Ubuntu 24.04 ships
-255), or a crash loop fills the journal or loads the host. The Docker supervisor has
-the same fixed 2 s delay (`docker/entrypoint.sh`).
+**Revisit when:** a crash loop fills the journal or loads the host. The Docker supervisor
+has the same fixed 2 s delay (`docker/entrypoint.sh`).
 
 ### Hints are a dashboard lookup, not an API field
 
