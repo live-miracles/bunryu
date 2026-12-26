@@ -384,6 +384,8 @@ export function registerPipelineApi(
     if (busy.length > 0) return res.status(409).json({ error: busy[0].reason });
 
     for (const pipeline of members) {
+      // Moved out of the group, or deleted, while an earlier one was being deleted.
+      if (db.getPipeline(pipeline.id)?.groupId !== id) continue;
       // An output may have been started since the check above; stop at the first
       // pipeline that refuses and keep the group with what is left in it.
       const failure = await removePipeline(pipeline.id);

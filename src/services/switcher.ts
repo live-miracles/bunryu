@@ -176,7 +176,7 @@ export interface Switcher {
   stream(pipelineId: number): SwitcherStream | null;
   // Stops the Switcher and waits for its process to exit, and keeps it stopped until
   // `resume`: the caller deletes the pipeline next, and a stop that came after the delete
-  // would leave a History row for a pipeline id the next new pipeline is given.
+  // would leave a History row for a pipeline that no longer exists.
   retire(pipelineId: number): Promise<void>;
   resume(pipelineId: number): void;
   // Null when the pipeline has no Switcher (backup off).

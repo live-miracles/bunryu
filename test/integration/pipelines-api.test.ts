@@ -1010,6 +1010,33 @@ describe("Pipelines API integration", () => {
       assert.deepEqual(harness.outputService.retired, []);
     });
 
+    test("keeps a pipeline moved out while an earlier one was being deleted", async () => {
+      const harness = createHarness();
+      const { group, pipelines, outputs } = groupWithPipelines(harness);
+      const [first, moved] = pipelines;
+      // Deleting waits for the Switcher's process to exit; another request can come then.
+      harness.switcher.switcher.retire = async (id) => {
+        if (id !== first.id) return;
+        const res = await harness.request(
+          "POST",
+          `/api/pipelines/${moved.id}`,
+          { name: moved.name, groupId: null },
+        );
+        assert.equal(res.status, 200);
+      };
+
+      const res = await harness.request(
+        "DELETE",
+        `/api/settings/pipeline-groups/${group.id}`,
+      );
+
+      assert.equal(res.status, 200);
+      assert.deepEqual(harness.db.listPipelineGroups(), []);
+      assert.equal(harness.db.getPipeline(first.id), undefined);
+      assert.ok(harness.db.getPipeline(moved.id));
+      assert.deepEqual(harness.outputService.retired, [outputs[0].id]);
+    });
+
     test("deletes an empty group", async () => {
       const harness = createHarness();
       const [group] = harness.db.replacePipelineGroups([{ name: "Empty" }]);

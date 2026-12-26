@@ -74,10 +74,9 @@ keep the bare `outputId` next to `pipelineId`.
 
 ## Outputs in use
 
-Changing a pipeline's key or its input settings, deleting it or its group, clearing its outputs, changing an
-output's destination or encoding, and resetting the SRT passphrase are refused (`409`) while
-an output is in use: wanted running, still exiting after a stop, or waiting to retry. Shared
-encodes count too, and one stops 15 s after its last output, so these succeed about 15 s
+Changing a pipeline's key or its input settings, deleting it or its group, clearing its
+outputs, and resetting the SRT passphrase are refused (`409`) while an output is in use:
+wanted running, still exiting after a stop, or waiting to retry. Shared encodes count too, and one stops 15 s after its last output, so these succeed about 15 s
 after Stop all; until then the error says a shared encode is still stopping.
 
 ## Using the API from a script

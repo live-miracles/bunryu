@@ -1423,8 +1423,8 @@ function renderPublishCard(
         if (open) publishRevealUntil.delete(rowKey);
         else {
           publishRevealUntil.set(rowKey, Date.now() + PUBLISH_REVEAL_MS);
-          const id = publishCardPipelineId;
-          setTimeout(() => renderPipelineInfo(id), PUBLISH_REVEAL_MS + 50);
+          // Another pipeline or view may be open by then: draw what is selected.
+          setTimeout(renderPipelines, PUBLISH_REVEAL_MS + 50);
         }
         renderPipelineInfo(publishCardPipelineId);
         return;
