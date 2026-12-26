@@ -84,11 +84,19 @@ frame count, two audio tracks, MP2/AC-3, HEVC, timestamp wrap.
 
 **Why:**
 
-- SRS can't add or remove a forward destination on a live stream without
-  kicking the publisher, which cuts every other destination. A runtime API was
-  proposed upstream (ossrs/srs#4760) and declined.
-- A forward runs inside the SRS process, so a bug there affects every stream.
-  An FFmpeg output can only fail on its own.
+- **Isolation.** A forward runs inside the SRS process, so a crash, leak or hang there can
+  cut every destination and the RTMP inputs. An FFmpeg output fails on its own.
+- **Recovery.** Bunryu watches each FFmpeg from outside and can restart just that one,
+  whatever the cause. A forward stuck inside SRS may need a restart of SRS.
+- **Maturity.** FFmpeg is used worldwide to push to third-party platforms. SRS forwarding
+  appears to be used mostly between SRS servers, and it has no RTMPS.
+
+SRS also can't add or remove one destination of a live stream without kicking the publisher,
+which cuts the others (ossrs/srs#4815). That alone does not decide it: outputs would stay on
+FFmpeg if SRS added it. The price is more CPU and memory
+([Sizing](../1-getting-started/4-sizing.md#outputs)).
+
+**Revisit when:** SRS forwarding is widely proven with third-party platforms.
 
 ### Don't use MediaMTX for SRT ingest or SRT→RTMP conversion
 
