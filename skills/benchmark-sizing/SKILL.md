@@ -1,16 +1,14 @@
 ---
 name: benchmark-sizing
-description: Re-measure the CPU and RAM cost of Bunryu outputs (copy, audio re-encode, 720p/1080p/vertical encodes, concurrent encodes) for RTMP or SRT inputs, to refresh docs/1-getting-started/4-sizing.md. Use when FFmpeg, x264 or an encoding profile changes, when sizing a new machine family, or when the sizing numbers look wrong. Runs private loopback servers; never touches the Bunryu services.
+description: Re-measure the CPU and RAM cost of Bunryu outputs and encodes on private loopback servers, to refresh docs/1-getting-started/4-sizing.md. Use when FFmpeg, x264 or an encoding profile changes, when sizing a new machine family, or when the sizing numbers look wrong.
 ---
 
 # Benchmark sizing
 
 `sizing-benchmark.py` (next to this file) produced the numbers in
-`docs/1-getting-started/4-sizing.md`. It runs private servers on loopback ports
-29350 to 29354 under `--workdir` (the outputs pull from SRS for an RTMP origin and
-from Goryu in serve mode for an SRT one, and push to a second SRS), feeds the first
-a generated 1080p30 stream and measures FFmpeg commands built like `buildFfmpegArgs()` in
-`src/utils/ffmpeg.ts`. It does not use the Bunryu app, database or services.
+`docs/1-getting-started/4-sizing.md`. It feeds a generated 1080p30 stream to private servers on
+loopback (SRS for an RTMP origin, Goryu for an SRT one) and measures FFmpeg commands built like
+`buildFfmpegArgs()`. It does not use the Bunryu app, database or services.
 
 ## Before you run it
 
@@ -102,9 +100,3 @@ Update `docs/1-getting-started/4-sizing.md` (tables, example sizes, and the form
 if the costs moved) and the Evidence block in the "Sizing" section of
 `docs/4-reference/3-design-decisions.md`, with the date, machine type and FFmpeg
 version. Do not commit raw logs with hostnames or zone names.
-
-## Not measured
-
-Previews, several inputs at once, ingest cost on its own,
-4K or 60 fps input, real destinations (RTMPS and WAN), and machine families other
-than `n2`.

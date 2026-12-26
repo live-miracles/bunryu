@@ -1,6 +1,6 @@
 ---
 name: review-dashboard-messages
-description: Scan every error, warning and tip the Bunryu Overview and Status pages can show, take a screenshot of each, and publish a review report (what it looks like, when it shows, when it clears, with Keep / Change / Question controls) for the operator to confirm. Use when asked to audit, list or screenshot the dashboard's alerts, errors, warnings or tips, or to refresh that report after a UI or rule change.
+description: Screenshot every error, warning and tip the Bunryu Overview and Status pages can show, and publish a review report with Keep / Change / Question controls for the operator. Use to audit or list the dashboard's messages, or to refresh that report after a UI or rule change.
 ---
 
 # Review the dashboard's messages
@@ -8,9 +8,7 @@ description: Scan every error, warning and tip the Bunryu Overview and Status pa
 Produces one page with a card per message: the screenshot(s), the text as drawn, when it shows,
 when it clears, and Keep as is / Change / Question buttons with a note. "Copy my notes" gives the
 operator text to paste back, one line per decision (`- A3 [Change] title :: note`). Then you make
-the changes they confirmed and refresh the page (step 7).
-
-Paths are relative to the repo root; the tools are in this folder. Nothing here changes the app.
+the changes they confirmed and refresh the page (step 7). Paths are relative to the repo root.
 
 ## How it works
 
@@ -72,8 +70,7 @@ H=scripts/test-stack.sh
    publish of the page alone does not upload `shots/`, and the page would keep showing the old
    ones). It is private until the operator shares it. Give them the link and the "worth a look"
    points.
-7. After the operator pastes their notes: make the confirmed changes (AGENTS.md: docs, tests,
-   format, lint; do not push), then **refresh the report**: update the catalogue's `when` and
+7. After the operator pastes their notes: make the confirmed changes, then **refresh the report**: update the catalogue's `when` and
    `clears` texts and scenarios for the new behaviour, add entries for new messages, retake the
    shots (delete the manifest keys), and optionally write `$REVIEW_DIR/changes.json`, a list of
    `{code, title, decision, status: "Done"|"Kept", text, refs: [catalogue ids]}`, which the
@@ -93,8 +90,6 @@ what is a fixture and what is real wording.
 
 ## Gotchas
 
-- **Never `pkill -f` with a broad pattern** (it matches its own shell); kill by pid from
-  `ps -eo pid,args | grep`.
 - `capture.mts` can exit with status 0 and no output part way through (a pending top-level
   await when Chrome closes the socket). `capture-all.sh` exists for that; a shot missing from
   the manifest means it never ran.
@@ -113,5 +108,3 @@ what is a fixture and what is real wording.
   sets it in `apply`, after `neutralise()`.
 - The proxy's `neutralise()` first clears the developer machine's own host alerts and metrics,
   so nothing of the host leaks into a shot. Keep it when adding scenarios.
-- The catalogue ages with the dashboard. When the rules or the wording change, the `when` text
-  of the affected entries must change in the same pass.

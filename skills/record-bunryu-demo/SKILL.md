@@ -1,23 +1,19 @@
 ---
 name: record-bunryu-demo
-description: Record the README's "how it works" GIF (or fresh dashboard stills) of Bunryu with real, running outputs, on any machine that has Docker, including Windows and macOS where the Linux test stack cannot run. Use when asked to record, re-record or update the walkthrough GIF or the README screenshots after a UI change. For a Linux test stack with simulated outputs and fault scenarios use run-bunryu instead.
+description: Record the README's "how it works" GIF or fresh dashboard stills of Bunryu with real outputs, on any machine with Docker (Windows and macOS included). Use to re-record the walkthrough or the README screenshots after a UI change. For simulated outputs or fault scenarios on Linux use run-bunryu.
 ---
 
 # Record a Bunryu demo
 
-Drives the real dashboard through a scripted storyboard (create a pipeline, publish a film
-to it, preview it, add three destinations, start them, then open the Overview and scroll
-through its charts and tables), records frames with a fake cursor and step captions, and
-renders a GIF plus stills. The stack is the project's own Docker
-image, so it works where `scripts/test-stack.sh` does not (that one needs Linux, `objs/`
-binaries and Chrome). The outputs are **real FFmpeg processes**: they publish to a local
-SRS receiver container whose Docker-network aliases stand in for the platforms, so no real
-destination or key is involved.
+Drives the real dashboard through a scripted storyboard (`scenario.mjs`) and renders a GIF plus
+stills. The stack is the project's own Docker image, and the outputs are real FFmpeg processes that
+publish to a local SRS receiver standing in for the platforms, so no real destination or key is
+involved.
 
 It builds on the personal `app-demo` skill (`~/.claude/skills/app-demo/`): its
 `scripts/record.mjs` drives Electron and `scripts/render.py` renders frames. Read that
-skill first for the helper API (`d.click`, `d.type`, `d.shot`, `d.record`); this one adds
-the Bunryu scenario and everything that went wrong the first time.
+skill first for the helper API (`d.click`, `d.type`, `d.shot`, `d.record`). It is not in this repo:
+if it is missing, ask the user for it.
 
 Paths are relative to the repo root. Work in the scratchpad; only the finished GIF goes in
 `.github/assets/`.
@@ -133,10 +129,3 @@ real destination URL or key, and never commit `log.txt` (it has the unredacted k
   misread; note it if a take shows it large.
 - **The first media probe can time out** (15 s) on a busy machine and is retried, which can
   take well over 40 s, so the scenario waits up to 90 s (unrecorded) for the input details.
-- Frames come at about 5 fps, so a GIF is smooth enough for UI but not for fast motion.
-
-## Stills for docs
-
-The same run writes the seven stills listed above. To take one on its own, start the stack as above
-and use the recorder with a short scenario, or use `scripts/test-stack.sh shot` on Linux
-([run-bunryu](../run-bunryu/SKILL.md)).
