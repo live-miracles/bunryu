@@ -85,6 +85,7 @@ describe("the Add Pipeline form", () => {
       "pipe-input-types-note": fakeElement(),
       "pipe-auto-switch-input": fakeElement(),
       "pipe-backup-hint": fakeElement(),
+      "pipe-backup-row": fakeElement(),
       "error-msg": fakeElement(),
       "error-alert": fakeElement(),
     };
@@ -334,6 +335,29 @@ describe("the Add Pipeline form", () => {
       elements["pipe-backup-type-select"].value = "srt";
       editor().onInputTypeChange();
       assert.ok(note.classList.contains("hidden"));
+    });
+
+    test("with the option off in Settings, only a pipeline with backup on shows Backup input", () => {
+      const { state } =
+        require("../public/ts/core/state.ts") as typeof import("../public/ts/core/state.ts");
+      const before = state.config;
+      state.config = { ...before, backupInputOption: false };
+      const hidden = () =>
+        elements["pipe-backup-row"].classList.contains("hidden");
+
+      editor().openAddPipeline();
+      assert.equal(hidden(), true);
+      hall({ backup: true, autoSwitch: false });
+      editor().openEditPipeline("7");
+      assert.equal(hidden(), false);
+      hall({ backup: false, autoSwitch: false });
+      editor().openEditPipeline("7");
+      assert.equal(hidden(), true);
+
+      state.config = { ...before, backupInputOption: true };
+      editor().openEditPipeline("7");
+      assert.equal(hidden(), false);
+      state.config = before;
     });
 
     test("every input setting is disabled, with the reason, while an output is in use", () => {

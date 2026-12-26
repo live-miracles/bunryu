@@ -48,6 +48,13 @@ export function serverNameOf(db: Pick<Db, "getSetting">): string {
   return db.getSetting("serverName") ?? "Bunryu";
 }
 
+// Temporary: whether the pipeline form offers Backup input (see api/settings.ts). On unless
+// the operator turned it off.
+export const BACKUP_INPUT_OPTION_SETTING = "backupInputOption";
+
+const backupInputOptionOf = (db: Pick<Db, "getSetting">): boolean =>
+  db.getSetting(BACKUP_INPUT_OPTION_SETTING) !== "false";
+
 export function registerConfigApi(app: Express, db: Db): void {
   app.get("/api/config", (_req, res) => {
     const srtPassphrase = readRelayConfig().passphrase || null;
@@ -99,6 +106,7 @@ export function registerConfigApi(app: Express, db: Db): void {
       // A reset is written to the file but Goryu runs the old one until it restarts.
       srtPassphrasePending: srtPassphrasePending(),
       publicHost,
+      backupInputOption: backupInputOptionOf(db),
       // The Key Vault link without its secrets.
       keyVault: publicKeyVaultConfig(
         readStoredKeyVault(db.getSetting(KEY_VAULT_SETTING)).config,

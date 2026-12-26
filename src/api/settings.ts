@@ -17,6 +17,7 @@ import {
   generateSrtPassphrase,
   writeSrtPassphrase,
 } from "../utils/srtPassphrase.ts";
+import { BACKUP_INPUT_OPTION_SETTING } from "./config.ts";
 
 const MAX_PIPELINE_GROUPS = 50;
 
@@ -111,6 +112,17 @@ export function registerSettingsApi(
       serverName: name,
       publicHost: publicHost ?? db.getSetting("publicHost") ?? "",
     });
+  });
+
+  // Temporary: whether the pipeline form offers Backup input. It only changes what the form
+  // shows: a pipeline with backup on keeps it, and the API still accepts it.
+  app.post("/api/settings/backup-input-option", (req, res) => {
+    const enabled: unknown = req.body?.enabled;
+    if (typeof enabled !== "boolean") {
+      return res.status(400).json({ error: "enabled must be a boolean" });
+    }
+    db.setSetting(BACKUP_INPUT_OPTION_SETTING, String(enabled));
+    return res.json({ backupInputOption: enabled });
   });
 
   // Whether the reports reach Key Vault, for Settings. `nowMs` is this server's clock, so the
