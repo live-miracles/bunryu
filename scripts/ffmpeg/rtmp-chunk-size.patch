@@ -1,0 +1,73 @@
+Add the rtmp_chunk_size option: announce a chunk size when publishing and keep it.
+Without it FFmpeg sends 128-byte chunks, two writes each, to a server that announces no
+size of its own, which YouTube does not. Submitted upstream:
+https://code.ffmpeg.org/FFmpeg/FFmpeg/pulls/27241
+Drop this patch once the pinned FFmpeg has the option.
+
+diff --git a/libavformat/rtmpproto.c b/libavformat/rtmpproto.c
+index dfb9c4b..b9953b0 100644
+--- a/libavformat/rtmpproto.c
++++ b/libavformat/rtmpproto.c
+@@ -83,6 +83,7 @@ typedef struct RTMPContext {
+     int           nb_prev_pkt[2];             ///< number of elements in prev_pkt
+     int           in_chunk_size;              ///< size of the chunks incoming RTMP packets are divided into
+     int           out_chunk_size;             ///< size of the chunks outgoing RTMP packets are divided into
++    int           publish_chunk_size;         ///< out_chunk_size to announce when publishing, 0 to follow the server
+     int           is_input;                   ///< input/output flag
+     char          *playpath;                  ///< stream identifier to play (with possible "mp4:" prefix)
+     int           live;                       ///< 0: recorded, -1: live, -2: both
+@@ -324,6 +325,27 @@ fail:
+     return AVERROR(EINVAL);
+ }
+ 
++/**
++ * Generate a chunk size message, send it to the server and use that size
++ * for the packets that follow.
++ */
++static int gen_chunk_size(URLContext *s, RTMPContext *rt, int size)
++{
++    RTMPPacket pkt;
++    int ret;
++
++    if ((ret = ff_rtmp_packet_create(&pkt, RTMP_NETWORK_CHANNEL,
++                                     RTMP_PT_CHUNK_SIZE, 0, 4)) < 0)
++        return ret;
++    AV_WB32(pkt.data, size);
++
++    if ((ret = rtmp_send_packet(rt, &pkt, 0)) < 0)
++        return ret;
++    rt->out_chunk_size = size;
++
++    return 0;
++}
++
+ /**
+  * Generate 'connect' call and send it to the server.
+  */
+@@ -1557,7 +1579,7 @@ static int handle_chunk_size(URLContext *s, RTMPPacket *pkt)
+         return AVERROR_INVALIDDATA;
+     }
+ 
+-    if (!rt->is_input) {
++    if (!rt->is_input && !rt->publish_chunk_size) {
+         /* Send the same chunk size change packet back to the server,
+          * setting the outgoing chunk size to the same as the incoming one. */
+         if ((ret = ff_rtmp_packet_write(rt->stream, pkt, rt->out_chunk_size,
+@@ -2886,6 +2908,9 @@ reconnect:
+     av_log(s, AV_LOG_DEBUG, "Proto = %s, path = %s, app = %s, fname = %s\n",
+            proto, path, rt->app, rt->playpath);
+     if (!rt->listen) {
++        if (!rt->is_input && rt->publish_chunk_size &&
++            (ret = gen_chunk_size(s, rt, rt->publish_chunk_size)) < 0)
++            goto fail;
+         if ((ret = gen_connect(s, rt)) < 0)
+             goto fail;
+     } else {
+@@ -3173,6 +3198,7 @@ static int rtmp_write(URLContext *s, const uint8_t *buf, int size)
+ static const AVOption rtmp_options[] = {
+     {"rtmp_app", "Name of application to connect to on the RTMP server", OFFSET(app), AV_OPT_TYPE_STRING, {.str = NULL }, 0, 0, DEC|ENC},
+     {"rtmp_buffer", "Set buffer time in milliseconds. The default is 3000.", OFFSET(client_buffer_time), AV_OPT_TYPE_INT, {.i64 = 3000}, 0, INT_MAX, DEC|ENC},
++    {"rtmp_chunk_size", "Chunk size to announce and use when publishing, 0 to follow the server", OFFSET(publish_chunk_size), AV_OPT_TYPE_INT, {.i64 = 0}, 0, 0xFFFFFF, ENC},
+     {"rtmp_conn", "Append arbitrary AMF data to the Connect message", OFFSET(conn), AV_OPT_TYPE_STRING, {.str = NULL }, 0, 0, DEC|ENC},
+     {"rtmp_flashver", "Version of the Flash plugin used to run the SWF player.", OFFSET(flashver), AV_OPT_TYPE_STRING, {.str = NULL }, 0, 0, DEC|ENC},
+     {"rtmp_flush_interval", "Number of packets flushed in the same request (RTMPT only).", OFFSET(flush_interval), AV_OPT_TYPE_INT, {.i64 = 10}, 0, INT_MAX, ENC},

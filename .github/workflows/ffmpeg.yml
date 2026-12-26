@@ -1,0 +1,106 @@
+name: FFmpeg build
+
+# Builds the patched FFmpeg (scripts/build-ffmpeg.sh) when its patches or build script change. A
+# pull request only builds it; a push to master also publishes it as the release that the
+# installers and the Dockerfile download once their pins are moved to it. A published build is never
+# replaced, because its SHA-256 is pinned.
+on:
+  push:
+    branches:
+      - master
+    paths:
+      - scripts/ffmpeg/**
+      - scripts/build-ffmpeg.sh
+      - .github/workflows/ffmpeg.yml
+  pull_request:
+    paths:
+      - scripts/ffmpeg/**
+      - scripts/build-ffmpeg.sh
+      - .github/workflows/ffmpeg.yml
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ffmpeg-${{ github.ref }}
+
+jobs:
+  build:
+    name: Build
+    runs-on: ubuntu-22.04
+    timeout-minutes: 90
+    outputs:
+      name: ${{ steps.name.outputs.name }}
+      published: ${{ steps.name.outputs.published }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - id: name
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          name=$(scripts/build-ffmpeg.sh --name)
+          published=false
+          if gh api "repos/$GITHUB_REPOSITORY/releases/tags/$name" --silent 2> /dev/null; then published=true; fi
+          echo "name=$name" >> "$GITHUB_OUTPUT"
+          echo "published=$published" >> "$GITHUB_OUTPUT"
+      # Before the long build: a changed patch under a published name would never be released.
+      - if: github.event_name == 'push' && steps.name.outputs.published == 'true'
+        run: |
+          git fetch -q --depth=1 origin "refs/tags/${{ steps.name.outputs.name }}"
+          if git diff --quiet FETCH_HEAD HEAD -- scripts/ffmpeg scripts/build-ffmpeg.sh; then
+            echo "Already published, and nothing in the build changed."
+          else
+            echo "::error::${{ steps.name.outputs.name }} is already published. Raise BUILD in scripts/build-ffmpeg.sh."
+            exit 1
+          fi
+      # The dependency image needs about 12 GB while it unpacks.
+      - run: sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc && df -h /
+      - run: scripts/build-ffmpeg.sh out
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: "26"
+          cache: npm
+      - run: npm ci
+      - name: Test Bunryu's own commands with this build
+        run: |
+          tar -xJf "out/${{ steps.name.outputs.name }}.tar.xz" -C "$RUNNER_TEMP"
+          export PATH="$RUNNER_TEMP/${{ steps.name.outputs.name }}/bin:$PATH"
+          ffmpeg -version | head -n 1
+          node -e 'import("./src/utils/ffmpegCheck.ts").then(async (m) => {
+            const check = await m.checkFfmpeg("ffmpeg", "ffprobe");
+            console.log(check);
+            if (!check.ok) process.exit(1);
+          })'
+          node --test test/outputTimeout.test.ts test/videoGap.test.ts
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: ffmpeg
+          path: out/*.tar.xz
+          compression-level: 0
+          retention-days: 7
+
+  release:
+    name: Publish
+    needs: build
+    if: github.ref == 'refs/heads/master' && github.event_name != 'pull_request' && needs.build.outputs.published == 'false'
+    runs-on: ubuntu-22.04
+    timeout-minutes: 15
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: ffmpeg
+      # Not "latest": that is the newest Bunryu version.
+      - env:
+          GH_TOKEN: ${{ github.token }}
+          NAME: ${{ needs.build.outputs.name }}
+        run: |
+          sha=$(sha256sum "$NAME.tar.xz" | cut -d" " -f1)
+          printf '%s\n' \
+            "FFmpeg with the patches in [scripts/ffmpeg](https://github.com/$GITHUB_REPOSITORY/tree/$GITHUB_SHA/scripts/ffmpeg), built by [this run](https://github.com/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID) (static, linux/amd64, GPLv3)." \
+            "" "SHA256: \`$sha\`" > notes.md
+          gh release create "$NAME" "$NAME.tar.xz" --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" \
+            --title "FFmpeg ${NAME#ffmpeg-}" --notes-file notes.md --latest=false
+          cat notes.md >> "$GITHUB_STEP_SUMMARY"
