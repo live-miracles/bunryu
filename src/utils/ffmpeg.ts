@@ -210,6 +210,20 @@ function outputTimeoutArgs(url: string): string[] {
     : [];
 }
 
+// FFmpeg sends RTMP in 128-byte chunks, two writes each, unless the server announces a larger
+// size. YouTube announces none, which made an output to it cost several times the CPU of one to
+// another platform. `-rtmp_chunk_size` is our own patch (scripts/ffmpeg/): another FFmpeg exits on
+// it, which the startup check names (ffmpegCheck.ts).
+const YOUTUBE_CHUNK_SIZE = 4096;
+
+function chunkSizeArgs(url: string): string[] {
+  const isYoutube =
+    /^rtmps?:\/\/(?:[^/?#]*@)?(?:[^/?#@:]+\.)?youtube\.com(?=[:/?#]|$)/i.test(
+      url,
+    );
+  return isYoutube ? ["-rtmp_chunk_size", String(YOUTUBE_CHUNK_SIZE)] : [];
+}
+
 // How long the muxer holds one stream back to wait for the other: an input's video can stop
 // for seconds while its audio goes on
 // (fail-reports/2026-12-19-video-gap-av-desync-shared-encode.md). The default, 10 s, is
@@ -420,6 +434,7 @@ export function buildFfmpegArgs(
       ? ["-max_interleave_delta", String(COPY_INTERLEAVE_WAIT_US)]
       : []),
     ...fmt,
+    ...chunkSizeArgs(url),
     ...outputTimeoutArgs(url),
     url,
   );

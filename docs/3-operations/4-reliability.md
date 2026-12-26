@@ -161,9 +161,11 @@ when its process alone is restarted (the Docker image does that after a crash). 
 `bunryu.service` (by `systemctl` or after a crash) restarts them too and drops every stream.
 
 **FFmpeg build check.** At startup the app runs the configured `ffmpeg` with
-`-protocols` and `-encoders`, and `ffprobe -version`, and checks for everything
-it uses: RTMP, RTMPS and SRT for both input and output, and the `aac` and
-`libx264` encoders. The result
+`-protocols`, `-encoders` and `-h protocol=rtmp`, and `ffprobe -version`, and checks for everything
+it uses: RTMP, RTMPS and SRT for both input and output, the `aac` and
+`libx264` encoders, and the `-rtmp_chunk_size` option that only
+[Bunryu's own FFmpeg](../4-reference/3-design-decisions.md#our-own-ffmpeg-build-sends-youtube-larger-rtmp-chunks)
+has (without it every output to YouTube exits at once). The result
 goes to the journal and to diagnostics as `ffmpeg-check`, with the version and what is
 missing. Unlike a schema mismatch this is not fatal: ingest, the dashboard and every
 output that does not need the missing piece keep working. Without the check, a missing

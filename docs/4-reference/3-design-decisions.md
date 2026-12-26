@@ -705,6 +705,48 @@ default does not verify).
 platform (raise the value), or FFmpeg is upgraded (the regression test checks the
 mechanism).
 
+### Our own FFmpeg build sends YouTube larger RTMP chunks
+
+**Decision:** Bunryu pins its own build of FFmpeg 7.1.4 with one patch
+(`scripts/ffmpeg/rtmp-chunk-size.patch`), which adds
+`-rtmp_chunk_size`. Outputs to `youtube.com` over RTMP or RTMPS get `-rtmp_chunk_size 4096`; every
+other output runs as before.
+
+**Why:** FFmpeg sends RTMP in 128-byte chunks, two writes each, unless the server announces a larger
+size. YouTube announces none (checked in FFmpeg's debug log), and FFmpeg has no option for it. On
+production (8 Mbps copy outputs, 2026-12-22) an output to YouTube cost 3.4-3.8% of a vCPU and one to
+two other platforms 0.6%. A big event has about 200 YouTube outputs, about 7 vCPUs.
+
+**Measured** on the development machine (2026-12-26, an 8 Mbps 1080p50 file, copy outputs, vCPU per
+output):
+
+| Case                                                       | 128-byte chunks | 4096-byte chunks |
+| ---------------------------------------------------------- | --------------: | ---------------: |
+| One output to YouTube, FFmpeg master                       |            7.8% |             2.1% |
+| 20 outputs to an SRS that announces 128, the pinned builds |            7.8% |             2.2% |
+
+65536 was no better than 4096 (2.6%, one run). The received frames were identical, and a destination
+frozen mid-stream still ends the output after about 32 s with either size (`-rw_timeout`). The saving
+on the production machine type has not been measured.
+
+- **Only YouTube,** because it is the case that was measured. Another platform that announces no size
+  costs as much; add it once it has been tested.
+- **The app relies on the pinned build** and always passes the option; the startup check only names a
+  build without it. A fallback was left out because the installer and the Docker image install exactly
+  this build. FFmpeg exits on an option it does not know, so going back means installing the previous
+  Bunryu version, not only the previous binary.
+- **The patch is kept here, not in a fork of FFmpeg:** it is one small file, and the build is a release
+  of this repository like the unmodified BtbN build it replaces. GitHub Actions
+  (`.github/workflows/ffmpeg.yml`) builds and publishes it when a patch or `scripts/build-ffmpeg.sh`
+  changes on master; moving the pins to it is a second commit.
+- **Only the patch should differ:** it is the same FFmpeg commit with BtbN's configure flags, in
+  BtbN's dependency image. That image is newer, so OpenSSL, libsrt and the compiler are too, and it no
+  longer has libshaderc and libzvbi, which Bunryu does not use.
+
+**Revisit** when the pinned FFmpeg has the option: it is submitted as
+[FFmpeg #27241](https://code.ffmpeg.org/FFmpeg/FFmpeg/pulls/27241). Then drop the patch and the build
+script and pin a BtbN build again.
+
 ### An output is restarted for being out of sync only when a gap in one stream proves it
 
 **Decision (December 2026):** outputs that copy the video run with `-max_interleave_delta 1000000`

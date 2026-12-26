@@ -150,6 +150,31 @@ describe("buildFfmpegArgs", () => {
     }
   });
 
+  test("only YouTube, over RTMP or RTMPS, gets the larger chunk size", () => {
+    const size = (url: string) => {
+      const args = buildFfmpegArgs("rtmp://in", url, "copy");
+      const at = args.indexOf("-rtmp_chunk_size");
+      // An output option: after the input, before the destination.
+      if (at >= 0) assert.ok(at > args.indexOf("-i") && at < args.length - 1);
+      return at < 0 ? null : args[at + 1];
+    };
+    for (const url of [
+      "rtmp://a.rtmp.youtube.com/live2/k",
+      "rtmp://b.rtmp.youtube.com:1935/live2?backup=1/k",
+      "rtmps://A.RTMPS.YouTube.com:443/live2/k",
+    ]) {
+      assert.equal(size(url), "4096", url);
+    }
+    for (const url of [
+      "rtmp://live.twitch.tv/app/k",
+      "rtmp://notyoutube.com/live2/k",
+      "rtmp://a.rtmp.youtube.com.example.org/live2/k",
+      "rtmp://example.org/a.rtmp.youtube.com/k",
+      "srt://a.rtmp.youtube.com:10080",
+    ])
+      assert.equal(size(url), null, url);
+  });
+
   test("includes input URL after -i", () => {
     const args = buildFfmpegArgs("rtmp://in", "rtmp://out", "copy");
     assert.equal(args[args.indexOf("-i") + 1], "rtmp://in");

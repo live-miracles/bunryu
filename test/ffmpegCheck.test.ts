@@ -34,6 +34,10 @@ const ENCODERS = `Encoders:
  V....D libx264              libx264 H.264 / AVC / MPEG-4 AVC / MPEG-4 part 10 (codec h264)
  A....D aac                  AAC (Advanced Audio Coding)
 `;
+const RTMP_HELP = `rtmp AVOptions:
+  -rtmp_buffer       <int>        ED......... Set buffer time (default 3000)
+  -rtmp_chunk_size   <int>        E.......... Chunk size to announce (default 0)
+`;
 
 // A stand-in ffmpeg that prints the given listings, like the real one does.
 function fakeFfmpeg(
@@ -41,7 +45,8 @@ function fakeFfmpeg(
   {
     protocols = PROTOCOLS,
     encoders = ENCODERS,
-  }: { protocols?: string; encoders?: string } = {},
+    rtmpHelp = RTMP_HELP,
+  }: { protocols?: string; encoders?: string; rtmpHelp?: string } = {},
 ) {
   const file = path.join(tempDir, name);
   const quote = (s: string) => `'${s.replace(/'/g, `'\\''`)}'`;
@@ -52,6 +57,7 @@ case "$2" in
   -version) echo 'ffmpeg version n7.1.4 Copyright (c) 2000-2026 the FFmpeg developers' ;;
   -protocols) printf '%s' ${quote(protocols)} ;;
   -encoders) printf '%s' ${quote(encoders)} ;;
+  -h) [ "$3" = protocol=rtmp ] && printf '%s' ${quote(rtmpHelp)} ;;
 esac
 `,
     { mode: 0o755 },
@@ -74,7 +80,11 @@ describe("ffmpeg listing parsers", () => {
 
   test("a complete build is missing nothing", () => {
     assert.deepEqual(
-      missingFeatures({ protocols: PROTOCOLS, encoders: ENCODERS }),
+      missingFeatures({
+        protocols: PROTOCOLS,
+        encoders: ENCODERS,
+        rtmpHelp: RTMP_HELP,
+      }),
       [],
     );
   });
@@ -83,6 +93,7 @@ describe("ffmpeg listing parsers", () => {
     const missing = missingFeatures({
       protocols: "Input:\n  rtmp\n  rtmps\nOutput:\n  rtmp\n  rtmps\n  srt\n",
       encoders: ENCODERS.replace(/.*libx264.*\n/, ""),
+      rtmpHelp: RTMP_HELP,
     });
     assert.deepEqual(missing, ["srt input protocol", "libx264 encoder"]);
   });
@@ -112,6 +123,15 @@ describe("checkFfmpeg", () => {
       "srt input protocol",
       "srt output protocol",
     ]);
+  });
+
+  test("reports a stock build, which lacks our chunk size patch", async () => {
+    const ffmpeg = fakeFfmpeg("ffmpeg-stock", {
+      rtmpHelp: RTMP_HELP.replace(/.*rtmp_chunk_size.*\n/, ""),
+    });
+    const result = await checkFfmpeg(ffmpeg, ffmpeg);
+    assert.equal(result.ok, false);
+    assert.deepEqual(result.missing, ["rtmp_chunk_size option"]);
   });
 
   test("reports a missing ffprobe", async () => {

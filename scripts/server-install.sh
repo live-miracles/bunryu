@@ -75,14 +75,12 @@ SRT_FILENAME="goryu-linux-x86_64.tar.gz"
 SRT_SHA256="${SRT_SHA256:-5e818c6b6895a9a9fe32bf4b47fc3286ce0186b60639fb92ea82f69b7eb63277}"
 SRT_URL="${SRT_URL:-https://github.com/live-miracles/goryu/releases/download/${SRT_RELEASE_TAG}/${SRT_FILENAME}}"
 
-# Mirrored into our own releases since BtbN prunes autobuild tags after ~2 years.
-# To bump: grab a newer linux64-gpl build from BtbN/FFmpeg-Builds/releases, upload
-# it via `gh release create ffmpeg-n<ver> <file> --repo live-miracles/bunryu`,
-# then update these values (and scripts/dev-server-install.sh) to match.
+# Our own build of FFmpeg 7.1 with scripts/ffmpeg/*.patch. scripts/build-ffmpeg.sh makes it and
+# says how to release and pin a new one (here, in scripts/dev-server-install.sh and in the Dockerfile).
 FFMPEG_VERSION=7.1
-FFMPEG_BUILD_TAG="ffmpeg-n7.1.4-7-gadcf20da26"
-FFMPEG_FILENAME="ffmpeg-n7.1.4-7-gadcf20da26-linux64-gpl-7.1.tar.xz"
-FFMPEG_SHA256="ce46c711e3ff79ae1e9318bf7daa54c77f41ce37b71010c44f4a0b38f1d7a29f"
+FFMPEG_BUILD_TAG="ffmpeg-n7.1.4-7-gadcf20da26-bunryu1"
+FFMPEG_FILENAME="$FFMPEG_BUILD_TAG.tar.xz"
+FFMPEG_SHA256="162308999cdb3d5433bc51d3c82a17f2649875bdfc2132f1401cf2f2e536f5b1"
 
 WORK="$(mktemp -d)"
 trap 'rm -rf "$WORK"' EXIT
@@ -251,8 +249,9 @@ fi
 step "3/9 FFmpeg $FFMPEG_VERSION"
 FFMPEG_URL="https://github.com/live-miracles/bunryu/releases/download/${FFMPEG_BUILD_TAG}/${FFMPEG_FILENAME}"
 
-if grep -q "ffmpeg version n${FFMPEG_VERSION}" < <(/usr/local/bin/ffmpeg -version 2> /dev/null); then
-  echo "FFmpeg $FFMPEG_VERSION already installed."
+# The exact build, not just the version: another 7.1 lacks our patches.
+if grep -qF "ffmpeg version ${FFMPEG_BUILD_TAG#ffmpeg-} " < <(/usr/local/bin/ffmpeg -version 2> /dev/null); then
+  echo "FFmpeg $FFMPEG_VERSION ($FFMPEG_BUILD_TAG) already installed."
 else
   echo "Downloading $FFMPEG_FILENAME..."
   curl -fsSL "$FFMPEG_URL" -o "$WORK/$FFMPEG_FILENAME"

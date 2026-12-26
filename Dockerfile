@@ -22,16 +22,16 @@ ARG SRS_FILENAME=SRS-CentOS7-x86_64-7.0-r0.zip
 ARG SRS_SHA256=df96d78eaaf125f10b6d25815b7893527703772dad664bad45608d468c327e12
 ARG SRT_RELEASE_TAG=v4.1.0
 ARG SRT_SHA256=5e818c6b6895a9a9fe32bf4b47fc3286ce0186b60639fb92ea82f69b7eb63277
-ARG FFMPEG_BUILD_TAG=ffmpeg-n7.1.4-7-gadcf20da26
-ARG FFMPEG_FILENAME=ffmpeg-n7.1.4-7-gadcf20da26-linux64-gpl-7.1.tar.xz
-ARG FFMPEG_SHA256=ce46c711e3ff79ae1e9318bf7daa54c77f41ce37b71010c44f4a0b38f1d7a29f
+# Our own build (scripts/build-ffmpeg.sh).
+ARG FFMPEG_BUILD_TAG=ffmpeg-n7.1.4-7-gadcf20da26-bunryu1
+ARG FFMPEG_SHA256=162308999cdb3d5433bc51d3c82a17f2649875bdfc2132f1401cf2f2e536f5b1
 RUN apt-get update -q \
     && apt-get install -y -q --no-install-recommends curl ca-certificates unzip xz-utils \
     && rm -rf /var/lib/apt/lists/*
 WORKDIR /work
 RUN set -eux; \
     mkdir -p /out/bin /out/lib; \
-    curl -fsSL -o ffmpeg.tar.xz "https://github.com/live-miracles/bunryu/releases/download/${FFMPEG_BUILD_TAG}/${FFMPEG_FILENAME}"; \
+    curl -fsSL -o ffmpeg.tar.xz "https://github.com/live-miracles/bunryu/releases/download/${FFMPEG_BUILD_TAG}/${FFMPEG_BUILD_TAG}.tar.xz"; \
     echo "${FFMPEG_SHA256}  ffmpeg.tar.xz" | sha256sum -c -; \
     tar -xJf ffmpeg.tar.xz; \
     install -m 755 ffmpeg-*/bin/ffmpeg ffmpeg-*/bin/ffprobe /out/bin/; \

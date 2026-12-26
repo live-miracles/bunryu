@@ -8,6 +8,8 @@ const CHECK_TIMEOUT_MS = 10_000;
 // up only as every output of that kind failing.
 const REQUIRED_PROTOCOLS = ["rtmp", "rtmps", "srt"];
 const REQUIRED_ENCODERS = ["aac", "libx264"];
+// Our own patch (scripts/ffmpeg/), which every output to YouTube uses.
+const REQUIRED_RTMP_OPTION = "rtmp_chunk_size";
 
 export interface FfmpegCheckResult {
   ok: boolean;
@@ -49,6 +51,7 @@ export function parseNames(text: string): Set<string> {
 export function missingFeatures(listings: {
   protocols: string;
   encoders: string;
+  rtmpHelp: string;
 }): string[] {
   const missing: string[] = [];
   const protocols = parseProtocols(listings.protocols);
@@ -60,6 +63,10 @@ export function missingFeatures(listings: {
   for (const name of REQUIRED_ENCODERS) {
     if (!encoders.has(name)) missing.push(`${name} encoder`);
   }
+  if (
+    !new RegExp(`^\\s*-${REQUIRED_RTMP_OPTION}\\s`, "m").test(listings.rtmpHelp)
+  )
+    missing.push(`${REQUIRED_RTMP_OPTION} option`);
   return missing;
 }
 
@@ -85,11 +92,12 @@ export async function checkFfmpeg(
   try {
     const versionOut = await run(ffmpegPath, ["-hide_banner", "-version"]);
     version = /^ffmpeg version (\S+)/.exec(versionOut)?.[1] ?? null;
-    const [protocols, encoders] = await Promise.all([
+    const [protocols, encoders, rtmpHelp] = await Promise.all([
       run(ffmpegPath, ["-hide_banner", "-protocols"]),
       run(ffmpegPath, ["-hide_banner", "-encoders"]),
+      run(ffmpegPath, ["-hide_banner", "-h", "protocol=rtmp"]),
     ]);
-    missing = missingFeatures({ protocols, encoders });
+    missing = missingFeatures({ protocols, encoders, rtmpHelp });
   } catch (err) {
     const error = `ffmpeg (${ffmpegPath}) did not run: ${err instanceof Error ? err.message : String(err)}`;
     return { ok: false, version, missing: [], error };

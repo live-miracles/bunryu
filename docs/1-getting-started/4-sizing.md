@@ -22,7 +22,10 @@ These are processing costs, extrapolated from runs at 30 and 10 outputs (the cos
 output stayed flat). An SRT input costs about four times as much per copy output, 0.9
 vCPU of it in SRS. **Sending adds about 0.004 vCPU per Mbps sent**, per output: on
 production a copy output cost 0.039 vCPU against 0.005 on loopback, and RTMPS cost the
-same as RTMP. At 8 Mbps that is 3.2 vCPU per 100 outputs.
+same as RTMP. At 8 Mbps that is 3.2 vCPU per 100 outputs. YouTube outputs should now need less:
+[larger RTMP chunks](../4-reference/3-design-decisions.md#our-own-ffmpeg-build-sends-youtube-larger-rtmp-chunks)
+cut the CPU of one to about a third on a development machine. The figures here are from before that,
+so size with them until it is measured on the `n2`.
 
 Outputs of one pipeline with the same encode
 ([Shared encodes](../2-usage/2-outputs.md#shared-encodes)) pay for it once, plus about
