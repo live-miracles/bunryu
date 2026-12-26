@@ -2877,7 +2877,7 @@ RTMP shows the fault.
 
 **Decision (October 2026):** Settings has a **Reset** button, like the stream-key
 one, that writes a new random passphrase to `goryu.json` and shows a banner until the
-restart. It is refused (`409`) while an input is live or an output is not stopped. It
+restart. It is refused (`409`) while an output is not stopped. It
 changes the file only: Goryu picks the value up at its next start, which the operator
 causes by restarting Bunryu (which takes Goryu along), rebooting the server or restarting
 the container. SRS takes no SRT, so it holds no passphrase.
@@ -2890,6 +2890,9 @@ the container. SRS takes no SRT, so it holds no passphrase.
   events a few times a year.
 - **The reset happens between events anyway.** With no stream running, a restart straight
   afterwards brings Goryu and the app up together, so the two agree again.
+- **A live input does not block it** (December 2026; it did before). The reset does not touch
+  the input, and with every output stopped nothing is on air. SRT encoders drop at the
+  restart, which the operator does knowingly, and need the new URL.
 - **The file is never half written.** The new content is built first, so a file the app
   cannot parse changes nothing, then written to a temp file in the same directory and
   renamed. The installer already makes `/etc/bunryu` writable for the service user.

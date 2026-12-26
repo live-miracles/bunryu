@@ -1,5 +1,4 @@
 import type { Express } from "express";
-import type { InputState } from "../services/inputState.ts";
 import type { KeyVaultReporter } from "../services/keyVaultReporter.ts";
 import { isOutputInUse } from "../services/outputDesiredState.ts";
 import type { OutputService } from "../services/outputs.ts";
@@ -80,7 +79,6 @@ function normalizePipelineGroups(
 export function registerSettingsApi(
   app: Express,
   db: Db,
-  inputState: InputState,
   outputService: OutputService,
   sharedEncodes: Pick<SharedEncodes, "inUse">,
   diagnostics: DiagnosticsLogger,
@@ -186,20 +184,17 @@ export function registerSettingsApi(
   // Rewrites the passphrase in goryu.json only: Goryu reads it at startup, so the new
   // value is enforced after it restarts (a reboot or container restart), and the app keeps
   // showing the value it runs with until then. The app never signals the service. Refused
-  // while anything is live or running so that a restart done soon after cannot cut a stream
-  // unannounced.
+  // while an output is in use, so that a restart done soon after cannot cut a stream
+  // unannounced; a live input that feeds no output does not matter.
   app.post("/api/settings/reset-srt-passphrase", (_req, res) => {
-    const liveInputs = db
-      .listPipelines()
-      .filter((p) => inputState.isLive(p.id)).length;
     const activeOutputs =
       db.listOutputs().filter((o) => isOutputInUse(o, outputService)).length +
       db.listPipelines().filter((p) => sharedEncodes.inUse(p.id)).length;
-    if (liveInputs > 0 || activeOutputs > 0) {
+    if (activeOutputs > 0) {
       return res.status(409).json({
         error:
-          "Cannot reset the SRT passphrase while inputs are live or outputs are running " +
-          `(${liveInputs} live input(s), ${activeOutputs} active output(s))`,
+          "Cannot reset the SRT passphrase while outputs are running " +
+          `(${activeOutputs} active output(s))`,
       });
     }
 

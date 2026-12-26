@@ -1142,7 +1142,7 @@ export function renderSrtPassphraseReset(): void {
   btn.disabled = block !== null;
   hint.textContent =
     block ??
-    "A new one applies after the server or container restarts, and it can only be reset while nothing is live or running.";
+    "A new one applies after the server or container restarts, and it can only be reset while all outputs are stopped.";
 }
 
 function isReprobing(pipeline: PipelineView): boolean {

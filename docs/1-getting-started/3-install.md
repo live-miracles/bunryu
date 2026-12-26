@@ -172,7 +172,7 @@ passphrase at the handshake; the dashboard's SRT publish URLs include it. The ap
 FFmpeg processes read the inputs on Goryu's loopback `reader_port`, which needs none.
 
 To replace it with a new random one, use **Reset** under **SRT Passphrase** in
-Settings. The button is greyed out, with the reason, while any input is live or any output is not stopped. Otherwise it writes the
+Settings. The button is greyed out, with the reason, while any output is not stopped. Otherwise it writes the
 new value to `goryu.json` and shows a banner on every page. Goryu reads the file only at
 startup, so reboot the server (or restart the container) afterwards, then update
 the SRT URL in every encoder. Until then Goryu and the dashboard keep the old

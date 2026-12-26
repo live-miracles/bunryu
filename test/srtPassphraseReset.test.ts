@@ -7,29 +7,18 @@ type Out = { desiredState: "running" | "stopped"; status: string };
 const stopped: Out = { desiredState: "stopped", status: "stopped" };
 
 // Only the fields the rule reads; the cast is here once, not at every use.
-const pipeline = (
-  live: boolean,
-  outs: Out[],
-  renditions: Out[] = [],
-): PipelineView =>
-  ({ input: { connected: live }, outs, renditions }) as unknown as PipelineView;
+const pipeline = (outs: Out[], renditions: Out[] = []): PipelineView =>
+  ({ outs, renditions }) as unknown as PipelineView;
 
 describe("srtPassphraseResetBlock", () => {
   test("allows a reset before health has loaded, with no pipelines, or with everything idle", () => {
     assert.equal(srtPassphraseResetBlock([]), null);
     assert.equal(
       srtPassphraseResetBlock([
-        pipeline(false, [stopped, stopped], [stopped]),
-        pipeline(false, []),
+        pipeline([stopped, stopped], [stopped]),
+        pipeline([]),
       ]),
       null,
-    );
-  });
-
-  test("blocks on a live input", () => {
-    assert.equal(
-      srtPassphraseResetBlock([pipeline(true, [stopped])]),
-      "1 input live. Stop them before resetting.",
     );
   });
 
@@ -37,7 +26,6 @@ describe("srtPassphraseResetBlock", () => {
     assert.equal(
       srtPassphraseResetBlock([
         pipeline(
-          false,
           [
             { desiredState: "running", status: "stopped" },
             { desiredState: "stopped", status: "failed" },
@@ -45,17 +33,19 @@ describe("srtPassphraseResetBlock", () => {
           [{ desiredState: "running", status: "running" }],
         ),
       ]),
-      "3 outputs not stopped. Stop them before resetting.",
+      "3 outputs not stopped. Stop all outputs before resetting.",
     );
   });
 
-  test("counts inputs and outputs across pipelines", () => {
+  test("counts outputs across pipelines", () => {
+    const running: Out = { desiredState: "running", status: "running" };
     assert.equal(
-      srtPassphraseResetBlock([
-        pipeline(true, [{ desiredState: "running", status: "running" }]),
-        pipeline(true, [stopped]),
-      ]),
-      "2 inputs live, 1 output not stopped. Stop them before resetting.",
+      srtPassphraseResetBlock([pipeline([running]), pipeline([stopped])]),
+      "1 output not stopped. Stop all outputs before resetting.",
+    );
+    assert.equal(
+      srtPassphraseResetBlock([pipeline([running]), pipeline([running])]),
+      "2 outputs not stopped. Stop all outputs before resetting.",
     );
   });
 });

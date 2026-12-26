@@ -32,8 +32,9 @@
 //              Goryu stays dead and the encoder of an SRT input moves to RTMP: accepted and
 //              ignored, starts nothing; the input is live again with Goryu and an SRT encoder
 //   passphrase-reset
-//              the SRT passphrase is reset: refused while anything runs; after Goryu's
-//              restart only the new one gets in, and the app log never has either
+//              the SRT passphrase is reset: refused while an output runs, and a live input
+//              neither blocks it nor is cut by it; after Goryu's restart only the new one gets
+//              in, and the app log never has either
 //   full-restart
 //              app, SRS and Goryu all go away and the app is back first: every output
 //              runs again by itself, and one that publishes into its own input is stopped
@@ -1151,17 +1152,22 @@ function startEncoder(kind, key, passphrase = srtPassphrase()) {
 }
 
 // An encoder that connects again about a second after its connection ended, as real ones do.
+// `drops` counts the connections that ended.
 function keepPublishing(kind, key) {
   let current = startEncoder(kind, key);
   let endedAt = null;
   const timer = setInterval(() => {
     if (!current.ended) return;
-    endedAt ??= Date.now();
+    if (endedAt === null) {
+      endedAt = Date.now();
+      encoder.drops += 1;
+    }
     if (Date.now() - endedAt < 1000) return;
     endedAt = null;
     current = startEncoder(kind, key);
   }, 250);
   const encoder = {
+    drops: 0,
     stop() {
       clearInterval(timer);
       encoders.delete(encoder);
@@ -1487,18 +1493,18 @@ async function passphraseReset() {
       () => "accepted",
       (err) => err.message,
     );
-  const whileLive = await reset();
+  const whileRunning = await reset();
   check(
-    "the reset is refused while inputs are live",
-    whileLive.includes("-> 409") && srtPassphrase() === old,
-    whileLive,
+    "the reset is refused while outputs are running",
+    whileRunning.includes("-> 409") && srtPassphrase() === old,
+    whileRunning,
   );
 
-  console.log("everything is stopped");
+  console.log("the outputs are stopped, the inputs stay live");
   for (const { id } of [{ id: PIPELINE }, ...pipelines])
     await api("POST", `/api/pipelines/${id}/outputs/stop-all`);
-  for (const { encoder } of pipelines) encoder.stop();
-  stopPublisher("SIGTERM");
+  const drops = () => pipelines.map(({ encoder }) => encoder.drops).join();
+  const dropsBefore = drops();
   let answer = "";
   await waitFor(
     "reset accepted",
@@ -1508,10 +1514,18 @@ async function passphraseReset() {
   );
   const renewed = srtPassphrase();
   check(
-    "it is accepted once nothing runs, and Goryu's config has a new passphrase",
+    "it is accepted once the outputs are stopped, and Goryu's config has a new passphrase",
     answer === "accepted" && renewed !== old && renewed.length >= 10,
     answer,
   );
+  await sleep(3000);
+  check(
+    "the live SRT inputs stay connected",
+    drops() === dropsBefore,
+    `drops ${dropsBefore} -> ${drops()}`,
+  );
+  for (const { encoder } of pipelines) encoder.stop();
+  stopPublisher("SIGTERM");
 
   console.log("Goryu restarts");
   killServer(GORYU_STATUS_PORT);

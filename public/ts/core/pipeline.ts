@@ -356,19 +356,14 @@ export function pipelineBusyHint(
 }
 
 // Why the SRT passphrase cannot be reset right now, or null when it can: the server's
-// refusal (an input live, an output in use, shared encodes included).
+// refusal (an output in use, shared encodes included).
 export function srtPassphraseResetBlock(
   pipelines: readonly PipelineView[],
 ): string | null {
-  const live = pipelines.filter((p) => p.input.connected).length;
   const active = pipelines.reduce(
     (n, p) => n + [...p.outs, ...p.renditions].filter(outputInUse).length,
     0,
   );
-  if (live === 0 && active === 0) return null;
-  const parts: string[] = [];
-  if (live > 0) parts.push(`${live} input${live === 1 ? "" : "s"} live`);
-  if (active > 0)
-    parts.push(`${active} output${active === 1 ? "" : "s"} not stopped`);
-  return `${parts.join(", ")}. Stop them before resetting.`;
+  if (active === 0) return null;
+  return `${active} output${active === 1 ? "" : "s"} not stopped. Stop all outputs before resetting.`;
 }

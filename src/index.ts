@@ -284,7 +284,6 @@ registerPreviewApi(app, previewService);
 registerSettingsApi(
   app,
   db,
-  inputState,
   outputService,
   sharedEncodes,
   diagnostics,

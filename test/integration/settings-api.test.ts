@@ -5,7 +5,6 @@ import os from "node:os";
 import path from "node:path";
 import { after, describe, test } from "node:test";
 import express from "express";
-import type { InputState } from "../../src/services/inputState.ts";
 import type { OutputService } from "../../src/services/outputs.ts";
 import type { Db } from "../../src/types.ts";
 import type { DiagnosticsLogger } from "../../src/utils/diagnostics.ts";
@@ -40,10 +39,8 @@ const { deriveKeyVaultSecrets } =
 
 after(() => fs.rmSync(confDir, { recursive: true, force: true }));
 
-// The settings routes use one method of the input state and one of the output service, so
-// the fakes carry only those; these factories hold the cast to the real interfaces.
-const fakeInputState = (liveInputs: Set<number>) =>
-  ({ isLive: (id: number) => liveInputs.has(id) }) as unknown as InputState;
+// The settings routes use one method of the output service, so the fake carries only that;
+// this factory holds the cast to the real interface.
 const fakeOutputService = (outputStatus: Map<number, string>) =>
   ({
     getStats: (id: number) => ({ status: outputStatus.get(id) ?? "stopped" }),
@@ -57,7 +54,6 @@ function createHarness() {
   const app = express();
 
   const db = createDb(":memory:");
-  const liveInputs = new Set<number>();
   const outputStatus = new Map<number, string>();
   const events: Record<string, unknown>[] = [];
   const keyVault = {
@@ -80,7 +76,6 @@ function createHarness() {
   registerSettingsApi(
     app,
     db,
-    fakeInputState(liveInputs),
     fakeOutputService(outputStatus),
     { inUse: () => false },
     diagnostics,
@@ -90,7 +85,6 @@ function createHarness() {
 
   return {
     db,
-    liveInputs,
     outputStatus,
     events,
     keyVault,
@@ -492,21 +486,6 @@ describe("Settings API integration", () => {
         { type: "srt-passphrase-reset", pendingRestart: true },
       ]);
       assert.ok(!JSON.stringify(harness.events).includes(srtPassphrase));
-    });
-
-    test("is refused while an input is live", async () => {
-      const harness = createHarness();
-      const pipeline = harness.db.createPipeline();
-      harness.liveInputs.add(pipeline.id);
-
-      const res = await harness.request(
-        "POST",
-        "/api/settings/reset-srt-passphrase",
-      );
-
-      assert.equal(res.status, 409);
-      assert.match(res.body.error, /1 live input/);
-      unchanged();
     });
 
     test("is refused while an output is running or retrying, but not when all are stopped", async () => {
