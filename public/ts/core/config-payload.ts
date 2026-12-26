@@ -62,6 +62,17 @@ export function configToCopy(
   };
 }
 
+// One group and its pipelines, in the same form, so Settings' Paste takes it too.
+export function groupToCopy(
+  group: { id: number; name: string; position: number },
+  pipelines: readonly CopyablePipeline[],
+): ConfigPayload {
+  return configToCopy(
+    [group],
+    pipelines.filter((p) => p.groupId === group.id),
+  );
+}
+
 function parseLabel(
   value: unknown,
   what: string,
@@ -229,6 +240,51 @@ export interface ConfigPastePlan {
   pipelines: PipelinePastePlan[];
 }
 
+function pipelinesByName(pipelines: readonly ExistingPipeline[]) {
+  const byName = new Map<string, ExistingPipeline>();
+  for (const p of pipelines)
+    if (!byName.has(key(p.name))) byName.set(key(p.name), p);
+  return byName;
+}
+
+// The plan for a pasted pipeline that is one this instance already has.
+function mergePlan(
+  match: ExistingPipeline,
+  pasted: ConfigPipeline,
+): PipelinePastePlan {
+  const { fresh, skipped } = splitNewOutputs(match.urls, pasted.outputs);
+  const differs =
+    match.mainType !== pasted.mainType ||
+    match.backup !== pasted.backup ||
+    match.backupType !== pasted.backupType ||
+    match.autoSwitch !== pasted.autoSwitch;
+  return {
+    name: match.name,
+    existingId: match.id,
+    setGroup: match.groupId === null ? pasted.group : null,
+    inputs: differs && !match.inUse ? inputSettingsOf(pasted) : null,
+    inputsSkipped: differs && match.inUse,
+    outputs: fresh,
+    skippedOutputs: skipped.length,
+  };
+}
+
+function createPlan(
+  name: string,
+  group: string | null,
+  pasted: ConfigPipeline,
+): PipelinePastePlan {
+  return {
+    name,
+    existingId: null,
+    setGroup: group,
+    inputs: inputSettingsOf(pasted),
+    inputsSkipped: false,
+    outputs: pasted.outputs,
+    skippedOutputs: 0,
+  };
+}
+
 // What a paste does on this instance. Groups and pipelines are matched by name, ignoring
 // case. An existing pipeline gets the pasted outputs it does not have yet (the same rule as
 // pasting outputs into a pipeline), a group only when it has none, and the pasted backup input
@@ -248,42 +304,82 @@ export function planConfigPaste(
     };
   }
 
-  const byName = new Map<string, ExistingPipeline>();
-  for (const p of existing.pipelines)
-    if (!byName.has(key(p.name))) byName.set(key(p.name), p);
-
-  const pipelines: PipelinePastePlan[] = [];
-  for (const pasted of config.pipelines) {
+  const byName = pipelinesByName(existing.pipelines);
+  const pipelines = config.pipelines.map((pasted) => {
     const match = byName.get(key(pasted.name));
-    if (match) {
-      const { fresh, skipped } = splitNewOutputs(match.urls, pasted.outputs);
-      const differs =
-        match.mainType !== pasted.mainType ||
-        match.backup !== pasted.backup ||
-        match.backupType !== pasted.backupType ||
-        match.autoSwitch !== pasted.autoSwitch;
-      pipelines.push({
-        name: match.name,
-        existingId: match.id,
-        setGroup: match.groupId === null ? pasted.group : null,
-        inputs: differs && !match.inUse ? inputSettingsOf(pasted) : null,
-        inputsSkipped: differs && match.inUse,
-        outputs: fresh,
-        skippedOutputs: skipped.length,
-      });
-      continue;
-    }
-    pipelines.push({
-      name: pasted.name,
-      existingId: null,
-      setGroup: pasted.group,
-      inputs: inputSettingsOf(pasted),
-      inputsSkipped: false,
-      outputs: pasted.outputs,
-      skippedOutputs: 0,
-    });
-  }
+    return match
+      ? mergePlan(match, pasted)
+      : createPlan(pasted.name, pasted.group, pasted);
+  });
   return { newGroups, pipelines };
+}
+
+// "Name (3)" is number 3 of "Name"; a name without one is number 1. Four digits or more are a
+// year or the like, part of the name.
+function splitNumber(name: string): { base: string; n: number } {
+  const match = /^(.*\S) \((\d{1,3})\)$/.exec(name);
+  return match ? { base: match[1], n: Number(match[2]) } : { base: name, n: 1 };
+}
+
+// "Name (n)", cut so that it stays within the name limit.
+function numberedName(base: string, n: number): string {
+  const suffix = ` (${n})`;
+  return base.slice(0, MAX_NAME_LENGTH - suffix.length).trimEnd() + suffix;
+}
+
+// Whether `p` is what an earlier paste of `pasted` made: its name with a higher number, and a
+// destination in common (or no outputs on either). The destination keeps a pipeline that is
+// only named alike, such as "Hall (2)" beside "Hall (1)", apart.
+function isEarlierCopy(p: ExistingPipeline, pasted: ConfigPipeline): boolean {
+  const { base, n } = splitNumber(pasted.name);
+  const number = splitNumber(p.name).n;
+  if (number <= n || key(numberedName(base, number)) !== key(p.name))
+    return false;
+  if (pasted.outputs.length === 0) return p.urls.length === 0;
+  const urls = new Set(p.urls.map((url) => url.trim()));
+  return pasted.outputs.some((o) => urls.has(o.url.trim()));
+}
+
+// What pasting into one group does: every pasted pipeline ends up in that group, whatever
+// group it was copied from. One the group already has (the same name, or an earlier paste's
+// numbered copy) gets what it lacks, and no two pasted ones are matched with the same
+// pipeline. Any other is created; names are unique on an instance, so if its name is taken it
+// gets the next free number.
+export function planGroupPaste(
+  config: ConfigPayload,
+  group: { id: number; name: string },
+  existing: readonly ExistingPipeline[],
+): ConfigPastePlan {
+  const byName = pipelinesByName(existing);
+  const members = existing.filter((p) => p.groupId === group.id);
+  // Every pipeline with its own name in the group first, so that no copy takes its place.
+  const sameName = config.pipelines.map((pasted) =>
+    members.find((p) => key(p.name) === key(pasted.name)),
+  );
+  const matched = new Set(sameName);
+  // A pasted name that is free stays with the pipeline that has it.
+  const taken = new Set([
+    ...byName.keys(),
+    ...config.pipelines.map((p) => key(p.name)),
+  ]);
+  const pipelines = config.pipelines.map((pasted, i) => {
+    const match =
+      sameName[i] ??
+      members.find((p) => !matched.has(p) && isEarlierCopy(p, pasted));
+    if (match) {
+      matched.add(match);
+      return mergePlan(match, pasted);
+    }
+    if (!byName.has(key(pasted.name)))
+      return createPlan(pasted.name, group.name, pasted);
+    const { base, n } = splitNumber(pasted.name);
+    let next = n + 1;
+    while (taken.has(key(numberedName(base, next)))) next++;
+    const name = numberedName(base, next);
+    taken.add(key(name));
+    return createPlan(name, group.name, pasted);
+  });
+  return { newGroups: [], pipelines };
 }
 
 // Whether the plan changes anything.
@@ -298,6 +394,21 @@ export function planHasWork(plan: ConfigPastePlan): boolean {
         p.outputs.length > 0,
     )
   );
+}
+
+// What a group's Paste asks before doing it.
+export function groupPasteSummary(plan: ConfigPastePlan): string {
+  const names = (list: readonly PipelinePastePlan[]) =>
+    list.map((p) => `"${p.name}"`).join(", ");
+  const created = plan.pipelines.filter((p) => p.existingId === null);
+  const updated = plan.pipelines.filter(
+    (p) => p.existingId !== null && (p.outputs.length > 0 || p.inputs !== null),
+  );
+  const lines: string[] = [];
+  if (created.length > 0) lines.push(`New pipelines: ${names(created)}.`);
+  if (updated.length > 0)
+    lines.push(`Added to pipelines already here: ${names(updated)}.`);
+  return lines.join("\n");
 }
 
 export interface ConfigPasteResult {

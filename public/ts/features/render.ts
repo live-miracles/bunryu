@@ -442,6 +442,7 @@ function renderPipelineList(): void {
           g,
           groupProblems(members.map((m) => rolled.get(m.id)!)),
           collapsed,
+          members.length === 0,
         );
         const rows = collapsed
           ? ""
@@ -454,11 +455,18 @@ function renderPipelineList(): void {
 
   listEl.onclick = (e) => {
     const groupAction = (e.target as Element).closest(
-      ".js-edit-group, .js-delete-group",
+      ".js-copy-group, .js-paste-group, .js-edit-group, .js-delete-group",
     ) as HTMLElement | null;
     if (groupAction?.dataset.groupId) {
+      if (groupAction.classList.contains("btn-disabled")) return;
       const groupId = Number(groupAction.dataset.groupId);
-      if (groupAction.classList.contains("js-edit-group"))
+      if (groupAction.matches(".js-copy-group, .js-paste-group"))
+        void import("../features/config-copy.ts").then((copy) =>
+          groupAction.classList.contains("js-copy-group")
+            ? copy.copyGroup(groupId)
+            : copy.pasteIntoGroup(groupId),
+        );
+      else if (groupAction.classList.contains("js-edit-group"))
         window.editPipelineGroupBtn(groupId);
       else void window.removePipelineGroupBtn(groupId);
       return;
@@ -625,6 +633,7 @@ function renderGroupHeader(
   group: PipelineGroup,
   problems: ReturnType<typeof groupProblems>,
   collapsed: boolean,
+  empty: boolean,
 ): string {
   const { outputs: outs } = problems;
   const inColor = statusColor(problems.input);
@@ -638,8 +647,9 @@ function renderGroupHeader(
            ${statusBadge(outs.off, "badge-ghost")}`
     : "";
 
-  // Rename and delete show on hover or keyboard focus, and take no room until then. A touch
-  // screen has no hover and is for looking, not configuring, so it never shows them.
+  // Copy, paste, rename and delete show on hover or keyboard focus, and take no room until
+  // then. A touch screen has no hover and is for looking, not configuring, so it never shows
+  // them.
   const name = escapeHtml(group.name);
 
   return `<li data-group-id="${group.id}" draggable="true" class="cursor-grab" title="Drag to reorder">
@@ -648,6 +658,8 @@ function renderGroupHeader(
             ${summary}
             <span class="truncate min-w-0">${name}</span>
             <div class="hidden items-center gap-0.5 ml-auto -my-1 shrink-0 group-hover/group:flex group-focus-within/group:flex [@media(hover:none)]:!hidden">
+                <button class="btn btn-xs btn-square btn-ghost js-copy-group ${empty ? "btn-disabled opacity-40" : ""}" data-group-id="${group.id}" title="${empty ? "No pipelines to copy" : "Copy the group's pipelines to clipboard"}" aria-label="Copy the pipelines of group ${name}">${ICON_COPY}</button>
+                <button class="btn btn-xs btn-square btn-ghost js-paste-group" data-group-id="${group.id}" title="Add the pipelines on the clipboard to this group" aria-label="Add the pipelines on the clipboard to group ${name}">${ICON_PASTE}</button>
                 <button class="btn btn-xs btn-square btn-ghost js-edit-group" data-group-id="${group.id}" title="Rename group" aria-label="Rename group ${name}">${ICON_PENCIL}</button>
                 <button class="btn btn-xs btn-square btn-ghost text-error js-delete-group" data-group-id="${group.id}" title="Delete group" aria-label="Delete group ${name}">${ICON_TRASH}</button>
             </div>
@@ -1382,6 +1394,7 @@ function renderPipelineInfo(selectedId: string | null): void {
 // ── Publish card ──────────────────────────────────────
 
 const ICON_COPY = `<svg xmlns="http://www.w3.org/2000/svg" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect width="14" height="14" x="8" y="8" rx="2" ry="2"/><path d="M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2"/></svg>`;
+const ICON_PASTE = `<svg xmlns="http://www.w3.org/2000/svg" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect width="8" height="4" x="8" y="2" rx="1" ry="1"/><path d="M16 4h2a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h2"/><path d="M12 11h4"/><path d="M12 16h4"/><path d="M8 11h.01"/><path d="M8 16h.01"/></svg>`;
 
 const ICON_EYE = `<svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12Z"/><circle cx="12" cy="12" r="3"/></svg>`;
 const ICON_EYE_OFF = `<svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12Z"/><circle cx="12" cy="12" r="3"/><path d="m3 3 18 18"/></svg>`;

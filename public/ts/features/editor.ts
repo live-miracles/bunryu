@@ -54,6 +54,7 @@ import {
   formatBytes,
   formatLocalDateTime,
   getUrlParam,
+  readClipboard,
   setUrlParam,
   showNotice,
   withBusy,
@@ -1637,13 +1638,8 @@ export async function pasteOutputIntoForm(): Promise<void> {
     document.getElementById("out-pipe-id-input") as HTMLInputElement
   ).value.trim();
 
-  let text: string;
-  try {
-    text = await navigator.clipboard.readText();
-  } catch {
-    api.showError("Could not read clipboard. Please allow clipboard access.");
-    return;
-  }
+  const text = await readClipboard();
+  if (text === null) return;
 
   const parsed = parseSingleOutputPayload(text);
   if ("error" in parsed) {
@@ -1738,13 +1734,8 @@ export async function pasteOutputs(
   pipelineId: string,
   btn: HTMLButtonElement,
 ): Promise<void> {
-  let text: string;
-  try {
-    text = await navigator.clipboard.readText();
-  } catch {
-    api.showError("Could not read clipboard. Please allow clipboard access.");
-    return;
-  }
+  const text = await readClipboard();
+  if (text === null) return;
 
   const parsed = parseOutputsPayload(text);
   if ("error" in parsed) {

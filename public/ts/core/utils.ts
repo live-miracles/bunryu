@@ -246,23 +246,87 @@ export function showNotice(
   showCopiedNotice(message, 5000, tone);
 }
 
+// Over plain HTTP a browser has no clipboard API, so Copy goes through a selected text box.
+// It has to be inside the open dialog, if there is one: the rest of the page cannot be
+// selected then. Returns whether the browser copied.
+function copyThroughSelection(text: string): boolean {
+  const focused = document.activeElement as HTMLElement | null;
+  const box = document.createElement("textarea");
+  box.value = text;
+  box.style.cssText = "position:fixed;top:-9999px;left:-9999px;opacity:0";
+  (document.querySelector("dialog[open]") ?? document.body).appendChild(box);
+  box.focus();
+  box.select();
+  try {
+    return document.execCommand("copy");
+  } finally {
+    box.remove();
+    focused?.focus();
+  }
+}
+
 export async function copyText(text: string): Promise<void> {
+  let copied = false;
   try {
     if (navigator.clipboard) {
       await navigator.clipboard.writeText(text);
+      copied = true;
     } else {
-      const ta = document.createElement("textarea");
-      ta.value = text;
-      ta.style.cssText = "position:fixed;top:-9999px;left:-9999px;opacity:0";
-      document.body.appendChild(ta);
-      ta.select();
-      document.execCommand("copy");
-      document.body.removeChild(ta);
+      copied = copyThroughSelection(text);
     }
-    showCopiedNotice();
   } catch {
-    /* ignore */
+    // Reported below.
   }
+  if (copied) showCopiedNotice();
+  else showNotice("Could not copy: the browser refused.", "warning");
+}
+
+// The clipboard's text for a Paste button, or null when the operator cancels. A page may read
+// the clipboard only over HTTPS or localhost, and with permission; otherwise a dialog asks
+// for a paste by hand, which needs neither.
+export async function readClipboard(): Promise<string | null> {
+  try {
+    if (navigator.clipboard) return await navigator.clipboard.readText();
+  } catch {
+    // Refused: ask for a paste by hand.
+  }
+  return pasteDialog();
+}
+
+// Resolves as soon as something is pasted into its box. The box is emptied on closing, as a
+// copy holds destination keys.
+function pasteDialog(): Promise<string | null> {
+  const dialog = document.getElementById(
+    "paste-modal",
+  ) as HTMLDialogElement | null;
+  const box = document.getElementById(
+    "paste-modal-input",
+  ) as HTMLTextAreaElement | null;
+  if (!dialog || !box || dialog.open) return Promise.resolve(null);
+
+  return new Promise((resolve) => {
+    const onPaste = (event: ClipboardEvent) => {
+      const text = event.clipboardData?.getData("text");
+      if (!text) return;
+      event.preventDefault();
+      box.value = text;
+      dialog.close("confirm");
+    };
+    box.value = "";
+    box.addEventListener("paste", onPaste);
+    dialog.returnValue = "cancel";
+    dialog.addEventListener(
+      "close",
+      () => {
+        box.removeEventListener("paste", onPaste);
+        resolve(dialog.returnValue === "confirm" ? box.value : null);
+        box.value = "";
+      },
+      { once: true },
+    );
+    dialog.showModal();
+    box.focus();
+  });
 }
 
 export interface ConfirmOptions {

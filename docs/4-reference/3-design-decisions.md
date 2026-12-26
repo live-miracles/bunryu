@@ -2506,6 +2506,27 @@ copy of one pipeline's outputs.
 **Revisit when:** a paste should also carry the pipelines' order, or a failure partway
 through shows up in practice.
 
+### A group's paste creates numbered copies of taken names
+
+**Decision (December 2026):** a group's Copy puts the group and its pipelines on the clipboard
+in the configuration form, and its Paste puts every pasted pipeline into that group. Names are
+unique on a server, so copying a group into another one on the same server creates the next
+free number, counting on from a number the name already ends in (up to three digits, so a year
+stays part of the name). So that pasting twice adds nothing, a pipeline of the target group is
+taken to be the same one if it has the name, or is numbered higher and shares a destination.
+The destination is needed because numbers are also part of real names ("Hall (2)"), and each
+pipeline is matched once. It asks first, listing the names.
+
+**Not adopted:** moving the pipelines (dragging does that); skipping taken names (a paste on the
+same server would then do nothing); unique names per group (configuration paste matches by name).
+
+### Over plain HTTP, Paste asks for a paste by hand
+
+**Decision (December 2026):** the browser's clipboard API exists only on HTTPS and `localhost`,
+and no script can read the clipboard elsewhere, so Paste opens a box and takes the paste event,
+which needs no permission. Copy selects a hidden text box inside the open dialog, as the rest of
+the page is inert under it. **Revisit when:** the dashboard is served only over HTTPS.
+
 ### The backup input settings and the two input names (the main input and the backup input)
 
 **Decision (December 2026):** a pipeline stores `backup`, `auto_switch` and `on_air` as

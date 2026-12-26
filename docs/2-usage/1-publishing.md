@@ -303,6 +303,22 @@ and each change is saved at once:
 A dropdown that lists pipelines (an output's destination pipeline, the Logs events filter) follows
 the sidebar's order, under a heading per group once groups are in use.
 
+A group's **Copy** and **Paste** buttons, beside Rename, do this for one group:
+
+- **Copy** puts the group and its pipelines, with their input settings and outputs, on the
+  clipboard, in the [configuration](#copy-a-configuration-to-another-server) form, so Paste
+  configuration on another server makes the group there.
+- **Paste** adds every pipeline on the clipboard to this group, after asking and naming them.
+  Pipeline names are unique, so one whose name is taken elsewhere is created with the next
+  free number ("Name" becomes "Name (2)", and "Name (2)" becomes "Name (3)"), with a new
+  stream key of its own. The pasted outputs start stopped. Copies keep the same destinations:
+  change them before starting both.
+- A pipeline the group already has is not created again: it gets the outputs it lacks. That is
+  one with the same name (ignoring case), or an earlier paste's numbered copy, which also
+  shares a destination with the pasted pipeline (or neither has outputs). So a copy whose
+  destinations you all changed counts as another pipeline, and pasting again makes a new one.
+  Within a pipeline, an output is a duplicate when its destination URL is exactly the same.
+
 ## Copy a configuration to another server
 
 **Settings → Configuration** has two buttons that copy every group, pipeline and output of
@@ -323,6 +339,12 @@ this server and add them to another one, to set up a second Bunryu without retyp
   copy it again from an updated server.
 
 Point each encoder at the new server's pipeline key and URL after pasting.
+
+### Pasting over HTTP
+
+A browser lets a page read the clipboard only over HTTPS or on `localhost`. Elsewhere every
+Paste button opens a box: press Ctrl+V (⌘V on a Mac) in it, or long-press it and choose Paste.
+The same box opens if you refuse the browser's clipboard permission.
 
 Pipeline names are unique, ignoring case: creating or renaming a pipeline to a name another
 one has is refused.

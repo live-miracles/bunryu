@@ -7,8 +7,11 @@ import type {
 import {
   configPasteMessage,
   configToCopy,
+  groupPasteSummary,
+  groupToCopy,
   parseConfigPayload,
   planConfigPaste,
+  planGroupPaste,
   planHasWork,
 } from "../public/ts/core/config-payload.ts";
 
@@ -450,6 +453,138 @@ describe("planHasWork and configPasteMessage", () => {
     assert.match(
       kept.text,
       /Left the input settings of 1 pipeline as it is because its outputs are in use/,
+    );
+  });
+});
+
+describe("a group's Copy and Paste", () => {
+  const evening = { id: 2, name: "Evening", position: 1 };
+  const pasted = (name: string, ...urls: string[]) => ({
+    name,
+    group: "Morning",
+    ...plainInputs,
+    outputs: urls.map((url) => out(url)),
+  });
+  const plan = (
+    names: ReturnType<typeof pasted>[],
+    pipelines: ExistingPipeline[],
+  ) =>
+    planGroupPaste(
+      { groups: ["Morning"], pipelines: names },
+      evening,
+      pipelines,
+    );
+
+  test("copies the group and only its pipelines, in Settings' form", () => {
+    const config = groupToCopy(evening, [
+      { name: "A", groupId: 2, ...plainInputs, outs: [out("rtmp://h/a")] },
+      { name: "B", groupId: 1, ...plainInputs, outs: [] },
+    ]);
+    assert.deepEqual(config.groups, ["Evening"]);
+    assert.deepEqual(
+      config.pipelines.map((p) => [p.name, p.group]),
+      [["A", "Evening"]],
+    );
+    assert.ok(!("error" in parseConfigPayload(JSON.stringify(config))));
+  });
+
+  // Each pasted pipeline's name after the paste, and the one it is added to, if any.
+  const names = (p: ConfigPastePlan) =>
+    p.pipelines.map((x) => [x.name, x.existingId]);
+
+  test("creates every pipeline in the group, under a free name", () => {
+    const made = plan(
+      [pasted("A", "rtmp://h/a"), pasted("B")],
+      [existing("1", "a", { groupId: 1 })],
+    );
+    assert.deepEqual(made.newGroups, []);
+    assert.deepEqual(
+      made.pipelines.map((p) => [p.name, p.existingId, p.setGroup]),
+      [
+        ["A (2)", null, "Evening"],
+        ["B", null, "Evening"],
+      ],
+    );
+    assert.equal(made.pipelines[0].outputs.length, 1);
+  });
+
+  test("counts a numbered name on, and leaves a pasted name that is free", () => {
+    const taken = (...list: string[]) =>
+      list.map((name, i) => existing(String(i), name, { groupId: 1 }));
+    assert.deepEqual(names(plan([pasted("A (2)")], taken("A", "A (2)"))), [
+      ["A (3)", null],
+    ]);
+    assert.deepEqual(names(plan([pasted("A"), pasted("A (2)")], taken("A"))), [
+      ["A (3)", null],
+      ["A (2)", null],
+    ]);
+    // A year is part of the name.
+    assert.deepEqual(names(plan([pasted("A (2026)")], taken("A (2026)"))), [
+      ["A (2026) (2)", null],
+    ]);
+  });
+
+  test("a numbered name stays within the name limit", () => {
+    const long = "x".repeat(80);
+    const made = plan([pasted(long)], [existing("1", long)]);
+    assert.equal(made.pipelines[0].name, `${"x".repeat(76)} (2)`);
+  });
+
+  test("a second paste finds the first one's pipelines and adds no duplicate", () => {
+    const long = "x".repeat(80);
+    const urls = ["rtmp://h/a"];
+    const again = plan(
+      [pasted("A", "rtmp://h/a"), pasted(long, "rtmp://h/a")],
+      [
+        existing("1", "A", { groupId: 1, urls }),
+        existing("2", "A (3)", { groupId: 2, urls }),
+        existing("3", long, { groupId: 1, urls }),
+        existing("4", `${"x".repeat(76)} (2)`, { groupId: 2, urls }),
+      ],
+    );
+    assert.deepEqual(names(again), [
+      ["A (3)", "2"],
+      [`${"x".repeat(76)} (2)`, "4"],
+    ]);
+    assert.equal(planHasWork(again), false);
+  });
+
+  test("two pasted pipelines are never added to one", () => {
+    const a = ["rtmp://h/a"];
+    const made = plan(
+      [pasted("A", ...a), pasted("A (2)", ...a)],
+      [
+        existing("1", "A", { groupId: 1 }),
+        existing("2", "A (2)", { groupId: 2, urls: a }),
+      ],
+    );
+    assert.deepEqual(names(made), [
+      ["A (3)", null],
+      ["A (2)", "2"],
+    ]);
+  });
+
+  test("a pipeline only named alike is not taken for a copy", () => {
+    const made = plan(
+      [pasted("Hall (1)", "rtmp://h/one")],
+      [
+        existing("1", "Hall (1)", { groupId: 1 }),
+        existing("2", "Hall (2)", { groupId: 2, urls: ["rtmp://h/two"] }),
+      ],
+    );
+    assert.deepEqual(names(made), [["Hall (3)", null]]);
+  });
+
+  test("asks naming what it creates and what it adds to", () => {
+    const summary = groupPasteSummary(
+      plan(
+        [pasted("A", "rtmp://h/new"), pasted("B")],
+        [existing("1", "A", { groupId: 2 })],
+      ),
+    );
+    assert.equal(
+      summary,
+      'New pipelines: "B".\nAdded to pipelines already here: "A".',
     );
   });
 });

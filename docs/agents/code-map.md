@@ -78,8 +78,9 @@ wired in `features/dashboard-entry.ts`.
 - `core/backup-input.ts` and `features/backup-tabs.ts` - the Main and Backup tabs and the Switcher card.
 - `core/output-form.ts`, `core/destination.ts` and `core/srt.ts` - the output form, filled by
   `features/editor.ts`, which also draws the Log and History windows.
-- `core/config-payload.ts` is Settings' Copy / Paste configuration, `core/output-payload.ts` the
-  outputs' Copy / Paste.
+- `core/config-payload.ts` is Settings' Copy / Paste configuration and a group's Copy / Paste,
+  `core/output-payload.ts` the outputs' Copy / Paste. Every Copy and Paste goes through
+  `copyText` and `readClipboard` in `core/utils.ts`, which work over plain HTTP.
 - `core/chart-view.ts` and `features/time-charts.ts` - every time chart.
 - `core/hints.ts` - the "Hint:" lines for known errors and alert codes.
 

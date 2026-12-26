@@ -211,7 +211,8 @@ comes back or the server restarts.
 
 In the output editor, **Paste** fills the form from one copied output or a destination URL, such
 as a Key Vault copy. When that names no audio setting, the destination is RTMP and an input of
-the pipeline is SRT, a form still on `copy` switches to Track 1.
+the pipeline is SRT, a form still on `copy` switches to Track 1. Over HTTP, Paste opens a box
+to [paste into](1-publishing.md#pasting-over-http).
 
 **Copy** puts the pipeline's outputs on the clipboard, and **Paste** adds the outputs on the
 clipboard to the end of a pipeline's list, in this or another pipeline. The pasted outputs
