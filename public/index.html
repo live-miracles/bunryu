@@ -1177,23 +1177,27 @@
             class="border-base-content/10 bg-base-100/50 hidden rounded-lg border p-2.5"
           >
             <div id="input-stats"></div>
+            <div class="mt-2 hidden" id="srt-bonding-last-error-wrap">
+              <div class="flex min-w-0 items-center gap-2">
+                <span
+                  class="text-error shrink-0 text-xs"
+                  id="srt-bonding-last-error-ts"
+                ></span>
+                <div
+                  class="text-error min-w-0 truncate text-xs"
+                  id="srt-bonding-last-error"
+                ></div>
+              </div>
+            </div>
           </div>
 
           <div
             id="srt-bonding-card"
             class="border-base-content/10 bg-base-100/50 hidden rounded-lg border p-2.5"
           >
-            <div class="mb-1 flex flex-wrap items-center justify-between gap-2">
-              <div class="flex items-center gap-2">
-                <div
-                  id="srt-bonding-status-dot"
-                  role="img"
-                  aria-label="status"
-                  class="split-dot"
-                ></div>
-                <span class="text-muted text-xs font-semibold">SRT input</span>
-              </div>
-              <div class="flex items-center gap-1">
+            <div class="flex items-start justify-between gap-2">
+              <div class="min-w-0 flex-1" id="srt-bonding-stats"></div>
+              <div class="flex shrink-0 items-center gap-1">
                 <button
                   id="srt-bonding-details-toggle"
                   class="btn btn-xs btn-square btn-ghost hidden shrink-0"
@@ -1246,21 +1250,7 @@
                 </button>
               </div>
             </div>
-            <div class="mt-1 min-w-0" id="srt-bonding-stats"></div>
             <div class="mt-2" id="srt-bonding-legs"></div>
-            <div class="mt-2 hidden" id="srt-bonding-issues"></div>
-            <div class="mt-2 hidden" id="srt-bonding-last-error-wrap">
-              <div class="flex min-w-0 items-center gap-2">
-                <span
-                  class="text-error shrink-0 text-xs"
-                  id="srt-bonding-last-error-ts"
-                ></span>
-                <div
-                  class="text-error min-w-0 truncate text-xs"
-                  id="srt-bonding-last-error"
-                ></div>
-              </div>
-            </div>
           </div>
 
           <!-- Publish: the URLs of the input's type -->

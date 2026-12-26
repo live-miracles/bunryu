@@ -122,6 +122,7 @@ function reconcileOrder<T>(
 // SRT relay link and is shown by the relay views.
 export const INPUT_ALERT_CODES = new Set([
   "input-flapping",
+  "publisher-reconnected",
   "input-low-framerate",
   "input-high-framerate",
   "input-interlaced",

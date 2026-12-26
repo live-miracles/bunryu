@@ -230,7 +230,8 @@ port to fall back to.
 Publish over the [input's type](#input-type): the other protocol is accepted but nothing reads it.
 
 While an encoder is publishing to an SRT input, the pipeline shows the SRT input card
-under the input's video and audio details. It keeps a compact summary
+under the input's video and audio details. Problems with the link are listed in those
+details, with the input's other problems. The card keeps a compact summary
 visible; select the **Detailed stats** icon (bars) in the card's top right corner to open a dialog sized to its
 input, per-leg, output and graph content, within the screen width. It refreshes live statistics with the dashboard's regular poll.
 At the top of the dialog each leg has its own loss and drop charts, each with its own value axis, so a

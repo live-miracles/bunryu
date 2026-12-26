@@ -18,8 +18,7 @@ export type Shot =
   | { kind: "sidebar-dot" }
   | { kind: "pipeline-input" }
   | { kind: "backup-panel"; tab?: "main" | "backup" }
-  | { kind: "relay-card" }
-  | { kind: "card-hint"; card: "input" | "relay" }
+  | { kind: "card-hint" }
   | { kind: "out-card"; out?: number }
   | { kind: "out-hint"; out: number }
   | { kind: "status-problems" }
@@ -732,6 +731,20 @@ export const catalog: Entry[] = [
       ),
   },
   {
+    id: "in-reconnected",
+    section: "Input alerts",
+    title: "Publisher reconnected; input timing may be recovering.",
+    when: "A new publisher took over the key within the last 30 s, over SRT or RTMP. Warning; it clears itself after 30 s.",
+    shots: [{ kind: "ov-inputs" }],
+    apply: (c) =>
+      alert(
+        c,
+        "publisher-reconnected",
+        "Publisher reconnected; input timing may be recovering.",
+        60_000,
+      ),
+  },
+  {
     id: "in-interlaced",
     section: "Input alerts",
     title: "Input is interlaced (1080i50tff)",
@@ -918,7 +931,7 @@ export const catalog: Entry[] = [
     section: "SRT input alerts",
     title:
       "SRT input packet drops are N% (N packets) in the last health interval.",
-    when: "Any packets were dropped on the SRT input between two 5 s health polls (packets that arrived too late, or never, even after retransmission). Takes precedence over the loss alert. Warning; an error from 5 % of the interval’s packets or 1000 packets. It raises the SRT input card’s status to the same severity, so it counts in Issues and colours the dots.",
+    when: "Any packets were dropped on the SRT input between two 5 s health polls (packets that arrived too late, or never, even after retransmission). Takes precedence over the loss alert. Warning; an error from 5 % of the interval’s packets or 1000 packets. It raises the SRT link’s status to the same severity, so it counts in Issues and colours the dots.",
     clears:
       "It stays for 30 s after the last interval that raised it, so the status does not blink.",
     shots: [{ kind: "ov-relay" }, { kind: "status-dot", dot: "input" }],
@@ -936,7 +949,7 @@ export const catalog: Entry[] = [
     id: "relay-alert-dropped-error",
     section: "SRT input alerts",
     title: "SRT input packet drops are N% (error: 5 % or 1000 packets)",
-    when: "The same alert when the drops are heavy: 5 % of the interval’s packets or 1000 packets or more. Error: the SRT input card’s status is red, the pipeline dot is red and the Issues view counts it.",
+    when: "The same alert when the drops are heavy: 5 % of the interval’s packets or 1000 packets or more. Error: the SRT link’s status is red, the pipeline dot is red and the Issues view counts it.",
     clears: "30 s after the last interval that raised it.",
     shots: [
       { kind: "ov-relay" },
@@ -994,7 +1007,7 @@ export const catalog: Entry[] = [
     id: "relay-alert-loss",
     section: "SRT input alerts",
     title: "SRT input packet loss is N% in the last health interval.",
-    when: "Loss of 1 % or more of received packets in the interval (and no drops). Warning; an error from 10 %. Raises the SRT input card’s status.",
+    when: "Loss of 1 % or more of received packets in the interval (and no drops). Warning; an error from 10 %. Raises the SRT link’s status.",
     clears: "30 s after the last interval that raised it.",
     shots: [{ kind: "ov-relay" }],
     apply: (c) => {
@@ -1011,7 +1024,7 @@ export const catalog: Entry[] = [
     id: "relay-alert-retrans",
     section: "SRT input alerts",
     title: "SRT retransmissions reached N% in the last health interval.",
-    when: "Retransmitted packets are 5 % or more of those received in the interval. Warning. Raises the SRT input card’s status.",
+    when: "Retransmitted packets are 5 % or more of those received in the interval. Warning. Raises the SRT link’s status.",
     clears: "30 s after the last interval that raised it.",
     shots: [{ kind: "ov-relay" }],
     apply: (c) => {
@@ -1029,7 +1042,7 @@ export const catalog: Entry[] = [
     section: "SRT input alerts",
     title:
       "SRT belated packets are N% (N packets) in the last health interval.",
-    when: "Packets that arrived after their latency window were 3 % or more of those received in the interval (and at least 10). A share, not a count, because a fixed number means 3 % at 5 Mb/s and 20 % at 1 Mb/s. Warning. Raises the SRT input card’s status.",
+    when: "Packets that arrived after their latency window were 3 % or more of those received in the interval (and at least 10). A share, not a count, because a fixed number means 3 % at 5 Mb/s and 20 % at 1 Mb/s. Warning. Raises the SRT link’s status.",
     clears: "30 s after the last interval that raised it.",
     shots: [{ kind: "ov-relay" }],
     apply: (c) => {
@@ -1046,7 +1059,7 @@ export const catalog: Entry[] = [
     id: "relay-alert-latency",
     section: "SRT input alerts",
     title: "SRT latency is N ms, above 5000 ms.",
-    when: "The negotiated latency (the encoder’s setting, fixed for the connection; not a measured delay) is 5000 ms or more. A long or lossy link needs about four times its round-trip time, so 2 s or more is normal there and does not warn; there is no rule on a change from the previous poll. Warning, with a hint to lower it unless the link needs it. Raises the SRT input card’s status.",
+    when: "The negotiated latency (the encoder’s setting, fixed for the connection; not a measured delay) is 5000 ms or more. A long or lossy link needs about four times its round-trip time, so 2 s or more is normal there and does not warn; there is no rule on a change from the previous poll. Warning, with a hint to lower it unless the link needs it. Raises the SRT link’s status.",
     clears: "30 s after the last interval that raised it.",
     shots: [{ kind: "ov-relay" }],
     apply: (c) => {
@@ -1063,7 +1076,7 @@ export const catalog: Entry[] = [
     id: "relay-alert-bitrate",
     section: "SRT input alerts",
     title: "Input bitrate dropped from X to Y.",
-    when: "Between two polls the input bitrate fell to 60 % or less of the previous value, and the previous value was at least 500 kb/s. Warning; an error when it fell to 20 % or less. Raises the SRT input card’s status.",
+    when: "Between two polls the input bitrate fell to 60 % or less of the previous value, and the previous value was at least 500 kb/s. Warning; an error when it fell to 20 % or less. Raises the SRT link’s status.",
     clears: "30 s after the last interval that raised it.",
     shots: [{ kind: "ov-relay" }],
     apply: (c) => {
@@ -1076,23 +1089,6 @@ export const catalog: Entry[] = [
       );
     },
   },
-  {
-    id: "relay-alert-reconnected",
-    section: "SRT input alerts",
-    title: "SRT publisher reconnected; input timing may be recovering.",
-    when: "A new SRT publisher took over the key within the last 30 s. Warning; it clears itself after 30 s. Raises the SRT input card’s status.",
-    shots: [{ kind: "ov-relay" }],
-    apply: (c) => {
-      relay(c);
-      alert(
-        c,
-        "publisher-reconnected",
-        "SRT publisher reconnected; input timing may be recovering.",
-        60_000,
-      );
-    },
-  },
-
   // ───────────────────────── Outputs ─────────────────────────
   {
     id: "out-ok",
@@ -1745,9 +1741,8 @@ export const catalog: Entry[] = [
 ];
 
 // Every input, relay and output entry also shows the pipeline list (the sidebar's dot and its
-// hover text) and the pipeline page: the input's stats for an input message, the SRT input card
-// with the hover text of its status circle for a relay message (the input's stats add nothing
-// there), the first output's card for an output message. An entry that lists its own shot of one keeps it.
+// hover text) and the pipeline page: the input's stats for an input or relay message, the first
+// output's card for an output message. An entry that lists its own shot of one keeps it.
 const SIDEBAR_SECTIONS = new Set([
   "Input status",
   "Input alerts",
@@ -1757,21 +1752,20 @@ const SIDEBAR_SECTIONS = new Set([
   "Output warnings",
   "Output advice",
 ]);
-const INPUT_SECTIONS = new Set(["Input status", "Input alerts"]);
-const RELAY_SECTIONS = new Set(["SRT input", "SRT input alerts"]);
+const INPUT_SECTIONS = new Set([
+  "Input status",
+  "Input alerts",
+  "SRT input",
+  "SRT input alerts",
+]);
 const OUTPUT_SECTIONS = new Set(["Output status", "Output warnings"]);
 for (const e of catalog) {
   if (e.id === "card-hints" || !SIDEBAR_SECTIONS.has(e.section)) continue;
   const has = (kind: Shot["kind"]) => e.shots.some((s) => s.kind === kind);
   if (!has("sidebar-dot")) e.shots.push({ kind: "sidebar-dot" });
   // The hint shot is skipped by capture.mts when the line has no hint icon.
-  if (RELAY_SECTIONS.has(e.section) && !has("relay-card"))
-    e.shots.push({ kind: "relay-card" }, { kind: "card-hint", card: "relay" });
   if (INPUT_SECTIONS.has(e.section) && !has("pipeline-input"))
-    e.shots.push(
-      { kind: "pipeline-input" },
-      { kind: "card-hint", card: "input" },
-    );
+    e.shots.push({ kind: "pipeline-input" }, { kind: "card-hint" });
   if (OUTPUT_SECTIONS.has(e.section) && !has("out-card"))
     e.shots.push({ kind: "out-card", out: 0 });
 }

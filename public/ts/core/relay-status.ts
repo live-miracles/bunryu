@@ -10,7 +10,7 @@ import {
 
 // The verdict on a pipeline's SRT link into the SRT server, and the problems behind it.
 // A pure function of what the server reported and of the time it is asked at, like
-// core/status.ts, so the Overview, the pipeline list and the SRT input card say the same thing.
+// core/status.ts, so the Overview, the pipeline list and the input's stats card say the same thing.
 
 // How long an SRT input without a packet still counts as flowing.
 const RELAY_FLOW_STALE_MS = 15000;

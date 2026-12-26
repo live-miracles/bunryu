@@ -1288,10 +1288,14 @@ function renderPipelineInfo(selectedId: string | null): void {
   }
   const statsContainer = document.getElementById("input-stats-container");
   const statsEl = document.getElementById("input-stats");
+  const relayProcessRunning = state.health.srtRelay?.status === "running";
+  // A healthy link, and an RTMP input, have no problems to list.
+  const link = relayHealth(tabView, relayProcessRunning, healthNowMs());
   const inputHtml = renderInputStats(tabView.input, {
     reprobing: isReprobing(pipeline),
     // The probe button asks for a new probe of the pipeline's own stream.
     noReprobe: pipeline.backup,
+    linkIssues: link.issues,
   });
   if (statsContainer)
     statsContainer.classList.toggle("hidden", !tabView.input.connected);
@@ -1304,8 +1308,6 @@ function renderPipelineInfo(selectedId: string | null): void {
   }
   renderSharedEncodes(pipeline);
   const bondingCard = document.getElementById("srt-bonding-card");
-  const bondingDot = document.getElementById("srt-bonding-status-dot");
-  const bondingIssues = document.getElementById("srt-bonding-issues");
   const bondingStats = document.getElementById("srt-bonding-stats");
   const bondingLegs = document.getElementById("srt-bonding-legs");
   const bondingErrWrap = document.getElementById("srt-bonding-last-error-wrap");
@@ -1315,7 +1317,6 @@ function renderPipelineInfo(selectedId: string | null): void {
     "srt-bonding-history-btn",
   ) as HTMLButtonElement | null;
   const bondingInputActive = tabView.srtBonding.inputActive;
-  const relayProcessRunning = state.health.srtRelay?.status === "running";
   const bondingHost = state.config.publicHost || "localhost";
   const bondingPortValue = state.health.srtRelay?.port ?? 10081;
   const relayUrlTail =
@@ -1343,15 +1344,6 @@ function renderPipelineInfo(selectedId: string | null): void {
   // Shown while an SRT input is arriving.
   bondingCard?.classList.toggle("hidden", !bondingInputActive);
   bondingCard?.classList.remove("text-muted");
-  if (bondingDot) {
-    const link = relayHealth(tabView, relayProcessRunning, healthNowMs());
-    bondingDot.style.backgroundColor = statusColor(link.status);
-    // The relay's problems are listed in the card, like the input's in its own, each with
-    // its hint behind an info icon; a healthy relay lists nothing.
-    if (bondingIssues)
-      bondingIssues.innerHTML = issueLinesHtml(link.issues, true);
-    bondingIssues?.classList.toggle("hidden", link.issues.length === 0);
-  }
   if (bondingStats) {
     bondingStats.innerHTML = renderBondingStats(
       tabView.srtBonding,

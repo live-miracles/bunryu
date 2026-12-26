@@ -49,7 +49,7 @@ const INPUT_FLAP_DISCONNECTS = 3;
 // that; a real encoder drops or bursts frames by far more.
 const INPUT_FPS_WINDOW_MS = 2 * 60 * 1000;
 const INPUT_FPS_TOLERANCE = 0.1;
-// How long "SRT publisher reconnected" stays an alert after the publisher changed.
+// How long "Publisher reconnected" stays an alert after the publisher changed.
 const PUBLISHER_RECONNECTED_ALERT_MS = 30_000;
 export interface InputLifecycleDeps {
   db: Pick<Db, "appendPipelineLog">;
@@ -474,7 +474,7 @@ export function createInputLifecycle({
         alerts.push({
           severity: "warning",
           code: "publisher-reconnected",
-          message: "SRT publisher reconnected; input timing may be recovering.",
+          message: "Publisher reconnected; input timing may be recovering.",
         });
       } else if (changedAt) {
         publisherChangedAt.delete(pipelineId);

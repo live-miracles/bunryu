@@ -229,28 +229,9 @@ async function takeShot(
         ),
       };
     }
-    case "relay-card": {
-      // The SRT input card in the second column: its problems are listed in it (no hover).
-      await send("Input.dispatchMouseEvent", {
-        type: "mouseMoved",
-        x: 5,
-        y: 5,
-      });
-      await sleep(400);
-      const card = `document.getElementById('srt-bonding-card')`;
-      const r = await rectOf(card);
-      if (!r || r.w < 2 || r.h < 2) return null;
-      return {
-        file: await clip(name, r),
-        text: await ev(`${card}.innerText.replace(/\\s+/g,' ').trim()`),
-      };
-    }
     case "card-hint": {
-      // The hint behind the ⓘ on the first problem line of the input's or the SRT input card.
-      const card =
-        shot.card === "relay"
-          ? `document.getElementById('srt-bonding-card')`
-          : `document.getElementById('input-stats-container')`;
+      // The hint behind the ⓘ on the first problem line of the input's stats.
+      const card = `document.getElementById('input-stats-container')`;
       const icon = `${card}?.querySelector('[aria-label^="Hint"]')`;
       if (!(await ev(`!!(${icon})`))) return null;
       await hover(icon);
@@ -352,7 +333,6 @@ async function captureEntry(e: Entry): Promise<void> {
         : e.pipelineView ||
             shot.kind === "pipeline-input" ||
             shot.kind === "backup-panel" ||
-            shot.kind === "relay-card" ||
             shot.kind === "card-hint" ||
             shot.kind === "out-card" ||
             shot.kind === "out-hint" ||

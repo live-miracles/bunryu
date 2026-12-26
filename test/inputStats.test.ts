@@ -170,6 +170,18 @@ describe("renderInputStats", () => {
     assert.match(html, /title="When ffprobe last read the input: \d/);
   });
 
+  test("lists the SRT link's problems with the input's, a failed probe included", () => {
+    const linkIssues = [
+      { severity: "warning" as const, message: "Leg 2 is down" },
+    ];
+    for (const over of [{}, { mediaOk: false, mediaError: "no video" }]) {
+      assert.match(
+        renderInputStats(input(over), { linkIssues }),
+        /Leg 2 is down/,
+      );
+    }
+  });
+
   test("a tab of a backup pipeline has no probe button, whatever the input's state", () => {
     for (const over of [{}, { mediaOk: null }]) {
       assert.doesNotMatch(

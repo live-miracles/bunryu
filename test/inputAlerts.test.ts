@@ -96,6 +96,7 @@ describe("input-level alerts", () => {
       "input-interlaced",
       "input-keyframe-interval",
       "input-low-framerate",
+      "publisher-reconnected",
       "standby-input-dropped",
       "standby-input-failing",
       "switcher-failing",

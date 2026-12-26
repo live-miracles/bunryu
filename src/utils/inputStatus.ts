@@ -19,6 +19,7 @@ const INPUT_BITRATE_STATS_WARMUP_MS = 30_000;
 // public/ts/core/pipeline.ts) to sort alerts into the input's and the relay's.
 export const INPUT_ALERT_CODES: ReadonlySet<string> = new Set([
   "input-flapping",
+  "publisher-reconnected",
   "input-low-framerate",
   "input-high-framerate",
   "input-interlaced",

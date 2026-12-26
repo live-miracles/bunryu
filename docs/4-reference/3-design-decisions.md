@@ -1296,9 +1296,9 @@ service worker and a cache policy that keeps deploys from going stale.
 or one muted line, "OK" or why it is off. A switched-off encode shows a single "Idle"
 line. The gradient comes from one helper too. The hover says what is wrong and has no
 advice: the advice is an info icon on the line where the problem is listed on the pipeline
-page (the output card, the input's stats, the SRT input card) and in the Overview's Issues column. The SRT input card has
-no hover: it lists its problems in the card, as the input does, and its circle is only
-the colour.
+page (the output card, the input's stats) and in the Overview's Issues column. The SRT input card has
+no dot and no problem lines of its own: the link's problems are listed with the input's, in
+the same place for SRT and RTMP, and the pipeline's dot carries the link's colour.
 
 **Why:** the three had grown apart: the pipeline dot listed problems in one mixed list
 and showed nothing when healthy, the SRT dot listed problems or one sentence, and the

@@ -1,6 +1,6 @@
 import { audioSpecLines, keyframeSpec, videoSpec } from "../core/media-spec.ts";
 import { healthNowMs } from "../core/state.ts";
-import { displayInputBitrateKbps } from "../core/status.ts";
+import { displayInputBitrateKbps, type StatusIssue } from "../core/status.ts";
 import {
   escapeHtml,
   formatAgo,
@@ -20,7 +20,16 @@ type InputStatsOptions = {
   // Leaves out the probe button: the server probes again only a pipeline's own stream, not the
   // main or backup input of a pipeline with backup on.
   noReprobe?: boolean;
+  // The SRT link's problems, listed with the input's own so that an input's problems are
+  // in one place on both protocols.
+  linkIssues?: StatusIssue[];
 };
+
+function issuesBlock(issues: StatusIssue[]): string {
+  return issues.length > 0
+    ? `<div class="mt-2">${issueLinesHtml(issues, true)}</div>`
+    : "";
+}
 
 function formatMediaProbeStatus(input: InputHealth): string | null {
   if (input.mediaCheckedAt) {
@@ -69,6 +78,7 @@ export function renderInputStats(
   options: InputStatsOptions,
 ): string {
   if (!input.connected) return "";
+  const linkIssues = options.linkIssues ?? [];
   // mediaError takes priority over the stats row below: for RTMP inputs, SRS keeps
   // reporting its own (stale) demuxed video/audio metadata even while our
   // ffprobe re-check is actively failing, so falling through to the stats
@@ -76,7 +86,10 @@ export function renderInputStats(
   // SRT inputs have no such fallback, which is why this only ever masked errors
   // on RTMP-sourced pipelines.
   if (input.mediaError || input.mediaOk === null) {
-    return renderMediaProbeNotice(input, !options.noReprobe, options.reprobing);
+    return (
+      renderMediaProbeNotice(input, !options.noReprobe, options.reprobing) +
+      issuesBlock(linkIssues)
+    );
   }
 
   const v = videoSpec(input.video);
@@ -100,11 +113,7 @@ export function renderInputStats(
   );
   // The same issues the status dot lists on hover (no audio, a low bitrate, the input
   // alerts), each with its hint behind an info icon, so a warning is never only in a tooltip.
-  const issues = input.verdict.issues;
-  const issuesHtml =
-    issues.length > 0
-      ? `<div class="mt-2">${issueLinesHtml(issues, true)}</div>`
-      : "";
+  const issuesHtml = issuesBlock([...input.verdict.issues, ...linkIssues]);
   const row = (label: string, value: string) =>
     `<span class="text-muted">${label}</span><div class="min-w-0 font-mono break-words">${value}</div>`;
 

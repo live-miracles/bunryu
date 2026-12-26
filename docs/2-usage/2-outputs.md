@@ -153,8 +153,8 @@ are not counted among your outputs.
 
 **In the dashboard.** The pipeline's side column has a **Shared encodes** card
 with one row per encode (an encode shows, grey, as soon as two outputs are configured with its
-recipe, even with all of them stopped), laid out like an output card: a status dot split like the SRT
-input card's (the left half is the encode's FFmpeg, the right half the pipeline's input; what is
+recipe, even with all of them stopped), laid out like an output card: a status dot split like the pipeline
+list's (the left half is the encode's FFmpeg, the right half the pipeline's input; what is
 wrong on either side is listed under the row, and the dot is grey while no output uses the encode), a restart button
 (after a confirmation; its outputs reconnect), the encoding as badges (the video
 encoding unless it is `copy`, and the audio track as `T1`, `T2`, …, where `T1` is
@@ -331,7 +331,7 @@ show it as a grey dot with a yellow outline.
 Under a known error or warning (connection refused, a rejected stream key, an
 unresolvable host, a failed SRT handshake, an output falling behind realtime) the card
 adds an info icon to the line; hover or focus it for a "Hint:" with what to check first.
-The input's and the SRT input card's problems on the pipeline page, and the Overview's Issues column, get the same info icon. An error
+The input's problems on the pipeline page, and the Overview's Issues column, get the same info icon. An error
 it has no advice for is shown as is.
 The card's status dot says the same on hover: every error and warning on the card,
 without the advice (the dot only gets the yellow outline). A yellow dot always has a line on the card (for example "Output bitrate is
