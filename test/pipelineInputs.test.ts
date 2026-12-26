@@ -113,6 +113,28 @@ describe("pipeline inputs (main and backup)", () => {
     assert.equal(inputs.isLive(1, "backup"), false);
   });
 
+  test("an input that stops publishing has the time it did, until it is back; a changed key or type is no drop", () => {
+    const { inputs, poll } = setup();
+    const dropped = () => inputs.status(PIPELINE, "backup").droppedAtMs;
+    const on = [live("back_key01_aaaa")];
+    poll([]);
+    assert.equal(dropped(), null, "it never published");
+    poll(on);
+    assert.equal(dropped(), null);
+    poll([], PIPELINE, false);
+    assert.equal(dropped(), null, "its server cannot be read");
+    poll([]);
+    assert.notEqual(dropped(), null);
+    poll(on);
+    assert.equal(dropped(), null, "it is back");
+    poll([], { ...PIPELINE, streamKey: "key02_bbbb" });
+    assert.equal(dropped(), null, "its key was replaced");
+    poll(on);
+    poll([]);
+    inputs.forgetInput(1, "backup");
+    assert.equal(dropped(), null, "its type was changed");
+  });
+
   test("each input is asked of the server of its own type, and probed over it", () => {
     const { inputs, main, backup } = setup();
     const asked: string[] = [];

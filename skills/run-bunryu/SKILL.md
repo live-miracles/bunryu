@@ -112,7 +112,7 @@ node scripts/test-switch.mjs ignored              # encoders on the protocol tha
 node scripts/test-switch.mjs srt                  # an SRT backup next to an RTMP main, and back
 node scripts/test-switch.mjs srtswap --switches 20 # both inputs SRT (its own pipeline): outputs keep their FFmpeg
 node scripts/test-switch.mjs both                 # SRT and another resolution at once: one restart each
-node scripts/test-switch.mjs drop                 # the on-air encoder stops and returns: Switcher idles, no failure; the standby too: no change
+node scripts/test-switch.mjs drop                 # the on-air encoder stops and returns: Switcher idles, no failure; the standby too: its alert, no restart
 node scripts/test-switch.mjs crash                # the Switcher's FFmpeg is killed while the input is live: only it restarts
 node scripts/test-switch.mjs toggle               # backup off and on: refused while outputs run, main encoder stays connected
 node scripts/test-switch.mjs auto                 # automatic switch across a format, a protocol and a combined difference: one restart each

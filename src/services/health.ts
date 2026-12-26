@@ -60,6 +60,7 @@ import {
   srtIntervalAlerts,
 } from "../utils/srtLinkAlerts.ts";
 import { createSrtRecentTracker, type SrtRecent } from "../utils/srtRecent.ts";
+import { standbyAlerts } from "../utils/standbyInput.ts";
 import { createAutoSwitch } from "./autoSwitch.ts";
 import { pipelineDiagnosticsOf } from "./healthDiagnostics.ts";
 import { createHostMonitor, type HostAlert } from "./hostMonitor.ts";
@@ -221,10 +222,9 @@ export interface PipelineHealth {
   // Advice, never a Problem and in no verdict: with both inputs publishing and differing in
   // protocol or format, what switching between them does (see PipelineInputs.mismatch).
   inputMismatch: string | null;
-  // What each input is doing, as the dashboard's Main and Backup tabs show it (the same
-  // blocks as `input` and `srtBonding`, for that input's own stream); null with backup off.
-  // Only the on-air input's status is the pipeline's: the other one being down is not a
-  // Problem and shows on its tab.
+  // What each input is doing, as the dashboard's Main and Backup tabs show it; null with backup
+  // off. The on-air input's blocks are the pipeline's own `input` and `srtBonding`; the standby
+  // input's are read from its own stream, without leg health.
   inputs: Record<PipelineInput, PipelineInputHealth> | null;
   // "Backup is live: switch in the Backup tab" while the on-air input is down and the other
   // one publishes (switchHint); else null.
@@ -350,8 +350,8 @@ export function createHealthService(
       db.appendPipelineLog(pipelineId, event, message),
     diagnostics,
   });
-  const srtRecent = createSrtRecentTracker();
-  // The same for each input of a pipeline with backup on, for its tab's relay card.
+  // Per input, so the counts of one stream are never compared with the other's after a switch.
+  // A pipeline without backup has only its main one.
   const inputSrtRecent: Record<
     PipelineInput,
     ReturnType<typeof createSrtRecentTracker>
@@ -523,7 +523,6 @@ export function createHealthService(
     inputLifecycle.keepOnly(activePipelineIds);
     legTracker.keepOnly(activePipelineIds);
     inputState.keepOnly(activePipelineIds);
-    srtRecent.keepOnly(activePipelineIds);
     for (const input of PIPELINE_INPUTS) {
       inputSrtRecent[input].keepOnly(activePipelineIds);
     }
@@ -624,10 +623,10 @@ export function createHealthService(
         liveByPath.set(`${s.app}/${s.name}`, s);
       }
     }
-    // One input of a pipeline with backup on, from its own stream (`<key>` or
-    // `back_<key>`). The keyframe check runs for the on-air input only. Leg health and relay alerts are tracked for the
-    // on-air input at the pipeline level (the relay stream of `onAirStreamName`), not here.
-    const backupInputHealth = (
+    // The standby input of a pipeline with backup on, from its own stream (`<key>` or
+    // `back_<key>`). The keyframe check, leg health and link alerts run for the on-air input
+    // only, whose block is the pipeline's own.
+    const standbyInputHealth = (
       pipeline: Pipeline,
       which: PipelineInput,
       ignoredPublisher: IgnoredPublisher | null,
@@ -649,8 +648,7 @@ export function createHealthService(
         probe: {
           status: status.probe,
           inFlightSince: null,
-          keyframes:
-            which === pipeline.onAir ? probes.keyframes(pipeline.id) : null,
+          keyframes: null,
         },
         relay: {
           status: raw,
@@ -810,7 +808,12 @@ export function createHealthService(
           });
         }
       }
-      const recent = srtRecent.update(pipeline.id, now, rawBondingStatus);
+      const onAirInput = pipeline.backup ? pipeline.onAir : "main";
+      const recent = inputSrtRecent[onAirInput].update(
+        pipeline.id,
+        now,
+        rawBondingStatus,
+      );
       recordRelayError(
         pipeline.id,
         now,
@@ -819,10 +822,10 @@ export function createHealthService(
       );
       const { input, srtBonding } = buildPipelineHealth({
         stream: live,
-        ignoredPublisher: shownIgnoredPublisher(
-          ignored[pipeline.backup ? pipeline.onAir : "main"],
-          { known: reading.known, live: inputState.isLive(pipeline.id) },
-        ),
+        ignoredPublisher: shownIgnoredPublisher(ignored[onAirInput], {
+          known: reading.known,
+          live: inputState.isLive(pipeline.id),
+        }),
         connected: displayConnected,
         type: inputType,
         uptimeMs: displayConnected
@@ -835,6 +838,20 @@ export function createHealthService(
         },
         relay: { status: rawBondingStatus, expectedLegs, legHealth, recent },
       });
+      let inputs: PipelineHealth["inputs"] = null;
+      if (pipeline.backup) {
+        const which = otherInput(pipeline.onAir);
+        const onAir = { input, srtBonding };
+        const standby = standbyInputHealth(pipeline, which, ignored[which]);
+        inputs =
+          which === "backup"
+            ? { main: onAir, backup: standby }
+            : { main: standby, backup: onAir };
+        if (displayConnected) {
+          const { droppedAtMs } = pipelineInputs.status(pipeline, which);
+          alerts.push(...standbyAlerts(which, standby.input, droppedAtMs, now));
+        }
+      }
       pipelinesHealth[String(pipeline.id)] = {
         input,
         outputs: outputsHealth,
@@ -847,12 +864,7 @@ export function createHealthService(
         inputMismatch: pipeline.backup
           ? pipelineInputs.mismatch(pipeline)
           : null,
-        inputs: pipeline.backup
-          ? {
-              main: backupInputHealth(pipeline, "main", ignored.main),
-              backup: backupInputHealth(pipeline, "backup", ignored.backup),
-            }
-          : null,
+        inputs,
         switchHint: pipeline.backup
           ? switchHint(
               pipeline.onAir,

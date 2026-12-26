@@ -110,6 +110,8 @@ only: correct an entry when a change makes it stale, and add one only for a new 
   - `hostMonitor.ts` turns the host's memory, CPU (busy and pressure) and disk readings into
     host alerts (warning from 70%, error from 90%, which `/api/health` carries as `hostAlerts`
     for the banners and the top bar's colours) and Server events (readings are injectable).
+  - `utils/standbyInput.ts` is the rule for the standby input's alerts on its pipeline
+    (`standby-input-dropped`, `standby-input-failing`; `pipelineInputs.ts` has the time it stopped).
   - `utils/alertHold.ts` keeps each SRT interval alert in the payload for 30 s, so the status
     it sets stays on screen.
   - `utils/alertEpisodes.ts` turns each pipeline alert's run of polls into one started and one

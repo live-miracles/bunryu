@@ -4378,7 +4378,7 @@ describe("pipelines with a backup input: the Switcher stream carries the on-air 
         input: {
           legs: [
             makeLeg({ ip: "203.0.113.10" }),
-            makeLeg({ ip: "203.0.113.11" }),
+            makeLeg({ ip: "203.0.113.11", state: "pending" }),
           ],
         },
       }),
@@ -4412,8 +4412,18 @@ describe("pipelines with a backup input: the Switcher stream carries the on-air 
     service.start();
     await sleep(20);
 
-    let bonding = (await getSnapshot(app)).pipelines["1"].srtBonding;
+    const first = (await getSnapshot(app)).pipelines["1"];
+    let bonding = first.srtBonding;
     assert.equal(bonding.input.expectedLegs, 2, "the main stream's status");
+    assert.deepEqual(
+      bonding.input.legs.map((leg) => leg.health),
+      ["ok", "warn"],
+    );
+    assert.deepEqual(
+      first.inputs?.main.srtBonding,
+      bonding,
+      "the on-air tab has the same link, leg health included",
+    );
     assert.ok(
       db.logs.some(
         (l) => l.event === "relay_error" && /main leg refused/.test(l.message),
@@ -5056,7 +5066,48 @@ describe("SRS and Goryu are read each for itself", () => {
     assert.deepEqual(h.took().restarted, []);
   });
 
-  test("a backup on standby has its ignored publisher in its own block, not in the pipeline's", async (t) => {
+  test("a standby input that stops makes the pipeline an error, and none before it ever published", async (t) => {
+    const h = await start(t, {
+      pipelines: [
+        {
+          id: 1,
+          name: "B",
+          streamKey: "key",
+          backup: true,
+          onAir: "main",
+          mainType: "srt",
+          backupType: "srt",
+        },
+      ],
+      srs: { state: "up", streams: new Set() },
+      goryu: { state: "up", streams: new Set(["key"]) },
+    });
+    const dropped = async () =>
+      (await h.snapshot()).verdicts.inputs[1].issues
+        .filter((i) => i.code === "standby-input-dropped")
+        .map((i) => i.severity);
+    // Until the on-air input is probed its verdict says only that.
+    for (let i = 0; i < 20 && (await h.input(1)).mediaOk === null; i++) {
+      await sleep(20);
+      await tickPoll(t);
+    }
+    assert.deepEqual(await dropped(), []);
+    h.goryu.streams.add("back_key");
+    await tickPoll(t);
+    assert.deepEqual(await dropped(), []);
+    h.took();
+    h.goryu.streams.delete("back_key");
+    await tickPoll(t);
+    assert.deepEqual(await dropped(), ["error"]);
+    assert.equal((await h.snapshot()).verdicts.inputs[1].status, "error");
+    assert.deepEqual(h.took(), NOTHING, "the outputs are left alone");
+    // With the on-air input gone too, its own state is what counts.
+    h.goryu.streams.delete("key");
+    await tickPoll(t);
+    assert.deepEqual((await h.snapshot()).pipelines[1].alerts, []);
+  });
+
+  test("a backup on standby has its ignored publisher in its own block, as a warning of the pipeline", async (t) => {
     const h = await start(t, {
       pipelines: [
         {
@@ -5077,6 +5128,12 @@ describe("SRS and Goryu are read each for itself", () => {
     assert.ok(inputs);
     assert.ok(
       !verdicts.inputs[1].issues.some((i) => i.code === "ignored-publisher"),
+    );
+    assert.deepEqual(
+      pipelines[1].alerts
+        .filter((a) => a.code === "standby-input-failing")
+        .map((a) => a.severity),
+      ["warning"],
     );
     assert.deepEqual(
       verdicts.backupInputs[1].backup.issues.map((i) => [i.code, i.severity]),

@@ -341,6 +341,8 @@ describe("INPUT_ALERT_CODES", () => {
       "input-interlaced",
       "input-keyframe-interval",
       "input-low-framerate",
+      "standby-input-dropped",
+      "standby-input-failing",
       "switcher-failing",
     ]);
   });

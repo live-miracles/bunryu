@@ -55,7 +55,7 @@ export interface InputTabModel {
   onAir: boolean;
   // The input has a publisher.
   live: boolean;
-  // The server's verdict on this input alone: a standby input that is off is not a Problem.
+  // The server's verdict on this input alone, without the pipeline's alerts.
   status: InputStatus;
 }
 

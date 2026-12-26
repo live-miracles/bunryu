@@ -36,6 +36,8 @@ export interface PipelineInputStatus {
   protocol: InputProtocol | null;
   // When this input's current publisher was first seen (ms since epoch); null while not live.
   liveSinceMs: number | null;
+  // When it stopped publishing; null while it is live, and for one that never was.
+  droppedAtMs: number | null;
   probe: ProbeStatus | null;
   relay: SrtRelayStreamStatus;
 }
@@ -114,6 +116,13 @@ export function createPipelineInputs({
     backup: pipelineMaps.map<string>(),
   };
 
+  // When each input stopped publishing; absent while it publishes, for one that never did, and
+  // for one that went away because its name or settings were changed here.
+  const droppedAt: Record<PipelineInput, Map<number, number>> = {
+    main: pipelineMaps.map<number>(),
+    backup: pipelineMaps.map<number>(),
+  };
+
   function forget(pipelineId: number, input: PipelineInput): void {
     publishers[input].delete(pipelineId);
     probes[input].clear(pipelineId);
@@ -132,6 +141,7 @@ export function createPipelineInputs({
         for (const input of PIPELINE_INPUTS) {
           lastFormats[input].delete(id);
           known[input].delete(id);
+          droppedAt[input].delete(id);
           if (publishers[input].has(id) || probes[input].status(id)) {
             forget(id, input);
           }
@@ -151,6 +161,7 @@ export function createPipelineInputs({
         if (!stream) {
           if (previous) {
             forget(id, input);
+            if (previous.name === name) droppedAt[input].set(id, Date.now());
             diagnostics?.event("pipeline-input-transition", {
               pipelineId: id,
               input,
@@ -178,6 +189,7 @@ export function createPipelineInputs({
             protocol: type,
           });
         }
+        droppedAt[input].delete(id);
         publishers[input].set(id, {
           name,
           cid: cid ?? previous?.cid ?? null,
@@ -227,6 +239,7 @@ export function createPipelineInputs({
         known: known[input].get(pipeline.id) ?? false,
         protocol: publisher?.protocol ?? null,
         liveSinceMs: publisher?.sinceMs ?? null,
+        droppedAtMs: droppedAt[input].get(pipeline.id) ?? null,
         probe: probes[input].status(pipeline.id),
         relay: inputStreamStatus(
           relay,
@@ -239,6 +252,7 @@ export function createPipelineInputs({
     forgetInput(pipelineId, input) {
       forget(pipelineId, input);
       lastFormats[input].delete(pipelineId);
+      droppedAt[input].delete(pipelineId);
     },
 
     keepOnly(activePipelineIds) {

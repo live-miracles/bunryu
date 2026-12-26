@@ -368,18 +368,15 @@ describe("the pipeline view of a backup pipeline", () => {
     assert.equal(b.switcher, null);
   });
 
-  test("the pipeline's own relay block is the on-air input's, since that is what the Switcher carries", () => {
-    const [a, b] = parsePipelines(config, health);
-    assert.equal(a.srtBonding.inputActive, true);
-    assert.equal(b.srtBonding.inputActive, false);
-    const [onBackup] = parsePipelines(
-      {
-        ...config,
-        pipelines: [{ ...config.pipelines![0], onAir: "backup" }],
+  test("the SRT link shown for the pipeline is the server's own block for it", () => {
+    const link = { inputActive: true } as unknown as SrtBondingStatus;
+    const [a] = parsePipelines(config, {
+      ...health,
+      pipelines: {
+        "1": { ...health.pipelines!["1"], srtBonding: link },
       },
-      health,
-    );
-    assert.equal(onBackup.srtBonding.inputActive, false);
+    });
+    assert.equal(a.srtBonding, link);
   });
 
   test("before the first poll that sees it, both inputs are off and the verdict is unknown", () => {

@@ -87,8 +87,9 @@ output, or wait for the first switch to settle before switching back.
 
 The Main and Backup tabs show each input's own probe, bitrate and health verdict, but the SRT per-link health, SRT link alerts and leg history are kept per pipeline, not per input:
 they follow the on-air input, so they describe it only, and the SRT details modal
-shows the on-air one. A standby input has no keyframe check and no re-probe button, and a
-standby input that stops or weakens is shown on its tab only, never as a pipeline alert.
+shows the on-air one. A standby input has no keyframe check and no re-probe button. One that stops or
+fails its checks [raises an alert](../2-usage/1-publishing.md#a-standby-input-in-trouble), but a lost or
+weak link of a bonded standby input does not.
 Workaround: switch to the input to see its SRT links, or watch its tab's dot.
 
 ## A stream can be accepted by SRS and still deliver nothing to readers

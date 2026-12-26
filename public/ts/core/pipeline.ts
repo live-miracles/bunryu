@@ -132,6 +132,9 @@ export const INPUT_ALERT_CODES = new Set([
   "input-keyframe-interval",
   "input-auto-switched",
   "switcher-failing",
+  // The standby input of a pipeline with backup on (standbyInput.ts).
+  "standby-input-dropped",
+  "standby-input-failing",
 ]);
 
 // The shared encodes the saved outputs call for (two or more with one recipe, see
@@ -319,8 +322,6 @@ export function parsePipelines(
       rendition.dependents.push({ id: o.id, name: o.name });
     }
 
-    // With backup on the relay (when an input arrives through it) sits behind the on-air
-    // encoder's own stream, so that is the relay the views show.
     const inputTabs = p.backup
       ? parseInputTabs(String(p.id), ph?.inputs, health.verdicts)
       : null;
@@ -337,9 +338,7 @@ export function parsePipelines(
       switchHint: ph?.switchHint ?? null,
       outs,
       renditions,
-      srtBonding: inputTabs
-        ? inputTabs[p.onAir].srtBonding
-        : (ph?.srtBonding ?? EMPTY_BONDING),
+      srtBonding: ph?.srtBonding ?? EMPTY_BONDING,
     };
   });
 }

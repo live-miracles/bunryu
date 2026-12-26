@@ -536,10 +536,11 @@ than 3 disconnects remain inside the window. Each disconnect is still its own li
 the pipeline log; the alert is what makes a pattern visible without reading it.
 
 Input alerts (`input-flapping`, `input-low-framerate`, `input-high-framerate`,
-`input-keyframe-interval`, `input-interlaced`, `input-auto-switched`, `switcher-failing`) belong
+`input-keyframe-interval`, `input-interlaced`, `input-auto-switched`, `switcher-failing`,
+`standby-input-dropped`, `standby-input-failing`) belong
 to the input itself, so they show on every input, RTMP included: the pipeline's
 status icon and the Inputs table's status and Issues column turn to warning (error for
-`switcher-failing`), with the time the alert began. The SRT link-quality alerts (loss, drops, retransmissions,
+`switcher-failing`, and for `standby-input-dropped` in its first minute), with the time the alert began. The SRT link-quality alerts (loss, drops, retransmissions,
 belated packets, latency, a bitrate collapse) stay with the SRT input views, and
 they set its status too: it turns to a warning, or an error for 5% or 1000 dropped packets in one 5 s interval, 10% loss, or
 a bitrate down to a fifth. They come from one interval, so each stays in the payload for 30 s
@@ -632,7 +633,8 @@ Outputs, shared encodes and the default preview read the Switcher stream; they a
 on-air input is live and the Switcher has published data, after a server restart too. The input's
 state, probes, keyframe check and alerts follow the on-air encoder's own stream. A switch therefore
 looks to the readers like an encoder reconnecting and **outputs are not restarted**, and to the input
-it is neither a disconnect nor a reconnect. The standby input dropping or returning touches nothing.
+it is neither a disconnect nor a reconnect. The standby input dropping or returning
+touches no output; it raises [an alert](../2-usage/1-publishing.md#a-standby-input-in-trouble).
 
 - **A different format or protocol restarts the outputs once.** A switch between inputs
   that differ in probed format restarts the running outputs by the

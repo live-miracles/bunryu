@@ -88,6 +88,10 @@ const ALERT_HINTS: Record<string, string> = {
     "Check the encoder (power, crashes, cabling) and its uplink; the pipeline log lists each disconnect.",
   "input-auto-switched":
     "Find out why the other input went down (encoder, uplink). This one stays on air until you switch back in the other input’s tab.",
+  "standby-input-dropped":
+    "Check that input’s encoder and its uplink. If it was stopped on purpose, this clears by itself in 15 minutes; turn backup off if the pipeline does not need one.",
+  "standby-input-failing":
+    "The input on air is not affected. Fix the other one before you need to switch to it; its tab has the details.",
   "switcher-failing":
     "The outputs read the Switcher’s stream. See the Switcher’s History for the error, and check that no output or encoder is publishing to this pipeline’s swch_ name.",
 };

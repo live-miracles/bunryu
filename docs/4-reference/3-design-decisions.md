@@ -2602,6 +2602,13 @@ confirmed manual switch marked as automatic.
   held by an alert hold: nothing to clear and nothing sticky. It is an input alert, so it
   turns the pipeline's input to a warning.
 
+- **A standby input that drops is red for 1 minute, then yellow until 15.** Operators asked not
+  to miss it, but a colour that stays until the encoder is back would also stay when the encoder was
+  stopped on purpose, and is then ignored. For the same reason a standby input that never published
+  is nothing: a setup or a dry run often starts with the main encoder alone. Rejected: a warning
+  for as long as it is not connected. The time of the drop is kept in memory only, so a restart of the server
+  forgets it (`utils/standbyInput.ts`).
+
 **Evidence:** unit tests drive the decision with a clock and fakes (both directions, the wait,
 the bound, an unusable other input, both down, a refused and a throwing switch,
 manual switches not counted); `test/switcher.test.ts` covers a switch between inputs that differ,

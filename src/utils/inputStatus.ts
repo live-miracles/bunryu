@@ -27,6 +27,9 @@ export const INPUT_ALERT_CODES: ReadonlySet<string> = new Set([
   "input-auto-switched",
   // The Switcher of a pipeline with backup on keeps failing while its input is live.
   "switcher-failing",
+  // The standby input of a pipeline with backup on (standbyInput.ts).
+  "standby-input-dropped",
+  "standby-input-failing",
 ]);
 
 export type InputStatus = "good" | "warn" | "error" | "off";

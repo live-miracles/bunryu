@@ -29,7 +29,7 @@ Whichever of the main input and the backup input the pipeline's outputs currentl
 _Avoid_: active input, live input, program feed
 
 **Standby input**:
-Whichever of the main input and the backup input is not the on-air one. It is checked less than the on-air input, and it being down or weak is no Problem for the pipeline. Not an SRT link: a bonded group's idle link is a standby leg.
+Whichever of the main input and the backup input is not the on-air one. It is checked less than the on-air input. When it stops publishing or fails its checks while the on-air input is live, the pipeline has a Problem; one that never published is none. Not an SRT link: a bonded group's idle link is a standby leg.
 _Avoid_: off-air input, inactive input
 
 **Switcher**:

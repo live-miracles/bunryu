@@ -87,6 +87,8 @@ describe("alertHint", () => {
       "input-interlaced",
       "input-flapping",
       "input-auto-switched",
+      "standby-input-dropped",
+      "standby-input-failing",
     ]) {
       assert.ok(alertHint(code), `no hint for ${code}`);
     }

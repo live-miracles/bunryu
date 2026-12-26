@@ -401,7 +401,7 @@ export const catalog: Entry[] = [
     id: "bk-standby-down",
     section: "Backup input",
     title: "Standby input is not publishing",
-    when: "The input that is not on air has no publisher. Its tab dot is grey and its panel says “Backup is not publishing. Encoders publish to the URLs below.”; the Switch button is disabled. It is never in the pipeline’s status, a Problem or a count, because a standby may be off on purpose.",
+    when: "The input that is not on air has no publisher. Its tab dot is grey and its panel says “Backup is not publishing. Encoders publish to the URLs below.”; the Switch button is disabled. One that never published changes nothing in the pipeline’s status: a setup often starts with one encoder.",
     clears: "When an encoder publishes to it.",
     shots: [{ kind: "backup-panel", tab: "backup" }, { kind: "ov-inputs" }],
     apply: (c) => backupOn(c, { backup: INPUT_OFF }),
@@ -410,20 +410,28 @@ export const catalog: Entry[] = [
     id: "bk-standby-weak",
     section: "Backup input",
     title: "Standby input has a warning",
-    when: "The standby input is publishing but fails an input check (here a bitrate under 200 kb/s). The warning shows on its own tab, with a yellow dot, and nowhere else: not in the pipeline’s status, the sidebar or the Overview.",
+    when: "The standby input is publishing but fails an input check (here a bitrate under 200 kb/s). Its own tab has a yellow dot, and the pipeline has the `standby-input-failing` warning, which turns its status yellow everywhere.",
     clears:
       "When the input passes its checks, or on-air it would become the pipeline’s own warning.",
     shots: [{ kind: "backup-panel", tab: "backup" }, { kind: "ov-inputs" }],
-    apply: (c) => backupOn(c, { backup: { recvBitrateKbps: 96 } }),
+    apply: (c) => {
+      backupOn(c, { backup: { recvBitrateKbps: 96 } });
+      alert(
+        c,
+        "standby-input-failing",
+        "Backup input: Input bitrate is 96 kb/s, below 200 kb/s.",
+        60_000,
+      );
+    },
   },
   {
     id: "bk-standby-ignored",
     section: "Backup input",
     title: "Standby input receives the wrong protocol",
-    when: "The standby input has no publisher on its type and an encoder publishes to it over the other protocol. The error shows on its own tab, with a red dot, and on its own row of the Overview’s Inputs table; the pipeline’s status and counts do not change.",
+    when: "The standby input has no publisher on its type and an encoder publishes to it over the other protocol. The error shows on its own tab, with a red dot, and on its own row of the Overview’s Inputs table; the pipeline has the `standby-input-failing` warning.",
     clears: "When the encoder or the input type is changed.",
     shots: [{ kind: "backup-panel", tab: "backup" }, { kind: "ov-inputs" }],
-    apply: (c) =>
+    apply: (c) => {
       backupOn(c, {
         backup: {
           ...INPUT_OFF,
@@ -433,7 +441,36 @@ export const catalog: Entry[] = [
             inputLive: false,
           },
         },
-      }),
+      });
+      alert(
+        c,
+        "standby-input-failing",
+        "Backup input: Receiving SRT from 203.0.113.7, but this input is set to RTMP: change the encoder or the input type.",
+        60_000,
+      );
+    },
+  },
+  {
+    id: "bk-standby-dropped",
+    section: "Backup input",
+    title: "Standby input stopped publishing",
+    when: "The standby input was publishing and stopped while the on-air one is live (the `standby-input-dropped` alert). The pipeline is red for 1 minute, with the alert sound, then yellow until 15 minutes.",
+    clears: "When the input is back, or 15 minutes after it stopped.",
+    shots: [
+      { kind: "sidebar-dot" },
+      { kind: "backup-panel" },
+      { kind: "ov-inputs" },
+    ],
+    apply: (c) => {
+      backupOn(c, { backup: INPUT_OFF });
+      alert(
+        c,
+        "standby-input-dropped",
+        "Backup input stopped publishing: there is nothing to switch to.",
+        30_000,
+        "error",
+      );
+    },
   },
   {
     id: "bk-auto-switched",

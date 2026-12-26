@@ -47,7 +47,7 @@ starts, stops or restarts an output. The dashboard shows it with its protocol an
 While the server of the input's own type cannot be read, its last known state stands: an input that
 was live keeps the warning, and otherwise nothing is said.
 
-For a standby input this shows on that input only, never as a Problem of the pipeline. The pipeline
+For a standby input it is a warning of the pipeline while the on-air input is live. The pipeline
 log has one line when an ignored publisher appears and one when it is gone.
 
 There is no fallback to the other protocol. To survive losing one of the two servers, use a backup
@@ -89,9 +89,8 @@ one name; the **Input** column marks the one that is **On air** (and says "—" 
 without backup), and Status, Issues, Uptime, Bitrate, Type and Stream Specification are each
 input's own. **Type** is the input's type, shown before an encoder connects, and reads **Bonded**
 while a bonded group feeds an SRT input. An input's own issues are on its row; the advice
-about the pipeline (below) is on the on-air row. Only the on-air input counts
-toward the pipeline's status: a standby input that is down or weak is shown on its tab and never
-makes the pipeline a Problem. The "switch in the Backup tab" line and the format difference are
+about the pipeline (below) is on the on-air row. The pipeline's
+status follows the on-air input, and a [standby input in trouble](#a-standby-input-in-trouble) adds to it. The "switch in the Backup tab" line and the format difference are
 advice, listed in the hover text and the Overview's Issues column but not counted as problems.
 
 With backup on, the main encoder publishes to `<stream-key>` as before and the backup encoder to
@@ -104,6 +103,22 @@ encoder used. A refused attempt is listed under **Rejected publishers** with its
 off for this pipeline" or "this name is the Switcher's". Turning backup on or off never disconnects
 the main encoder; turning it off disconnects an RTMP backup encoder, while an SRT one stays connected, unread. Turning it either way also stops a
 running preview. Regenerating the key or deleting the pipeline does the same to all three names.
+
+### A standby input in trouble
+
+While the on-air input is live, the pipeline also shows what is wrong with the other one, so that a
+backup you cannot switch to is seen before you need it:
+
+| Standby input                                                       | Pipeline status                                                                                                     |
+| ------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------- |
+| Has not published since backup was turned on or the server started  | No change: a setup or dry run can start with one encoder                                                            |
+| Stopped publishing                                                  | Error for 1 minute, with the [alert sound](2-outputs.md#alert-sound), then a warning until 15 minutes, then nothing |
+| Publishes but fails a check, or its encoder uses the other protocol | Warning while it lasts                                                                                              |
+
+It names the input ("Backup input stopped publishing: there is nothing to switch to.") and ends as
+soon as the input is back. It restarts no output and switches nothing. An encoder you stop on
+purpose shows the same. After a switch away from an input that died, that input is the standby one,
+so the error is about it.
 
 ### Switching inputs
 

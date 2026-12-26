@@ -17,7 +17,8 @@
 //             of both: the main encoder stops, the pipeline switches by itself, every running
 //             output restarts once and the stopped one stays stopped (about 5 minutes)
 //   drop      the on-air encoder stops and starts again: the Switcher idles (no failure) and
-//             runs again when the input publishes; the standby input doing the same changes nothing
+//             runs again when the input publishes; the standby input doing the same raises its alert
+//             and restarts nothing
 //   crash     the Switcher's FFmpeg is killed while the input is live: only it restarts
 //   toggle    backup off and on again: refused while outputs run, and the main encoder keeps its
 //             connection to SRS throughout
@@ -865,13 +866,28 @@ async function scenarioStandby(backup) {
   await returnToMain();
   const before = outputSnapshot(await allRunning());
   const { pid } = (await pipelineHealth()).switcher;
+  const droppedAlert = (h) =>
+    h.alerts.find((alert) => alert.code === "standby-input-dropped");
   await stopEncoder(backup);
+  const raised = await waitFor(
+    async () => droppedAlert(await pipelineHealth()),
+    20_000,
+  );
+  check(
+    "the pipeline has an error alert that the standby input stopped",
+    raised?.severity === "error",
+    raised?.message ?? "no alert",
+  );
   const again = encoder(`back_${streamKey}`, {
     pattern: "testsrc2",
     srt: backupSrt,
   });
   await sleep(POLL_WAIT_MS * 2);
   const health = await pipelineHealth();
+  check(
+    "the alert ends once the standby input publishes again",
+    !droppedAlert(health),
+  );
   check(
     "the standby input dropping and returning restarted nothing",
     sameFfmpegs(before, outputSnapshot(health)) && health.switcher.pid === pid,

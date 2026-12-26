@@ -53,7 +53,7 @@ export function renderBackupHeader(
   list.innerHTML = tabs
     .map((tab) => {
       const active = tab.input === shown;
-      // A standby input that is down is grey, not a warning: it is not a Problem.
+      // A standby input that is down is grey; that it dropped is an alert of the pipeline.
       const dot = `<span class="status shrink-0" style="background-color: ${statusColor(tab.status)}" aria-hidden="true"></span>`;
       const onAir = tab.onAir
         ? ' <span class="badge badge-xs badge-info" title="The pipeline\'s outputs read this input, whether or not it is publishing">On air</span>'

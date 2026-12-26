@@ -48,8 +48,8 @@ export interface HealthVerdicts {
   outputs: Record<string, OutputVerdict>;
   // By pipeline id, for a pipeline with backup on: the verdict on each of its two inputs, which
   // the Main and Backup tabs show. `inputs` above is the pipeline's own (its on-air input,
-  // and the Switcher that passes it on): the standby input being off or failing is on its tab only,
-  // never in the pipeline's status or the Problems.
+  // and the Switcher that passes it on), with what the pipeline's alerts say about the standby
+  // input (standbyInput.ts).
   backupInputs: Record<string, Record<PipelineInput, InputVerdict>>;
 }
 
