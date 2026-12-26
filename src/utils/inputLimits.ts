@@ -6,9 +6,9 @@
 export const MAX_NAME_LENGTH = 80;
 export const MAX_URL_LENGTH = 2048;
 export const MAX_PUBLIC_HOST_LENGTH = 253;
-// Highest audio track index/count the dashboard offers (MAX_AUDIO_TRACKS there).
+// Highest audio track index/count an output or a preview may ask for.
 export const MAX_AUDIO_TRACKS = 50;
-// Same for the audio channels of a track (MAX_AUDIO_CHANNELS there). Far above what codecs
+// Same for the audio channels of a track. Far above what codecs
 // carry in practice (8 for 7.1); FFmpeg's pan filter takes up to 64.
 export const MAX_AUDIO_CHANNELS = 50;
 

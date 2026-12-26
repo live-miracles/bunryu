@@ -1,9 +1,11 @@
 import { ansiLineToHtml } from "../core/ansi.ts";
 import * as api from "../core/api.ts";
 import {
+  channelChoices,
   joinAudioEncoding,
   splitAudioEncoding,
   takesChannel,
+  trackChoices,
 } from "../core/audio-encoding.ts";
 import {
   backupFormState,
@@ -17,6 +19,7 @@ import {
   detectServer,
   isDestinationUrl,
   isRestreamServer,
+  isSrtServer,
   restreamChoices,
   restreamOptions,
   SERVERS,
@@ -34,6 +37,7 @@ import {
   saveLabel,
 } from "../core/output-form.ts";
 import {
+  defaultAudioEncoding,
   outputsToCopy,
   parseOutputsPayload,
   parseSingleOutputPayload,
@@ -78,12 +82,6 @@ import { noteSharedEncodeRestart } from "./shared-encodes.ts";
 
 export { showSrtBondingDetails } from "./srt-bonding-details.ts";
 
-// Upper bound on selectable audio tracks. Outputs are often configured before
-// the pipeline's input has ever connected (so nothing has been probed yet), so
-// the track list is a static range rather than derived from live probe data.
-const MAX_AUDIO_TRACKS = 50;
-// The same for the audio channels of a track; the server refuses a higher one too.
-const MAX_AUDIO_CHANNELS = 50;
 // ── Settings ──────────────────────────────────────────
 
 export function openSettings(): void {
@@ -731,26 +729,20 @@ function outVideoEncodingOptions(selected: string): string {
 
 // Build the audio-track <option>s for one sink. "copy" is a literal stream copy.
 // "Track N" force-transcodes that track (also the fix for SRT-origin timestamp
-// jitter — see encodeAudioArgs in ffmpeg.ts). The range follows from the inputs'
-// types, not the probe, since outputs are frequently configured before the input
-// has connected: only Track 1 when every input is RTMP, else up to
-// MAX_AUDIO_TRACKS. Entries are enriched with real track metadata for indices we
-// do have probe data for. Always preserves the currently selected value even
-// when it falls outside that range (e.g. a stale multi-track list), so editing a
-// saved output doesn't silently reset its track to copy.
+// jitter — see encodeAudioArgs in ffmpeg.ts). Which tracks are offered is
+// trackChoices' rule; those we have probe data for are named with it. A saved
+// track list is kept as its own option, so editing doesn't reset it to copy.
 function audioOptionsHtml(
   pipeline: PipelineView | undefined,
   selected: string,
 ): string {
   const tracks = pipeline?.input.audioTracks ?? [];
-  const trackCount =
-    pipeline && !inputTypesOf(pipeline).includes("srt") ? 1 : MAX_AUDIO_TRACKS;
   const byIndex = new Map(tracks.map((t) => [t.index, t] as const));
   const options = [
     `<option value="copy"${selected === "copy" ? " selected" : ""}>copy</option>`,
   ];
   let matched = selected === "copy";
-  for (let i = 0; i < trackCount; i++) {
+  for (const i of trackChoices(tracks, selected)) {
     const val = String(i);
     if (val === selected) matched = true;
     const t = byIndex.get(i);
@@ -765,11 +757,8 @@ function audioOptionsHtml(
     );
   }
   if (!matched) {
-    const label = /^\d+$/.test(selected)
-      ? `Track ${Number(selected) + 1}`
-      : selected;
     options.push(
-      `<option value="${escapeHtml(selected)}" selected>${escapeHtml(label)}</option>`,
+      `<option value="${escapeHtml(selected)}" selected>${escapeHtml(selected)}</option>`,
     );
   }
   return options.join("");
@@ -786,9 +775,12 @@ function sinkRowHtmlForServer(server: ServerId, key = ""): string {
 
 // "" keeps every channel (mixed to stereo by the re-encode); a channel is sent on both sides. In a stereo or surround
 // track the first two channels are the left and right.
-function audioChannelOptionsHtml(selected: string): string {
+function audioChannelOptionsHtml(
+  probed: number | undefined,
+  selected: string,
+): string {
   const options = [`<option value="">All channels</option>`];
-  for (let i = 0; i < MAX_AUDIO_CHANNELS; i++) {
+  for (const i of channelChoices(probed, selected)) {
     const side = ["L", "R"][i];
     options.push(
       `<option value="${i}"${String(i) === selected ? " selected" : ""}>Ch ${i + 1}${side ? ` (${side})` : ""} to both</option>`,
@@ -811,13 +803,45 @@ function audioSelects(): {
   };
 }
 
+// Offers the channels of the selected track. Copied audio can't be changed, so the channel
+// is only a choice for a re-encoded track.
+function fillChannelSelect(pipelineId: string, selected: string): void {
+  const { track, channel } = audioSelects();
+  const probed = state.pipelines
+    .find((p) => p.id === pipelineId)
+    ?.input.audioTracks.find((t) => String(t.index) === track.value)?.channels;
+  channel.disabled = !takesChannel(track.value);
+  channel.innerHTML = audioChannelOptionsHtml(
+    probed,
+    channel.disabled ? "" : selected,
+  );
+}
+
+// Set while the form's Track 1 is the default below rather than the operator's choice, so
+// that an SRT destination gets "copy" back.
+let autoTrack = false;
+
 function fillAudioSelects(pipelineId: string, audioEncoding: string): void {
   const pipeline = state.pipelines.find((p) => p.id === pipelineId);
-  const selects = audioSelects();
   const { track, channel } = splitAudioEncoding(audioEncoding);
-  selects.track.innerHTML = audioOptionsHtml(pipeline, track);
-  selects.channel.innerHTML = audioChannelOptionsHtml(channel);
-  onOutAudioChange();
+  audioSelects().track.innerHTML = audioOptionsHtml(pipeline, track);
+  fillChannelSelect(pipelineId, channel);
+  autoTrack = false;
+}
+
+// Track 1 instead of "copy" for an RTMP destination when an input is SRT, and back.
+function applyDefaultAudio(pipelineId: string, server: ServerId): void {
+  const pipeline = state.pipelines.find((p) => p.id === pipelineId);
+  const shown = readAudioEncoding();
+  // A channel chosen on the default track makes it the operator's choice.
+  const current = autoTrack && shown === "0" ? "copy" : shown;
+  const next = defaultAudioEncoding(
+    current,
+    !isSrtServer(server),
+    pipeline ? inputTypesOf(pipeline) : [],
+  );
+  if (next !== shown) fillAudioSelects(pipelineId, next);
+  autoTrack = next !== current;
 }
 
 function readAudioEncoding(): string {
@@ -825,11 +849,12 @@ function readAudioEncoding(): string {
   return joinAudioEncoding(track.value, channel.value);
 }
 
-// Copied audio can't be changed, so the channel is only a choice for a re-encoded track.
 export function onOutAudioChange(): void {
-  const { track, channel } = audioSelects();
-  channel.disabled = !takesChannel(track.value);
-  if (channel.disabled) channel.value = "";
+  autoTrack = false;
+  fillChannelSelect(
+    (document.getElementById("out-pipe-id-input") as HTMLInputElement).value,
+    audioSelects().channel.value,
+  );
 }
 
 function populateDestinationDetected(
@@ -858,10 +883,15 @@ function populateDestination(
 }
 
 export function onOutServerChange(select: HTMLSelectElement): void {
+  const server = select.value as ServerId;
   const container = document.getElementById("out-sinks-container");
-  if (container)
-    container.innerHTML = sinkRowHtmlForServer(select.value as ServerId, "");
+  if (container) container.innerHTML = sinkRowHtmlForServer(server, "");
   syncSrtHostVisibility();
+  applyDefaultAudio(
+    (document.getElementById("out-pipe-id-input") as HTMLInputElement).value,
+    server,
+  );
+  refreshSaveLabel();
 }
 
 // If a full RTMP/RTMPS/SRT URL is pasted into the key field, split it into
@@ -879,6 +909,10 @@ export function onSinkKeyPaste(event: ClipboardEvent): void {
   const container = document.getElementById("out-sinks-container");
   if (container) container.innerHTML = sinkRowHtmlForServer(server, key);
   syncSrtHostVisibility();
+  applyDefaultAudio(
+    (document.getElementById("out-pipe-id-input") as HTMLInputElement).value,
+    server,
+  );
   refreshSaveLabel();
 }
 
@@ -908,6 +942,8 @@ function showOutputForm(
     init.destination.key,
     init.audioEncoding,
   );
+  if (init.mode === "add")
+    applyDefaultAudio(pipelineId, init.destination.server);
   (document.getElementById("out-modal-title") as HTMLElement).textContent =
     init.mode === "add" ? "Add Output" : "Edit Output";
   (document.getElementById("out-save-btn") as HTMLButtonElement).disabled =
@@ -1671,7 +1707,7 @@ export async function pasteOutputIntoForm(): Promise<void> {
   const audioEncoding =
     payload.audioEncoding ??
     pastedAudioEncoding(
-      readAudioEncoding(),
+      autoTrack && readAudioEncoding() === "0" ? "copy" : readAudioEncoding(),
       payload.url,
       pipeline ? inputTypesOf(pipeline) : [],
     );

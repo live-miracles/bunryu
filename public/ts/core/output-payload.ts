@@ -28,18 +28,27 @@ export type PastedOutput = Omit<OutputPayloadFields, "audioEncoding"> & {
   audioEncoding?: string;
 };
 
-// The audio selection after pasting a destination that names none, as a URL or a Key Vault
-// copy does: "copy" from an SRT input to RTMP can jitter (see output-advice.ts), so Track 1
-// takes its place. Any other choice in the form stays.
+// The audio selection for a destination nothing was chosen for: "copy" from an SRT input to
+// RTMP can jitter (see output-advice.ts), so Track 1 takes its place. Any other choice stays.
+export function defaultAudioEncoding(
+  current: string,
+  toRtmp: boolean,
+  inputTypes: readonly InputProtocol[],
+): string {
+  return current === "copy" && toRtmp && inputTypes.includes("srt")
+    ? "0"
+    : current;
+}
+
+// The same for a pasted destination that names no audio setting, as a URL or a Key Vault
+// copy does.
 export function pastedAudioEncoding(
   current: string,
   url: string,
   inputTypes: readonly InputProtocol[],
 ): string {
   const toRtmp = !url.trim().startsWith("srt://");
-  return current === "copy" && toRtmp && inputTypes.includes("srt")
-    ? "0"
-    : current;
+  return defaultAudioEncoding(current, toRtmp, inputTypes);
 }
 
 // A pasted list's outputs with the audio of those that name none filled in: "copy", or

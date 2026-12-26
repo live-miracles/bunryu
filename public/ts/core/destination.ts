@@ -177,6 +177,10 @@ export function isRestreamServer(server: ServerId): boolean {
   return server === "restream-rtmp" || server === "restream-srt";
 }
 
+export function isSrtServer(server: ServerId): boolean {
+  return server === "custom-srt" || server === "restream-srt";
+}
+
 export function buildInstagramUrl(key: string): string {
   const m = key.match(/[?&]s_prp=([^&]+)/);
   const sPrp = m ? m[1] : "";

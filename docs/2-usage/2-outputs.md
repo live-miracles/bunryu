@@ -76,8 +76,13 @@ measured on a GCP `n2` and depend on the content; see
 | One channel (`0c1`)          | Forwards that audio channel of the track (here Track 1, Ch 2) on both the left and the right, re-encoded the same way                    |
 | Several tracks (`0,1`)       | Forwards each listed track; SRT destinations only, since RTMP carries a single audio track. Never shared: each output encodes on its own |
 
-When every input of the pipeline has the [input type](1-publishing.md#input-type) RTMP, the output
-form offers only `copy` and Track 1. A saved output with another selection keeps it.
+The output form offers Track 1 and two channels. When the connected input has more, they are
+listed too; open the form again if the input connected while it was open. A track or channel
+that a saved output already uses is always listed, so saving keeps it.
+
+When an input of the pipeline has the [input type](1-publishing.md#input-type) SRT and the
+destination is RTMP, a new output starts on Track 1 instead of `copy`, and choosing an RTMP
+server on a form still on `copy` does the same. A saved output opens with what it saved.
 
 With `copy` to SRT, an audio track that the input declares but sends no data on stops the
 output from starting. The card names the track while such an input is connected: fix it on
@@ -87,7 +92,7 @@ When an SRT input is forwarded to an RTMP destination, select a track instead of
 `copy`: re-encoding absorbs the timestamp jitter that SRT inputs can carry, and
 the dashboard warns on outputs that don't.
 
-**Audio Channels** in the output form is for an input with a silent or faulty side: pick the
+**Track Channels** in the output form is for an input with a silent or faulty side: pick the
 good channel and viewers hear it on both sides. In a stereo track Ch 1 is the left and Ch 2
 the right; a track can carry more (Ch 1 to Ch 6 for 5.1). It needs a track selected, not `copy`,
 and a single one. The output's card shows it as `T1 Ch2`. The numbers in the API count from 0,

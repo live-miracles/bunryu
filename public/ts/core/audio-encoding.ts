@@ -24,6 +24,31 @@ export function takesChannel(track: string): boolean {
   return /^\d+$/.test(track);
 }
 
+// The tracks the form offers, counting from 0: Track 1, the others the probe found, and the
+// selected one when it is beyond those, so that saving doesn't change it.
+export function trackChoices(
+  probed: readonly { index: number }[],
+  selected: string,
+): number[] {
+  const count = Math.max(1, ...probed.map((track) => track.index + 1));
+  return choices(count, selected);
+}
+
+// The same for a track's channels: two, or as many as the probe found.
+export function channelChoices(
+  probed: number | undefined,
+  selected: string,
+): number[] {
+  return choices(Math.max(2, probed ?? 0), selected);
+}
+
+function choices(count: number, selected: string): number[] {
+  const offered = Array.from({ length: count }, (_, i) => i);
+  if (/^\d+$/.test(selected) && Number(selected) >= count)
+    offered.push(Number(selected));
+  return offered;
+}
+
 // The reverse of joinAudioEncoding.
 export function splitAudioEncoding(audioEncoding: string): {
   track: string;
