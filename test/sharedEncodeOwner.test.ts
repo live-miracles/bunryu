@@ -18,7 +18,6 @@ import { createInputState } from "../src/services/inputState.ts";
 import type { JobRunner } from "../src/services/jobs.ts";
 import { createPipelineSource } from "../src/services/pipelineSource.ts";
 import type { SharedEncodes } from "../src/services/renditions.ts";
-import { RENDITION_IDLE_GRACE_MS } from "../src/utils/renditions.ts";
 import { fakeSrtRelay } from "./helpers/fakeSrtRelay.ts";
 import { freshImport } from "./helpers/freshImport.ts";
 
@@ -197,27 +196,32 @@ describe("shared encode owner", () => {
     assert.equal(h.procs.length, 0);
   });
 
-  test("it ends RENDITION_IDLE_GRACE_MS after its last wanting output stopped, not before", async (t) => {
+  test("it runs while one output wants it and ends with the last; in use until its process exits", async (t) => {
     const h = await setup(t);
     const a = h.addOutput("running");
-    h.addOutput("stopped");
+    const b = h.addOutput("running");
     await h.settle();
     await h.settle();
     assert.equal(h.live().length, 1);
 
     h.db.setOutputDesiredState(a.id, "stopped");
     await h.settle();
-    t.mock.timers.tick(RENDITION_IDLE_GRACE_MS - 1000);
-    await h.settle();
-    assert.equal(h.live().length, 1, "still in grace");
-    assert.equal(h.procs[0].killSignals.length, 0);
+    assert.deepEqual(h.procs[0].killSignals, []);
 
-    t.mock.timers.tick(2000);
+    h.db.setOutputDesiredState(b.id, "stopped");
     await h.settle();
     assert.deepEqual(h.procs[0].killSignals, ["SIGTERM"]);
+    // No output has its recipe any more, but its process still runs.
+    for (const o of [a, b]) h.db.deleteOutput(o.id);
+    assert.equal(h.encodes.inUse(h.pipeline.id), true);
+
+    h.procs[0].exit();
+    await h.settle();
+    assert.equal(h.encodes.inUse(h.pipeline.id), false);
+    assert.equal(h.procs.length, 1);
   });
 
-  test("a quick stop and start keeps the same encode process", async (t) => {
+  test("an output started again while the encode is stopping gets a new one after the exit, never two at once", async (t) => {
     const h = await setup(t);
     const a = h.addOutput("running");
     h.addOutput("stopped");
@@ -226,14 +230,15 @@ describe("shared encode owner", () => {
 
     h.db.setOutputDesiredState(a.id, "stopped");
     await h.settle();
-    t.mock.timers.tick(5000);
     h.db.setOutputDesiredState(a.id, "running");
     await h.settle();
-    t.mock.timers.tick(30_000);
-    await h.settle();
+    assert.equal(h.procs.length, 1);
 
-    assert.equal(h.procs.length, 1, "never restarted");
-    assert.deepEqual(h.procs[0].killSignals, []);
+    h.procs[0].exit();
+    await h.settle();
+    await h.settle();
+    assert.equal(h.procs.length, 2);
+    assert.equal(h.live().length, 1);
   });
 
   test("an encode of an SRT input waits for both servers, and runs on when one cannot be read", async (t) => {

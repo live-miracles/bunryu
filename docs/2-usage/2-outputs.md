@@ -141,8 +141,8 @@ configured before the event, so the rule is decided by the saved configuration.
 **You don't manage them.** A shared encode is not an output and is not stored: the
 server works it out from the saved outputs. It runs while a pipeline has two or more
 outputs with the same recipe and one of them is running (it starts within about a
-second of that), and stops 15 seconds after the last one stops (so stopping and restarting an output, or editing one, does not
-restart the encode that its other outputs use). You cannot create, edit, delete, start or stop one,
+second of that), and stops with the last one (so stopping and restarting an output, or editing one, does not
+restart the encode while another output uses it). You cannot create, edit, delete, start or stop one,
 and you cannot point an output at the server's internal `internal` RTMP app. They
 are not counted among your outputs.
 
@@ -197,8 +197,7 @@ no Restart button on an output, only Start and Stop.
 - A shared output starts slower than a direct one when its encode is not running
   yet: the encode starts first and the output connects once it is writing data
   (about 5 s measured). With the encode already running an output starts at once,
-  so an output restarted within the 15 s grace, or a further output of the same
-  recipe, reuses it.
+  so a further output of the same recipe reuses it.
 - The encode is a single point of failure for its outputs: when it restarts, all
   of them reconnect at once.
 - Sharing is per pipeline, never across pipelines.

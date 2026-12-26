@@ -12,7 +12,6 @@ import {
   encodeRecipe,
   MIN_SHARING_OUTPUTS,
   parseSharedEncodeId,
-  RENDITION_IDLE_GRACE_MS,
   type Recipe,
   renditionName,
   renditionStreamName,
@@ -41,9 +40,7 @@ import type { PipelineSource } from "./pipelineSource.ts";
 //   - at least two outputs are configured with its recipe and one of them is meant to
 //     be running (that is what "shared" means, see sharedRecipe), or
 //   - outputs still read it: they started while it was shared and would lose their feed
-//     if an edit of another output ended it; they leave it on their next start, or
-//   - its last wanting output stopped less than RENDITION_IDLE_GRACE_MS ago, so a quick
-//     stop and start does not restart it and drop the other readers.
+//     if an edit of another output ended it; they leave it on their next start.
 
 export interface SharedEncodeInfo {
   // `<pipelineId>:<recipe key>`; its Job is `encode:<id>`.
@@ -97,11 +94,6 @@ export function createSharedEncodes(
   jobs: JobRunner,
   diagnostics?: DiagnosticsLogger,
 ): SharedEncodes {
-  // When each encode was last wanted by an output, for the idle grace. In memory: after
-  // an app restart an encode with no running output simply is not wanted. An entry is
-  // dropped once its encode is neither wanted nor alive.
-  const lastDemandAt = new Map<string, number>();
-
   function recipeOf(id: string): { pipelineId: number; recipe: Recipe } | null {
     return parseSharedEncodeId(id);
   }
@@ -110,7 +102,6 @@ export function createSharedEncodes(
     id: string,
     recipe: Recipe,
     outputs: readonly Output[],
-    now: number,
   ): boolean {
     let configured = 0;
     let running = false;
@@ -119,13 +110,8 @@ export function createSharedEncodes(
       configured++;
       if (o.desiredState === "running") running = true;
     }
-    if (configured >= MIN_SHARING_OUTPUTS && running) {
-      lastDemandAt.set(id, now);
-      return true;
-    }
-    if (jobs.readersOf(encodeJobId(id)) > 0) return true;
-    const last = lastDemandAt.get(id);
-    return last !== undefined && now - last < RENDITION_IDLE_GRACE_MS;
+    if (configured >= MIN_SHARING_OUTPUTS && running) return true;
+    return jobs.readersOf(encodeJobId(id)) > 0;
   }
 
   function currentError(jobId: string, wanted: boolean) {
@@ -139,11 +125,10 @@ export function createSharedEncodes(
     pipelineId: number,
     recipe: Recipe,
     outputs: readonly Output[],
-    now: number,
   ): JobDecl {
     const id = sharedEncodeId(pipelineId, recipe);
     const jobId = encodeJobId(id);
-    const wanted = wantedNow(id, recipe, outputs, now);
+    const wanted = wantedNow(id, recipe, outputs);
     const error = currentError(jobId, wanted);
     return {
       id: jobId,
@@ -158,8 +143,8 @@ export function createSharedEncodes(
     };
   }
 
-  // Every encode that may exist: the recipes the outputs are configured with and the
-  // ones still tracked from earlier.
+  // Every encode that may exist: the recipes the outputs are configured with, and those
+  // still running after an edit left no output with theirs.
   function candidates(
     only?: number,
   ): { pipelineId: number; recipe: Recipe; outputs: Output[] }[] {
@@ -185,7 +170,8 @@ export function createSharedEncodes(
           });
       }
     }
-    for (const id of lastDemandAt.keys()) {
+    for (const jobId of jobs.active(ENCODE_JOB_PREFIX)) {
+      const id = encodeIdOf(jobId);
       const parsed = recipeOf(id);
       if (!parsed || found.has(id)) continue;
       if (only !== undefined && parsed.pipelineId !== only) continue;
@@ -282,16 +268,9 @@ export function createSharedEncodes(
     name: "shared-encodes",
     eventKeys: { subject: "encodeId", label: "encodeName" },
     list(): JobDecl[] {
-      const now = Date.now();
-      const decls: JobDecl[] = [];
-      for (const c of candidates()) {
-        const decl = declOf(c.pipelineId, c.recipe, c.outputs, now);
-        if (decl.wanted) decls.push(decl);
-        else if (jobs.state(decl.id) === null) {
-          lastDemandAt.delete(sharedEncodeId(c.pipelineId, c.recipe));
-        }
-      }
-      return decls;
+      return candidates()
+        .map((c) => declOf(c.pipelineId, c.recipe, c.outputs))
+        .filter((decl) => decl.wanted);
     },
     get(jobId: string): JobDecl | null {
       const parsed = recipeOf(encodeIdOf(jobId));
@@ -300,7 +279,6 @@ export function createSharedEncodes(
         parsed.pipelineId,
         parsed.recipe,
         db.listOutputsForPipeline(parsed.pipelineId),
-        Date.now(),
       );
     },
     source(): JobSource {
@@ -338,11 +316,10 @@ export function createSharedEncodes(
 
   const service: SharedEncodes = {
     list(pipelineId?: number): SharedEncodeInfo[] {
-      const now = Date.now();
       const found: SharedEncodeInfo[] = [];
       for (const c of candidates(pipelineId)) {
         const id = sharedEncodeId(c.pipelineId, c.recipe);
-        const wanted = wantedNow(id, c.recipe, c.outputs, now);
+        const wanted = wantedNow(id, c.recipe, c.outputs);
         if (wanted || jobs.state(encodeJobId(id)) !== null)
           found.push(infoOf(c.pipelineId, c.recipe, wanted));
       }

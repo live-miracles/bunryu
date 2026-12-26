@@ -9,10 +9,6 @@ import { readSrsConfigValues } from "./srsConfig.ts";
 // derives it from the outputs that want it.
 
 export const RENDITION_APP = "internal";
-// A shared encode keeps running this long after its last running dependent stops, so
-// a quick stop/start (or a restart of a single output) does not restart the
-// shared encode and drop its other readers.
-export const RENDITION_IDLE_GRACE_MS = 15_000;
 
 // Fewer outputs than this with one recipe read the input directly (see sharedRecipe).
 export const MIN_SHARING_OUTPUTS = 2;

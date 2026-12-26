@@ -52,7 +52,7 @@ Each script's header comment lists its scenarios and what they expect. They prin
 check and exit 1 on a failure.
 
 - **Faults** (`scripts/test-faults.mjs <scenario>`) push real copy outputs to local destinations that
-  freeze, refuse or never read, and crash SRS, Goryu or the whole stack. Start the stack with
+  freeze, refuse or never read, and crash the app, SRS, Goryu or the whole stack. Start the stack with
   `FAST_WATCHDOG=1`, except for `contention`, which needs the production windows and saturates every
   CPU for minutes: not on a machine someone is working on. The 50-output scenarios need about 1 GB,
   and each takes 2 to 5 minutes (`soak --minutes N` takes N+3). The socket watchdog is not covered:

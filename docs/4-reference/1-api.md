@@ -76,8 +76,8 @@ keep the bare `outputId` next to `pipelineId`.
 
 Changing a pipeline's key or its input settings, deleting it or its group, clearing its
 outputs, and resetting the SRT passphrase are refused (`409`) while an output is in use:
-wanted running, still exiting after a stop, or waiting to retry. Shared encodes count too, and one stops 15 s after its last output, so these succeed about 15 s
-after Stop all; until then the error says a shared encode is still stopping.
+wanted running, still exiting after a stop, or waiting to retry. Shared encodes count too, and one takes a few seconds to stop after its last output, so these
+succeed a few seconds after Stop all; until then the error says a shared encode is still stopping.
 
 ## Using the API from a script
 
@@ -135,7 +135,7 @@ that want it:
 - **The server starts and stops it** while a pipeline has at least two outputs
   with the same recipe and one of them is running (a single output encodes on its
   own). It starts within about a second of the second output starting and stops
-  15 s after the last reader or wanting output went away.
+  once the last reader and wanting output are gone.
 - **You cannot create, edit, delete, start or stop it.** Its History is read, and
   it is restarted, through its recipe key (the encode id after the colon):
   `GET /api/pipelines/:id/shared-encodes/:encodeKey/errors` and

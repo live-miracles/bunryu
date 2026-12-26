@@ -55,9 +55,10 @@ the history records are expected after an input outage.
   pipeline deleted, Goryu cannot be told to disconnect it: it looks healthy on the encoder
   until it drops by itself, then it is refused. Nothing reads its stream. An RTMP encoder
   is disconnected at once. Workaround: restart the encoder with the new URL.
-- **A passphrase reset needs Bunryu restarted.** Restart `bunryu.service`, which takes Goryu
-  along (or reboot). If Goryu restarts alone it runs the new passphrase while the app keeps
-  the old one, and SRT Switchers fail with `Input/output error`.
+- **A passphrase reset needs Goryu and Bunryu restarted together.** Reboot, or run
+  `sudo systemctl restart goryu.service bunryu.service`. If only one of them restarts, they
+  hold different passphrases: SRT Switchers fail with `Input/output error`, and the publish
+  URLs do not match what Goryu accepts.
 - **An automatic switch from a dead SRT input takes about 13 s** and may restart outputs: the
   old Switcher's FFmpeg, blocked in its read, takes 5 s to end. A copy output keeps its
   FFmpeg if the destination accepts the gap, but a shared encode is restarted, because SRS
@@ -108,7 +109,7 @@ nothing. The publisher itself is healthy. Seen twice:
 The cause is a race in SRS (ossrs/srs#4449), which the pinned SRS 7.0 has fixed for RTMP;
 SRT does not go through SRS. Bunryu no longer checks for it. If it is seen again, ending the
 publisher's session cures it: restart the encoder, or the output that feeds the input; for a
-shared encode, stop every output of the pipeline, wait about 20 s until the encode stops,
+shared encode, stop every output of the pipeline, wait a few seconds until the encode stops,
 then start them again. How to recognise it:
 [the design record](../4-reference/3-design-decisions.md#the-stuck-stream-check-was-removed-srs-70-fixes-the-race).
 

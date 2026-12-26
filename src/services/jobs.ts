@@ -324,6 +324,8 @@ export interface JobRunner {
   failJob(id: string, reason: string, why: string): boolean;
   stats(id: string): JobStats;
   state(id: string): JobState | null;
+  // The Jobs with a state whose id starts with `prefix`, wanted or not.
+  active(prefix: string): string[];
   // Running and writing data.
   isReady(id: string): boolean;
   isRunning(id: string): boolean;
@@ -1584,6 +1586,16 @@ export function createJobRunner(
     );
   }
 
+  function activeIds(): string[] {
+    const known = new Set([
+      ...processes.keys(),
+      ...startLocks.keys(),
+      ...waitingOnExit,
+      ...retryState.keys(),
+    ]);
+    return [...known].filter(isActive);
+  }
+
   // Jobs that should be running but have no process, no pending retry or
   // re-check and no start in progress. Every normal path leaves one of those
   // behind, so this only catches bugs and unexpected throws (see tryStart).
@@ -2191,13 +2203,8 @@ export function createJobRunner(
       for (const decl of owner.list())
         if (decl.wanted) wanted.set(decl.id, decl);
 
-    const known = new Set([
-      ...processes.keys(),
-      ...retryState.keys(),
-      ...waitingOnExit,
-    ]);
-    for (const id of known) {
-      if (wanted.has(id) || !isActive(id)) continue;
+    for (const id of activeIds()) {
+      if (wanted.has(id)) continue;
       if (stopRequested.has(id) || watchdogKills.has(id)) continue;
       // Read once more: a list and a row read a moment apart can disagree.
       if (ownerOf(id).get(id)?.wanted) continue;
@@ -2309,6 +2316,9 @@ export function createJobRunner(
       if (r?.timer) return r.retryAtMs !== null ? "retrying" : "waiting";
       return null;
     },
+
+    active: (prefix: string) =>
+      activeIds().filter((id) => id.startsWith(prefix)),
 
     isReady,
     isRunning: (id: string) => processes.has(id),

@@ -63,7 +63,7 @@ jobs:
             echo "::endgroup::"
           }
           for scenario in freeze blackhole refused churn publisher-drop srs-crash \
-            goryu-crash protocol-move passphrase-reset full-restart srt; do
+            app-crash goryu-crash protocol-move passphrase-reset full-restart srt; do
             run_scenario "$scenario"
           done
           # `contention` only means something with the production watchdog windows (a 15 s

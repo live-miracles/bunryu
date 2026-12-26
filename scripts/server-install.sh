@@ -498,15 +498,16 @@ SystemCallFilter=@system-service
 SystemCallErrorNumber=EPERM"
 
 # SRS and Goryu each take publishers only once the control plane answers, hooks included
-# (/api/ready); neither needs the other.
+# (/api/ready); neither needs the other. Their units have Wants=, not Requires=, on
+# bunryu.service: with Requires= a crash or restart of the app restarts both, which
+# disconnects every encoder.
 WAIT_READY="ExecStartPre=/bin/sh -c 'for i in \$(seq 1 60); do curl -fsS http://127.0.0.1:8080/api/ready >/dev/null && exit 0; sleep 1; done; echo \"bunryu readiness check timed out\" >&2; exit 1'"
 
 cat > /etc/systemd/system/srs.service << EOF
 [Unit]
 Description=SRS Streaming Server
 After=network-online.target bunryu.service
-Wants=network-online.target
-Requires=bunryu.service
+Wants=network-online.target bunryu.service
 StartLimitIntervalSec=0
 
 [Service]
@@ -534,8 +535,7 @@ cat > /etc/systemd/system/goryu.service << EOF
 [Unit]
 Description=Goryu SRT Server
 After=network-online.target bunryu.service
-Wants=network-online.target
-Requires=bunryu.service
+Wants=network-online.target bunryu.service
 StartLimitIntervalSec=0
 
 [Service]
@@ -583,6 +583,13 @@ RestartSec=2
 # Exit 78 means a database of another schema version: it needs an operator, so
 # do not restart it in a loop (see src/index.ts).
 RestartPreventExitStatus=78
+# One FFmpeg killed for memory is that Job's failure, and the app retries it. The default
+# (stop) takes the app and every other FFmpeg down with it.
+OOMPolicy=continue
+# After a crash, SIGKILL the FFmpeg processes left at once. One that waits for data from SRS
+# does not react to SIGTERM, and systemd would wait 90 s for it before restarting the app.
+# On a stop only the app gets the SIGTERM; it ends its own processes.
+KillMode=mixed
 # This service forks one ffmpeg per output (300+) plus ffprobe/preview helpers,
 # each carrying several threads. LimitNOFILE covers the parent's pipe/socket fds;
 # TasksMax/LimitNPROC lift the task (thread+process) cap, which otherwise falls

@@ -23,6 +23,9 @@
 //              2 s and after 40 s, the way systemd's Restart=always would restart it
 //              (the encoder reconnects too): the control plane stays up, notices and
 //              logs it, and every output recovers by itself without a restart storm
+//   app-crash  the app is killed (SIGKILL) and comes back after 2 s and after 20 s, next to
+//              live RTMP, SRT (with a Switcher) and bonded inputs: SRS, Goryu and every encoder stay connected,
+//              and every output runs again by itself, one FFmpeg each
 //   goryu-crash
 //              Goryu is killed (SIGKILL) and comes back after 2 s and after 40 s, with a
 //              plain and a bonded SRT input next to 10 healthy outputs of the RTMP input:
@@ -1183,7 +1186,7 @@ const inputOf = async (id) =>
 
 // A pipeline with a plain SRT input and one with a bonded one, each with a copy output and two
 // that share a 720p encode (which publishes to SRS, so an SRT input's encode needs both servers).
-async function setupSrtPipelines() {
+async function setupSrtPipelines({ backup = false } = {}) {
   const kinds = ["srt"];
   const problem = bondedCallerProblem();
   if (problem) skip("the bonded SRT input", problem);
@@ -1193,6 +1196,7 @@ async function setupSrtPipelines() {
     const { id, streamKey } = await api("POST", "/api/pipelines", {
       name: `${FAULT_PIPELINE}${kind}`,
       mainType: "srt",
+      backup: backup && kind === "srt",
     });
     await api("POST", `/api/pipelines/${id}/outputs/bulk`, {
       outputs: ["copy", "720p", "720p"].map((videoEncoding, i) => ({
@@ -1304,6 +1308,7 @@ async function checkOneFfmpegEach(when, pipelines) {
       const appPid = listenerPid(APP_PORT);
       const running = processTable()
         .filter((p) => p.ppid === appPid && p.args.startsWith(SHIM))
+        .filter((p) => !p.args.includes(" -output_ts_offset ")) // a Switcher
         .map((p) => p.pid);
       detail = `${running.length} processes, ${jobs.length} outputs and shared encodes`;
       return (
@@ -1353,6 +1358,59 @@ function restoreStackAfterwards() {
 }
 
 const appLog = () => fs.readFileSync(path.join(WORK, "app.log"), "utf8");
+
+// As systemd does it with KillMode=mixed: what is left of the app's FFmpeg processes gets a
+// SIGKILL, and the app alone is started again. The plain SRT pipeline has backup on, so a
+// Switcher that could not say goodbye to Goryu is replaced too.
+async function appCrash() {
+  restoreStackAfterwards();
+  const pipelines = await setupSrtPipelines({ backup: true });
+  const all = [{ id: PIPELINE }, ...pipelines];
+  const media = () =>
+    `${listenerPid(RTMP_PORT)} ${listenerPid(GORYU_STATUS_PORT)}`;
+  const drops = () => pipelines.map(({ encoder }) => encoder.drops).join();
+  for (const downSeconds of [2, 20]) {
+    const label = `${downSeconds} s app outage`;
+    const servers = media();
+    const dropsBefore = drops();
+    const since = Date.now();
+    console.log(
+      `the app is killed (SIGKILL) and restarted after ${downSeconds} s`,
+    );
+    killServer(APP_PORT);
+    for (const p of processTable()) {
+      if (!p.args.startsWith(SHIM)) continue;
+      try {
+        process.kill(p.pid, "SIGKILL");
+      } catch (err) {
+        if (err.code !== "ESRCH") throw err; // ended by itself, with the app
+      }
+    }
+    await sleep(downSeconds * 1000);
+    serve("app");
+    await waitFor("app up", () => listenerPid(APP_PORT), 30_000, 250);
+    await login();
+    const flowing = await waitForData(all, 90_000);
+    check(
+      `every output runs again by itself after a ${label}`,
+      flowing.ok,
+      flowing.detail,
+    );
+    check(
+      `SRS, Goryu and every encoder stayed up through a ${label}`,
+      media() === servers && drops() === dropsBefore && isPublisherAlive(),
+      `servers ${servers} -> ${media()}, drops ${dropsBefore} -> ${drops()}`,
+    );
+    await checkOneFfmpegEach(`after a ${label}`, pipelines);
+    const jobs = (await jobsOf(all)).length;
+    const starts = diagnosticsEvents("ffmpeg-started", undefined, since).length;
+    check(
+      `recovery from a ${label} starts at most 3 FFmpeg per output`,
+      starts <= jobs * 3,
+      `${starts} starts for ${jobs} outputs and shared encodes`,
+    );
+  }
+}
 
 async function goryuCrash({ healthyIds }) {
   restoreStackAfterwards();
@@ -1943,6 +2001,7 @@ const SCENARIOS = [
   "churn",
   "publisher-drop",
   "srs-crash",
+  "app-crash",
   "goryu-crash",
   "protocol-move",
   "passphrase-reset",
@@ -1982,6 +2041,7 @@ try {
   else if (scenario === "churn") await churn(ctx);
   else if (scenario === "publisher-drop") await publisherDrop(ctx);
   else if (scenario === "srs-crash") await srsCrash(ctx);
+  else if (scenario === "app-crash") await appCrash();
   else if (scenario === "goryu-crash") await goryuCrash(ctx);
   else if (scenario === "protocol-move") await protocolMove(ctx);
   else if (scenario === "passphrase-reset") await passphraseReset();

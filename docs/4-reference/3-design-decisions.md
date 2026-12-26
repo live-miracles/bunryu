@@ -556,8 +556,11 @@ outputs pull that stream in copy mode.
   only over RTMP from loopback for a running shared encode.
 - **Readiness is local** (process running and data written), not the 5 s health
   poll. When a shared encode exits on its own its readers are restarted and wait for it;
-  each gets a History record naming the cause. After 15 s with no running
-  reader it stops, so a quick stop/start does not restart the shared encode.
+  each gets a History record naming the cause.
+- **It stops with its last output, with no grace.** It used to run on for 15 s so that a quick
+  stop and start of the only running output found it warm. That saved about 5 s of start-up,
+  and cost a timer per encode and a delete, key or input settings change refused for those 15 s
+  after Stop all. An encode with another running output is not affected either way.
 
 **Evidence** (local isolated stack, 2026-10-17, SRS 6.0-r2, FFmpeg 7.1.4, one
 1280×720 SRT input with two audio tracks, two outputs on track 1, CPU summed over 60 s):
@@ -572,7 +575,7 @@ output (a reader costs 0.4%); memory is slightly higher for few outputs, from th
 extra process. In the same stack the end-to-end behaviour matched the design:
 killing an encode restarted its readers after one back-off step with one record
 each (about 6 s outage); a restart from the dashboard did not count a failure; the
-encode idle-stopped at 15.0 s; a crashed app's orphaned encodes were swept at
+encode idle-stopped at 15.0 s (the grace it then had); a crashed app's orphaned encodes were swept at
 startup and everything was running 7 s later; and stop-all then start-all
 restarted each encode exactly once. An input outage over 5 s costs one failure
 cycle (SRS drops the idle internal publish; see
@@ -2188,8 +2191,8 @@ app print why and exit with status 78 (`EX_CONFIG`). `bunryu.service` sets
 back, and that would turn an error only a person can fix into a restart every 2 s,
 filling the 1 GB journal with the same message and pushing out older, useful logs.
 Verified on systemd 259 with throwaway units: exit 78 stays `failed` with no
-restarts, and any other exit keeps restarting. SRS and Goryu `Require` the app,
-so they stay down too, and nothing accepts a publish it cannot authorize.
+restarts, and any other exit keeps restarting. SRS and Goryu start only once the app is
+ready, so they stay down too, and nothing accepts a publish it cannot authorize.
 
 The installer reads the database's stamp (byte 60 of the SQLite header, so it needs
 neither `sqlite3` nor the node modules an update has not rebuilt yet, see
@@ -2213,7 +2216,7 @@ the three files missing, and an invalid `bunryu.json`, exits 78 with a timestamp
 message naming the file.
 
 The judgment call is `goryu.json`: it only affects SRT, yet a typo in it
-stops RTMP too, because SRS and Goryu require the app.
+stops RTMP too, because SRS and Goryu wait for the app before they start.
 Accepted because the files change only between events, when a restart shows the
 error at once, and one rule for the three files is simpler than a fallback that
 hides the fault. The call to read the files has to be the first import of
@@ -2237,6 +2240,38 @@ read `bunryu.json` and crashed with exit 1.
 **Revisit when:** a mistyped `goryu.json` takes down ingest that did not need Goryu
 (the fallback, with an error logged once, would be the alternative), or another failure
 class needs the same treatment.
+
+### SRS and Goryu keep running when the app restarts
+
+**Decision (December 2026):** `srs.service` and `goryu.service` have `Wants=bunryu.service`, not
+`Requires=`. `bunryu.service` has `OOMPolicy=continue` and `KillMode=mixed`.
+
+**Why:**
+
+- **`Requires=` made every app crash an outage of every input.** systemd restarts the units that
+  require a unit along with it. In the
+  [2026-07-10 incident](../../fail-reports/2026-07-10-pipeline1-output-oom-cascade.md) one FFmpeg
+  killed for memory took down the app, and with it both media servers.
+- **It is not what orders the start.** `After=` and the wait for `/api/ready` in `ExecStartPre`
+  do that, and `/api/ready` answers only once the publish hooks listen. While the app is
+  down both servers refuse new publishers, because the hook does not answer.
+- **`OOMPolicy=continue`:** a killed FFmpeg is that Job's failure, which the app retries.
+- **`KillMode=mixed`:** an FFmpeg waiting for data from an RTMP stream ignores SIGTERM until its
+  read ends (still running 20 s after it, measured with the pinned build). With SRS still up
+  nothing ends that read, and systemd waits 90 s for such a process before it starts the app
+  again. `mixed` sends it a SIGKILL as soon as the app is gone.
+
+**Tradeoffs:** outputs still restart with the app. Keeping them would need an app that adopts
+FFmpeg processes it did not start. `systemctl stop bunryu.service` no longer ends the
+streams coming in; `scripts/server-down.sh` stops all three.
+
+**Evidence:** throwaway units on systemd 259. With `Requires=` a SIGKILL of the app and an OOM kill
+of its child each restarted the dependent unit; with `Wants=` and `OOMPolicy=continue` it kept
+its process, and the OOM kill left the app running too. In both, a dependent started while the app
+exits with 78 waited and started once the app was fixed. With a child that ignores SIGTERM the
+app was back 2 s after a crash with `mixed`, and not yet after 20 s with the default. The
+`app-crash` fault scenario covers the rest on the test stack: live RTMP, SRT and bonded inputs and an
+SRT Switcher, the app away for 2 s and 20 s, no encoder dropped and every output back within 30 s.
 
 ### Keep a fixed 2 s systemd restart delay, with no back-off
 
@@ -2879,8 +2914,8 @@ RTMP shows the fault.
 one, that writes a new random passphrase to `goryu.json` and shows a banner until the
 restart. It is refused (`409`) while an output is not stopped. It
 changes the file only: Goryu picks the value up at its next start, which the operator
-causes by restarting Bunryu (which takes Goryu along), rebooting the server or restarting
-the container. SRS takes no SRT, so it holds no passphrase.
+causes by rebooting the server, restarting the container, or restarting `goryu.service` and
+`bunryu.service` together. SRS takes no SRT, so it holds no passphrase.
 
 **Why:**
 
@@ -2920,6 +2955,8 @@ the container. SRS takes no SRT, so it holds no passphrase.
 disk. If Goryu restarts alone (a crash, or by hand) it runs the new passphrase while the
 app keeps the old one: SRT Switchers fail with `Input/output error`, publish URLs are
 stale and encoders with the old URL fail at the SRT handshake, until Bunryu is restarted.
+If the app restarts alone it is the other way round: it shows the new passphrase, without the
+banner, while Goryu still enforces the old one, until Goryu is restarted.
 The dialog and the Settings text say to restart straight away.
 
 **Revisit when:** a reset is needed while streams are running.

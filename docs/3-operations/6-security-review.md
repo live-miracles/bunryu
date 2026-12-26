@@ -131,7 +131,7 @@ reads the old key from then on, and new connections with it are refused as an un
 listed in the rejected publishers. Whoever still publishes with it over RTMP is disconnected at
 once. An SRT publisher stays connected, using incoming bandwidth, until it drops by itself, because
 Goryu cannot be told to disconnect it ([known issues](5-known-issues.md)); restarting
-`bunryu.service` ends it, and every other live stream with it. A key belongs
+`goryu.service` ends it, and every other live SRT stream with it. A key belongs
 to one pipeline and goes away with it; a pipeline created later gets a new random key, never
 a deleted one's. Regenerating is refused while the pipeline's outputs run, so the operator
 chooses the moment, and the encoder has to be given the new key. The recommended setup also

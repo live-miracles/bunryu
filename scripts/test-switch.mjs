@@ -594,7 +594,7 @@ async function setBackupType(srt) {
     (await save()).status === 409,
   );
   await api("POST", `/api/pipelines/${pipelineId}/outputs/stop-all`);
-  // A shared encode stops 15 s after its last output.
+  // A shared encode stops just after its last output.
   const saved = await waitFor(
     async () => (await save()).status === 200,
     60_000,
@@ -754,7 +754,7 @@ async function scenarioAuto(main, backup) {
     await returnToMain();
     await stopEncoder(other);
     other = encoder(`back_${streamKey}`, { pattern: "testsrc2", ...options });
-    // The setting changes only with no output in use; a shared encode stops 15 s after its last.
+    // The setting changes only with no output in use; a shared encode stops just after its last.
     await api("POST", `/api/pipelines/${pipelineId}/outputs/stop-all`);
     check(
       "automatic switching is turned on",
@@ -943,7 +943,7 @@ async function scenarioToggle(backup) {
     (await set(false)).status === 409,
   );
   await api("POST", `/api/pipelines/${pipelineId}/outputs/stop-all`);
-  // A shared encode stops 15 s after its last output.
+  // A shared encode stops just after its last output.
   const off = await waitFor(
     async () => (await set(false)).status === 200,
     60_000,
@@ -991,7 +991,7 @@ async function scenarioSrtSwap() {
       ? h
       : null;
   }, 30_000);
-  // A shared encode stops 15 s after its last output, and a pipeline with one still stopping is
+  // A shared encode stops just after its last output, and a pipeline with one still stopping is
   // not deleted yet (409).
   const deleted = await waitFor(
     async () =>

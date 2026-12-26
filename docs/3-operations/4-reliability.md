@@ -15,7 +15,7 @@ The app runs these recovery loops:
 | Output progress watchdog     | Every running FFmpeg output process                                                                                                                       | After warmup, if the input is ready but FFmpeg `total_size` / `out_time_ms` stop advancing for the configured stall window     | Protocol-agnostic backstop; covers SRT outputs and local RTMP restreams                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                           |
 | Remote RTMP socket watchdog  | Running outputs with a remote RTMP/RTMPS destination                                                                                                      | After socket warmup and grace, if the destination socket is missing or remains in a closing state such as `CLOSE-WAIT`         | Uses one `ss -H -tanp` snapshot per watchdog interval; a local RTMP/RTMPS destination is ignored because local input/output sockets are ambiguous. A missing socket on an output that has written nothing yet is reported as "No input data" instead (see below)                                                                                                                                                                                                                                                                                                                                                                                                  |
 | Output memory watchdog       | Every running FFmpeg output process                                                                                                                       | After warmup, if process RSS crosses `memory_limit_mb` (or its per-encoding override)                                          | Reads `/proc/<pid>/status`; unconditional — a leaking process can still show advancing `total_size`/healthy sockets, so this doesn't wait on the other two. Once RSS crosses 70% of the limit the output surfaces a yellow "High memory usage" warning in the dashboard, before the watchdog actually restarts it at 100%. The limit is doubled for outputs on a 4K (≥3840px on either dimension) input — the 2x multiplier was checked against measured 4K baselines (RSS: copy with AAC audio 56 MB and 129 MB at start, `vertical_rotate` 472 MB, `720p` 608 MB, `1080p` 940 MB), so the doubled limits sit about 3x above copy and 1.9–2.1x above the encodes |
-| Shared encode owner          | One encode per recipe (video encoding + single audio selection) that at least two outputs of a pipeline are configured with, while one of them is running | Every second (the Job runner's reconcile): starts a wanted encode, stops it 15 s after the last demand                         | See [Shared encodes](#shared-encodes) below. It is a Job like an output, so it has the same retry back-off and watchdogs; a failing start is retried at most every 30 s                                                                                                                                                                                                                                                                                                                                                                                                                                                                                           |
+| Shared encode owner          | One encode per recipe (video encoding + single audio selection) that at least two outputs of a pipeline are configured with, while one of them is running | Every second (the Job runner's reconcile): starts a wanted encode, stops it when nothing needs it any more                     | See [Shared encodes](#shared-encodes) below. It is a Job like an output, so it has the same retry back-off and watchdogs; a failing start is retried at most every 30 s                                                                                                                                                                                                                                                                                                                                                                                                                                                                                           |
 
 All output watchdogs above use the same restart path: they write a detailed
 History entry, kill the stuck FFmpeg process, and let the normal retry loop start a
@@ -141,7 +141,7 @@ The exception is a failure that needs an operator. If the database was written b
 build with another schema version (`PRAGMA user_version`; see
 [Configuration](3-configuration.md#database-schema-version)), `bunryu.service` prints
 why and exits with status 78, and `RestartPreventExitStatus=78` leaves it failed
-instead of restarting it every 2 s. SRS and Goryu `Require` it, so they do not
+instead of restarting it every 2 s. SRS and Goryu wait for its readiness check, so they do not
 start either, which keeps the server from accepting publishes it cannot authorize. The
 installer catches this before it restarts anything. The Docker supervisor stops the same
 way: it logs the error once, starts neither SRS nor Goryu, and leaves the container
@@ -156,9 +156,10 @@ not treated that way: the process crashes and is restarted after 2 s like any cr
 **SRT encoders while the app is down.** Goryu asks the app before it accepts an encoder
 ([publish hook](1-security.md#srt-encoders-are-checked-at-the-srt-server)), so new ones are refused
 until the app answers again. Streams already live carry on while the app is not answering, or
-when its process alone is restarted (the Docker image does that after a crash). Under systemd,
-`srs.service` and `goryu.service` have `Requires=bunryu.service`, so a restart of
-`bunryu.service` (by `systemctl` or after a crash) restarts them too and drops every stream.
+when it is stopped, crashes or is restarted: neither server
+[depends on it](../4-reference/3-design-decisions.md#srs-and-goryu-keep-running-when-the-app-restarts)
+once it runs. The outputs do restart with the app, because it owns their FFmpeg processes; in the
+`app-crash` fault scenario all of them carried data again within 30 s, with every encoder still connected.
 
 **FFmpeg build check.** At startup the app runs the configured `ffmpeg` with
 `-protocols`, `-encoders` and `-h protocol=rtmp`, and `ffprobe -version`, and checks for everything
@@ -345,8 +346,8 @@ from the saved outputs. The outputs that read it are ordinary outputs that copy
 from it, and their Job waits for the encode's Job to be ready.
 
 - **When an encode exists.** It is wanted while at least two outputs of a pipeline
-  are configured with the same recipe and one of them is running or starting, while
-  an output is still reading it, and for 15 s after the last of those. An output
+  are configured with the same recipe and one of them is running or starting, and while
+  an output is still reading it. An output
   decides at start whether it reads the encode and never switches while running, so
   configuration changes settle the next time an output starts: a running output that
   was alone keeps its own encode (the new encode starts and may run with no reader
@@ -387,9 +388,8 @@ from it, and their Job waits for the encode's Job to be ready.
   Broken pipe"). Measured with an RTMP input stopped for 40 s: nothing restarted
   during the outage, and the outputs were reading again 4 s after the input came back.
   Direct outputs on an RTMP input are not affected, since they only read.
-- **Idle stop with a 15 s grace.** The encode runs while at least one output that
-  uses it is desired running and stops 15 s after the last one stops. The timer is
-  in memory: after an app restart an encode with no running output stops 15 s later.
+- **It stops with its last output,** within about a second. An output started again after
+  that waits for the encode to start, like the first one.
 - **Restart from the dashboard** (the Restart button of its row in the Overview's
   Pipeline processes table, or `POST …/shared-encodes/:encodeKey/restart`) stops the
   outputs that read the encode first, then the encode, all recorded as deliberate
@@ -759,14 +759,16 @@ resampler for that bogus layout leaks memory instead of failing cleanly, and RSS
 can grow unbounded — observed reaching 1.5-1.6GB before the kernel OOM-killer
 stepped in.
 
-That kernel-level kill is the actual danger, not the leak itself: FFmpeg output
-processes share a cgroup with the `bunryu` control-plane service, so
-systemd treats any OOM kill inside that cgroup as the whole service failing and
-restarts it — which cascades (via `Requires=`) into restarting SRS and
-Goryu too, forcing every stream on the box to reconnect simultaneously.
-That mass reconnect can reintroduce the same corrupt-resync conditions on another
-output, repeating the cycle. Full timeline and log evidence from the 2026-07-10
+That kernel-level kill was the actual danger, not the leak itself: FFmpeg output
+processes share a cgroup with the `bunryu` control-plane service, and by default
+systemd treats an OOM kill inside a cgroup as the whole service failing and
+restarts it. SRS and Goryu then restarted with it, forcing every stream on the box to
+reconnect simultaneously, which could reintroduce the same corrupt-resync conditions on
+another output and repeat the cycle. Full timeline and log evidence from the 2026-07-10
 incident: [`fail-reports/2026-07-10-pipeline1-output-oom-cascade.md`](../../fail-reports/2026-07-10-pipeline1-output-oom-cascade.md).
+Now `OOMPolicy=continue` on `bunryu.service` leaves such a kill to the app, which retries that one
+FFmpeg, and [SRS and Goryu keep running](../4-reference/3-design-decisions.md#srs-and-goryu-keep-running-when-the-app-restarts)
+even if the app itself restarts.
 
 **How it is handled:** two layers. `buildFfmpegArgs` passes `-fflags
 +discardcorrupt -err_detect crccheck+bitstream` so packets already flagged

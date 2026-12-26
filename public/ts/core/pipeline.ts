@@ -342,15 +342,15 @@ export function outputInUse(
 }
 
 // Why the pipeline cannot be deleted or change its key right now, or null when it can: the
-// server's rule (`pipelineBusyReason`). A shared encode stops 15 s after its last output, so
-// it keeps the button disabled for that long after Stop all.
+// server's rule (`pipelineBusyReason`). A shared encode stops just after its last
+// output, so it keeps the button disabled for a few seconds after Stop all.
 export function pipelineBusyHint(
   pipeline: PipelineView,
   stopFirst: string,
 ): string | null {
   if (pipeline.outs.some(outputInUse)) return stopFirst;
   if (pipeline.renditions.some(outputInUse)) {
-    return "A shared encode is still stopping (it stops 15 s after its last output)";
+    return "A shared encode is still stopping";
   }
   return null;
 }
