@@ -28,8 +28,9 @@ treats its publisher the same way.
 
 ## Input type
 
-Each input has a type, **SRT** (the default) or **RTMP**, set in the pipeline's **Add** or **Edit**
-dialog (the API's `mainType` and `backupType`). It alone decides which server Bunryu reads the input
+Each input has a type, **SRT** or **RTMP**, set in the pipeline's **Add** or **Edit**
+dialog (the API's `mainType` and `backupType`, SRT by default). A new pipeline's dialog has no type
+chosen, and saves only once you choose one. It alone decides which server Bunryu reads the input
 from; nothing is guessed from what the encoder does. Choose it before the event: like the backup
 setting it changes only while no output of the pipeline is in use. A change disconnects no encoder,
 but it stops a running preview.
@@ -344,7 +345,8 @@ Point each encoder at the new server's pipeline key and URL after pasting.
 ### Pasting over HTTP
 
 A browser lets a page read the clipboard only over HTTPS or on `localhost`. Elsewhere every
-Paste button opens a box: press Ctrl+V (⌘V on a Mac) in it, or long-press it and choose Paste.
+Paste button opens a box to paste into: press Ctrl+V (⌘V on a Mac) in it, or long-press it and
+choose Paste.
 The same box opens if you refuse the browser's clipboard permission.
 
 Pipeline names are unique, ignoring case: creating or renaming a pipeline to a name another

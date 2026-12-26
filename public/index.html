@@ -431,7 +431,9 @@
                   id="pipe-main-type-select"
                   class="select select-sm w-24 shrink-0"
                   data-change="pipeline-input-type"
+                  data-clear-error="select-error"
                 >
+                  <option value="" disabled hidden>Select</option>
                   <option value="srt">SRT</option>
                   <option value="rtmp">RTMP</option>
                 </select>
@@ -468,7 +470,9 @@
                   id="pipe-backup-type-select"
                   class="select select-sm w-24 shrink-0"
                   data-change="pipeline-input-type"
+                  data-clear-error="select-error"
                 >
+                  <option value="" disabled hidden>Select</option>
                   <option value="srt">SRT</option>
                   <option value="rtmp">RTMP</option>
                 </select>
@@ -727,20 +731,15 @@
     <!-- Paste by hand, where the browser does not let the page read the clipboard -->
     <dialog id="paste-modal" class="modal">
       <div class="modal-box max-w-md">
-        <h2 class="text-xl font-bold">Paste here</h2>
-        <p id="paste-modal-hint" class="mt-3 text-sm opacity-80">
-          The browser does not let this page read the clipboard. Press Ctrl+V
-          (⌘V on a Mac) in the box, or long-press it and choose Paste.
-        </p>
         <form method="dialog">
           <textarea
             id="paste-modal-input"
-            class="textarea mt-3 w-full font-mono text-xs"
+            class="textarea w-full font-mono text-xs"
             rows="4"
             autocomplete="off"
             spellcheck="false"
+            placeholder="Paste here"
             aria-label="Paste here"
-            aria-describedby="paste-modal-hint"
           ></textarea>
           <div class="modal-action">
             <button type="submit" class="btn mx-2" value="cancel">

@@ -364,6 +364,8 @@ function showInputSettings(
   busyReason: string | null,
 ): void {
   const fields = inputFields();
+  for (const field of [fields.mainType, fields.backupType])
+    field.classList.remove("select-error");
   fields.mainType.value = settings.mainType;
   fields.backup.checked = settings.backup;
   fields.backupType.value = settings.backupType;
@@ -394,7 +396,10 @@ function syncInputFields(busyReason: string | null): void {
   if (hint) hint.textContent = form.reason ?? BACKUP_HINT;
   for (const field of Object.values(fields)) field.title = form.reason ?? "";
   const note = document.getElementById("pipe-input-types-note");
-  const text = inputTypesNote(readInputSettings());
+  // Not before a new pipeline's type is chosen.
+  const text = fields.mainType.value
+    ? inputTypesNote(readInputSettings())
+    : null;
   if (note) note.textContent = text ?? "";
   note?.classList.toggle("hidden", text === null);
 }
@@ -417,6 +422,9 @@ export function onBackupToggle(): void {
 }
 
 export function onInputTypeChange(): void {
+  const { mainType, backupType } = inputFields();
+  // Backup was ticked before the main input's type was chosen.
+  if (!backupType.value) backupType.value = mainType.value;
   syncInputFields(editedPipelineBusyReason());
 }
 
@@ -452,6 +460,9 @@ export function openAddPipeline(): void {
     { mainType: "srt", backup: false, backupType: "srt", autoSwitch: false },
     null,
   );
+  // No type is chosen for the operator, who would miss that it can be RTMP.
+  const { mainType, backupType } = inputFields();
+  mainType.value = backupType.value = "";
   pipeModal().showModal();
   nameEl.focus();
 }
@@ -490,7 +501,10 @@ export async function submitPipelineForm(
   const nameEl = document.getElementById("pipe-name-input") as HTMLInputElement;
   const name = nameEl.value.trim();
   nameEl.classList.toggle("input-error", !name);
-  if (!name) return;
+  const { mainType } = inputFields();
+  mainType.classList.toggle("select-error", !mainType.value);
+  if (!mainType.value) api.showError("Choose an input type: SRT or RTMP.");
+  if (!name || !mainType.value) return;
   const groupRaw = (
     document.getElementById("pipe-group-select") as HTMLSelectElement
   ).value;

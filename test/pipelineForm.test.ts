@@ -189,8 +189,9 @@ describe("the Add Pipeline form", () => {
     assert.equal(requests.length, 0);
   });
 
-  test("Save creates an SRT pipeline with the name and group, selects it and closes the form", async () => {
+  test("Save creates a pipeline with the name, group and type, selects it and closes the form", async () => {
     editor().openAddPipeline();
+    elements["pipe-main-type-select"].value = "srt";
     elements["pipe-name-input"].value = "  Stage ";
     elements["pipe-group-select"].value = "5";
 
@@ -219,8 +220,25 @@ describe("the Add Pipeline form", () => {
     assert.equal(modalClosed, 0);
   });
 
+  test("a new pipeline has no input type chosen, and Save asks for one", async () => {
+    editor().openAddPipeline();
+    assert.equal(elements["pipe-main-type-select"].value, "");
+    assert.equal(elements["pipe-backup-type-select"].value, "");
+    elements["pipe-name-input"].value = "Stage";
+
+    await editor().submitPipelineForm();
+
+    assert.ok(
+      elements["pipe-main-type-select"].classList.contains("select-error"),
+    );
+    assert.match(toast(), /Choose an input type/);
+    assert.deepEqual(requests, []);
+    assert.equal(modalClosed, 0);
+  });
+
   test("the server's refusal is shown and the form stays open for another name", async () => {
     editor().openAddPipeline();
+    elements["pipe-main-type-select"].value = "srt";
     elements["pipe-name-input"].value = "Stage";
     refused = true;
 
@@ -283,6 +301,17 @@ describe("the Add Pipeline form", () => {
       assert.equal(elements["pipe-backup-input"].checked, false);
       assert.equal(elements["pipe-backup-input"].disabled, false);
       assert.equal(elements["pipe-auto-switch-input"].disabled, true);
+    });
+
+    test("a backup ticked before the type is chosen takes it, with no note meanwhile", () => {
+      editor().openAddPipeline();
+      elements["pipe-backup-input"].checked = true;
+      editor().onBackupToggle();
+      assert.ok(elements["pipe-input-types-note"].classList.contains("hidden"));
+
+      elements["pipe-main-type-select"].value = "rtmp";
+      editor().onInputTypeChange();
+      assert.equal(elements["pipe-backup-type-select"].value, "rtmp");
     });
 
     test("Save creates it with a backup of the main input's type when the box is ticked, and clearing backup clears automatic switching", async () => {
