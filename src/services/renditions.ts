@@ -10,6 +10,7 @@ import {
 import { currentCrashRecord, toLastErrorString } from "../utils/lastError.ts";
 import {
   encodeRecipe,
+  MIN_SHARING_OUTPUTS,
   parseSharedEncodeId,
   RENDITION_IDLE_GRACE_MS,
   type Recipe,
@@ -118,7 +119,7 @@ export function createSharedEncodes(
       configured++;
       if (o.desiredState === "running") running = true;
     }
-    if (configured >= 2 && running) {
+    if (configured >= MIN_SHARING_OUTPUTS && running) {
       lastDemandAt.set(id, now);
       return true;
     }

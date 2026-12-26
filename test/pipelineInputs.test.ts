@@ -7,7 +7,6 @@ import type {
   ProbeScheduler,
   ProbeStatus,
 } from "../src/services/probeScheduler.ts";
-import type { SrtRelayStreamStatus } from "../src/services/srtRelay.ts";
 import type { InputProtocol, PipelineInput } from "../src/types.ts";
 
 const PIPELINE = {
@@ -69,16 +68,9 @@ function fakeProbes() {
 function setup() {
   const main = fakeProbes();
   const backup = fakeProbes();
-  const relayAsked: string[] = [];
   const events: ({ event: string } & Record<string, unknown>)[] = [];
   const inputs = createPipelineInputs({
     probes: { main: main.probes, backup: backup.probes },
-    relay: {
-      getStreamStatus: (streamId) => {
-        relayAsked.push(streamId);
-        return { inputActive: true } as unknown as SrtRelayStreamStatus;
-      },
-    },
     diagnostics: {
       event: (event, fields = {}) => events.push({ event, ...fields }),
       close: async () => {},
@@ -98,7 +90,7 @@ function setup() {
     );
     return staggers;
   };
-  return { inputs, main, backup, relayAsked, events, poll };
+  return { inputs, main, backup, events, poll };
 }
 
 describe("pipeline inputs (main and backup)", () => {
@@ -228,8 +220,8 @@ describe("pipeline inputs (main and backup)", () => {
     assert.deepEqual(main.calls, ["clear 1"]);
   });
 
-  test("an input's status carries its probe and the relay's view of its stream id", () => {
-    const { inputs, main, relayAsked, poll } = setup();
+  test("an input's status carries its protocol and its probe", () => {
+    const { inputs, main, poll } = setup();
     const srtMain = { ...PIPELINE, mainType: "srt" as const };
     poll([live("key01_aaaa", { protocol: "srt" })], srtMain);
     const probe = { ok: true } as unknown as ProbeStatus;
@@ -238,14 +230,10 @@ describe("pipeline inputs (main and backup)", () => {
     assert.equal(status.live, true);
     assert.equal(status.protocol, "srt");
     assert.equal(status.probe, probe);
-    assert.equal(status.relay.inputActive, true);
-    assert.deepEqual(relayAsked, ["key01_aaaa"]);
     const idle = inputs.status(srtMain, "backup");
     assert.equal(idle.live, false);
     assert.equal(idle.probe, null);
     assert.equal(idle.protocol, null);
-    assert.equal(idle.relay.inputActive, false, "nothing of an RTMP input");
-    assert.deepEqual(relayAsked, ["key01_aaaa"]);
   });
 
   test("transitions of an input are written to diagnostics with the input named", () => {

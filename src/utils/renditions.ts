@@ -14,6 +14,9 @@ export const RENDITION_APP = "internal";
 // shared encode and drop its other readers.
 export const RENDITION_IDLE_GRACE_MS = 15_000;
 
+// Fewer outputs than this with one recipe read the input directly (see sharedRecipe).
+export const MIN_SHARING_OUTPUTS = 2;
+
 export interface Recipe {
   videoEncoding: string;
   audioEncoding: string;
@@ -66,17 +69,32 @@ export function sharedRecipe(
   let configured = 0;
   for (const o of pipelineOutputs)
     if (encodeRecipe(o)?.key === recipe.key) configured++;
-  return configured >= 2 ? recipe : null;
-}
-
-// The recipe a shared encode (or a view of one) is made with.
-export function recipeOfRendition(fields: EncodingFields): Recipe {
-  return makeRecipe(fields.videoEncoding, fields.audioEncoding);
+  return configured >= MIN_SHARING_OUTPUTS ? recipe : null;
 }
 
 // A shared encode's id, the one the API and the dashboard use: `<pipelineId>:<recipe key>`.
 export function sharedEncodeId(pipelineId: number, recipe: Recipe): string {
   return `${pipelineId}:${recipe.key}`;
+}
+
+// The id of the shared encode each output uses by the saved configuration (see sharedRecipe),
+// by output id; an output that reads the input directly has none. `outputs` holds every output
+// of each pipeline in it. The one place the views and the dashboard have the answer from.
+export function sharedEncodeIds(
+  outputs: readonly (RecipeFields & Pick<Output, "id" | "pipelineId">)[],
+): Map<number, string> {
+  const users = new Map<string, number[]>();
+  for (const o of outputs) {
+    const recipe = encodeRecipe(o);
+    if (!recipe) continue;
+    const id = sharedEncodeId(o.pipelineId, recipe);
+    users.set(id, [...(users.get(id) ?? []), o.id]);
+  }
+  const ids = new Map<number, string>();
+  for (const [id, outputIds] of users)
+    if (outputIds.length >= MIN_SHARING_OUTPUTS)
+      for (const outputId of outputIds) ids.set(outputId, id);
+  return ids;
 }
 
 // The pipeline and recipe a shared encode id names, or null when it names none.

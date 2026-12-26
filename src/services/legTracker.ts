@@ -26,7 +26,8 @@ import type { SrtRelayInputStatus, SrtRelayLegState } from "./srtRelay.ts";
 // What the health poll keeps about each pipeline's SRT input links between polls:
 // the legs a bonded group has had (the relay drops a failed leg instead of reporting
 // it broken), which links stopped delivering packets, each link's health, and the
-// per-link history behind the SRT details chart. One `observe` per poll per pipeline.
+// per-link history behind the SRT details chart. One tracker per input
+// (srtLinks.ts), one `observe` per poll per pipeline.
 
 // Only what the charts draw: a day of it is kept for every link.
 export interface LegHistorySample {
@@ -424,8 +425,8 @@ export function createLegTracker(options: LegTrackerOptions) {
       };
     },
 
-    // The pipeline's next group starts from the legs it has: another stream is on air, or
-    // another Goryu process serves it.
+    // The pipeline's next group starts from the legs it has: its key was replaced, or another
+    // Goryu process serves it.
     forgetGroup,
 
     // The per-link history of a pipeline, for the SRT details chart.

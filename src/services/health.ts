@@ -2,7 +2,6 @@ import path from "node:path";
 import type { Express } from "express";
 import type { Db, Pipeline, PipelineInput } from "../types.ts";
 import { createAlertEpisodes } from "../utils/alertEpisodes.ts";
-import { type AlertHold, createAlertHold } from "../utils/alertHold.ts";
 import { readAppConfig } from "../utils/appConfig.ts";
 import {
   createLoopFailureReporter,
@@ -29,10 +28,7 @@ import {
   displayedMedia,
   switchHint,
 } from "../utils/pipelineHealth.ts";
-import {
-  appendPipelineLogSafe,
-  writePipelineLog,
-} from "../utils/pipelineLog.ts";
+import { appendPipelineLogSafe } from "../utils/pipelineLog.ts";
 import { createPipelineMaps } from "../utils/pipelineMaps.ts";
 import {
   readCpuPressure,
@@ -42,7 +38,6 @@ import {
 } from "../utils/procStats.ts";
 import { describePublisherSource } from "../utils/publisherLog.ts";
 import { readRelayConfig } from "../utils/relayConfig.ts";
-import { createRelayErrorLog } from "../utils/relayErrorLog.ts";
 import { RENDITION_APP } from "../utils/renditions.ts";
 import {
   type AudioTrackInfo,
@@ -53,13 +48,8 @@ import {
   type SrsStreamAudio,
   type SrsStreamVideo,
 } from "../utils/srs.ts";
-import {
-  type PipelineAlert,
-  type RaisedAlert,
-  type RelayInputSample,
-  srtIntervalAlerts,
-} from "../utils/srtLinkAlerts.ts";
-import { createSrtRecentTracker, type SrtRecent } from "../utils/srtRecent.ts";
+import type { PipelineAlert, RaisedAlert } from "../utils/srtLinkAlerts.ts";
+import type { SrtRecent } from "../utils/srtRecent.ts";
 import { standbyAlerts } from "../utils/standbyInput.ts";
 import { createAutoSwitch } from "./autoSwitch.ts";
 import { pipelineDiagnosticsOf } from "./healthDiagnostics.ts";
@@ -72,7 +62,6 @@ import {
 } from "./ignoredPublishers.ts";
 import { createInputLifecycle, type PollStaggers } from "./inputLifecycle.ts";
 import type { InputState } from "./inputState.ts";
-import { createLegTracker } from "./legTracker.ts";
 import { createLiveStreams } from "./liveStreams.ts";
 import { isProbeUsable, type KeyframeStats } from "./mediaProbe.ts";
 import type { OutputService } from "./outputs.ts";
@@ -80,6 +69,7 @@ import { createPipelineInputs } from "./pipelineInputs.ts";
 import { createProbeScheduler } from "./probeScheduler.ts";
 import type { SharedEncodes } from "./renditions.ts";
 import type { ProcessUsages } from "./resourceUsage.ts";
+import { createSrtLinks, type SrtLink } from "./srtLinks.ts";
 import {
   inputStreamStatus,
   type SrtRelayService,
@@ -88,7 +78,6 @@ import {
 } from "./srtRelay.ts";
 import type { Switcher, SwitcherStatus } from "./switcher.ts";
 
-export type { LegHistorySample, LegHistorySeries } from "./legTracker.ts";
 export type { HealthVerdicts, PipelineAlert };
 
 export { isProbeUsable };
@@ -224,7 +213,7 @@ export interface PipelineHealth {
   inputMismatch: string | null;
   // What each input is doing, as the dashboard's Main and Backup tabs show it; null with backup
   // off. The on-air input's blocks are the pipeline's own `input` and `srtBonding`; the standby
-  // input's are read from its own stream, without leg health.
+  // input's are read from its own stream.
   inputs: Record<PipelineInput, PipelineInputHealth> | null;
   // "Backup is live: switch in the Backup tab" while the on-air input is down and the other
   // one publishes (switchHint); else null.
@@ -339,64 +328,12 @@ export function createHealthService(
   // State kept per pipeline between polls that the input lifecycle does not own.
   const pipelineMaps = createPipelineMaps();
   const alertEpisodes = createAlertEpisodes(diagnostics);
-  const relayInputSamples = pipelineMaps.map<RelayInputSample>();
-  // The relay stream each pipeline's samples above and the leg tracker belong to.
-  const relayStreamNames = pipelineMaps.map<string>();
-  const srtAlertHolds = pipelineMaps.map<AlertHold>();
-  const legTracker = createLegTracker({
+  const srtLinks = createSrtLinks({
+    db,
     historyMs: LEG_HISTORY_MS,
     healthWindowMs: LEG_HEALTH_WINDOW_MS,
-    appendPipelineLog: (pipelineId, event, message) =>
-      db.appendPipelineLog(pipelineId, event, message),
     diagnostics,
   });
-  // Per input, so the counts of one stream are never compared with the other's after a switch.
-  // A pipeline without backup has only its main one.
-  const inputSrtRecent: Record<
-    PipelineInput,
-    ReturnType<typeof createSrtRecentTracker>
-  > = { main: createSrtRecentTracker(), backup: createSrtRecentTracker() };
-  // Goryu's latest error per stream, kept in the pipeline log and the diagnostics before
-  // the relay drops it with the session. Repeats are merged: utils/relayErrorLog.ts.
-  const relayErrorLog = createRelayErrorLog();
-  const recordRelayError = (
-    pipelineId: number,
-    now: number,
-    lastError: string | null,
-    lastErrorAt: number | null,
-  ): void => {
-    const record = relayErrorLog.observe(
-      pipelineId,
-      now,
-      lastError,
-      lastErrorAt,
-    );
-    if (!record) return;
-    if (record.diagnostics) {
-      diagnostics?.event("relay-stream-error", {
-        pipelineId,
-        error: lastError,
-        repeat: record.kind === "repeat",
-        count: record.count,
-        spanMs: record.spanMs,
-      });
-    }
-    const message = `SRT input error: ${record.message}`;
-    const logId = record.logId;
-    if (
-      record.kind === "repeat" &&
-      logId !== null &&
-      writePipelineLog(pipelineId, "relay_error", message, () =>
-        db.updatePipelineLog(pipelineId, logId, message),
-      )
-    ) {
-      return;
-    }
-    relayErrorLog.setLogId(
-      pipelineId,
-      appendPipelineLogSafe(db, pipelineId, "relay_error", message),
-    );
-  };
   // The publisher whose source address was logged last. See utils/publisherLog.ts.
   const loggedPublishers = pipelineMaps.map<string>();
   // The ffprobe checks of each connected publisher. A format that differs from the
@@ -432,7 +369,6 @@ export function createHealthService(
     });
   const pipelineInputs = createPipelineInputs({
     probes: { main: standbyProbes("main"), backup: standbyProbes("backup") },
-    relay: srtRelayService,
     diagnostics,
   });
   const ignoredPublishers = createIgnoredPublishers({ db, diagnostics });
@@ -521,12 +457,8 @@ export function createHealthService(
     alertEpisodes.keepOnly(activePipelineIds);
     pipelineMaps.keepOnly(activePipelineIds);
     inputLifecycle.keepOnly(activePipelineIds);
-    legTracker.keepOnly(activePipelineIds);
+    srtLinks.keepOnly(pipelines);
     inputState.keepOnly(activePipelineIds);
-    for (const input of PIPELINE_INPUTS) {
-      inputSrtRecent[input].keepOnly(activePipelineIds);
-    }
-    relayErrorLog.keepOnly(activePipelineIds);
     probes.keepOnly(activePipelineIds);
     pipelineInputs.keepOnly(activePipelineIds);
     autoSwitch.keepOnly(activePipelineIds);
@@ -607,8 +539,7 @@ export function createHealthService(
     prevRelayFailed = relayFailed;
     // Another Goryu process: the bonded groups are formed anew.
     if (relayStats.status === "running") {
-      if (relayStats.startedAtMs !== relayStartedAtMs)
-        for (const { id } of pipelines) legTracker.forgetGroup(id);
+      if (relayStats.startedAtMs !== relayStartedAtMs) srtLinks.forgetGroups();
       relayStartedAtMs = relayStats.startedAtMs;
     }
     hostMonitor.check();
@@ -623,19 +554,40 @@ export function createHealthService(
         liveByPath.set(`${s.app}/${s.name}`, s);
       }
     }
+    // The SRT link of one input, as Goryu has its stream; nothing for an RTMP input.
+    const srtLinkOf = (
+      pipeline: Pipeline,
+      which: PipelineInput,
+      known: boolean,
+      now: number,
+    ): SrtLink => {
+      const name = inputStreamName(pipeline.streamKey, which);
+      const type = inputTypeOf(pipeline, which);
+      return srtLinks.observe(
+        pipeline,
+        which,
+        {
+          name,
+          status: inputStreamStatus(srtRelayService, name, type),
+          recvKbps: srtRelayService.getPublisher(name)?.recvKbps ?? null,
+          known: known || type === "rtmp",
+        },
+        now,
+      );
+    };
     // The standby input of a pipeline with backup on, from its own stream (`<key>` or
-    // `back_<key>`). The keyframe check, leg health and link alerts run for the on-air input
-    // only, whose block is the pipeline's own.
+    // `back_<key>`). The keyframe check runs for the on-air input only, whose block is the
+    // pipeline's own.
     const standbyInputHealth = (
       pipeline: Pipeline,
       which: PipelineInput,
       ignoredPublisher: IgnoredPublisher | null,
+      relay: SrtLink,
+      now: number,
     ): PipelineInputHealth => {
       const status = pipelineInputs.status(pipeline, which);
       const streamName = inputStreamName(pipeline.streamKey, which);
       const type = inputTypeOf(pipeline, which);
-      const now = Date.now();
-      const raw = status.relay;
       return buildPipelineHealth({
         stream: liveStreams.input(streamName, type).stream,
         ignoredPublisher: shownIgnoredPublisher(ignoredPublisher, {
@@ -650,12 +602,7 @@ export function createHealthService(
           inFlightSince: null,
           keyframes: null,
         },
-        relay: {
-          status: raw,
-          expectedLegs: raw.input.legs.length,
-          legHealth: new Map(),
-          recent: inputSrtRecent[which].update(pipeline.id, now, raw),
-        },
+        relay,
       });
     };
     const pipelinesHealth: Record<string, PipelineHealth> = {};
@@ -710,35 +657,9 @@ export function createHealthService(
         displayConnected ? (displayVideo?.width ?? null) : null,
         displayConnected ? (displayVideo?.height ?? null) : null,
       );
-      // Goryu's status of the encoder's own stream: with backup on, the on-air input's.
-      const rawBondingStatus = inputStreamStatus(
-        srtRelayService,
-        inputName,
-        inputType,
-      );
       const now = Date.now();
-      // A switch makes another relay stream the pipeline's: its counters are not comparable
-      // with the old one's, so the interval alerts start again from a new baseline, and its
-      // legs are another group.
-      if (relayStreamNames.get(pipeline.id) !== inputName) {
-        relayStreamNames.set(pipeline.id, inputName);
-        relayInputSamples.delete(pipeline.id);
-        srtAlertHolds.get(pipeline.id)?.clear();
-        legTracker.forgetGroup(pipeline.id);
-      }
-      const previousRelaySample = relayInputSamples.get(pipeline.id);
-      const relayInput = rawBondingStatus.input;
-      const currentRelaySample = {
-        recvLossTotal: relayInput.recvLossTotal,
-        recvDropTotal: relayInput.recvDropTotal,
-        recvUniquePacketsTotal: relayInput.recvUniquePacketsTotal,
-        retransTotal: relayInput.retransTotal,
-        belatedTotal: relayInput.belatedTotal,
-        latencyMs: relayInput.latencyMs,
-        recvBitrateKbps:
-          srtRelayService.getPublisher(inputName)?.recvKbps ?? null,
-      };
-      relayInputSamples.set(pipeline.id, currentRelaySample);
+      const onAirInput = pipeline.backup ? pipeline.onAir : "main";
+      const srtLink = srtLinkOf(pipeline, onAirInput, reading.known, now);
       const keyframes = probes.keyframes(pipeline.id);
       // The frame rate is RTMP only: an SRT input's frames are counted in larger
       // batches, and its link quality comes from the relay's loss/drop alerts.
@@ -756,32 +677,10 @@ export function createHealthService(
         },
         now,
       );
-      // Held for 30 s so the status they set stays on screen (see utils/alertHold.ts).
-      const intervalHold = srtAlertHolds.get(pipeline.id) ?? createAlertHold();
-      srtAlertHolds.set(pipeline.id, intervalHold);
-      if (rawBondingStatus.inputActive) {
-        const fresh = previousRelaySample
-          ? srtIntervalAlerts(previousRelaySample, currentRelaySample)
-          : [];
-        alerts.push(...intervalHold.apply(fresh));
-      } else {
-        intervalHold.clear();
-      }
-      const {
-        expectedLegs,
-        legHealth,
-        alerts: legAlerts,
-      } = reading.known || inputType === "rtmp"
-        ? legTracker.observe(
-            pipeline.id,
-            relayInput,
-            rawBondingStatus.inputActive,
-            now,
-          )
-        : legTracker.lastKnown(pipeline.id);
       const switcherStatus = switcher.status(pipeline);
       alerts.push(
-        ...legAlerts,
+        ...srtLink.intervalAlerts,
+        ...srtLink.legAlerts,
         ...autoSwitch.alerts(pipeline.id, now),
         ...(reading.known
           ? switcherAlerts(
@@ -793,7 +692,7 @@ export function createHealthService(
       );
       if (reading.known && !live) loggedPublishers.delete(pipeline.id);
       if (live?.publisherId) {
-        const source = describePublisherSource(live, relayInput.peer);
+        const source = describePublisherSource(live, srtLink.status.input.peer);
         if (source && loggedPublishers.get(pipeline.id) !== live.publisherId) {
           loggedPublishers.set(pipeline.id, live.publisherId);
           appendPipelineLogSafe(
@@ -808,18 +707,6 @@ export function createHealthService(
           });
         }
       }
-      const onAirInput = pipeline.backup ? pipeline.onAir : "main";
-      const recent = inputSrtRecent[onAirInput].update(
-        pipeline.id,
-        now,
-        rawBondingStatus,
-      );
-      recordRelayError(
-        pipeline.id,
-        now,
-        rawBondingStatus.lastError,
-        rawBondingStatus.lastErrorAt,
-      );
       const { input, srtBonding } = buildPipelineHealth({
         stream: live,
         ignoredPublisher: shownIgnoredPublisher(ignored[onAirInput], {
@@ -836,20 +723,35 @@ export function createHealthService(
           inFlightSince: probes.inFlightSince(pipeline.id),
           keyframes,
         },
-        relay: { status: rawBondingStatus, expectedLegs, legHealth, recent },
+        relay: srtLink,
       });
       let inputs: PipelineHealth["inputs"] = null;
       if (pipeline.backup) {
         const which = otherInput(pipeline.onAir);
         const onAir = { input, srtBonding };
-        const standby = standbyInputHealth(pipeline, which, ignored[which]);
+        const { droppedAtMs, known } = pipelineInputs.status(pipeline, which);
+        const standbyLink = srtLinkOf(pipeline, which, known, now);
+        const standby = standbyInputHealth(
+          pipeline,
+          which,
+          ignored[which],
+          standbyLink,
+          now,
+        );
         inputs =
           which === "backup"
             ? { main: onAir, backup: standby }
             : { main: standby, backup: onAir };
         if (displayConnected) {
-          const { droppedAtMs } = pipelineInputs.status(pipeline, which);
-          alerts.push(...standbyAlerts(which, standby.input, droppedAtMs, now));
+          alerts.push(
+            ...standbyAlerts(
+              which,
+              standby.input,
+              standbyLink.legAlerts,
+              droppedAtMs,
+              now,
+            ),
+          );
         }
       }
       pipelinesHealth[String(pipeline.id)] = {
@@ -1076,7 +978,7 @@ export function createHealthService(
       // Like /api/metrics/history: the dashboard asks only for samples newer than its latest.
       const after =
         typeof req.query.after === "string" ? Number(req.query.after) : NaN;
-      const legs = legTracker.history(pipelineId);
+      const legs = srtLinks.history(pipelineId);
       res.json({
         pipelineId,
         legs: Number.isFinite(after)
@@ -1104,7 +1006,7 @@ export function createHealthService(
     shutdown,
     getSrsEvents: (): SrsEvent[] => [...srsEvents],
     getHealth,
-    getLegHistory: legTracker.history,
+    getLegHistory: srtLinks.history,
     getSnapshot: (): HealthSnapshot => snapshot,
     onSnapshot: (listener: (snapshot: HealthSnapshot) => void): void => {
       snapshotListeners.push(listener);

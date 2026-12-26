@@ -8,6 +8,7 @@ import {
   readStoredKeyVault,
 } from "../utils/keyVaultConfig.ts";
 import { readRelayConfig } from "../utils/relayConfig.ts";
+import { sharedEncodeIds } from "../utils/renditions.ts";
 import { rtmpPublishUrl, srtPublishUrl } from "../utils/srs.ts";
 import { srtPassphrasePending } from "../utils/srtPassphrase.ts";
 
@@ -81,10 +82,16 @@ export function registerConfigApi(app: Express, db: Db): void {
         backup: inputPublishUrls(p.streamKey, "backup"),
       },
     }));
+    const outputs = db.listOutputs();
+    const encodeIds = sharedEncodeIds(outputs);
     res.json({
       configRev: db.getConfigRev(),
       pipelines,
-      outputs: db.listOutputs(),
+      // `sharedEncodeId` is worked out here, so the dashboard has no copy of the rule.
+      outputs: outputs.map((o) => ({
+        ...o,
+        sharedEncodeId: encodeIds.get(o.id) ?? null,
+      })),
       groups: db.listPipelineGroups(),
       encodings: Object.keys(ENCODINGS),
       serverName: serverNameOf(db),

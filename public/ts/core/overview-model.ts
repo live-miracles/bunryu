@@ -349,6 +349,7 @@ export function buildOverviewModel(input: OverviewModelInput): OverviewModel {
       cpuPercent: sw?.cpuPercent ?? null,
       speed: null,
       renditionId: null,
+      sharedEncodeId: null,
       ready: null,
       readers: null,
       isSharedEncode: false,

@@ -25,25 +25,28 @@ const latestTs = (legs: LegHistorySeries[]): number | undefined => {
   return last > 0 ? last : undefined;
 };
 
-// Adds the samples just fetched and drops those the server no longer holds. The relay
-// identifies a leg by source IP: its port can change when the sender reconnects, so
+// Adds the samples just fetched and drops those the server no longer holds. A leg is
+// identified by its input and source IP: its port can change when the sender reconnects, so
 // including the port would split one source into several charts.
 function merge(
   held: LegHistorySeries[],
   fetched: LegHistorySeries[],
 ): LegHistorySeries[] {
-  const byIp = new Map(held.map((leg) => [leg.ip, leg]));
+  const keyOf = (leg: LegHistorySeries): string => `${leg.input} ${leg.ip}`;
+  const byKey = new Map(held.map((leg) => [keyOf(leg), leg]));
   for (const leg of fetched) {
-    const lastTs = byIp.get(leg.ip)?.samples.at(-1)?.ts ?? 0;
-    byIp.set(leg.ip, {
+    const lastTs = byKey.get(keyOf(leg))?.samples.at(-1)?.ts ?? 0;
+    byKey.set(keyOf(leg), {
       ...leg,
       samples: [
-        ...(byIp.get(leg.ip)?.samples ?? []),
+        ...(byKey.get(keyOf(leg))?.samples ?? []),
         ...leg.samples.filter((sample) => sample.ts > lastTs),
       ],
     });
   }
-  const legs = [...byIp.values()];
+  // The answer lists every leg the server holds, also those with nothing new.
+  const listed = new Set(fetched.map(keyOf));
+  const legs = [...byKey.values()].filter((leg) => listed.has(keyOf(leg)));
   const oldest = (latestTs(legs) ?? 0) - CHART_HISTORY_MS;
   return legs
     .map((leg) => ({

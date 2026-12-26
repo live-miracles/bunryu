@@ -64,6 +64,8 @@ export interface Output {
   watchUrl: string;
   lastError: string | null;
   hasErrorHistory: boolean;
+  // The shared encode it uses by the saved configuration; null when it reads the input directly.
+  sharedEncodeId: string | null;
 }
 
 // Custom pipeline/output display order, verbatim from the server — see
@@ -392,6 +394,8 @@ export interface LegHistorySample {
 }
 
 export interface LegHistorySeries {
+  // The input the leg belongs to; always "main" with backup off.
+  input: PipelineInput;
   ip: string;
   port: number;
   samples: LegHistorySample[];

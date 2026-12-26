@@ -31,19 +31,15 @@ fs.writeFileSync(
 const {
   RENDITION_APP,
   encodeRecipe,
+  sharedEncodeIds,
   sharedRecipe,
   renditionStreamName,
   renditionUrl,
   sharedEncodeId,
   parseSharedEncodeId,
   renditionName,
-  recipeOfRendition,
 } =
   require("../src/utils/renditions.ts") as typeof import("../src/utils/renditions.ts");
-const { sharedRecipeKey: sharedRecipeKeyFrontend } =
-  require("../public/ts/core/renditions.ts") as typeof import("../public/ts/core/renditions.ts");
-const { ENCODINGS } =
-  require("../src/utils/ffmpeg.ts") as typeof import("../src/utils/ffmpeg.ts");
 
 after(() => {
   process.chdir(originalCwd);
@@ -168,6 +164,50 @@ describe("sharedRecipe (needs two configured outputs with the recipe)", () => {
   });
 });
 
+describe("sharedEncodeIds", () => {
+  test("names the encode of each output that shares one, as sharedRecipe decides it, per pipeline", () => {
+    const row = (
+      id: number,
+      pipelineId: number,
+      video: string,
+      audio: string,
+      url = "rtmp://example.com/live/x",
+    ) => ({ ...out(video, audio, url), id, pipelineId });
+    const srt = "srt://h:1?mode=caller";
+    const rows = [
+      row(1, 1, "720p", "1"),
+      row(2, 1, "720p", "1"),
+      row(3, 1, "720p", "1", srt),
+      row(4, 1, "720p", "0"),
+      row(5, 1, "copy", "copy"),
+      row(6, 1, "720p", "copy", srt),
+      row(7, 1, "720p", "copy", srt),
+      row(8, 2, "720p", "1"),
+      row(9, 2, "copy", "0c1"),
+      row(10, 2, "copy", "0c1"),
+    ];
+    const ids = sharedEncodeIds(rows);
+    assert.deepEqual(Object.fromEntries(ids), {
+      1: "1:720p_a1",
+      2: "1:720p_a1",
+      3: "1:720p_a1",
+      9: "2:copy_a0c1",
+      10: "2:copy_a0c1",
+    });
+    // The rule the outputs are started by gives the same answer for each.
+    for (const o of rows) {
+      const recipe = sharedRecipe(
+        o,
+        rows.filter((other) => other.pipelineId === o.pipelineId),
+      );
+      assert.equal(
+        ids.get(o.id) ?? null,
+        recipe && sharedEncodeId(o.pipelineId, recipe),
+      );
+    }
+  });
+});
+
 describe("rendition naming", () => {
   test("stream name and url use the pipeline id and the recipe key", () => {
     const recipe = recipeOf("720p", "1");
@@ -252,31 +292,5 @@ describe("shared encode id", () => {
       "12:720p",
     ])
       assert.equal(parseSharedEncodeId(id), null, id);
-  });
-
-  test("recipeOfRendition rebuilds the recipe from a view's fields", () => {
-    assert.deepEqual(
-      recipeOfRendition({ videoEncoding: "720p", audioEncoding: "1" }),
-      { videoEncoding: "720p", audioEncoding: "1", key: "720p_a1" },
-    );
-  });
-});
-
-describe("frontend sharedRecipeKey twin", () => {
-  test("agrees with the backend encodeRecipe on every combination", () => {
-    const videos = [...Object.keys(ENCODINGS), "bogus"];
-    const audios = ["copy", "0", "1", "12", "0c1", "0,1", "0c1,1", "", "x"];
-    for (const videoEncoding of videos) {
-      for (const audioEncoding of audios) {
-        for (const url of ["rtmp://h/live/x", "srt://h:1?mode=caller"]) {
-          const o = out(videoEncoding, audioEncoding, url);
-          assert.equal(
-            sharedRecipeKeyFrontend(o, Object.keys(ENCODINGS)),
-            encodeRecipe(o)?.key ?? null,
-            JSON.stringify(o),
-          );
-        }
-      }
-    }
   });
 });

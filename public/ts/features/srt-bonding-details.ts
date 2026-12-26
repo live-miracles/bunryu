@@ -81,6 +81,7 @@ function renderLegHistoryCharts(pipelineId: string): void {
   controls.innerHTML = chartControlsHtml(chartView, now, oldestTs);
   wireChartControls(controls, move);
 
+  const twoInputs = legs.some((leg) => leg.input === "backup");
   // A leg keeps its colour while others come and go. Only counters the relay reported in
   // this stretch get a chart.
   const shownLegs = legs
@@ -89,7 +90,9 @@ function renderLegHistoryCharts(pipelineId: string): void {
         (s) => s.ts >= shown.from && s.ts <= shown.to,
       );
       return {
-        ip: leg.ip,
+        name: twoInputs
+          ? `${leg.input === "main" ? "Main" : "Backup"} ${leg.ip}`
+          : leg.ip,
         samples,
         color: LEG_COLORS[index % LEG_COLORS.length],
         charts: LEG_CHARTS.filter(({ value }) =>
@@ -111,13 +114,13 @@ function renderLegHistoryCharts(pipelineId: string): void {
   // The canvases are rebuilt only when the set of charts changes (a leg appears or a
   // counter starts being reported), not on every poll.
   const charts = shownLegs
-    .flatMap((leg) => leg.charts.map((c) => `${c.canvasId}:${leg.ip}`))
+    .flatMap((leg) => leg.charts.map((c) => `${c.canvasId}:${leg.name}`))
     .join(",");
   if (wrap.dataset.charts !== charts) {
     wrap.innerHTML = shownLegs
       .map(
         (leg) => `<div class="mb-3">
-            <div class="mb-1 inline-flex items-center gap-1 text-xs font-semibold"><span class="inline-block h-2 w-2 rounded-full" style="background:${leg.color}"></span>${escapeHtml(leg.ip)}</div>
+            <div class="mb-1 inline-flex items-center gap-1 text-xs font-semibold"><span class="inline-block h-2 w-2 rounded-full" style="background:${leg.color}"></span>${escapeHtml(leg.name)}</div>
             <div class="grid grid-cols-1 gap-x-4 gap-y-2 @2xl:grid-cols-2">${leg.charts
               .map(
                 (chart) =>

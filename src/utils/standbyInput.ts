@@ -20,9 +20,12 @@ export const STANDBY_DROPPED_ALERT_MS = 15 * 60_000;
 
 // `droppedAtMs` is when the input stopped publishing; null while it publishes, and for one that
 // never did, which is no alert: a set-up or a dry run often starts with one encoder.
+// `legAlerts` are those of its SRT link (srtLinks.ts). What that link did in a single interval is
+// left out: it comes and goes, and a leg that stays bad is in `legAlerts` within a minute.
 export function standbyAlerts(
   which: PipelineInput,
   input: Partial<InputStatusEntry>,
+  legAlerts: readonly RaisedAlert[],
   droppedAtMs: number | null,
   now: number,
 ): RaisedAlert[] {
@@ -38,10 +41,12 @@ export function standbyAlerts(
   }
   const entry = toInputStatusEntry(input);
   // An input that just connected waits for its first probe: not a fault.
-  if (entry.connected && entry.mediaOk === null && !entry.mediaError)
-    return alerts;
+  const probing =
+    entry.connected && entry.mediaOk === null && !entry.mediaError;
+  // A silent leg has a quality alert too, which says the same.
+  const legs = legAlerts.filter((alert) => alert.code !== "bonded-leg-no-flow");
   // Never an error, whatever its own tab shows: the feed on air is fine.
-  const { issues } = inputHealth(entry);
+  const issues = [...(probing ? [] : inputHealth(entry).issues), ...legs];
   if (issues.length > 0) {
     alerts.push({
       severity: "warning",

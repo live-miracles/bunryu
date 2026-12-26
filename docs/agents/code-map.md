@@ -35,13 +35,14 @@ Correct an entry when a change makes it stale; add one only for a new module.
     purpose: it restarts nothing and sets no verdict.
   - `autoSwitch.ts` - the automatic switch's rules. `ignoredPublishers.ts` - encoders on the protocol
     that is not the input's type.
-  - `legTracker.ts` - SRT legs between polls, with `utils/srtLinkAlerts.ts` (link rules),
-    `utils/srtRecent.ts` and `utils/legLog.ts`.
+  - `srtLinks.ts` - all that is kept about each input's SRT link between polls, the standby input's
+    too, so a switch forgets nothing. Its parts: `legTracker.ts`, `utils/srtLinkAlerts.ts` (link
+    rules), `utils/srtRecent.ts`, `utils/alertHold.ts`, `utils/relayErrorLog.ts`, `utils/legLog.ts`.
   - `hostMonitor.ts` - host alerts, from the samples and 24 h history in `resourceUsage.ts`
     (`utils/procStats.ts` has the readings).
 - `utils/healthVerdicts.ts` works out every verdict, from the only copy of the status rules:
   `utils/outputStatus.ts` and `utils/inputStatus.ts`. `utils/standbyInput.ts` has the standby alerts.
-- `utils/alertEpisodes.ts` and `utils/alertHold.ts` turn per-poll alerts into episodes.
+- `utils/alertEpisodes.ts` turns per-poll alerts into episodes.
 - `utils/inputKeys.ts` - the one place that tells a stream name's forms (`<key>`, `back_`, `swch_`)
   apart and says which type an input has.
 - `keyVaultReporter.ts` - the Key Vault heartbeat, with `utils/keyVault*.ts` (setting, payload, status).

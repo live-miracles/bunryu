@@ -11,7 +11,9 @@ const series = (
   ip: string,
   timestamps: number[],
   port = 5000,
+  input: LegHistorySeries["input"] = "main",
 ): LegHistorySeries => ({
+  input,
   ip,
   port,
   samples: timestamps.map((ts) => ({ ts, lossTotal: 0, dropTotal: 0 })),
@@ -70,6 +72,29 @@ describe("leg history", () => {
       "10.0.0.1": [BASE, BASE + 5000, BASE + 10_000],
       "10.0.0.2": [BASE],
     });
+  });
+
+  test("the two inputs' legs from one address stay apart", async () => {
+    const { history, load } = harness();
+    const both = (ts: number) => [
+      series("10.0.0.1", [ts]),
+      series("10.0.0.1", [ts], 7000, "backup"),
+    ];
+    await load("1", both(BASE));
+    await load("1", both(BASE + 5000));
+    assert.deepEqual(
+      history.legs("1")?.map((l) => [l.input, l.samples.map((s) => s.ts)]),
+      [
+        ["main", [BASE, BASE + 5000]],
+        ["backup", [BASE, BASE + 5000]],
+      ],
+    );
+    // Backup turned off: the server no longer lists its legs.
+    await load("1", [series("10.0.0.1", [])]);
+    assert.deepEqual(
+      history.legs("1")?.map((l) => l.input),
+      ["main"],
+    );
   });
 
   test("drops the samples, and then the legs, older than the server keeps", async () => {

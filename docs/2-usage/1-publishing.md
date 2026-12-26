@@ -109,11 +109,11 @@ running preview. Regenerating the key or deleting the pipeline does the same to 
 While the on-air input is live, the pipeline also shows what is wrong with the other one, so that a
 backup you cannot switch to is seen before you need it:
 
-| Standby input                                                       | Pipeline status                                                                                                     |
-| ------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------- |
-| Has not published since backup was turned on or the server started  | No change: a setup or dry run can start with one encoder                                                            |
-| Stopped publishing                                                  | Error for 1 minute, with the [alert sound](2-outputs.md#alert-sound), then a warning until 15 minutes, then nothing |
-| Publishes but fails a check, or its encoder uses the other protocol | Warning while it lasts                                                                                              |
+| Standby input                                                                                    | Pipeline status                                                                                                     |
+| ------------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------- |
+| Has not published since backup was turned on or the server started                               | No change: a setup or dry run can start with one encoder                                                            |
+| Stopped publishing                                                                               | Error for 1 minute, with the [alert sound](2-outputs.md#alert-sound), then a warning until 15 minutes, then nothing |
+| Publishes but fails a check, has a lost or weak SRT link, or its encoder uses the other protocol | Warning while it lasts                                                                                              |
 
 It names the input ("Backup input stopped publishing: there is nothing to switch to.") and ends as
 soon as the input is back. It restarts no output and switches nothing. An encoder you stop on
@@ -237,7 +237,8 @@ At the top of the dialog each leg has its own loss and drop charts, each with it
 leg with far larger counts does not flatten the others. The axis spans the counts in the
 window, not zero up, so a new drop stands out even after hours of accumulated ones. A leg's two
 charts sit side by side when the dialog is wide enough. They cover up to 24 hours, with the
-same range buttons, arrows and zoom as the [Overview's charts](2-outputs.md#overview).
+same range buttons, arrows and zoom as the [Overview's charts](2-outputs.md#overview). With backup on
+they show the legs of both inputs, each named by its input.
 What is wrong with the link (a leg down, dropped packets) is listed in the card under the legs, with an info icon for the advice, as
 the input's problems are above; a healthy link lists nothing. The card's circle only shows the colour.
 
@@ -258,7 +259,7 @@ forwarded a packet since the error. Once packets flow again, or the stream is id
 the line goes away and the error stays in History.
 
 Because the SRT server forgets that error when the session ends, each new one is also
-written to the pipeline log as "SRT input error: …". A stream that keeps failing the same
+written to the pipeline log as "SRT input error: …" (with backup on, after the name of the input). A stream that keeps failing the same
 way (a rejected key retries every few seconds) stays one line, updated to "(seen N
 times over 3 min)" instead of filling the log; N counts the errors a 5 s poll saw, so
 it can be lower than the SRT server's own retries.

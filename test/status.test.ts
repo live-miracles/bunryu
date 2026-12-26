@@ -132,6 +132,7 @@ describe("parsePipelines attaches the server verdicts", () => {
         watchUrl: "",
         lastError: null,
         hasErrorHistory: false,
+        sharedEncodeId: null,
       },
     ],
     encodings: ["copy"],

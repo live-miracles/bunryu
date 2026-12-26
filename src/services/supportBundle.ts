@@ -10,8 +10,8 @@ import type { DiagnosticsLogger } from "../utils/diagnostics.ts";
 import type { HealthVerdicts } from "../utils/healthVerdicts.ts";
 import { encodeJobId, outputJobId, switcherJobId } from "../utils/jobId.ts";
 import type { HealthSnapshot } from "./health.ts";
-import type { LegHistorySeries } from "./legTracker.ts";
 import type { MetricSample } from "./resourceUsage.ts";
+import type { InputLegHistory } from "./srtLinks.ts";
 
 // The support bundle (GLOSSARY.md): one archive with everything on this server that explains
 // a failure, streamed to the browser. It is not redacted, so what goes in is a list of what to
@@ -59,7 +59,7 @@ export interface SupportBundleDeps {
   >;
   getHealth: () => Health;
   getMetricsHistory: () => MetricSample[];
-  getLegHistory: (pipelineId: number) => LegHistorySeries[];
+  getLegHistory: (pipelineId: number) => InputLegHistory[];
   readVersions: () => Promise<
     Record<"app" | "commit" | "srs" | "srtRelay" | "ffmpeg" | "node", string>
   >;
@@ -532,7 +532,8 @@ export function createSupportBundles(deps: SupportBundleDeps): SupportBundles {
       const legs = deps.getLegHistory(id);
       if (legs.length === 0) continue;
       const read = () =>
-        legs.map(({ ip, port, samples }) => ({
+        legs.map(({ input, ip, port, samples }) => ({
+          input,
           ip,
           port,
           samples: samples.map((s) =>

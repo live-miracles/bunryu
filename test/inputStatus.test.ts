@@ -319,6 +319,16 @@ describe("reportedInputState: the status Key Vault gets", () => {
     });
   });
 
+  test("the standby input's trouble is reported without its text, which can hold an encoder's address", () => {
+    const sent = reported(input(), [
+      alert("standby-input-failing", "warning", {
+        message: "Backup input: Bonded leg 203.0.113.20:5000: Leg is pending.",
+      }),
+    ]);
+    assert.equal(sent.status, "warning");
+    assert.match(sent.message, /^The standby input has a problem/);
+  });
+
   test("no signal is an error while an output should run, and idle when none should", () => {
     const off = input({ connected: false });
     assert.deepEqual(reported(off, [], true), {

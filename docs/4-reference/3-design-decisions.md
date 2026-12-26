@@ -379,6 +379,24 @@ stream.
 **Revisit when:** operators ask for another window (the window is `SRT_RECENT_WINDOW_MS`
 in `src/utils/srtRecent.ts`), or the dialog's cumulative graphs are changed to rates.
 
+### The SRT link of each input is followed on air and on standby
+
+**Decision (December 2026):** `src/services/srtLinks.ts` keeps what is known about an SRT link between
+polls (the size of the bonded group, leg health and history, the 10-minute counts, the held interval
+alerts, Goryu's last error) once per input, and the poll asks it about both inputs. Before, the poll kept
+one set per pipeline for the on-air input and emptied part of it at each switch.
+
+**Why:** Goryu drops a failed leg from its list instead of reporting it, so a lost leg is known only
+from the size the group had. A backup that had lost one of its two legs on standby was shown as fine, and
+after the switch to it, as a complete group of one: the operator never learned that the stream on air had
+no redundancy left.
+
+A standby input's leg alerts are part of its `standby-input-failing` warning. Its interval alerts are
+not: they last seconds and a leg that stays bad has its own alert within a minute.
+
+**Cost:** the leg history of the standby input too (about 1.3 MB for each link, see
+[sizing](../1-getting-started/4-sizing.md)).
+
 ### SRT stream errors go to the pipeline log, merged while they repeat
 
 **Decision:** the health poll writes the error Goryu holds for a stream (`lastError`)
@@ -1614,22 +1632,20 @@ badges stay status-only so they match the dots.
 **Revisit when:** a second client needs the roll-up, or the server takes over the SRT link's
 verdict.
 
-### The dashboard keeps its own copy of the shared-encode recipe rule
+### The server says which shared encode an output uses
 
-**Decision (October 2026):** `public/ts/core/renditions.ts` stays a hand-kept twin of
-`encodeRecipe` in `src/utils/renditions.ts`. `test/renditions.test.ts`
-runs both over every video and audio combination and fails if they disagree.
+**Decision (December 2026):** `/api/config` gives each output its `sharedEncodeId`, worked out by
+`sharedEncodeIds` in `src/utils/renditions.ts`. The dashboard's copy of the recipe rule, kept equal
+by a test since October, is deleted. A running output is linked to the encode it was started with
+(`renditionId` in health), any other one to its `sharedEncodeId`; the server's own views use the same
+two fields.
 
-**Why:** the twin is about 25 lines. Removing it means either publishing each output's
-shared encode to the browser (a new field in the API, which the dashboard could not
-otherwise do without) or compiling one source file into both the server and the
-browser (a build change across two tsconfigs). Either costs more than the test that
-keeps the copies equal. The two server-side `dependentsOf` functions are not the same
-rule written twice: one asks which outputs are reading a rendition now (running state),
-the other which outputs need one (saved configuration).
-
-**Revisit when:** the recipe rule changes again, or the API gains a field that already
-carries each output's shared encode.
+**Why:** the rule changed twice on 2026-12-24 (one channel of a track, copied audio to SRT), each time
+in both copies, and the dashboard also had its own "two or more outputs" rule, which the
+test did not cover. The views linked an output by its recipe alone, so one that was the last with its
+recipe still showed an encode that it would not read. It is in the config, not in health,
+because it depends on the saved outputs only: the dashboard shows it as soon as an output is saved,
+not at the next poll.
 
 ### The dashboard has its own small design system instead of daisyUI
 
@@ -1752,7 +1768,8 @@ dot, minus the advice (see
   otherwise read as a problem. The cost is that before an event, with outputs set to run
   and no encoder connected yet, every input reads "Not arriving"; Bunryu runs during events
   and this is the state somebody wants to know about, so it was accepted. Alerts count only
-  when they are about the input (`INPUT_ALERT_CODES`); the SRT link alerts do not. The report carries no `hint`: Key Vault writes its own advice for the media team
+  when they are about the input (`INPUT_ALERT_CODES`); the SRT link alerts do not. A standby input's
+  trouble is a warning with a fixed text, since its own can hold an encoder's address. The report carries no `hint`: Key Vault writes its own advice for the media team
   (see [Hints are a dashboard lookup, not an API field](#hints-are-a-dashboard-lookup-not-an-api-field)).
 
 **Revisit when:** matching inputs by name causes a wrong match in practice (then configure an

@@ -4442,6 +4442,67 @@ describe("pipelines with a backup input: the Switcher stream carries the on-air 
     service.shutdown();
   });
 
+  test("a leg the standby input lost is a warning of the pipeline, and is still lost after a switch to it", async (t) => {
+    const legs = new Map([
+      ["key11", ["203.0.113.10", "203.0.113.11"]],
+      ["back_key11", ["203.0.113.20", "203.0.113.21"]],
+    ]);
+    const relay = makeFakeSrtRelay((name) =>
+      makeBondingStatus({
+        inputActive: legs.has(name),
+        input: { legs: (legs.get(name) ?? []).map((ip) => makeLeg({ ip })) },
+      }),
+    );
+    t.mock.method(console, "warn", () => {});
+    t.mock.method(console, "log", () => {});
+    const createHealthService = await loadHealthService(t);
+    const db = makeFakeDb([
+      { ...pipeline, mainType: "srt", backupType: "srt" },
+    ]);
+    const service = createHealthService(
+      db,
+      makeFakeOutputService(),
+      relay,
+      makeFakeInputState(),
+      makeDiagnosticsSpy(),
+      undefined,
+      fakeSrs(),
+      fakeSwitcher(),
+    );
+    const app = express();
+    service.registerRoutes(app);
+    const seen = async () => {
+      const { alerts, srtBonding } = (await getSnapshot(app)).pipelines["1"];
+      return {
+        expectedLegs: srtBonding.input.expectedLegs,
+        alerts: alerts
+          .filter((a) => /bonded legs/.test(a.message))
+          .map((a) => [a.code, a.severity]),
+      };
+    };
+    t.mock.timers.enable({ apis: ["setInterval", "Date"], now: 1_000_000 });
+    service.start();
+    await sleep(20);
+    // The size of a group is trusted once it has held for 15 s.
+    for (let i = 0; i < 3; i++) await tickPoll(t);
+    assert.deepEqual(await seen(), { expectedLegs: 2, alerts: [] });
+
+    legs.set("back_key11", ["203.0.113.20"]);
+    await tickPoll(t);
+    assert.deepEqual(await seen(), {
+      expectedLegs: 2,
+      alerts: [["standby-input-failing", "warning"]],
+    });
+
+    db.listPipelines()[0].onAir = "backup";
+    await tickPoll(t);
+    assert.deepEqual(await seen(), {
+      expectedLegs: 2,
+      alerts: [["bonded-leg-down", "warning"]],
+    });
+    service.shutdown();
+  });
+
   test("the snapshot carries the Switcher's status and the inputs' mismatch, only with backup on", async (t) => {
     const srs = fakeSrs({ streams: [plainStream()], clients: [] });
     const { service, app, switcher } = await run(t, srs, [

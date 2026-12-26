@@ -207,6 +207,8 @@ function ownHealth(
 
 const IGNORED_PUBLISHER_CODE = "ignored-publisher";
 export const NO_SIGNAL_MESSAGE = "No signal is arriving.";
+const STANDBY_FAILING_REPORT =
+  "The standby input has a problem; the one on air is not affected.";
 
 export interface ReportedInputState {
   status: ReportedStatus;
@@ -222,12 +224,17 @@ export function reportedInputState(
   alerts: readonly PipelineAlert[],
   outputsShouldRun: boolean,
 ): ReportedInputState {
-  // The encoder's address stays on this server.
+  // The encoder's address stays on this server, and the standby input's text can hold one.
   const ignoredPublisher = input.ignoredPublisher && {
     ...input.ignoredPublisher,
     ip: null,
   };
-  const health = inputHealth({ ...input, ignoredPublisher }, alerts);
+  const reported = alerts.map((alert) =>
+    alert.code === "standby-input-failing"
+      ? { ...alert, message: STANDBY_FAILING_REPORT }
+      : alert,
+  );
+  const health = inputHealth({ ...input, ignoredPublisher }, reported);
   // Beside an input that cannot be read now, the warning does not hide that there is no signal.
   if (!input.connected && health.status !== "error") {
     return outputsShouldRun

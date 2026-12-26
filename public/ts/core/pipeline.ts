@@ -10,11 +10,7 @@ import type {
   SrtBondingStatus,
   StatusVerdict,
 } from "../types.ts";
-import {
-  renditionKey,
-  sharedEncodeLabel,
-  sharedRecipeKey,
-} from "./renditions.ts";
+import { sharedEncodeLabel } from "./renditions.ts";
 import { toOutputStatusVerdict, toStatusVerdict } from "./status.ts";
 
 const EMPTY_INPUT: InputHealth = {
@@ -137,30 +133,25 @@ export const INPUT_ALERT_CODES = new Set([
   "standby-input-failing",
 ]);
 
-// The shared encodes the saved outputs call for (two or more with one recipe, see
-// sharedRecipe in src/utils/renditions.ts) that the server does not list, because none of
-// those outputs is started: shown grey, so it is visible beforehand which outputs will
-// share. The server's list holds only encodes that exist, and it blocks changes by them,
-// so these are made here and are never "in use".
+// The shared encodes the saved outputs call for (their `sharedEncodeId`) that the server's
+// health does not list, because none of those outputs is started: shown grey, so it is visible
+// beforehand which outputs will share. The server's list holds only encodes that exist, and it
+// blocks changes by them, so these are made here and are never "in use".
 function idleSharedEncodes(
   pipelineId: string,
   outs: readonly OutputView[],
-  encodings: readonly string[],
   listed: readonly OutputView[],
 ): OutputView[] {
-  const byKey = new Map<string, OutputView[]>();
-  for (const o of outs) {
-    const key = sharedRecipeKey(o, encodings);
-    if (!key) continue;
-    byKey.set(key, [...(byKey.get(key) ?? []), o]);
-  }
-  const existing = new Set(listed.map(renditionKey));
-  return [...byKey]
-    .filter(([key, users]) => users.length >= 2 && !existing.has(key))
-    .map(([key, [first]]) => {
-      const { videoEncoding, audioEncoding } = first!;
+  const firstUsers = new Map<string, OutputView>();
+  for (const o of outs)
+    if (o.sharedEncodeId && !firstUsers.has(o.sharedEncodeId))
+      firstUsers.set(o.sharedEncodeId, o);
+  const existing = new Set(listed.map((e) => e.id));
+  return [...firstUsers]
+    .filter(([id]) => !existing.has(id))
+    .map(([id, { videoEncoding, audioEncoding }]) => {
       return {
-        id: `${pipelineId}:${key}`,
+        id,
         pipelineId,
         name: `Shared encode ${sharedEncodeLabel({ videoEncoding, audioEncoding })}`,
         desiredState: "stopped",
@@ -184,6 +175,7 @@ function idleSharedEncodes(
         cpuPercent: null,
         speed: null,
         renditionId: null,
+        sharedEncodeId: null,
         ready: false,
         readers: 0,
         isSharedEncode: true,
@@ -293,6 +285,7 @@ export function parsePipelines(
           cpuPercent: e.cpuPercent,
           speed: e.speed,
           renditionId: null,
+          sharedEncodeId: null,
           ready: e.ready,
           readers: e.readers,
           isSharedEncode: true,
@@ -302,22 +295,18 @@ export function parsePipelines(
         };
       },
     );
-    const encodings = config.encodings ?? [];
     // Not before the first health report: an encode could be running unknown to us.
-    const idle = ph
-      ? idleSharedEncodes(String(p.id), outs, encodings, listed)
-      : [];
+    const idle = ph ? idleSharedEncodes(String(p.id), outs, listed) : [];
     const renditions = [...listed, ...idle].sort((a, b) =>
       a.id.localeCompare(b.id),
     );
-    const renditionByKey = new Map(renditions.map((r) => [renditionKey(r), r]));
+    const renditionById = new Map(renditions.map((r) => [r.id, r]));
     for (const o of outs) {
-      const key = sharedRecipeKey(o, encodings);
-      const rendition = key ? renditionByKey.get(key) : undefined;
+      // A running output reads what it was started with; any other one will read what the
+      // configuration says.
+      const id = o.status === "running" ? o.renditionId : o.sharedEncodeId;
+      const rendition = id ? renditionById.get(id) : undefined;
       if (!rendition) continue;
-      // An output that started while it was alone with its recipe runs direct
-      // until it next starts; it only reads the encode once health says so.
-      if (o.status === "running" && o.renditionId !== rendition.id) continue;
       o.sharedEncode = rendition;
       rendition.dependents.push({ id: o.id, name: o.name });
     }

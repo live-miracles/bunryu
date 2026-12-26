@@ -1,5 +1,5 @@
 import type { Output } from "../types.ts";
-import { encodeRecipe, recipeOfRendition } from "./renditions.ts";
+import { sharedEncodeIds } from "./renditions.ts";
 
 // What state an output is in and why: the one place these rules live. The verdict they give
 // (dot colour, Issues text) goes to the dashboard in /api/health (healthVerdicts.ts), and
@@ -131,9 +131,6 @@ export function buildOutputViews(
       sharedEncode: null,
     };
   };
-  const views = outputs.map((o) =>
-    viewOf({ ...o, id: String(o.id) }, health?.[o.id], o.lastError),
-  );
   const encodeViews = Object.entries(sharedEncodes ?? {}).map(([id, e]) => ({
     ...viewOf(
       {
@@ -150,16 +147,23 @@ export function buildOutputViews(
     ready: e.ready,
     isSharedEncode: true,
   }));
-  const byKey = new Map(encodeViews.map((r) => [recipeOfRendition(r).key, r]));
-  for (const o of views) {
-    const key = encodeRecipe(o)?.key;
-    const encode = key ? byKey.get(key) : undefined;
-    if (!encode) continue;
-    // An output that started while it was alone with its recipe runs direct
-    // until it next starts; it only reads the encode once health says so.
-    if (o.status === "running" && o.renditionId !== encode.id) continue;
-    o.sharedEncode = encode;
-  }
+  const byId = new Map(encodeViews.map((e) => [e.id, e]));
+  const configured = sharedEncodeIds(outputs);
+  const views = outputs.map((o) => {
+    const view = viewOf(
+      { ...o, id: String(o.id) },
+      health?.[o.id],
+      o.lastError,
+    );
+    // A running output reads what it was started with; any other one will read what the
+    // configuration says.
+    const encodeId =
+      view.status === "running" ? view.renditionId : configured.get(o.id);
+    return {
+      ...view,
+      sharedEncode: (encodeId && byId.get(encodeId)) || null,
+    };
+  });
   return [...views, ...encodeViews];
 }
 

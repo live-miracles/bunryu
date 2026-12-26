@@ -17,15 +17,10 @@ import { createPipelineMaps } from "../utils/pipelineMaps.ts";
 import type { PollStaggers } from "./inputLifecycle.ts";
 import type { LiveStreams } from "./liveStreams.ts";
 import type { ProbeScheduler, ProbeStatus } from "./probeScheduler.ts";
-import {
-  inputStreamStatus,
-  type SrtRelayService,
-  type SrtRelayStreamStatus,
-} from "./srtRelay.ts";
 
 // What is known about one input of a pipeline that has backup on: whether it has a
-// publisher on its stream name, how it publishes, what ffprobe says about it and what the
-// SRT relay sees of its stream id. Kept per (pipeline, input).
+// publisher on its stream name, how it publishes and what ffprobe says about it (its SRT link
+// is in srtLinks.ts). Kept per (pipeline, input).
 //
 // This is separate from InputState and the input lifecycle, which follow only the input that
 // is on air and are what restarts, verdicts and alerts go by. Nothing here restarts an output or sets a verdict.
@@ -39,7 +34,6 @@ export interface PipelineInputStatus {
   // When it stopped publishing; null while it is live, and for one that never was.
   droppedAtMs: number | null;
   probe: ProbeStatus | null;
-  relay: SrtRelayStreamStatus;
 }
 
 export interface PipelineInputs {
@@ -82,7 +76,6 @@ export type InputProbes = Pick<
 export interface PipelineInputsDeps {
   // One scheduler per input: each keys its results by pipeline id.
   probes: Record<PipelineInput, InputProbes>;
-  relay: Pick<SrtRelayService, "getStreamStatus">;
   diagnostics?: DiagnosticsLogger;
 }
 
@@ -96,7 +89,6 @@ interface Publisher {
 
 export function createPipelineInputs({
   probes,
-  relay,
   diagnostics,
 }: PipelineInputsDeps): PipelineInputs {
   const pipelineMaps = createPipelineMaps();
@@ -241,11 +233,6 @@ export function createPipelineInputs({
         liveSinceMs: publisher?.sinceMs ?? null,
         droppedAtMs: droppedAt[input].get(pipeline.id) ?? null,
         probe: probes[input].status(pipeline.id),
-        relay: inputStreamStatus(
-          relay,
-          inputStreamName(pipeline.streamKey, input),
-          inputTypeOf(pipeline, input),
-        ),
       };
     },
 

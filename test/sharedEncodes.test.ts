@@ -28,9 +28,9 @@ import type {
 import type { Pipeline as ServerPipeline } from "../src/types.ts";
 import { buildHealthVerdicts } from "../src/utils/healthVerdicts.ts";
 import { sharedEncodeIssue } from "../src/utils/outputStatus.ts";
+import { sharedEncodeIds } from "../src/utils/renditions.ts";
 import { noInputUrls } from "./helpers/inputUrls.ts";
 
-const ENCODINGS = ["copy", "720p", "1080p", "vertical_rotate", "vertical_blur"];
 // A shared encode is the server's own process, not a stored output: it is only in the
 // health snapshot, under "<pipeline>:<recipe key>".
 const ENC = "1:720p_a1";
@@ -46,6 +46,7 @@ const outputRow = (id: string, overrides: Partial<Output> = {}): Output => ({
   watchUrl: "",
   lastError: null,
   hasErrorHistory: false,
+  sharedEncodeId: null,
   ...overrides,
 });
 // An output's health as the server sends it: the dashboard's OutputStatus with the
@@ -160,18 +161,28 @@ function parse({
     },
   ];
   const pipelineHealth = pipelineHealthOf(health, encodes);
+  const serverOutputs = outputs.map((o) => ({
+    ...o,
+    id: Number(o.id),
+    pipelineId: 1,
+  }));
+  const encodeIds = sharedEncodeIds(serverOutputs);
   return parsePipelines(
-    { pipelines, outputs, layoutOrder, encodings: ENCODINGS },
+    {
+      pipelines,
+      // As /api/config sends them.
+      outputs: outputs.map((o) => ({
+        ...o,
+        sharedEncodeId: encodeIds.get(Number(o.id)) ?? null,
+      })),
+      layoutOrder,
+    },
     {
       pipelines: { 1: pipelineHealth },
       // What the server sends: its verdicts on the same outputs and health.
       verdicts: buildHealthVerdicts({
         pipelines: serverPipelines,
-        outputs: outputs.map((o) => ({
-          ...o,
-          id: Number(o.id),
-          pipelineId: 1,
-        })),
+        outputs: serverOutputs,
         health: { 1: pipelineHealth },
       }),
     },
@@ -728,10 +739,15 @@ describe("Shared encodes card", () => {
   });
 
   test("uses singular forms and zero readers", () => {
-    const p = pipelineWith(
-      { readers: 0 },
-      FLEET().filter((o) => o.id !== "4"),
-    );
+    const p = parse({
+      outputs: FLEET(),
+      encodes: ENCODES({ readers: 0 }),
+      // The other one started direct.
+      health: {
+        "3": outputHealth({ renditionId: ENC }),
+        "4": outputHealth({ renditionId: null }),
+      },
+    });
     assert.match(renderSharedEncodeRows(p, deps()), /1 out · 0 reads/);
     const p1 = pipelineWith({ readers: 1 });
     assert.match(renderSharedEncodeRows(p1, deps()), /2 outs · 1 read\b/);

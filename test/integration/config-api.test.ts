@@ -90,6 +90,28 @@ describe("Config API integration", () => {
     );
   });
 
+  test("each output names the shared encode it uses, and null when it reads the input directly", async () => {
+    const { db, get } = await loadHarness();
+    const { id: pipelineId } = db.createPipeline();
+    const add = (name: string, audioEncoding: string) =>
+      db.createOutput({
+        pipelineId,
+        name,
+        url: `rtmp://example.com/live/${name}`,
+        audioEncoding,
+      });
+    add("a", "1");
+    add("b", "1");
+    add("c", "0");
+    const { outputs } = (await get()).body as {
+      outputs: { name: string; sharedEncodeId: string | null }[];
+    };
+    assert.deepEqual(
+      Object.fromEntries(outputs.map((o) => [o.name, o.sharedEncodeId])),
+      { a: `${pipelineId}:copy_a1`, b: `${pipelineId}:copy_a1`, c: null },
+    );
+  });
+
   test("shows the Key Vault link without its secret, and null while it is off", async () => {
     const { db, get } = await loadHarness();
     assert.equal((await get()).body.keyVault, null);
