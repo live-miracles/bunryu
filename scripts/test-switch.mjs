@@ -21,7 +21,8 @@
 //             and restarts nothing
 //   crash     the Switcher's FFmpeg is killed while the input is live: only it restarts
 //   toggle    backup off and on again: refused while outputs run, and the main encoder keeps its
-//             connection to SRS throughout
+//             connection to SRS throughout; with backup off the backup encoder stays connected,
+//             unread, and its next connection is refused
 //   srtswap   both inputs over SRT, so a switch is a swap inside one protocol and restarts nothing:
 //             the same checks as `switch` with SRT readers (their stream is absent for about
 //             2 s, the cut is mid-GOP), and the first switch after which an output lost its
@@ -923,18 +924,18 @@ async function scenarioCrash() {
   );
 }
 
-// The connection that publishes the main input, as SRS numbers it.
-async function mainPublisher() {
+// A published RTMP stream as SRS lists it: `publish.cid` numbers the connection publishing it,
+// `clients` counts that one and every reader.
+async function rtmpStream(name) {
   const res = await fetch(`${SRS_API}/api/v1/streams/`);
   const { streams } = await res.json();
-  return streams.find((s) => s.name === streamKey && s.publish?.active)?.publish
-    .cid;
+  return streams.find((s) => s.name === name && s.publish?.active);
 }
 
 async function scenarioToggle(backup) {
   console.log("\n== backup off and on again ==");
   await returnToMain();
-  const publisher = await mainPublisher();
+  const publisher = (await rtmpStream(streamKey))?.publish.cid;
   const name = `Switch_Test_${pipelineId}`;
   const set = (on) =>
     api("POST", `/api/pipelines/${pipelineId}`, { name, backup: on }, [409]);
@@ -950,9 +951,18 @@ async function scenarioToggle(backup) {
     2000,
   );
   check("it is turned off once they are stopped", !!off);
+  await sleep(POLL_WAIT_MS);
+  const unread = await rtmpStream(`back_${streamKey}`);
   check(
-    "the backup encoder is disconnected",
-    !!(await waitFor(() => backup.exitCode !== null, 15_000)),
+    "the backup encoder stays connected, and nothing reads it",
+    backup.exitCode === null && unread?.clients === 1,
+    unread ? `${unread.clients} clients` : "not published",
+  );
+  await stopEncoder(backup);
+  const refused = encoder(`back_${streamKey}`, { pattern: "testsrc2" });
+  check(
+    "its next connection is refused",
+    !!(await waitFor(() => refused.exitCode !== null, 15_000)),
   );
   await api("POST", `/api/pipelines/${pipelineId}/outputs/start-all`);
   const direct = await allRunning();
@@ -973,8 +983,18 @@ async function scenarioToggle(backup) {
   );
   check(
     "the main encoder kept its connection throughout",
-    !!publisher && (await mainPublisher()) === publisher,
+    !!publisher && (await rtmpStream(streamKey))?.publish.cid === publisher,
   );
+  // The later scenarios of `all` start from a publishing backup encoder.
+  const again = encoder(`back_${streamKey}`, { pattern: "testsrc2" });
+  check(
+    "with backup on the backup encoder is accepted again",
+    !!(await waitFor(
+      async () => (await pipelineHealth()).inputs.backup.input.connected,
+      20_000,
+    )),
+  );
+  return again;
 }
 
 // ── main ────────────────────────────────────────────────────────────────────
@@ -1012,9 +1032,9 @@ if (scenario === "mismatch" || scenario === "all")
   backup = await scenarioMismatch(backup);
 if (scenario === "ignored" || scenario === "all")
   backup = await scenarioIgnored(backup);
-// Before the backup input becomes SRT: turning backup off disconnects an RTMP encoder only, since
-// Goryu cannot be told to disconnect one (docs/3-operations/5-known-issues.md).
-if (scenario === "toggle" || scenario === "all") await scenarioToggle(backup);
+// Before the backup input becomes SRT: toggle watches the backup stream on SRS.
+if (scenario === "toggle" || scenario === "all")
+  backup = await scenarioToggle(backup);
 if (scenario === "srt" || scenario === "all")
   backup = await scenarioSrt(backup);
 if (scenario === "both" || scenario === "all")
