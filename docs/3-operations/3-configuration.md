@@ -107,12 +107,11 @@ Other things the diagnostics record so an incident can be pieced together:
 - **Leg health:** `bonded-leg-health` when a leg's (or a plain SRT input's) health goes
   between `ok`, `warn` and `error`, with the reason; the pipeline log gets a
   `leg_degraded`, `leg_failed` or `leg_recovered` line, at most 4 a minute per pipeline.
-- **Publish hooks:** `publish-allowed`, and `publish-rejected` for each rejection
-  that is logged. Repeats are throttled: an allowed publish to one journal line per
+- **Publish and play hooks:** `publish-allowed`, and `publish-rejected` or `play-rejected`
+  for each rejection that is logged. Repeats are throttled: an allowed publish to one journal line per
   10 seconds per pipeline, a rejection to one per minute per key.
   The number not logged goes on the next line, or, if the attempts stopped, on a
-  summary line once the minute is over (written on the next hook call or
-  dashboard refresh).
+  summary line in the journal within a few seconds of the end of that time.
 - **Control-plane errors:** a background loop (health poll, output watchdog)
   that throws writes `<loop>-failed` on its first failure or a new
   error, and `<loop>-recovered` with the count; an error nothing else caught is

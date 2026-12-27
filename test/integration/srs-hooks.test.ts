@@ -313,6 +313,12 @@ describe("SRS publish hook integration", () => {
     assert.ok(
       logs.some((l) => l.includes("rejected play") && l.includes(GOOD)),
     );
+    assert.deepEqual(harness.events[0], {
+      event: "play-rejected",
+      stream: GOOD,
+      ip: "203.0.113.5",
+      suppressed: 0,
+    });
     assert.ok(
       logs.some((l) => l.includes("rejected play") && l.includes('"abc"')),
     );
@@ -338,11 +344,8 @@ describe("SRS publish hook integration", () => {
     assert.ok(
       lines[2].includes("rejected play") && lines[2].includes("60006 chars"),
     );
-    const rejected = harness.events.filter(
-      (e) => e.event === "publish-rejected",
-    );
-    assert.equal(rejected.length, 2);
-    for (const e of rejected) assert.ok(JSON.stringify(e).length < 500);
+    assert.equal(harness.events.length, 3);
+    for (const e of harness.events) assert.ok(JSON.stringify(e).length < 500);
   });
 
   test("loopback plays (the app own ffmpeg) are allowed and not recorded", async () => {

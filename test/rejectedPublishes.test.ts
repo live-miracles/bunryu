@@ -236,6 +236,19 @@ describe("rejected publishes suppressed-count flush", () => {
     assert.equal(lines.length, 1);
   });
 
+  test("reports it with no further attempt and no dashboard open", (t) => {
+    t.mock.timers.enable({ apis: ["setInterval", "Date"] });
+    const lines: string[] = [];
+    const store = createRejectedPublishes(Date.now, (line) => lines.push(line));
+    for (let i = 0; i < 3; i += 1)
+      store.record(key("a1a1"), "unknown", "srt", "127.0.0.1", "publish");
+    t.mock.timers.tick(55_000);
+    assert.deepEqual(lines, []);
+    t.mock.timers.tick(10_000);
+    assert.equal(lines.length, 1);
+    assert.match(lines[0], /2 more rejected publish attempts for a1a1…/);
+  });
+
   test("counts each hook's held-back attempts under its own name", () => {
     let t = 1_000_000;
     const lines: string[] = [];

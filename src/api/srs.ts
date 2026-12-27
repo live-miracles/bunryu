@@ -430,6 +430,11 @@ export function registerPublishHooks(
         console.log(
           `[srs-hook] rejected play from ${ip || "unknown"}: ${JSON.stringify(loggedName(stream))} (rtmp)${suppressed}`,
         );
+        diagnostics?.event("play-rejected", {
+          stream: loggedName(stream),
+          ip: ip || "unknown",
+          suppressed: result.suppressed,
+        });
       }
       return res.status(403).json({ code: 403 });
     }

@@ -68,6 +68,8 @@ const RETENTION_MS = 5 * 60_000;
 // A refused publisher can retry every 10-40ms; walking every entry on each call
 // would be wasted work, and retention is minutes, so prune at most once a second.
 const PRUNE_INTERVAL_MS = 1000;
+// How often held-back counts are logged when no attempt or list() call does it.
+const FLUSH_INTERVAL_MS = 5000;
 // One label per pipeline plus the stale ones; this only guards against malformed labels.
 const MAX_ENTRIES = 200;
 
@@ -122,6 +124,8 @@ export function createRejectedPublishes(
       );
     }
   }
+
+  setInterval(() => prune(now()), FLUSH_INTERVAL_MS).unref();
 
   function record(
     stream: string,
