@@ -2,7 +2,6 @@ import { INPUT_TIMEOUT_US } from "./ffmpeg.ts";
 import { readRelayConfig } from "./relayConfig.ts";
 import { readSrsConfigValues } from "./srsConfig.ts";
 
-const SRS_CLIENT_FETCH_TIMEOUT_MS = 3000;
 const SRS_CLIENT_HEALTH_FETCH_TIMEOUT_MS = 1000;
 const SRS_CLIENT_HEALTH_FETCH_COUNT = 1000;
 const SRS_STREAMS_FETCH_TIMEOUT_MS = 5000;
@@ -78,52 +77,6 @@ export interface SrsClient {
   send_bytes?: number;
   recv_bytes?: number;
   kbps?: { recv_30s: number; send_30s: number };
-}
-
-// Disconnects every SRS client on one of the given streams, each written "app/stream".
-// One listing of the clients serves them all.
-export async function kickSrsClientsByStreams(
-  streams: ReadonlySet<string>,
-): Promise<void> {
-  const srsApiUrl = readSrsConfigValues().apiUrl;
-  const PAGE_SIZE = 100;
-
-  // Collect all matching client ids first, then delete. Deleting while
-  // paginating shifts SRS's offset-based pages under us, skipping clients.
-  const toKick: string[] = [];
-  let start = 0;
-  while (true) {
-    const res = await fetch(
-      `${srsApiUrl}/api/v1/clients?start=${start}&count=${PAGE_SIZE}`,
-      {
-        signal: AbortSignal.timeout(SRS_CLIENT_FETCH_TIMEOUT_MS),
-      },
-    );
-    if (!res.ok) return;
-    const data = (await res.json()) as {
-      clients?: SrsClient[];
-    };
-    const clients = data.clients ?? [];
-    for (const client of clients) {
-      // `url` is "/app/name"; a client's `stream` is an id of SRS's own, not the name.
-      if (client.url && streams.has(client.url.slice(1))) {
-        toKick.push(client.id);
-      }
-    }
-    if (clients.length < PAGE_SIZE) break;
-    start += PAGE_SIZE;
-  }
-
-  for (const id of toKick) {
-    await fetch(`${srsApiUrl}/api/v1/clients/${id}`, {
-      method: "DELETE",
-      signal: AbortSignal.timeout(SRS_CLIENT_FETCH_TIMEOUT_MS),
-    }).catch((err: unknown) => {
-      console.warn(
-        `[srs] kick of client ${id} failed: ${err instanceof Error ? err.message : String(err)}`,
-      );
-    });
-  }
 }
 
 export async function fetchSrsClientsForHealth(): Promise<SrsClient[]> {

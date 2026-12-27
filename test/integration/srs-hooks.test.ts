@@ -14,8 +14,6 @@ import {
 import type { SrsEvent } from "../../src/services/health.ts";
 import { createRejectedPublishes } from "../../src/services/rejectedPublishes.ts";
 import type { Db } from "../../src/types.ts";
-import { createBoundedKicker } from "../../src/utils/boundedKick.ts";
-import { kickSrsClientsByStreams } from "../../src/utils/srs.ts";
 import { dispatch } from "../helpers/http.ts";
 
 // Stream keys are 32 hex characters; a rejected one is listed by its first 4.
@@ -26,9 +24,6 @@ const OLD = hexKey("b2b2");
 const OLD2 = hexKey("c3c3");
 const UNKNOWN = hexKey("e5e5");
 const OTHER = hexKey("b2b2", "1");
-const BAD96 = hexKey("d4d5");
-const BAD97 = hexKey("d4d6");
-const BAD98 = hexKey("d4d7");
 const BAD99 = hexKey("d4d8");
 
 type Body = Record<string, unknown>;
@@ -76,18 +71,10 @@ function createHarness(
       events.push({ event, ...fields }),
     close: async () => {},
   };
-  // Each kick sweep's names, sorted; holdKicks() keeps the next sweep running until released.
-  const kicks: string[][] = [];
-  let kickGate: Promise<void> = Promise.resolve();
-  const kick = async (streams: ReadonlySet<string>) => {
-    kicks.push([...streams].sort());
-    await kickGate;
-  };
   // The fake has the three methods the hooks call; the rest of Db is not needed.
   registerPublishHooks(
     app,
     db as unknown as Db,
-    createBoundedKicker(kick),
     {
       servesStream: (name) => {
         calls.servesStream++;
@@ -112,22 +99,7 @@ function createHarness(
     play: (body: Body) => dispatch(app, "POST", "/api/srs/on_play", body),
     ready: () => dispatch(app, "GET", "/api/ready"),
     events,
-    kicks,
-    holdKicks: () => {
-      let release!: () => void;
-      kickGate = new Promise((resolve) => (release = resolve));
-      return () => {
-        kickGate = Promise.resolve();
-        release();
-      };
-    },
   };
-}
-
-// Lets every pending sweep (and the one a released sweep starts next) finish.
-async function settleKicks(): Promise<void> {
-  for (let i = 0; i < 10; i++)
-    await new Promise((resolve) => setImmediate(resolve));
 }
 
 describe("SRS publish hook integration", () => {
@@ -491,7 +463,7 @@ describe("SRS publish hook integration", () => {
     assert.deepEqual(res.body, { code: 400 });
   });
 
-  test("rejecting a publish with no hookApp does not crash (skips the kick call)", async () => {
+  test("rejecting a publish with no hookApp does not crash", async () => {
     const harness = createHarness([GOOD]);
 
     const res = await harness.publish({ stream: BAD99 });
@@ -517,42 +489,6 @@ describe("SRS publish hook integration", () => {
       const res = await harness.publish({ app: "live", stream });
       assert.equal(res.status, 403);
     }
-  });
-
-  test("debounces repeated kicks for the same app/stream, but not across different streams", async () => {
-    const harness = createHarness([GOOD]);
-
-    await harness.publish({ app: "live", stream: BAD99 });
-    await harness.publish({ app: "live", stream: BAD99 });
-    await harness.publish({ app: "live", stream: BAD99 });
-    await harness.publish({ app: "live", stream: BAD98 });
-    await settleKicks();
-
-    assert.deepEqual(harness.kicks.flat().sort(), [
-      `live/${BAD98}`,
-      `live/${BAD99}`,
-    ]);
-  });
-
-  // Public RTMP lets anyone send a flood of distinct stream names, and each sweep lists
-  // every SRS client. One sweep at a time: the names refused meanwhile share the next.
-  test("runs one kick sweep at a time, and the names refused during it share the next one", async () => {
-    const harness = createHarness([GOOD]);
-    const release = harness.holdKicks();
-
-    await harness.publish({ app: "live", stream: BAD99 });
-    for (const stream of [BAD98, BAD97, BAD96]) {
-      await harness.publish({ app: "live", stream });
-    }
-    assert.deepEqual(harness.kicks, [[`live/${BAD99}`]]);
-
-    release();
-    await settleKicks();
-
-    assert.deepEqual(harness.kicks, [
-      [`live/${BAD99}`],
-      [`live/${BAD96}`, `live/${BAD97}`, `live/${BAD98}`],
-    ]);
   });
 });
 
@@ -623,11 +559,6 @@ describe("SRS publish hook: backup input keys", () => {
           [entry.label, entry.reason],
           ["swch_a1a1…", "switcher"],
         );
-        // A kick goes by name: with backup on it would hit the pipeline's own Switcher.
-        assert.deepEqual(
-          harness.kicks,
-          backupKeys.length > 0 ? [] : [[`live/swch_${KEY}`]],
-        );
       }
     });
   }
@@ -665,15 +596,6 @@ describe("SRS publish hook: backup input keys", () => {
     const res = await harness.publish(body(`back_${OTHER}`, "outside"));
 
     assert.equal(res.status, 403, "pipeline 2 has backup off");
-  });
-
-  test("a refused backup publish is kicked like any other refused key", async () => {
-    const harness = createHarness([KEY]);
-
-    await harness.publish(body(`back_${KEY}`, "outside"));
-    await settleKicks();
-
-    assert.deepEqual(harness.kicks, [[`live/back_${KEY}`]]);
   });
 
   test("a play of an input stream name from outside is listed against its pipeline's label", async () => {
@@ -780,11 +702,10 @@ describe("Goryu publish hook", () => {
     }
   });
 
-  test("refuses an unknown key and lists the encoder's address, without kicking anything", async () => {
+  test("refuses an unknown key and lists the encoder's address", async () => {
     const harness = createHarness([GOOD]);
 
     const res = await harness.goryu(ask(UNKNOWN, "198.51.100.7"));
-    await settleKicks();
 
     assert.equal(res.status, 403);
     const [entry] = (await harness.rejected()).body.rejected;
@@ -792,7 +713,6 @@ describe("Goryu publish hook", () => {
       [entry.label, entry.reason, entry.kind, entry.protocol, entry.ip],
       ["e5e5…", "unknown", "publish", "srt", "198.51.100.7"],
     );
-    assert.deepEqual(harness.kicks, []);
   });
 
   test("takes back_ only while backup is on", async () => {
@@ -801,8 +721,6 @@ describe("Goryu publish hook", () => {
 
     const off = createHarness([GOOD]);
     assert.equal((await off.goryu(ask(`back_${GOOD}`))).status, 403);
-    await settleKicks();
-    assert.deepEqual(off.kicks, []);
   });
 
   test("takes swch_ only from an encoder on this host, while backup is on", async () => {
@@ -815,8 +733,6 @@ describe("Goryu publish hook", () => {
     const off = createHarness([GOOD]);
     assert.equal((await off.goryu({ streamid: id })).status, 403, "no ip");
     assert.equal((await off.goryu(ask(id, "127.0.0.1"))).status, 403);
-    await settleKicks();
-    assert.deepEqual(off.kicks, []);
   });
 
   test("names itself in the log line of a refusal", async (t) => {
@@ -885,44 +801,6 @@ describe("Goryu publish hook", () => {
   });
 });
 
-describe("kickSrsClientsByStreams", () => {
-  test("lists the clients once and disconnects only those on the given streams", async (t) => {
-    // As SRS lists them: `stream` is an id of its own and there is no `app`.
-    const client = (id: string, app: string, name: string) => ({
-      id,
-      stream: `vid-${id}`,
-      tcUrl: `rtmp://127.0.0.1:1935/${app}`,
-      url: `/${app}/${name}`,
-      name,
-    });
-    const clients = [
-      client("c1", "live", BAD97),
-      client("c2", "live", BAD96),
-      client("c3", "live", GOOD),
-      client("c4", "other", BAD97),
-    ];
-    let listings = 0;
-    const deleted: string[] = [];
-    t.mock.method(
-      globalThis,
-      "fetch",
-      async (url: string, init?: RequestInit) => {
-        if (init?.method === "DELETE") {
-          deleted.push(url.slice(url.lastIndexOf("/") + 1));
-          return { ok: true, json: async () => ({}) };
-        }
-        listings += 1;
-        return { ok: true, json: async () => ({ clients }) };
-      },
-    );
-
-    await kickSrsClientsByStreams(new Set([`live/${BAD97}`, `live/${BAD96}`]));
-
-    assert.equal(listings, 1);
-    assert.deepEqual(deleted.sort(), ["c1", "c2"]);
-  });
-});
-
 describe("SRS publish hook: internal app (shared encodes)", () => {
   const SERVED = ["r1_720p_a0"];
   const publish = (
@@ -961,7 +839,6 @@ describe("SRS publish hook: internal app (shared encodes)", () => {
     const res = await publish(harness, { ip: "203.0.113.9" });
 
     assert.equal(res.status, 403);
-    assert.deepEqual(harness.kicks, [], "a kick would hit the real encode");
     assert.equal(harness.calls.servesStream, 0);
   });
 

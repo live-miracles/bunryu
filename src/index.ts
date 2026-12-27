@@ -58,7 +58,6 @@ import {
 } from "./services/switcher.ts";
 import type { Db } from "./types.ts";
 import { readAppConfig } from "./utils/appConfig.ts";
-import { createBoundedKicker } from "./utils/boundedKick.ts";
 import { EXIT_NEEDS_OPERATOR } from "./utils/configCheck.ts";
 import { createDiagnosticsLogger, runLogged } from "./utils/diagnostics.ts";
 import { ffmpegEnv } from "./utils/ffmpeg.ts";
@@ -245,7 +244,6 @@ hookApp.use(express.json());
 registerPublishHooks(
   hookApp,
   db,
-  createBoundedKicker(),
   sharedEncodes,
   rejectedPublishes,
   diagnostics,

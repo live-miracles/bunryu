@@ -58,7 +58,6 @@ Correct an entry when a change makes it stale; add one only for a new module.
 - `db/` - schema and access. History is the `job_history` table keyed by Job id; an output's
   `lastError` is derived from it (`utils/lastError.ts`).
 - `utils/srs.ts` - the SRS API client (`SrsApi` is the slot tests fill) and the pull and publish URLs.
-  `utils/boundedKick.ts` disconnects publishers.
 - `utils/diagnostics.ts` - the rotated JSONL writer. `utils/pipelineLog.ts` writes pipeline log lines
   without letting a failure break the caller.
 

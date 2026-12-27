@@ -11,7 +11,6 @@ import {
 } from "../services/rejectedPublishes.ts";
 import type { SharedEncodes } from "../services/renditions.ts";
 import type { Db, InputProtocol, Pipeline } from "../types.ts";
-import type { KickStream } from "../utils/boundedKick.ts";
 import type { DiagnosticsLogger } from "../utils/diagnostics.ts";
 import {
   allStreamNames,
@@ -149,11 +148,7 @@ function isLoopbackIp(ip: string): boolean {
 
 type KeyRuling =
   | { refusal: null; pipeline: Pipeline; form: StreamNameForm }
-  // `kick` is for SRS's hook: whether to also disconnect whoever holds the name.
-  | {
-      refusal: { keyState: KeyState; why: string; kick: boolean };
-      pipeline?: Pipeline;
-    };
+  | { refusal: { keyState: KeyState; why: string }; pipeline?: Pipeline };
 
 // The stream key rules of a publish, the same whoever asks: SRS's hook and Goryu's.
 // `ip` is the publisher's as the asker sees it (see safeIp).
@@ -167,15 +162,14 @@ function ruleOnKey(
   const match = matchStreamName(pipelines, stream);
   if (!match) {
     return {
-      refusal: { keyState: "unknown", why: "unknown stream key", kick: true },
+      refusal: { keyState: "unknown", why: "unknown stream key" },
     };
   }
   const { pipeline, form } = match;
-  const refuse = (
-    keyState: KeyState,
-    why: string,
-    kick: boolean,
-  ): KeyRuling => ({ refusal: { keyState, why, kick }, pipeline });
+  const refuse = (keyState: KeyState, why: string): KeyRuling => ({
+    refusal: { keyState, why },
+    pipeline,
+  });
 
   // Pipelines are published, read and probed only under live/<key>. A valid key
   // on another app would be allowed here and then never show up as the input.
@@ -184,18 +178,16 @@ function ruleOnKey(
     return refuse(
       "assigned",
       `app ${JSON.stringify(named)} is not ${INPUT_APP}`,
-      false,
     );
   }
   // The Switcher stream takes only a publisher on this host, and only while the pipeline has
   // a Switcher. The address cannot tell the Switcher from another local publisher
-  // (a restream output): see the security review. Kicking goes by stream name, so with
-  // backup on it would take down the pipeline's own Switcher and every output reading it.
+  // (a restream output): see the security review.
   if (form === "switcher" && !(pipeline.backup && isLoopbackIp(ip))) {
-    return refuse("switcher", "this name is the Switcher's", !pipeline.backup);
+    return refuse("switcher", "this name is the Switcher's");
   }
   if (form === "backup" && !pipeline.backup) {
-    return refuse("backup-off", "backup is off for this pipeline", true);
+    return refuse("backup-off", "backup is off for this pipeline");
   }
   return { refusal: null, pipeline, form };
 }
@@ -203,7 +195,6 @@ function ruleOnKey(
 export function registerPublishHooks(
   app: Express,
   db: Db,
-  kickRejected: KickStream,
   sharedEncodes: Pick<SharedEncodes, "servesStream">,
   rejectedPublishes: RejectedPublishes = createRejectedPublishes(),
   diagnostics?: DiagnosticsLogger,
@@ -331,6 +322,7 @@ export function registerPublishHooks(
     }
   };
 
+  // SRS closes the connection of a publisher that is not answered 200 with code 0.
   app.post("/api/srs/on_publish", (req, res) => {
     const stream = req.body?.stream as string | undefined;
     const hookApp = req.body?.app as string | undefined;
@@ -359,17 +351,14 @@ export function registerPublishHooks(
         );
         return res.json({ code: 0 });
       }
-      // Not kicked: that goes by stream name, so an outside publish to a running encode's
-      // name would take down the encode and its readers. The refusal keeps it out.
       noteRejection(stream, "unknown", "not a running shared encode");
       return res.status(403).json({ code: 403 });
     }
 
     const ruling = ruleOnKey(db.listPipelines(), stream, hookApp, ip);
     if (ruling.refusal) {
-      const { keyState, why, kick } = ruling.refusal;
+      const { keyState, why } = ruling.refusal;
       noteRejection(stream, keyState, why);
-      if (kick && hookApp) kickRejected(hookApp, stream);
       return res.status(403).json({ code: 403 });
     }
     noteAllowed(ruling.pipeline, ruling.form, { stream, protocol, ip });
