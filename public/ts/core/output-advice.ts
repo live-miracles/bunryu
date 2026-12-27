@@ -204,8 +204,8 @@ interface IngestTarget {
 
 // Where a destination publishes on this server: the pipeline whose key it names and which of
 // its names it is (the plain key is the main input). The server refuses
-// nothing here and is the one that resolves any spelling of the address (a decimal IP, a name
-// of this machine); this reads the destination as the form and a copied output write it:
+// nothing here, and another spelling of the address (a decimal IP, a name of this machine) is
+// not recognised. The destination is read as the form and a copied output write it:
 // this server's RTMP or SRT host and port as the pipelines' publish URLs show them (the public
 // host or the loopback one, `localhost` and `127.0.0.1` alike) and a stream name.
 function ingestResolver(

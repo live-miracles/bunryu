@@ -16,8 +16,8 @@ Correct an entry when a change makes it stale; add one only for a new module.
   `public/ts/core/pipeline.ts`).
 - `pipelineSource.ts` - the one place that knows which stream a pipeline's outputs, shared encodes and
   preview read, and whether it is ready.
-- `destinationPolicy.ts` - the startup re-check of saved outputs. The rules are in
-  `utils/destination.ts` (blocked hosts, own ingest key) and `utils/restreamLoop.ts`.
+- `utils/destination.ts` - which destinations are refused when an output is saved. Restream loops
+  are not: the dashboard marks them (`public/ts/core/output-advice.ts`).
 - `utils/ffmpeg.ts` builds all FFmpeg arguments and the environment; `utils/renditions.ts` has the
   shared-encode recipe rules, the only copy (`/api/config` gives the dashboard each output's
   `sharedEncodeId`); `utils/avDesync.ts` tells a stuck FFmpeg from harmless warnings.

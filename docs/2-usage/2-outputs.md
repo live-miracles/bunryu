@@ -22,9 +22,9 @@ second pipeline from an output of the first. See
 [Security](../3-operations/1-security.md) for the full rules.
 
 An output cannot send a pipeline back into itself. A destination on this server's
-own ingest (`live/<stream key>`) is refused when that key is the pipeline's own
-input, and when the pipeline it feeds leads back to it through other restreams
-(A to B and B to A).
+own ingest (`live/<stream key>`) can be saved, but its card warns when that key is the
+pipeline's own input, or when the pipeline it feeds leads back to it through other
+restreams (A to B and B to A).
 
 In the **Restream RTMP** and **Restream SRT** presets the Pipeline list offers every other
 pipeline. One with a [backup input](1-publishing.md#switching-inputs) is listed twice, as

@@ -2,8 +2,7 @@ import type { Db, Output } from "../types.ts";
 import type { OutputService } from "./outputs.ts";
 import type { SharedEncodes } from "./renditions.ts";
 
-// A person, the destination policy or the shared-encode reconciler changes what an output
-// should be doing: the Desired state is written first, then the process is told. The order
+// A person changes what an output should be doing: the Desired state is written first, then the process is told. The order
 // is the point. The close handler of an exited ffmpeg retries only an output that is
 // desired-running, so a Stop that kills first can see its output respawned, and a Start
 // that spawns first can see its output never retried after a crash. Every caller goes

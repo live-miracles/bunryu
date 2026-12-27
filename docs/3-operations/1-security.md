@@ -58,18 +58,15 @@ Hardening that is on by default:
   loopback only on the app's own RTMP/SRT ports (pipeline-to-pipeline restreams).
   Hosts are resolved the way FFmpeg resolves them, so `2130706433` or `0x7f.1` are
   treated as loopback, and a URL with no host (`rtmp://:1985/...`) is refused. Private LAN ranges and SRT `mode=listener` outputs are
-  deliberately allowed. Outputs saved before the check existed are re-checked at
-  startup and stopped, with the reason shown in the dashboard. DNS that changes between the check and FFmpeg's own lookup
-  cannot be ruled out.
+  deliberately allowed. The check is made when an output is saved, so a name that resolves
+  elsewhere later is not caught.
 - **Restream loops are marked, not refused.** An output that publishes into `live/<key>` on
-  this server's own RTMP/SRT port (loopback or one of the machine's own addresses) when
+  this server's own RTMP/SRT port (`localhost`, `127.0.0.1` or the public host) when
   the key is its own pipeline's input, or the chain of such outputs leads back to it, is
   saved and shows a warning on its card. SRS refuses a second publisher on a live key
   (observed for an output into its own pipeline's key), so such an output fails and
-  retries without touching the input. Outputs of that kind that are running
-  are stopped at startup with the reason shown. A public address that is NAT-ed to this
-  machine and is not on one of its interfaces looks like a remote host and is not
-  recognised.
+  retries without touching the input. Any other spelling of this machine's address is not
+  recognised and gets no warning.
 - **The `internal` RTMP app is reserved for shared encodes.** Outputs cannot
   target it (any host spelling that resolves to this machine, with a path under
   `/internal/`), and SRS's publish hook accepts that app only over RTMP from

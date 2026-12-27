@@ -1,9 +1,7 @@
 import dns from "node:dns";
 import net from "node:net";
-import os from "node:os";
 import { readRelayConfig } from "./relayConfig.ts";
 import { RENDITION_APP } from "./renditions.ts";
-import { srtStreamIdOf } from "./srs.ts";
 import { readSrsConfigValues } from "./srsConfig.ts";
 
 // The server connects to whatever host an operator types into an output URL, so a
@@ -156,37 +154,10 @@ export async function checkOutputDestination(
 // reserved "internal" app, where shared encodes (renditions) live. Judged by what
 // the host resolves to, like checkOutputDestination, so "localhost", "127.1" or a
 // numeric spelling cannot be used to publish into (or take over) a shared encode's
-// stream. Deliberately separate from checkOutputDestination: that one also runs
-// over existing rows at boot and must keep passing the renditions themselves.
+// stream.
 export async function isInternalAppDestination(url: string): Promise<boolean> {
   const dest = /^rtmps?:/i.test(url) ? parseDestination(url) : null;
   if (!dest || srsRtmpApp(url) !== RENDITION_APP) return false;
   const addresses = await resolveAddresses(dest.host);
   return addresses.some((address) => classifyAddress(address) === "loopback");
-}
-
-function isThisHost(address: string): boolean {
-  if (classifyAddress(address) === "loopback") return true;
-  return Object.values(os.networkInterfaces()).some((list) =>
-    list?.some((iface) => iface.address === address),
-  );
-}
-
-// The stream key an output publishes into on this server's own ingest (`live/<key>` on
-// its RTMP port, the stream id on its SRT port, on loopback or one of this machine's own addresses), or null for
-// any other destination. Restream loop detection compares it with pipelines' input keys.
-// A public address that is NAT-ed to this machine and not on one of its interfaces looks
-// like any remote host, so it is not recognised.
-export async function ownIngestKey(url: string): Promise<string | null> {
-  if (isSrtListener(url)) return null;
-  const dest = parseDestination(url);
-  if (!dest || dest.port !== ownIngestPort(url)) return null;
-
-  const key = /^srt:/i.test(url)
-    ? srtStreamIdOf(url)
-    : (/^[^/]+\/\/[^/?#]+\/+live\/([^/?#,]+)/.exec(url)?.[1] ?? null);
-  if (!key) return null;
-
-  const addresses = await resolveAddresses(dest.host);
-  return addresses.some(isThisHost) ? key : null;
 }

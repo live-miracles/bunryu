@@ -1120,9 +1120,7 @@ pasted and edited. Its card shows a yellow advice line
 ("Loops back into this pipeline's own input, so it cannot work"); it is not an error in the
 output's History. The output form's restream dropdown does not
 offer the pipeline itself; a custom RTMP/SRT URL or a pasted
-output is the way to get a loop. Start and Start all are not changed, and the
-startup re-check still stops a loop (below), so a loop that runs does not survive a
-restart. A destination's stream key names the one pipeline it feeds, so the chain is followed
+output is the way to get a loop. Nothing on the server looks for one. A destination's stream key names the one pipeline it feeds, so the chain is followed
 from pipeline to pipeline.
 
 **Why saved, not refused:** pasting a pipeline's outputs into another pipeline failed
@@ -1133,12 +1131,12 @@ warning on its card can be corrected in the edit dialog.
 
 **The line is the dashboard's:** it is worked out in the browser from the publish URLs
 it knows (the public host and the loopback one, RTMP and SRT), like the
-duplicate-destination line, so it costs the server nothing per health poll. The server
-resolves any spelling of the address (`localhost`, a decimal IP, a name of this
-machine), which needs DNS and so is not run for every output on every poll; an address
-only the server recognises gets no line. Refusing to start such an output, and recording
+duplicate-destination line, so it costs the server nothing. Another spelling of the address
+(a decimal IP, a name of this machine) gets no line, as recognising it needs DNS. Refusing to start such an output, and recording
 the loop as a stopped error, were tried and dropped as more logic than the case
-needs: the failure below is already contained.
+needs: the failure below is already contained. A re-check of every saved output when the app
+starts, which stopped loops and blocked destinations, was removed in December 2026 for the same
+reason: the API checks a destination when it is saved, and a restart should not turn off an output.
 
 **Why:** the destination rules allowed loopback on the server's own ports so pipelines
 can restream into each other, and nothing stopped an operator pasting the pipeline's
@@ -1150,9 +1148,7 @@ the retry loop for as long as the event runs. Marking it on the card tells the o
 before they start it.
 
 **Limits:** only outputs on this server's own ingest are followed. A destination
-that reaches the server through a NAT-ed public address that is not on one of its
-interfaces, or through another machine, looks like a remote host and is not
-recognised.
+that reaches the server through another address or another machine is not recognised.
 
 **Revisit when:** a loop shows up that the check misses (for example through a relay server
 on another host) or SRS starts letting a second publisher take over a live stream,

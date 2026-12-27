@@ -178,14 +178,3 @@ export function srtPublishUrl(
   if (!passphrase) return url;
   return `${url}&passphrase=${encodeURIComponent(passphrase)}&pbkeylen=16`;
 }
-
-// The stream id of an SRT URL, percent-encoded or not; null when it has none.
-export function srtStreamIdOf(url: string): string | null {
-  const id = /[?&]streamid=([^&]*)/.exec(url)?.[1];
-  if (!id) return null;
-  try {
-    return decodeURIComponent(id);
-  } catch {
-    return id;
-  }
-}

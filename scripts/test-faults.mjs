@@ -40,7 +40,7 @@
 //              in, and the app log never has either
 //   full-restart
 //              app, SRS and Goryu all go away and the app is back first: every output
-//              runs again by itself, and one that publishes into its own input is stopped
+//              runs again by itself
 //   srt        10 healthy outputs + three SRT outputs: a destination that never
 //              answers, an SRT listener that freezes mid-stream, and a receiver that
 //              stays connected but stops reading (libsrt ends the first two within
@@ -1626,22 +1626,6 @@ async function passphraseReset() {
 async function fullRestart() {
   restoreStackAfterwards();
   const pipelines = await setupSrtPipelines();
-  // An output into its own pipeline's input: the API saves it and the dashboard marks it, and
-  // the destination policy stops it when the app starts.
-  const [{ id: loopPipeline, key }] = pipelines;
-  const loop = await api("POST", `/api/pipelines/${loopPipeline}/outputs`, {
-    name: "loop",
-    url: `srt://localhost:${SRT_PORT}?streamid=${key}&passphrase=${srtPassphrase()}&pbkeylen=16`,
-  });
-  await api("POST", `/api/pipelines/${loopPipeline}/outputs/${loop.id}/start`);
-  const wanted = async () =>
-    (await api("GET", "/api/config")).outputs.find((o) => o.id === loop.id)
-      .desiredState;
-  check(
-    "an output into its own input is wanted running",
-    (await wanted()) === "running",
-  );
-
   console.log("the app, SRS and Goryu stop; the app comes back first");
   const since = Date.now();
   process.kill(listenerPid(APP_PORT), "SIGTERM");
@@ -1681,19 +1665,6 @@ async function fullRestart() {
   if (isPublisherAlive()) stopPublisher("SIGKILL");
   startPublisher();
 
-  check(
-    "the output into its own input is stopped at startup, and says why",
-    (await wanted()) === "stopped" &&
-      JSON.stringify(
-        await api(
-          "GET",
-          `/api/pipelines/${loopPipeline}/outputs/${loop.id}/errors`,
-        ),
-      ).includes("Output stopped: destination publishes into"),
-    await wanted(),
-  );
-  await api("DELETE", `/api/pipelines/${loopPipeline}/outputs/${loop.id}`);
-  await sleep(6000); // one health poll without it
   const all = [{ id: PIPELINE }, ...pipelines];
   const flowing = await waitForData(all, 120_000);
   check("every output runs again by itself", flowing.ok, flowing.detail);

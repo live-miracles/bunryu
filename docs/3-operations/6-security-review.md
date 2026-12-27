@@ -168,7 +168,8 @@ loopback outside the server's own ingest ports are refused, judged by what the n
 resolves to and with the host parsed as FFmpeg parses it; a URL with no host, which
 FFmpeg would resolve to this machine, is refused. Private LAN ranges are
 allowed on purpose, because pushing to a venue encoder or a local media server is a
-real use. DNS that changes between the check and FFmpeg's own lookup cannot be ruled out. Key Vault
+real use. The check is made when an output is saved, so a name that resolves elsewhere later is not
+caught. Key Vault
 reports use the same host check and refuse redirects. The connection speaks RTMP or SRT,
 not HTTP, and only FFmpeg's own error text comes back, so it cannot be used to read the
 content of internal services.
@@ -244,7 +245,7 @@ The key is shown only in the dashboard behind its login, and outside encoders ne
 While another publisher holds the name, the Switcher fails and the pipeline shows a
 `switcher-failing` error.
 Restream loop detection treats `back_<key>` and `swch_<key>` as the pipeline's own, so an output
-cannot be pointed at them from the same pipeline; an output of another pipeline may be, and competes
+of the same pipeline pointed at them is marked on its card; an output of another pipeline competes
 with the Switcher for the name. The Switcher's command line has the stream key in it, as every
 output's does. Revisit if the Switcher needs a credential of its own (a second key, or a source port
 the hook checks).

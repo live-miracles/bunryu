@@ -38,7 +38,6 @@ import {
 } from "./api/version.ts";
 import { createDb } from "./db/index.ts";
 import { DatabaseSchemaError } from "./db/schema.ts";
-import { enforceDestinationPolicy } from "./services/destinationPolicy.ts";
 import { createHealthService } from "./services/health.ts";
 import { createInputState } from "./services/inputState.ts";
 import { createJobRunner } from "./services/jobs.ts";
@@ -387,7 +386,6 @@ async function main(): Promise<void> {
   // consults on every request.
   await initializePassword(db, readAppConfig().dashboardPassword);
 
-  void enforceDestinationPolicy(db, outputService, diagnostics);
   warnOnWeakSrtPassphrase();
   void reportFfmpegCheck();
   healthService.start();
