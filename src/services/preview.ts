@@ -357,7 +357,8 @@ export function createPreviewService(
     try {
       await waitForPlaylist(readyPlaylist, 10_000, () => exitReason);
     } catch (err) {
-      doStop(pipelineId);
+      // Another start may have replaced this one while it waited.
+      if (previews.get(pipelineId)?.proc === proc) doStop(pipelineId);
       throw err;
     }
 

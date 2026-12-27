@@ -345,6 +345,38 @@ describe("preview lifecycle", () => {
     service.shutdown();
   });
 
+  test("a start replaced before it was ready fails without stopping its replacement", async (t) => {
+    const procs: FakeFfmpeg[] = [];
+    const createPreviewService = await loadPreviewService(t, () => {
+      const proc = new FakeFfmpeg();
+      procs.push(proc);
+      return proc;
+    });
+    fs.writeFileSync(path.join(tempDir, "srs.conf"), "listen 1935;\n");
+    const service = createPreviewService(
+      dbWith((id) => ({ id, name: "Live", streamKey: "key", backup: true })),
+      makePipelineSource(),
+    );
+
+    // Ids no other test uses: a late cleanup of theirs must not remove these directories.
+    // Replaced by the other input.
+    const main = assert.rejects(service.start(3, 1, "main"), /exited/);
+    await startWithPlaylist(service, 3, 1, "backup");
+    await main;
+    assert.deepEqual(procs[1].killSignals, []);
+    assert.equal(service.keepalive(3), true);
+
+    // Stopped, then the same input started again.
+    const stopped = assert.rejects(service.start(4, 1, "main"), /exited/);
+    service.stop(4);
+    await startWithPlaylist(service, 4, 1, "main");
+    await stopped;
+    assert.deepEqual(procs[3].killSignals, []);
+    assert.equal(service.keepalive(4), true);
+
+    service.shutdown();
+  });
+
   test("an input asked for while backup is off is refused and never spawns", async (t) => {
     let spawnCount = 0;
     const createPreviewService = await loadPreviewService(t, () => {
