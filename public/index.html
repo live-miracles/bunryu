@@ -623,10 +623,24 @@
                 data-clear-error="input-error"
               >
             </fieldset>
+            <fieldset class="fieldset flex-1 max-sm:w-full">
+              <legend class="fieldset-legend">Watch Link (optional)</legend>
+              <input
+                type="url"
+                id="out-watch-url-input"
+                autocomplete="off"
+                class="input w-full"
+                placeholder="https://www.youtube.com/watch?v=..."
+                data-clear-error="input-error"
+              >
+            </fieldset>
+          </div>
+
+          <div class="flex flex-wrap items-end gap-3">
             <fieldset class="fieldset max-sm:w-full">
               <legend class="fieldset-legend">Video Encoding</legend>
               <select
-                class="select w-40 max-sm:w-full"
+                class="select w-24 max-sm:w-full"
                 id="out-video-encoding-input"
               >
                 <option value="copy">copy</option>
@@ -634,58 +648,51 @@
                 <option value="1080p">1080p</option>
               </select>
             </fieldset>
-          </div>
-
-          <label class="flex cursor-pointer items-center gap-2">
-            <input
-              type="checkbox"
-              id="out-audio-reencode-input"
-              class="toggle toggle-sm toggle-accent"
-              data-change="out-audio-reencode"
+            <label class="mb-1 flex h-8 cursor-pointer items-center gap-2">
+              <input
+                type="checkbox"
+                id="out-audio-reencode-input"
+                class="toggle toggle-sm toggle-accent"
+                data-change="out-audio-reencode"
+              >
+              <span class="text-sm font-medium">Re-encode audio</span>
+            </label>
+            <p
+              id="out-audio-copy-note"
+              class="text-muted mb-1 flex min-h-8 min-w-48 flex-1 items-center text-sm"
             >
-            <span class="text-sm font-medium">Re-encode audio (AAC)</span>
-          </label>
-          <p id="out-audio-copy-note" class="text-muted text-sm">
-            Audio is copied: every track to SRT, the first track to RTMP.
-          </p>
-          <div id="out-audio-fields" class="flex flex-wrap items-end gap-3">
-            <fieldset class="fieldset max-sm:w-full">
-              <legend class="fieldset-legend">Track</legend>
-              <select
-                class="select w-40 max-sm:w-full"
-                id="out-audio-track-input"
-                data-change="out-audio"
-              ></select>
-            </fieldset>
-            <fieldset class="fieldset max-sm:w-full">
-              <legend class="fieldset-legend">Channels</legend>
-              <select
-                class="select w-40 max-sm:w-full"
-                id="out-audio-channel-input"
-              ></select>
-            </fieldset>
-            <fieldset class="fieldset max-sm:w-full">
-              <legend class="fieldset-legend">Bitrate</legend>
-              <select
-                class="select w-40 max-sm:w-full"
-                id="out-audio-bitrate-input"
-              ></select>
-            </fieldset>
+              Copied: every track to SRT, Track 1 to RTMP.
+            </p>
+            <div
+              id="out-audio-fields"
+              class="flex min-w-0 flex-1 flex-wrap items-end gap-3 max-sm:w-full max-sm:flex-none"
+            >
+              <fieldset class="fieldset min-w-28 flex-1 max-sm:w-full">
+                <legend class="fieldset-legend">Track</legend>
+                <select
+                  class="select w-full"
+                  id="out-audio-track-input"
+                  data-change="out-audio"
+                ></select>
+              </fieldset>
+              <fieldset class="fieldset max-sm:w-full">
+                <legend class="fieldset-legend">Channels</legend>
+                <select
+                  class="select w-32 max-sm:w-full"
+                  id="out-audio-channel-input"
+                ></select>
+              </fieldset>
+              <fieldset class="fieldset max-sm:w-full">
+                <legend class="fieldset-legend">Bitrate</legend>
+                <select
+                  class="select w-28 max-sm:w-full"
+                  id="out-audio-bitrate-input"
+                ></select>
+              </fieldset>
+            </div>
           </div>
 
           <div id="out-sinks-container" class="space-y-1"></div>
-
-          <fieldset class="fieldset">
-            <legend class="fieldset-legend">Watch Link (optional)</legend>
-            <input
-              type="url"
-              id="out-watch-url-input"
-              autocomplete="off"
-              class="input w-full"
-              placeholder="https://www.youtube.com/watch?v=..."
-              data-clear-error="input-error"
-            >
-          </fieldset>
         </div>
         <div class="modal-action flex-col items-end gap-2">
           <form method="dialog">

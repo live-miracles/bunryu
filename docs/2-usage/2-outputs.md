@@ -69,7 +69,7 @@ measured on a GCP `n2` and depend on the content; see
 
 ## Audio
 
-An output copies the input's audio unless **Re-encode audio (AAC)** is on in the output form.
+An output copies the input's audio unless **Re-encode audio** is on in the output form.
 Copy forwards it unchanged: every track to an SRT destination, the first track to RTMP, which
 carries only one. A re-encode is AAC stereo 48 kHz, with three settings:
 
