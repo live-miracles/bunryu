@@ -7,7 +7,10 @@
 import fs from "node:fs";
 import http from "node:http";
 import { PORTS, REVIEW_PROXY_PORT, WORK } from "../../scripts/stack-env.ts";
-import { buildHealthVerdicts } from "../../src/utils/healthVerdicts.ts";
+import {
+  buildHealthVerdicts,
+  switcherVerdict,
+} from "../../src/utils/healthVerdicts.ts";
 import { type Ctx, scenarios } from "./scenarios.mts";
 
 const UPSTREAM = PORTS.APP_PORT;
@@ -148,6 +151,7 @@ http
           outputs: p.outputs,
           alerts: p.alerts,
         };
+        if (p.switcher) p.switcher.verdict = switcherVerdict(p.switcher);
       }
       ctx.health.verdicts = buildHealthVerdicts({
         pipelines: ctx.config.pipelines,
