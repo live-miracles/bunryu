@@ -5,6 +5,7 @@ import {
   pipelineBusyHint,
 } from "../public/ts/core/pipeline.ts";
 import { sharedEncodeLabel } from "../public/ts/core/renditions.ts";
+import { state } from "../public/ts/core/state.ts";
 import type { StatusIssue } from "../public/ts/core/status.ts";
 import {
   renderSharedEncodeRows,
@@ -563,6 +564,18 @@ describe("Shared encodes card", () => {
         ...renditionHealth,
       }),
     });
+
+  test("counts uptime on the server's clock, not the browser's", (t) => {
+    // The browser's clock runs an hour behind the server's.
+    const serverNowMs = Date.now() + 3_600_000;
+    state.health.generatedAt = new Date(serverNowMs).toISOString();
+    t.after(() => {
+      state.health.generatedAt = "";
+    });
+    const p = pipelineWith({ startedAtMs: serverNowMs - 65_000 });
+
+    assert.match(renderSharedEncodeRows(p, deps()), />1m 5s</);
+  });
 
   test("shows one row per rendition with name, counts, uptime and metrics", () => {
     const html = renderSharedEncodeRows(pipelineWith(), deps());

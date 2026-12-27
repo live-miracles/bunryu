@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { describe, test } from "node:test";
 import { type DupRef, outputAdvice } from "../public/ts/core/output-advice.ts";
+import { state } from "../public/ts/core/state.ts";
 import { renderOutputCard } from "../public/ts/features/output-card.ts";
 import type { OutputView, PipelineView } from "../public/ts/types.ts";
 import { withInputVerdict, withVerdict } from "./helpers/verdicts.ts";
@@ -61,6 +62,17 @@ const render = (over: Partial<OutputView>, input = rtmpInput) =>
     new Map(),
     deps,
   );
+
+test("an output's uptime is counted on the server's clock, not the browser's", (t) => {
+  // The browser's clock runs an hour behind the server's.
+  const serverNowMs = Date.now() + 3_600_000;
+  state.health.generatedAt = new Date(serverNowMs).toISOString();
+  t.after(() => {
+    state.health.generatedAt = "";
+  });
+
+  assert.match(render({ startedAtMs: serverNowMs - 65_000 }), />1m 5s</);
+});
 
 describe("RTMP input with Track 1 audio on an RTMP output", () => {
   test("warns that the audio is re-encoded and copy is cheaper", () => {

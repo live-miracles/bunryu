@@ -822,7 +822,7 @@ function renderOverview(): void {
       const isOn = o.status === "running";
       const media = isOn ? deriveOutputMedia(p.input, o) : null;
       const outUptimeMs =
-        o.startedAtMs !== null ? Date.now() - o.startedAtMs : null;
+        o.startedAtMs !== null ? healthNowMs() - o.startedAtMs : null;
       const errorBadge =
         o.failures > 0
           ? `<span class="text-${errorTone(o)} inline-flex items-center align-middle" title="${o.failures} error${o.failures === 1 ? "" : "s"} since this output was last started">${ICON_ERROR}</span>`
@@ -855,7 +855,7 @@ function renderOverview(): void {
     9,
     ({ pipeline: p, output: r, status: st, label, kind, canRestart }) => {
       const uptimeMs =
-        r.startedAtMs !== null ? Date.now() - r.startedAtMs : null;
+        r.startedAtMs !== null ? healthNowMs() - r.startedAtMs : null;
       const errorBadge =
         r.failures > 0
           ? `<span class="text-${errorTone(r)} inline-flex items-center align-middle" title="${r.failures} error${r.failures === 1 ? "" : "s"} since this process was last started">${ICON_ERROR}</span>`

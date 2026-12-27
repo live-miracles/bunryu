@@ -91,7 +91,7 @@ export function renderOutputCard(
   const status = output.verdict.status;
   const statusHex = statusColor(status);
   const uptimeMs =
-    output.startedAtMs !== null ? Date.now() - output.startedAtMs : null;
+    output.startedAtMs !== null ? healthNowMs() - output.startedAtMs : null;
   const badges: string[] = [];
   if (output.videoEncoding !== "copy") {
     badges.push(

@@ -102,7 +102,9 @@ function renderRow(
 ): string {
   const isStopped = rendition.desiredState === "stopped";
   const uptimeMs =
-    rendition.startedAtMs !== null ? Date.now() - rendition.startedAtMs : null;
+    rendition.startedAtMs !== null
+      ? healthNowMs() - rendition.startedAtMs
+      : null;
   // The encoding as badges, like an output card: video unless copy, audio as T<n>.
   const encoding: string[] = [];
   if (rendition.videoEncoding !== "copy") {
