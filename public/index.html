@@ -550,7 +550,7 @@
       <div class="modal-box w-[92vw] max-w-3xl max-sm:p-3">
         <input type="hidden" id="out-pipe-id-input">
         <input type="hidden" id="out-id-input">
-        <div class="mx-auto mt-2 space-y-3 px-4 max-sm:px-1">
+        <div class="mx-auto mt-2 space-y-4 px-4 max-sm:px-1">
           <div class="flex items-center gap-1">
             <h2 class="text-xl font-bold" id="out-modal-title">Add Output</h2>
             <button
@@ -636,11 +636,11 @@
             </fieldset>
           </div>
 
-          <div class="flex flex-wrap items-end gap-3">
+          <div class="flex flex-wrap items-end gap-x-6 gap-y-3">
             <fieldset class="fieldset max-sm:w-full">
               <legend class="fieldset-legend">Video Encoding</legend>
               <select
-                class="select w-24 max-sm:w-full"
+                class="select w-40 max-sm:w-full"
                 id="out-video-encoding-input"
               >
                 <option value="copy">copy</option>
@@ -648,7 +648,7 @@
                 <option value="1080p">1080p</option>
               </select>
             </fieldset>
-            <label class="mb-1 flex h-8 cursor-pointer items-center gap-2">
+            <label class="flex h-8 cursor-pointer items-center gap-2.5">
               <input
                 type="checkbox"
                 id="out-audio-reencode-input"
@@ -659,37 +659,35 @@
             </label>
             <p
               id="out-audio-copy-note"
-              class="text-muted mb-1 flex min-h-8 min-w-48 flex-1 items-center text-sm"
+              class="text-muted flex min-h-8 min-w-48 flex-1 items-center text-sm"
             >
               Copied: every track to SRT, Track 1 to RTMP.
             </p>
-            <div
-              id="out-audio-fields"
-              class="flex min-w-0 flex-1 flex-wrap items-end gap-3 max-sm:w-full max-sm:flex-none"
-            >
-              <fieldset class="fieldset min-w-28 flex-1 max-sm:w-full">
-                <legend class="fieldset-legend">Track</legend>
-                <select
-                  class="select w-full"
-                  id="out-audio-track-input"
-                  data-change="out-audio"
-                ></select>
-              </fieldset>
-              <fieldset class="fieldset max-sm:w-full">
-                <legend class="fieldset-legend">Channels</legend>
-                <select
-                  class="select w-32 max-sm:w-full"
-                  id="out-audio-channel-input"
-                ></select>
-              </fieldset>
-              <fieldset class="fieldset max-sm:w-full">
-                <legend class="fieldset-legend">Bitrate</legend>
-                <select
-                  class="select w-28 max-sm:w-full"
-                  id="out-audio-bitrate-input"
-                ></select>
-              </fieldset>
-            </div>
+          </div>
+
+          <div id="out-audio-fields" class="flex flex-wrap items-end gap-3">
+            <fieldset class="fieldset min-w-40 flex-1 max-sm:w-full">
+              <legend class="fieldset-legend">Track</legend>
+              <select
+                class="select w-full"
+                id="out-audio-track-input"
+                data-change="out-audio"
+              ></select>
+            </fieldset>
+            <fieldset class="fieldset max-sm:w-full">
+              <legend class="fieldset-legend">Channels</legend>
+              <select
+                class="select w-40 max-sm:w-full"
+                id="out-audio-channel-input"
+              ></select>
+            </fieldset>
+            <fieldset class="fieldset max-sm:w-full">
+              <legend class="fieldset-legend">Bitrate</legend>
+              <select
+                class="select w-40 max-sm:w-full"
+                id="out-audio-bitrate-input"
+              ></select>
+            </fieldset>
           </div>
 
           <div id="out-sinks-container" class="space-y-1"></div>

@@ -442,6 +442,47 @@
     padding-right: 1.5rem;
   }
 
+  /* An on/off setting, drawn as a switch; to the keyboard and a screen reader it stays a
+     checkbox. */
+  .toggle {
+    appearance: none;
+    position: relative;
+    flex-shrink: 0;
+    width: 2.25rem;
+    height: 1.25rem;
+    border: 1px solid transparent;
+    border-radius: 9999px;
+    background: light-dark(rgb(0 0 0 / 0.16), #34343a);
+    cursor: pointer;
+    transition: background-color 0.15s;
+  }
+
+  .toggle::before {
+    content: "";
+    position: absolute;
+    top: 1px;
+    left: 1px;
+    width: 1rem;
+    height: 1rem;
+    border-radius: 9999px;
+    background: var(--on-accent);
+    box-shadow: 0 1px 2px rgb(0 0 0 / 0.3);
+    transition: translate 0.15s;
+  }
+
+  .toggle:checked {
+    background: var(--accent);
+  }
+
+  .toggle:checked::before {
+    translate: 1rem 0;
+  }
+
+  .toggle:disabled {
+    opacity: 0.5;
+    cursor: not-allowed;
+  }
+
   .fieldset {
     display: grid;
     gap: 0.35rem;
