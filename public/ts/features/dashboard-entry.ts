@@ -1,8 +1,6 @@
-import { inputTabView, shownInput } from "../core/backup-input.ts";
 import type { OutputsFilter } from "../core/outputs-filter.ts";
 import { state } from "../core/state.ts";
 import { getUrlParam, setUrlParam } from "../core/utils.ts";
-import type { PipelineInput } from "../types.ts";
 import { copyConfig, pasteConfig } from "./config-copy.ts";
 import { refreshDashboard, startDashboardRefresh } from "./dashboard.ts";
 import {
@@ -118,58 +116,6 @@ function byId<T extends HTMLElement>(id: string): T | null {
   return document.getElementById(id) as T | null;
 }
 
-// The input of a pipeline with backup on that its open tab shows; null without backup.
-function openInput(id: string): PipelineInput | null {
-  const pipeline = state.pipelines.find((p) => p.id === id);
-  return pipeline?.backup
-    ? shownInput(pipeline, state.inputTabs.get(id))
-    : null;
-}
-
-async function togglePreview(): Promise<void> {
-  const {
-    getPreviewPipelineId,
-    stopCurrentPreview,
-    attachHls,
-    setPreviewStarting,
-    endPreviewStarting,
-    isPreviewStarting,
-    syncPreviewControls,
-  } = await import("./preview.ts");
-  if (isPreviewStarting()) return;
-  if (getPreviewPipelineId()) {
-    stopCurrentPreview();
-    return;
-  }
-  const id = getUrlParam("p");
-  if (!id) return;
-  setPreviewStarting();
-  const { startPreview, stopPreview } = await import("../core/api.ts");
-  const pipeline = state.pipelines.find((p) => p.id === id);
-  // The tab open on a pipeline with backup on is the input to show; none otherwise.
-  const input = openInput(id);
-  // The tab's own media, not the pipeline's (which is the on-air input's).
-  const shown = pipeline && input ? inputTabView(pipeline, input) : pipeline;
-  // The server accepts at most 50; a publisher can advertise more.
-  const audioTrackCount = Math.min(
-    50,
-    Math.max(1, shown?.input.audioTracks.length ?? 1),
-  );
-  const result = await startPreview(id, audioTrackCount, input);
-  endPreviewStarting();
-  if (result?.hlsUrl && (getUrlParam("p") !== id || openInput(id) !== input)) {
-    // The user moved to another pipeline, or another tab, while this one was starting, and
-    // stopCurrentPreview() had nothing to stop yet: stop it here instead of
-    // showing its video under the other one's name.
-    void stopPreview(id);
-    syncPreviewControls(false);
-  } else if (result?.hlsUrl) {
-    attachHls(id, result.hlsUrl, input);
-  } else {
-    syncPreviewControls(false);
-  }
-}
-
 // Shows or masks a secret field; the button holds the two icons (shown, hidden).
 function toggleSecret(input: HTMLInputElement, btn: HTMLElement): void {
   let show: boolean;
@@ -238,7 +184,8 @@ const CLICK: Record<string, Handler> = {
     setOutputsListFilter({
       filter: el.dataset.outputsFilter as OutputsFilter,
     }),
-  "preview-toggle": () => togglePreview(),
+  "preview-toggle": () =>
+    import("./preview.ts").then(({ togglePreview }) => togglePreview()),
   "preview-mute": () =>
     import("./preview.ts").then(({ togglePreviewMute }) => togglePreviewMute()),
   "preview-reload": () =>

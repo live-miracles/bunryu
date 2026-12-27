@@ -86,10 +86,7 @@ import type {
 } from "../types.ts";
 import { renderBackupHeader, renderSwitcherCard } from "./backup-tabs.ts";
 import { renderInputStats } from "./input-stats-view.ts";
-import {
-  renderMetrics as renderMetricsView,
-  renderPreview,
-} from "./metrics-view.ts";
+import { renderMetrics as renderMetricsView } from "./metrics-view.ts";
 import {
   formatOutputMemory,
   ICON_HISTORY,
@@ -99,6 +96,7 @@ import {
   outputMemoryLevel,
 } from "./output-badges.ts";
 import { formatOutputName, renderOutputCard } from "./output-card.ts";
+import { renderPreview } from "./preview.ts";
 import { renderSharedEncodes } from "./shared-encodes.ts";
 import {
   hasCurrentRelayError,

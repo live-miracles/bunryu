@@ -7,7 +7,9 @@ import {
   peakDb,
   releaseLevel,
 } from "../core/audio-meter.ts";
-import { escapeHtml } from "../core/utils.ts";
+import { inputTabView, shownInput } from "../core/backup-input.ts";
+import { state } from "../core/state.ts";
+import { escapeHtml, getUrlParam } from "../core/utils.ts";
 import type { PipelineInput, PipelineView } from "../types.ts";
 
 // oxlint-disable-next-line typescript/no-explicit-any
@@ -367,7 +369,7 @@ function teardownHls(): void {
   syncPreviewControls(false);
 }
 
-export function syncPreviewControls(playing: boolean): void {
+function syncPreviewControls(playing: boolean): void {
   document
     .getElementById("preview-btn-play-icon")
     ?.classList.toggle("hidden", playing);
@@ -392,15 +394,7 @@ export function syncPreviewControls(playing: boolean): void {
   }
 }
 
-export function isPreviewStarting(): boolean {
-  return previewStarting;
-}
-
-export function endPreviewStarting(): void {
-  previewStarting = false;
-}
-
-export function setPreviewStarting(): void {
+function setPreviewStarting(): void {
   previewStarting = true;
   document.getElementById("preview-btn-play-icon")?.classList.add("hidden");
   document.getElementById("preview-btn-stop-icon")?.classList.add("hidden");
@@ -433,7 +427,7 @@ export function stopCurrentPreview(): void {
   void import("../core/api.ts").then(({ stopPreview }) => stopPreview(pid));
 }
 
-export function attachHls(
+function attachHls(
   pipelineId: string,
   hlsUrl: string,
   input: PipelineInput | null,
@@ -455,6 +449,49 @@ export function attachHls(
   syncPreviewControls(true);
   syncMuteIcon(previewMuted);
   startPlayback(video, hlsUrl);
+}
+
+// The input of a pipeline with backup on that its open tab shows; null without backup.
+function openInput(id: string): PipelineInput | null {
+  const pipeline = state.pipelines.find((p) => p.id === id);
+  return pipeline?.backup
+    ? shownInput(pipeline, state.inputTabs.get(id))
+    : null;
+}
+
+export async function togglePreview(): Promise<void> {
+  if (previewStarting) return;
+  if (previewPipelineId) {
+    stopCurrentPreview();
+    return;
+  }
+  const id = getUrlParam("p");
+  if (!id) return;
+  setPreviewStarting();
+  const { startPreview, stopPreview } = await import("../core/api.ts");
+  const pipeline = state.pipelines.find((p) => p.id === id);
+  // The tab open on a pipeline with backup on is the input to show; none otherwise.
+  const input = openInput(id);
+  // The tab's own media, not the pipeline's (which is the on-air input's).
+  const shown = pipeline && input ? inputTabView(pipeline, input) : pipeline;
+  // The server accepts at most 50; a publisher can advertise more.
+  const audioTrackCount = Math.min(
+    50,
+    Math.max(1, shown?.input.audioTracks.length ?? 1),
+  );
+  const result = await startPreview(id, audioTrackCount, input);
+  previewStarting = false;
+  if (result?.hlsUrl && (getUrlParam("p") !== id || openInput(id) !== input)) {
+    // The user moved to another pipeline, or another tab, while this one was starting, and
+    // stopCurrentPreview() had nothing to stop yet: stop it here instead of
+    // showing its video under the other one's name.
+    void stopPreview(id);
+    syncPreviewControls(false);
+  } else if (result?.hlsUrl) {
+    attachHls(id, result.hlsUrl, input);
+  } else {
+    syncPreviewControls(false);
+  }
 }
 
 /** (Re)build the hls.js pipeline on the preview video and start the meter. Safe to
@@ -661,15 +698,7 @@ document.addEventListener("keydown", (e) => {
     setPreviewMaximized(false);
 });
 
-export function getPreviewPipelineId(): string | null {
-  return previewPipelineId;
-}
-
-export function getPreviewInput(): PipelineInput | null {
-  return previewInput;
-}
-
-export function populatePreviewTrackSelect(pipeline: PipelineView): void {
+function populatePreviewTrackSelect(pipeline: PipelineView): void {
   const sel = document.getElementById(
     "preview-audio-select",
   ) as HTMLSelectElement | null;
@@ -691,4 +720,31 @@ export function populatePreviewTrackSelect(pipeline: PipelineView): void {
   sel.innerHTML = opts.join("");
   if (prev && tracks.some((t) => String(t.index) === prev)) sel.value = prev;
   sel.classList.remove("hidden");
+}
+
+// `input`: the input of a backup pipeline the open tab shows, null for the pipeline's own
+// stream. A preview of the other input is stopped when the tab changes.
+export function renderPreview(
+  pipeline: PipelineView,
+  input: PipelineInput | null,
+): void {
+  const section = document.getElementById("preview-section");
+  if (!section) return;
+
+  const running = previewPipelineId === pipeline.id;
+  if (!pipeline.input.connected) {
+    section.classList.add("hidden");
+    if (running) stopCurrentPreview();
+    return;
+  }
+
+  section.classList.remove("hidden");
+
+  const activePid = previewPipelineId;
+  if (activePid && (activePid !== pipeline.id || previewInput !== input)) {
+    stopCurrentPreview();
+  }
+
+  populatePreviewTrackSelect(pipeline);
+  if (!previewStarting) syncPreviewControls(previewPipelineId === pipeline.id);
 }
