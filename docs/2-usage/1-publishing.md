@@ -347,7 +347,9 @@ this server and add them to another one, to set up a second Bunryu without retyp
   created, in its group (which is created too if missing) and with the pasted input settings
   (on the main input), with a new stream key of its own. The pasted outputs start stopped, and
   nothing running is touched. A copy without the input types (from an older Bunryu) is refused:
-  copy it again from an updated server.
+  copy it again from an updated server. In a list written by hand, an output needs only its
+  `url`, with the [defaults of a pipeline's Paste](2-outputs.md#what-paste-accepts), except that
+  its audio is added as written.
 
 Point each encoder at the new server's pipeline key and URL after pasting.
 

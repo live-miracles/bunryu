@@ -142,10 +142,11 @@ export function registerOutputApi(
     for (const item of rawOutputs) {
       const parsed = parseOutputConfig(item);
       if ("error" in parsed) {
+        // A paste adds many at once, so the message says which one.
         const error =
           parsed.kind === "name"
             ? `each output needs a valid name: ${parsed.error}`
-            : parsed.error;
+            : `output "${String(item.name).trim()}": ${parsed.error}`;
         return res.status(400).json({ error });
       }
       validated.push(parsed.config);

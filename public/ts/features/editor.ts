@@ -39,11 +39,13 @@ import {
   saveLabel,
 } from "../core/output-form.ts";
 import {
+  completeOutputs,
   outputsToCopy,
   parseOutputsPayload,
   parseSingleOutputPayload,
   pasteResultMessage,
   splitNewOutputs,
+  unknownEncodingError,
   withPastedAudio,
 } from "../core/output-payload.ts";
 import { pipelineBusyHint } from "../core/pipeline.ts";
@@ -703,9 +705,12 @@ function outModal(): HTMLDialogElement {
   return document.getElementById("edit-out-modal") as HTMLDialogElement;
 }
 
+function videoEncodings(): readonly string[] {
+  return state.config.encodings ?? ["copy", "720p", "1080p"];
+}
+
 function outVideoEncodingOptions(selected: string): string {
-  const encodings = state.config.encodings ?? ["copy", "720p", "1080p"];
-  return encodings
+  return videoEncodings()
     .map(
       (e) =>
         `<option value="${e}" ${e === selected ? "selected" : ""}>${e}</option>`,
@@ -1688,6 +1693,11 @@ export async function pasteOutputIntoForm(): Promise<void> {
     return;
   }
   const payload = parsed.output;
+  const encodingError = unknownEncodingError([payload], videoEncodings());
+  if (encodingError) {
+    api.showError(encodingError);
+    return;
+  }
 
   if (payload.name) {
     const nameEl = document.getElementById(
@@ -1711,7 +1721,7 @@ export async function pasteOutputIntoForm(): Promise<void> {
   const pipeline = state.pipelines.find((p) => p.id === pipelineId);
   // A paste that names no audio keeps the form's, and for an SRT destination counts as
   // switching to it when the form had an RTMP one.
-  const toRtmp = !payload.url.trim().startsWith("srt://");
+  const toRtmp = !payload.url.startsWith("srt://");
   const audioEncoding = adjustedAudioEncoding(
     payload.audioEncoding ?? readAudioEncoding(),
     toRtmp,
@@ -1785,6 +1795,11 @@ export async function pasteOutputs(
     api.showError(parsed.error);
     return;
   }
+  const encodingError = unknownEncodingError(parsed.outputs, videoEncodings());
+  if (encodingError) {
+    api.showError(encodingError);
+    return;
+  }
 
   const existingUrls = (state.config.outputs ?? [])
     .filter((o) => String(o.pipelineId) === pipelineId)
@@ -1797,7 +1812,7 @@ export async function pasteOutputs(
 
   const pipeline = state.pipelines.find((p) => p.id === pipelineId);
   const outputs = withPastedAudio(
-    fresh,
+    completeOutputs(fresh, existingUrls.length),
     pipeline ? inputTypesOf(pipeline) : [],
   );
   await withBusy(btn, async () => {

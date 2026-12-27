@@ -2599,6 +2599,20 @@ pipeline is matched once. It asks first, listing the names.
 **Not adopted:** moving the pipelines (dragging does that); skipping taken names (a paste on the
 same server would then do nothing); unique names per group (configuration paste matches by name).
 
+### Paste needs only the destination, and refuses a wrong value
+
+**Decision (December 2026):** outputs are often written by hand (a chat message, a sheet), so
+only the destination is required. It can be plain URLs, one JSON object or a list; what is
+left out gets a fixed default, not the previous output's settings as **Add Output** does, so
+one clipboard gives the same result in every pipeline. A value that is present but wrong still
+refuses the whole paste: a typo that silently became a default, or an output silently left
+out, is easy to miss before an event. Plain text splits at whitespace, which a destination URL
+cannot hold, and at a comma or semicolon only before another URL, as an SRT stream ID can
+hold commas.
+
+**Not adopted:** splitting JSON objects written one after another (Copy already gives a list);
+naming outputs after the platform of their URL.
+
 ### Over plain HTTP, Paste asks for a paste by hand
 
 **Decision (December 2026):** the browser's clipboard API exists only on HTTPS and `localhost`,

@@ -84,7 +84,14 @@ describe("parseConfigPayload", () => {
       [{ id: 1, name: "Morning", position: 0 }],
       [{ name: "A", groupId: 1, ...plainInputs, outs: [out("rtmp://h/a")] }],
     );
-    assert.deepEqual(parseConfigPayload(JSON.stringify(config)), { config });
+    // An empty watch link reads as none, like any blank field.
+    const { watchUrl: _empty, ...read } = out("rtmp://h/a");
+    assert.deepEqual(parseConfigPayload(JSON.stringify(config)), {
+      config: {
+        ...config,
+        pipelines: [{ ...config.pipelines[0]!, outputs: [read] }],
+      },
+    });
   });
 
   test("round-trips the input settings, and a pipeline without them has backup off", () => {
@@ -229,7 +236,27 @@ describe("parseConfigPayload", () => {
     const bad = JSON.stringify({
       pipelines: [{ name: "A", ...types, outputs: [{ url: "x" }] }],
     });
-    assert.ok("error" in parseConfigPayload(bad));
+    assert.match(errorOf(parseConfigPayload(bad)), /^Pipeline "A": /);
+  });
+
+  test("an output needs only its URL: unnamed ones are numbered per pipeline", () => {
+    const parsed = parseConfigPayload(
+      JSON.stringify({
+        pipelines: [
+          { name: "A", ...types, outputs: ["rtmp://h/a", "rtmp://h/b"] },
+          { name: "B", ...types, outputs: [{ url: "rtmp://h/c" }] },
+        ],
+      }),
+    );
+    assert.ok("config" in parsed);
+    const plan = planOf(parsed.config, {
+      groups: [],
+      pipelines: [existing("1", "A", { urls: ["rtmp://h/a"] })],
+    });
+    assert.deepEqual(
+      plan.pipelines.map((p) => p.outputs),
+      [[out("rtmp://h/b", "Output 2")], [out("rtmp://h/c", "Output 1")]],
+    );
   });
 });
 

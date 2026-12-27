@@ -247,8 +247,9 @@ starts them staggered at 200 ms intervals. An output's desired state is saved,
 so outputs that were running are started again automatically when the input
 comes back or the server restarts.
 
-In the output editor, **Paste** fills the form from one copied output or a destination URL, such
-as a Key Vault copy. The audio setting is then
+In the output editor, **Paste** fills the form from one output: a copied one, or a
+destination URL, such as a Key Vault copy. What it leaves out keeps what the form has. The
+audio setting is then
 [made to suit the input and the destination](#audio-settings-that-change-by-themselves). Over HTTP, Paste opens a box
 to [paste into](1-publishing.md#pasting-over-http).
 
@@ -257,11 +258,34 @@ clipboard to the end of a pipeline's list, in this or another pipeline. The past
 start stopped and the running ones are not touched, so it works at any time. An output
 whose destination URL the pipeline already uses is skipped, and a message says how many
 were added and how many skipped. Each pasted output's audio is
-[made to suit the input and the destination](#audio-settings-that-change-by-themselves), and one
-that names no `audioEncoding` starts from `copy`. An output that would
-publish back into the pipeline's own
+[made to suit the input and the destination](#audio-settings-that-change-by-themselves). An
+output that would publish back into the pipeline's own
 input (or into another pipeline that leads back to it) is added too, with a yellow line on
 its card.
+
+### What Paste accepts
+
+You can also write the clipboard by hand. Paste takes:
+
+- destination URLs as plain text, separated by spaces or new lines. A comma or semicolon also
+  separates them when another URL follows it;
+- one output as JSON, such as `{"url": "srt://host:9000", "name": "Backup site"}`;
+- a JSON list of outputs and URL strings.
+
+The output editor takes only one output, so it refuses several.
+
+Only `url` is required. In a pipeline's Paste, a field that is missing, `null` or blank gets
+its default:
+
+| Field           | Default                                                                     |
+| --------------- | --------------------------------------------------------------------------- |
+| `name`          | `Output N`, numbered on from the pipeline's outputs                         |
+| `videoEncoding` | `copy`                                                                      |
+| `audioEncoding` | `copy`, then [made to suit](#audio-settings-that-change-by-themselves) them |
+| `watchUrl`      | none                                                                        |
+
+A wrong value, such as an unknown `videoEncoding` or a word that is not a URL between the
+URLs, refuses the whole paste, and the message says which item it is.
 
 With many outputs, use the tabs and the bar above the list. **All**, **Active** and
 **Issues** work as on the Overview: Active keeps the outputs set to run (even those waiting

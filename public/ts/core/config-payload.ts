@@ -1,7 +1,9 @@
 import type { InputProtocol, InputSettings } from "../types.ts";
 import {
+  completeOutputs,
   type OutputPayloadFields,
   outputsToCopy,
+  type PastedOutput,
   parseOutputItems,
   splitNewOutputs,
 } from "./output-payload.ts";
@@ -19,7 +21,7 @@ export const MAX_PIPELINE_GROUPS = 50;
 export interface ConfigPipeline extends InputSettings {
   name: string;
   group: string | null;
-  outputs: OutputPayloadFields[];
+  outputs: PastedOutput[];
 }
 
 export interface ConfigPayload {
@@ -195,7 +197,8 @@ export function parseConfigPayload(
     const outputs = parseOutputItems(
       (item.outputs as unknown[] | undefined) ?? [],
     );
-    if ("error" in outputs) return outputs;
+    if ("error" in outputs)
+      return { error: `Pipeline "${name.name}": ${outputs.error}` };
     pipelines.push({
       name: name.name,
       group,
@@ -264,7 +267,7 @@ function mergePlan(
     setGroup: match.groupId === null ? pasted.group : null,
     inputs: differs && !match.inUse ? inputSettingsOf(pasted) : null,
     inputsSkipped: differs && match.inUse,
-    outputs: fresh,
+    outputs: completeOutputs(fresh, match.urls.length),
     skippedOutputs: skipped.length,
   };
 }
@@ -280,7 +283,7 @@ function createPlan(
     setGroup: group,
     inputs: inputSettingsOf(pasted),
     inputsSkipped: false,
-    outputs: pasted.outputs,
+    outputs: completeOutputs(pasted.outputs, 0),
     skippedOutputs: 0,
   };
 }

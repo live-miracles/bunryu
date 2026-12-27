@@ -2,11 +2,13 @@ import assert from "node:assert/strict";
 import { describe, test } from "node:test";
 import { ansiLineToHtml } from "../public/ts/core/ansi.ts";
 import {
+  completeOutputs,
   outputsToCopy,
   parseOutputsPayload,
   parseSingleOutputPayload,
   pasteResultMessage,
   splitNewOutputs,
+  unknownEncodingError,
   withPastedAudio,
 } from "../public/ts/core/output-payload.ts";
 
@@ -23,33 +25,74 @@ const item = {
 };
 
 describe("parseOutputsPayload", () => {
-  test("reads an array and trims the name", () => {
+  const read = { ...item, name: "Main" };
+
+  test("reads Copy's list and trims what it holds", () => {
     assert.deepEqual(parseOutputsPayload(JSON.stringify([item])), {
-      outputs: [{ ...item, name: "Main" }],
+      outputs: [read],
     });
   });
 
-  test("says why a clipboard is refused", () => {
+  test("takes one object, a URL string in a list, and only a URL", () => {
+    assert.deepEqual(parseOutputsPayload(JSON.stringify(item)), {
+      outputs: [read],
+    });
+    const list = JSON.stringify([
+      "rtmp://h/app/a",
+      { url: " srt://h:1 ", name: " ", videoEncoding: null, watchUrl: "" },
+    ]);
+    assert.deepEqual(parseOutputsPayload(list), {
+      outputs: [{ url: "rtmp://h/app/a" }, { url: "srt://h:1" }],
+    });
+  });
+
+  test("splits plain URLs at whitespace, and at commas only before another URL", () => {
+    const srt = "srt://h:1?streamid=#!::r=a,m=publish;x";
+    const text = `rtmp://h/a rtmps://h/b\n\n\t${srt}, rtmp://h/c,rtmp://h/d;RTMP://h/e,\r\n`;
+    const parsed = parseOutputsPayload(text);
+    assert.ok("outputs" in parsed);
+    assert.deepEqual(
+      parsed.outputs.map((o) => o.url),
+      [
+        "rtmp://h/a",
+        "rtmps://h/b",
+        srt,
+        "rtmp://h/c",
+        "rtmp://h/d",
+        "RTMP://h/e",
+      ],
+    );
+  });
+
+  test("one wrong item refuses the whole paste and is named", () => {
+    const second = (fields: object) =>
+      JSON.stringify([item, { ...item, ...fields }]);
+    const none = "The clipboard has no destination URL or copied output.";
     const cases = [
-      ["nope", "Clipboard content is not valid JSON."],
-      [JSON.stringify(item), "Expected a JSON array of outputs."],
+      ["nope", none],
+      ["YouTube stream key", none],
+      ["  ", "No outputs found in clipboard."],
       ["[]", "No outputs found in clipboard."],
-      ["[null]", "Invalid output format in clipboard."],
+      ["[", "Clipboard content is not valid JSON."],
+      ["[null]", "Pasted output: not an output or a destination URL."],
+      ['{"name":"x"}', "Pasted output: no url."],
       [
-        JSON.stringify([{ ...item, name: "  " }]),
-        "Each output must have a non-empty name.",
+        "rtmp://h/a YouTube rtmp://h/b",
+        'Pasted item 2: "YouTube" is not an rtmp://, rtmps:// or srt:// URL.',
       ],
       [
-        JSON.stringify([{ ...item, videoEncoding: 1 }]),
-        "Each output must have a videoEncoding.",
+        second({ url: "rtmp://h/a b" }),
+        'Pasted item 2: "rtmp://h/a b" is not an rtmp://, rtmps:// or srt:// URL.',
+      ],
+      [second({ name: 1 }), "Pasted item 2: name must be text."],
+      [second({ watchUrl: 5 }), "Pasted item 2: watchUrl must be text."],
+      [
+        second({ watchUrl: "youtu.be/abc" }),
+        "Pasted item 2: watchUrl must be an http:// or https:// link.",
       ],
       [
-        JSON.stringify([{ ...item, url: "" }]),
-        "Each output must have a non-empty url.",
-      ],
-      [
-        JSON.stringify([{ ...item, audioEncoding: 1 }]),
-        "Each output audioEncoding must be a string.",
+        second({ audioEncoding: "track 2" }),
+        'Pasted item 2: "track 2" is not an audio setting.',
       ],
     ];
     for (const [text, error] of cases) {
@@ -57,45 +100,71 @@ describe("parseOutputsPayload", () => {
     }
   });
 
-  test("a list copied before the watch link existed has none", () => {
-    const { watchUrl, ...old } = item;
-    assert.equal(watchUrl, "https://youtu.be/abc");
-    assert.deepEqual(parseOutputsPayload(JSON.stringify([old])), {
-      outputs: [{ ...old, name: "Main", watchUrl: "" }],
-    });
-    assert.deepEqual(
-      parseOutputsPayload(JSON.stringify([{ ...item, watchUrl: 5 }])),
-      {
-        error: "Each output watchUrl must be a string.",
-      },
-    );
+  test("takes every way an audio setting is written", () => {
+    for (const audioEncoding of ["copy", "1", "1c0", "0,1", "0, 1", "1c0b192"])
+      assert.ok(
+        "outputs" in
+          parseOutputsPayload(JSON.stringify({ ...item, audioEncoding })),
+        audioEncoding,
+      );
+    for (const audioEncoding of ["copyb128", "0b100", "0,1c0"])
+      assert.ok(
+        "error" in
+          parseOutputsPayload(JSON.stringify({ ...item, audioEncoding })),
+        audioEncoding,
+      );
   });
 
-  test("one bad output refuses the whole list", () => {
-    const text = JSON.stringify([item, { ...item, url: "" }]);
-    assert.deepEqual(parseOutputsPayload(text), {
-      error: "Each output must have a non-empty url.",
-    });
+  test("an encoding the server does not have is refused and named", () => {
+    const known = ["copy", "720p"];
+    const outputs = [{ url: "rtmp://h/a" }, { url: "rtmp://h/b" }];
+    assert.equal(unknownEncodingError(outputs, known), null);
+    assert.equal(
+      unknownEncodingError(
+        [outputs[0]!, { ...outputs[1]!, videoEncoding: "8k" }],
+        known,
+      ),
+      'Pasted item 2: "8k" is not a video encoding.',
+    );
+  });
+});
+
+describe("completeOutputs", () => {
+  test("numbers unnamed outputs on from the pipeline's and defaults the rest", () => {
+    const url = "rtmp://h/a";
+    const rest = {
+      url,
+      videoEncoding: "copy",
+      audioEncoding: "copy",
+      watchUrl: "",
+    };
+    assert.deepEqual(
+      completeOutputs([{ url }, { url, name: "B" }, { url }], 2),
+      [
+        { ...rest, name: "Output 3" },
+        { ...rest, name: "B" },
+        { ...rest, name: "Output 5" },
+      ],
+    );
   });
 });
 
 describe("withPastedAudio", () => {
   test("makes each output's audio suit the input and its destination", () => {
-    const { audioEncoding, ...bare } = { ...item, url: "rtmp://h/app/k" };
-    assert.equal(audioEncoding, "copy");
-    const parsed = parseOutputsPayload(
-      JSON.stringify([
-        bare,
-        item,
-        { ...item, audioEncoding: "0" },
-        { ...bare, url: " srt://h:1" },
-        { ...item, url: "srt://h:2", audioEncoding: "0" },
-        { ...item, audioEncoding: "2" },
-      ]),
+    const rtmp = { url: "rtmp://h/app/k" };
+    const outputs = completeOutputs(
+      [
+        rtmp,
+        { ...rtmp, audioEncoding: "copy" },
+        { ...rtmp, audioEncoding: "0" },
+        { url: "srt://h:1" },
+        { url: "srt://h:2", audioEncoding: "0" },
+        { ...rtmp, audioEncoding: "2" },
+      ],
+      0,
     );
-    assert.ok("outputs" in parsed);
     const audio = (types: ("srt" | "rtmp")[]) =>
-      withPastedAudio(parsed.outputs, types).map((o) => o.audioEncoding);
+      withPastedAudio(outputs, types).map((o) => o.audioEncoding);
     assert.deepEqual(audio(["srt"]), ["0", "0", "0", "copy", "0", "2"]);
     assert.deepEqual(audio(["rtmp"]), [
       "copy",
@@ -109,50 +178,29 @@ describe("withPastedAudio", () => {
 });
 
 describe("parseSingleOutputPayload", () => {
-  test("a bare destination URL is shorthand for {url}", () => {
+  test("a bare destination URL leaves the other fields to the form", () => {
     assert.deepEqual(parseSingleOutputPayload(" rtmp://h/app/k\n"), {
-      output: {
-        name: undefined,
-        videoEncoding: undefined,
-        url: "rtmp://h/app/k",
-        audioEncoding: undefined,
-        watchUrl: undefined,
-      },
+      output: { url: "rtmp://h/app/k" },
     });
   });
 
-  test("name and encodings are optional, and blank ones are left out", () => {
-    const only = parseSingleOutputPayload(
-      '{"url":"srt://h:1","name":" ","audioEncoding":""}',
-    );
-    assert.deepEqual(only, {
-      output: {
-        name: undefined,
-        videoEncoding: undefined,
-        url: "srt://h:1",
-        audioEncoding: undefined,
-        watchUrl: undefined,
-      },
-    });
-    assert.deepEqual(outputOf(parseSingleOutputPayload(JSON.stringify(item))), {
-      name: "Main",
-      videoEncoding: "copy",
-      url: "rtmp://h/app/k",
-      audioEncoding: "copy",
-      watchUrl: "https://youtu.be/abc",
-    });
+  test("takes one output, also as a list of one", () => {
+    const read = { ...item, name: "Main" };
+    for (const text of [JSON.stringify(item), JSON.stringify([item])])
+      assert.deepEqual(outputOf(parseSingleOutputPayload(text)), read);
   });
 
-  test("says why a clipboard is refused", () => {
-    const cases = [
-      ["nope", "Clipboard content is not valid JSON."],
-      ["[]", "Expected a single output object, not a list."],
-      ["null", "Expected a single output object, not a list."],
-      ['{"name":"x"}', "Clipboard JSON must include a non-empty url."],
-    ];
-    for (const [text, error] of cases) {
-      assert.deepEqual(parseSingleOutputPayload(text), { error }, text);
-    }
+  test("refuses several outputs, and what the pipeline's Paste refuses", () => {
+    const several = "Paste one output here; the pipeline's Paste adds several.";
+    assert.deepEqual(parseSingleOutputPayload("rtmp://h/a rtmp://h/b"), {
+      error: several,
+    });
+    assert.deepEqual(parseSingleOutputPayload(JSON.stringify([item, item])), {
+      error: several,
+    });
+    assert.deepEqual(parseSingleOutputPayload('{"name":"x"}'), {
+      error: "Pasted output: no url.",
+    });
   });
 });
 

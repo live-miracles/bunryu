@@ -32,6 +32,18 @@ export function parseSingleTrack(
   };
 }
 
+// Whether a pasted value is written as an audio setting. The server also bounds the track and
+// channel numbers (validateAudioEncoding in src/utils/ffmpeg.ts).
+export function isAudioEncoding(value: string): boolean {
+  if (value === "copy") return true;
+  const { selection, bitrate } = splitAudioBitrate(value);
+  return (
+    AUDIO_BITRATES.some((known) => known === bitrate) &&
+    (parseSingleTrack(selection) !== null ||
+      /^\d+(\s*,\s*\d+)+$/.test(selection))
+  );
+}
+
 // The value of the form's three selects. Only a single track takes a channel ("" is none),
 // so a track list drops it.
 export function joinAudioEncoding(

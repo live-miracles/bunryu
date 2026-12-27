@@ -1,10 +1,12 @@
 import type { InputProtocol } from "../types.ts";
-import { adjustedAudioEncoding } from "./audio-encoding.ts";
+import { adjustedAudioEncoding, isAudioEncoding } from "./audio-encoding.ts";
 import { isDestinationUrl } from "./destination.ts";
+import { isWatchUrl } from "./output-form.ts";
 
-// What the Copy / Paste buttons put on the clipboard and read back: a JSON array of outputs
-// for a whole pipeline, or one object (or a bare destination URL) for the open output form.
-// Each parser returns the outputs or the message to show the operator.
+// What the Copy / Paste buttons put on the clipboard and read back. Copy writes JSON: a list
+// of a pipeline's outputs, or one object for the open output form. Paste also takes what is
+// written by hand: only the destination is required, and plain text is read as destination
+// URLs. Each parser returns the outputs or the message to show the operator.
 
 export interface OutputPayloadFields {
   name: string;
@@ -14,32 +16,35 @@ export interface OutputPayloadFields {
   watchUrl: string;
 }
 
-// A single output pasted into the open form can omit name/videoEncoding/audioEncoding and
-// leave those fields untouched; only the destination url is meaningless to default.
-export interface OutputPastePayload {
-  name?: string;
-  videoEncoding?: string;
-  url: string;
-  audioEncoding?: string;
-  watchUrl?: string;
+// An output as read from the clipboard: what it left out is absent.
+export type PastedOutput = Partial<OutputPayloadFields> & { url: string };
+
+// What a paste creates from the outputs it read. An unnamed one is numbered on from the
+// outputs the pipeline has, as Add Output names a new one.
+export function completeOutputs(
+  pasted: readonly PastedOutput[],
+  existingCount: number,
+): OutputPayloadFields[] {
+  return pasted.map((output, i) => ({
+    name: output.name ?? `Output ${existingCount + i + 1}`,
+    videoEncoding: output.videoEncoding ?? "copy",
+    url: output.url,
+    audioEncoding: output.audioEncoding ?? "copy",
+    watchUrl: output.watchUrl ?? "",
+  }));
 }
 
-// An output of a pasted list: it may name no audio setting (see withPastedAudio).
-export type PastedOutput = Omit<OutputPayloadFields, "audioEncoding"> & {
-  audioEncoding?: string;
-};
-
 // A pasted list's outputs with their audio made to suit the input and the destination
-// (adjustedAudioEncoding); one that names none starts from "copy".
+// (adjustedAudioEncoding).
 export function withPastedAudio(
-  outputs: readonly PastedOutput[],
+  outputs: readonly OutputPayloadFields[],
   inputTypes: readonly InputProtocol[],
 ): OutputPayloadFields[] {
   return outputs.map((output) => ({
     ...output,
     audioEncoding: adjustedAudioEncoding(
-      output.audioEncoding ?? "copy",
-      !output.url.trim().startsWith("srt://"),
+      output.audioEncoding,
+      !output.url.startsWith("srt://"),
       inputTypes,
       false,
     ),
@@ -62,86 +67,127 @@ export function outputsToCopy<T extends OutputPayloadFields>(
   );
 }
 
+// Which of several pasted items a message is about.
+const itemLabel = (index: number, count: number) =>
+  count > 1 ? `Pasted item ${index + 1}` : "Pasted output";
+
+const quoted = (value: string) =>
+  `"${value.length > 60 ? `${value.slice(0, 60)}…` : value}"`;
+
+const isPastedUrl = (url: string) =>
+  isDestinationUrl(url) && !/[\s<>"]/.test(url);
+
+const PASTED_FIELDS = [
+  "name",
+  "videoEncoding",
+  "url",
+  "audioEncoding",
+  "watchUrl",
+] as const;
+
+// One output: an object, or just its destination URL. A field that is missing, null or blank
+// is left out; one with a wrong value refuses the paste, so a typo never becomes a default.
 function parseOutputItem(item: unknown): PastedOutput | { error: string } {
-  if (!item || typeof item !== "object")
-    return { error: "Invalid output format in clipboard." };
-  const { name, videoEncoding, url, audioEncoding, watchUrl } = item as Record<
-    string,
-    unknown
-  >;
-  if (typeof name !== "string" || !name.trim()) {
-    return { error: "Each output must have a non-empty name." };
+  const raw = typeof item === "string" ? { url: item } : item;
+  if (!raw || typeof raw !== "object" || Array.isArray(raw))
+    return { error: "not an output or a destination URL." };
+  const fields: Partial<OutputPayloadFields> = {};
+  for (const field of PASTED_FIELDS) {
+    const value = (raw as Record<string, unknown>)[field];
+    if (value === undefined || value === null) continue;
+    if (typeof value !== "string") return { error: `${field} must be text.` };
+    if (value.trim()) fields[field] = value.trim();
   }
-  if (typeof videoEncoding !== "string") {
-    return { error: "Each output must have a videoEncoding." };
+  const { url, audioEncoding, watchUrl } = fields;
+  if (url === undefined) return { error: "no url." };
+  if (!isPastedUrl(url)) {
+    return {
+      error: `${quoted(url)} is not an rtmp://, rtmps:// or srt:// URL.`,
+    };
   }
-  if (typeof url !== "string" || !url.trim()) {
-    return { error: "Each output must have a non-empty url." };
-  }
-  if (audioEncoding !== undefined && typeof audioEncoding !== "string") {
-    return { error: "Each output audioEncoding must be a string." };
-  }
-  // A list copied before the watch link existed has none.
-  if (watchUrl !== undefined && typeof watchUrl !== "string") {
-    return { error: "Each output watchUrl must be a string." };
-  }
-  return {
-    name: name.trim(),
-    videoEncoding,
-    url,
-    audioEncoding,
-    watchUrl: watchUrl ?? "",
-  };
+  if (audioEncoding !== undefined && !isAudioEncoding(audioEncoding))
+    return { error: `${quoted(audioEncoding)} is not an audio setting.` };
+  if (watchUrl !== undefined && !isWatchUrl(watchUrl))
+    return { error: "watchUrl must be an http:// or https:// link." };
+  return { ...fields, url };
 }
 
-function parsePastedItems(
-  items: unknown[],
+// A list of outputs, which may be empty (a pipeline of a configuration may have none).
+export function parseOutputItems(
+  items: readonly unknown[],
 ): { outputs: PastedOutput[] } | { error: string } {
   const outputs: PastedOutput[] = [];
-  for (const item of items) {
+  for (const [i, item] of items.entries()) {
     const output = parseOutputItem(item);
-    if ("error" in output) return output;
+    if ("error" in output)
+      return { error: `${itemLabel(i, items.length)}: ${output.error}` };
     outputs.push(output);
   }
   return { outputs };
 }
 
-// Validates a list of outputs from the clipboard. A list copied before Copy left them out may
-// hold shared encodes: they are made again by themselves, and the server refuses their
-// internal destination, so they are dropped. May return an empty list.
-export function parseOutputItems(
-  items: unknown[],
-): { outputs: OutputPayloadFields[] } | { error: string } {
-  const parsed = parsePastedItems(items);
-  if ("error" in parsed) return parsed;
-  const outputs: OutputPayloadFields[] = [];
-  for (const { audioEncoding, ...output } of parsed.outputs) {
-    if (audioEncoding === undefined) {
-      return { error: "Each output must have an audioEncoding." };
-    }
-    outputs.push({ ...output, audioEncoding });
-  }
-  return { outputs };
+// The destination URLs in plain text. Whitespace separates them, as a URL has none; a comma
+// or semicolon only before another URL, as an SRT stream ID holds commas.
+function splitUrls(text: string): string[] {
+  return text
+    .split(/\s+|[,;]+(?=(?:rtmps?|srt):\/\/)/i)
+    .map((part) => part.replace(/[,;]+$/, ""))
+    .filter(Boolean);
 }
 
-// The bulk paste-all-outputs flow: every output being created needs an explicit name, video
-// encoding and destination.
+// The pipeline's Paste, any number of outputs: JSON (a list or one object), otherwise URLs.
 export function parseOutputsPayload(
   text: string,
 ): { outputs: PastedOutput[] } | { error: string } {
-  let parsed: unknown;
-  try {
-    parsed = JSON.parse(text);
-  } catch {
-    return { error: "Clipboard content is not valid JSON." };
+  const trimmed = text.trim();
+  let items: unknown[];
+  if (/^[[{]/.test(trimmed)) {
+    let parsed: unknown;
+    try {
+      parsed = JSON.parse(trimmed);
+    } catch {
+      return { error: "Clipboard content is not valid JSON." };
+    }
+    items = Array.isArray(parsed) ? parsed : [parsed];
+  } else {
+    const parts = splitUrls(trimmed);
+    if (parts.length > 0 && !parts.some(isDestinationUrl)) {
+      return {
+        error: "The clipboard has no destination URL or copied output.",
+      };
+    }
+    items = parts;
   }
-  if (!Array.isArray(parsed))
-    return { error: "Expected a JSON array of outputs." };
-  const result = parsePastedItems(parsed);
-  if ("error" in result) return result;
-  if (result.outputs.length === 0)
-    return { error: "No outputs found in clipboard." };
-  return result;
+  if (items.length === 0) return { error: "No outputs found in clipboard." };
+  return parseOutputItems(items);
+}
+
+// The output form's Paste: exactly one output.
+export function parseSingleOutputPayload(
+  text: string,
+): { output: PastedOutput } | { error: string } {
+  const parsed = parseOutputsPayload(text);
+  if ("error" in parsed) return parsed;
+  const [output, ...more] = parsed.outputs;
+  if (more.length > 0) {
+    return {
+      error: "Paste one output here; the pipeline's Paste adds several.",
+    };
+  }
+  return { output: output! };
+}
+
+// The server lists the encodings it has (/api/config), so this check is apart from the parser.
+export function unknownEncodingError(
+  outputs: readonly PastedOutput[],
+  known: readonly string[],
+): string | null {
+  for (const [i, { videoEncoding }] of outputs.entries()) {
+    if (videoEncoding !== undefined && !known.includes(videoEncoding)) {
+      return `${itemLabel(i, outputs.length)}: ${quoted(videoEncoding)} is not a video encoding.`;
+    }
+  }
+  return null;
 }
 
 // Pasting appends to the pipeline's outputs. An output whose destination one of them already
@@ -177,44 +223,4 @@ export function pasteResultMessage(added: number, skipped: number): string {
   return skipped === 0
     ? `Pasted ${outputs(added)}.`
     : `Pasted ${outputs(added)}, skipped ${skipped} with a destination this pipeline already uses.`;
-}
-
-// A bare RTMP/RTMPS/SRT URL on the clipboard is shorthand for {"url": "..."}.
-export function parseSingleOutputPayload(
-  text: string,
-): { output: OutputPastePayload } | { error: string } {
-  const trimmed = text.trim();
-  let parsed: unknown;
-  if (isDestinationUrl(trimmed)) {
-    parsed = { url: trimmed };
-  } else {
-    try {
-      parsed = JSON.parse(text);
-    } catch {
-      return { error: "Clipboard content is not valid JSON." };
-    }
-  }
-  if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
-    return { error: "Expected a single output object, not a list." };
-  }
-  const { name, videoEncoding, url, audioEncoding, watchUrl } =
-    parsed as Record<string, unknown>;
-  if (typeof url !== "string" || !url.trim()) {
-    return { error: "Clipboard JSON must include a non-empty url." };
-  }
-  return {
-    output: {
-      name: typeof name === "string" && name.trim() ? name.trim() : undefined,
-      videoEncoding:
-        typeof videoEncoding === "string" && videoEncoding
-          ? videoEncoding
-          : undefined,
-      url,
-      audioEncoding:
-        typeof audioEncoding === "string" && audioEncoding
-          ? audioEncoding
-          : undefined,
-      watchUrl: typeof watchUrl === "string" && watchUrl ? watchUrl : undefined,
-    },
-  };
 }

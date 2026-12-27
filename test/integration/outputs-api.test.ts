@@ -871,6 +871,7 @@ describe("Outputs API integration", () => {
         },
       );
       assert.equal(res.status, 400);
+      assert.match(res.body.error, /^output "B": /);
       assert.equal(harness.db.listOutputsForPipeline(p.id).length, 0);
     });
   });
