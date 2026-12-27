@@ -71,6 +71,7 @@ import type {
   InputSettings,
   OutputView,
   PipelineInput,
+  PipelineLog,
   PipelineView,
   ServerLogTail,
   SrsLogsData,
@@ -1212,28 +1213,50 @@ export async function confirmRestartSwitcher(
   if (await api.restartSwitcher(pipelineId)) await refreshAfterMutation();
 }
 
-// The Switcher's History, stored and drawn like an output's, in the shared modal.
-export async function showSwitcherHistory(pipelineId: string): Promise<void> {
+// Opens the shared Log/History window under `title`, and returns where to draw.
+function openLogsModal(title: string): HTMLElement | null {
   const modal = document.getElementById(
     "logs-modal",
   ) as HTMLDialogElement | null;
   const titleEl = document.getElementById("logs-modal-title");
   const contentEl = document.getElementById("logs-modal-content");
-  if (!modal || !contentEl) return;
+  if (!modal || !contentEl) return null;
   resetLogsModalLayout(modal);
-  const pipeline = state.pipelines.find((p) => p.id === pipelineId);
-  if (titleEl)
-    titleEl.textContent = `History — ${pipeline?.name ?? pipelineId} Switcher`;
-  contentEl.textContent = "Loading…";
+  if (titleEl) titleEl.textContent = title;
   modal.showModal();
+  return contentEl;
+}
 
-  const result = await api.getSwitcherHistory(pipelineId);
-  if (!result) {
-    contentEl.innerHTML =
-      '<p class="text-muted text-sm">Could not load the history.</p>';
+// Fills the window with what `load` answers, unless it was opened again meanwhile.
+async function loadIntoLogsModal<T>(
+  title: string,
+  subject: "history" | "log",
+  load: () => Promise<T | null>,
+  draw: (contentEl: HTMLElement, data: T) => void,
+): Promise<void> {
+  const contentEl = openLogsModal(title);
+  if (!contentEl) return;
+  contentEl.textContent = "Loading…";
+  // Whatever writes the window next, the SRT details too, replaces this node.
+  const loading = contentEl.firstChild;
+  const data = await load();
+  if (contentEl.firstChild !== loading) return;
+  if (!data) {
+    contentEl.innerHTML = `<p class="text-muted text-sm">Could not load the ${subject}.</p>`;
     return;
   }
-  renderOutputErrorHistory(contentEl, result.history);
+  draw(contentEl, data);
+}
+
+// The Switcher's History, stored and drawn like an output's.
+export async function showSwitcherHistory(pipelineId: string): Promise<void> {
+  const pipeline = state.pipelines.find((p) => p.id === pipelineId);
+  await loadIntoLogsModal(
+    `History — ${pipeline?.name ?? pipelineId} Switcher`,
+    "history",
+    () => api.getSwitcherHistory(pipelineId),
+    (contentEl, { history }) => renderOutputErrorHistory(contentEl, history),
+  );
 }
 
 export async function startOutput(
@@ -1256,26 +1279,17 @@ export async function stopOutput(
 }
 
 export async function showPipelineLogs(pipelineId: string): Promise<void> {
-  const modal = document.getElementById(
-    "logs-modal",
-  ) as HTMLDialogElement | null;
-  const titleEl = document.getElementById("logs-modal-title");
-  const contentEl = document.getElementById("logs-modal-content");
-  if (!modal || !contentEl) return;
-  resetLogsModalLayout(modal);
-
   const pipelineName =
     state.pipelines.find((p) => p.id === pipelineId)?.name ?? pipelineId;
-  if (titleEl) titleEl.textContent = `Log — ${pipelineName}`;
-  contentEl.textContent = "Loading…";
-  modal.showModal();
+  await loadIntoLogsModal(
+    `Log — ${pipelineName}`,
+    "log",
+    () => api.getPipelineLogs(pipelineId),
+    renderPipelineLog,
+  );
+}
 
-  const logs = await api.getPipelineLogs(pipelineId);
-  if (!logs) {
-    contentEl.innerHTML =
-      '<p class="text-muted text-sm">Could not load the log.</p>';
-    return;
-  }
+function renderPipelineLog(contentEl: HTMLElement, logs: PipelineLog[]): void {
   if (logs.length === 0) {
     contentEl.innerHTML =
       '<p class="text-muted text-sm">Nothing logged yet.</p>';
@@ -1409,53 +1423,34 @@ export async function showOutputError(
   pipelineId: string,
   outId: string,
 ): Promise<void> {
-  const modal = document.getElementById(
-    "logs-modal",
-  ) as HTMLDialogElement | null;
-  const titleEl = document.getElementById("logs-modal-title");
-  const contentEl = document.getElementById("logs-modal-content");
-  if (!modal || !contentEl) return;
-  resetLogsModalLayout(modal);
   const pipeline = state.pipelines.find((p) => p.id === pipelineId);
   // A shared encode is an output row too, but lives apart from `outs`.
   const output = [
     ...(pipeline?.outs ?? []),
     ...(pipeline?.renditions ?? []),
   ].find((o) => o.id === outId);
-  if (titleEl) titleEl.textContent = `History — ${output?.name ?? outId}`;
-  contentEl.textContent = "Loading…";
-  modal.showModal();
-
-  const history = await api.getOutputErrorHistory(pipelineId, outId);
-  if (!history) {
-    contentEl.innerHTML =
-      '<p class="text-muted text-sm">Could not load the history.</p>';
-    return;
-  }
-  renderOutputErrorHistory(contentEl, history);
+  await loadIntoLogsModal(
+    `History — ${output?.name ?? outId}`,
+    "history",
+    () => api.getOutputErrorHistory(pipelineId, outId),
+    renderOutputErrorHistory,
+  );
 }
 
 // Unlike output errors, the relay only ever carries one lastError/lastErrorAt
 // pair (no persisted history), so this reads straight from the already-loaded
 // health snapshot instead of calling out to an API.
 export function showRelayError(pipelineId: string): void {
-  const modal = document.getElementById(
-    "logs-modal",
-  ) as HTMLDialogElement | null;
-  const titleEl = document.getElementById("logs-modal-title");
-  const contentEl = document.getElementById("logs-modal-content");
-  if (!modal || !contentEl) return;
-  resetLogsModalLayout(modal);
-
   const pipeline = state.pipelines.find((p) => p.id === pipelineId);
-  if (titleEl)
-    titleEl.textContent = `History — ${pipeline?.name ?? pipelineId} SRT input`;
+  const contentEl = openLogsModal(
+    `History — ${pipeline?.name ?? pipelineId} SRT input`,
+  );
+  if (!contentEl) return;
 
   const message = pipeline?.srtBonding.lastError;
   if (!message) {
     contentEl.innerHTML =
       '<p class="text-muted text-sm">No error recorded.</p>';
-    modal.showModal();
     return;
   }
 
@@ -1468,7 +1463,6 @@ export function showRelayError(pipelineId: string): void {
         <div class="text-xs text-muted mb-2">${ts}</div>
         <pre class="text-xs text-error opacity-80 whitespace-pre-wrap break-all overflow-x-auto">${escapeHtml(message)}</pre>
     `;
-  modal.showModal();
 }
 
 function resetLogsModalLayout(modal: HTMLDialogElement): void {
