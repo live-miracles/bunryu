@@ -2537,8 +2537,8 @@ decides, so what the hook does never depends on which input is live. The setting
 no output is in use (the rule behind deleting a pipeline), because the stream the outputs read and
 what the Switcher does change with them; a name or group edit never depends on it, which a
 configuration paste relies on. A paste gives an idle existing pipeline the pasted settings and leaves
-one whose outputs run alone, saying so. Turning backup off disconnects the backup encoder, so the
-refusal is visible at once and not at its next reconnect.
+one whose outputs run alone, saying so. Turning backup off leaves the backup encoder
+connected, unread, as deleting a pipeline does; it is refused at its next connect.
 
 **Why a module of its own for the inputs' state:** `pipelineInputs.ts` holds per (pipeline,
 input) what the on-air input has in `inputState`, `inputLifecycle` and the probe scheduler,

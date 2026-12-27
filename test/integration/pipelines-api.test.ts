@@ -101,8 +101,7 @@ function createHarness() {
   const fakeSwitcher = makeFakeSwitcher();
   // The pipelines that still have a shared encode, running or shutting down.
   const stoppingEncodes = new Set<number>();
-  // The "app/stream" names the routes asked to disconnect, and the diagnostics events.
-  const kicks: string[] = [];
+  // The diagnostics events.
   const events: { event: string; fields?: Record<string, unknown> }[] = [];
   // The input types before and after each change the health poll was told of.
   const inputChanges: string[][] = [];
@@ -119,7 +118,6 @@ function createHarness() {
     { inUse: (pipelineId) => stoppingEncodes.has(pipelineId) },
     previewService as unknown as PreviewService,
     srtRelayService as unknown as SrtRelayService,
-    (hookApp, stream) => kicks.push(`${hookApp}/${stream}`),
     diagnostics,
     fakeSwitcher.switcher,
     {
@@ -131,7 +129,6 @@ function createHarness() {
     db,
     stoppingEncodes,
     switcher: fakeSwitcher,
-    kicks,
     inputChanges,
     events,
     previewService,
@@ -303,7 +300,6 @@ describe("Pipelines API integration", () => {
       assert.equal(res.body.name, "New");
       assert.equal(res.body.streamKey, p.streamKey);
       assert.deepEqual(harness.previewService.stopped, []);
-      assert.deepEqual(harness.kicks, []);
     });
 
     test("ignores a streamKey in the body: a pipeline keeps the key it was made with", async () => {
@@ -467,7 +463,7 @@ describe("Pipelines API integration", () => {
       assert.equal(harness.db.getPipeline(p.id)?.autoSwitch, false);
     });
 
-    test("409s a change while an output is in use, and changes and kicks nothing", async () => {
+    test("409s a change while an output is in use, and changes nothing", async () => {
       const harness = createHarness();
       const p = harness.db.createPipeline();
       startOutput(harness, p.id);
@@ -499,7 +495,6 @@ describe("Pipelines API integration", () => {
       assert.equal(turnOff.status, 409);
       assert.equal(harness.db.getPipeline(p.id)?.backup, true);
       assert.equal(harness.db.getPipeline(p.id)?.autoSwitch, false);
-      assert.deepEqual(harness.kicks, []);
     });
 
     test("a shared encode that is still stopping refuses a change with its own reason", async () => {
@@ -530,7 +525,6 @@ describe("Pipelines API integration", () => {
       assert.equal(res.body.name, "Renamed");
       assert.equal(res.body.groupId, group.id);
       assert.equal(res.body.backup, true);
-      assert.deepEqual(harness.kicks, []);
     });
 
     test("a refused name changes no setting, and a refused setting changes no name", async () => {
@@ -551,22 +545,7 @@ describe("Pipelines API integration", () => {
       assert.equal(harness.db.getPipeline(p.id)?.name, p.name);
     });
 
-    test("the main encoder stays connected when backup turns on or off; turning it off disconnects the backup encoder", async () => {
-      const harness = createHarness();
-      const p = harness.db.createPipeline();
-
-      await update(harness, p.id, { name: p.name, backup: true });
-      assert.deepEqual(harness.kicks, []);
-
-      await update(harness, p.id, { name: p.name, backup: false });
-      assert.deepEqual(harness.kicks, [`live/back_${p.streamKey}`]);
-
-      harness.kicks.length = 0;
-      await update(harness, p.id, { name: p.name, backup: false });
-      assert.deepEqual(harness.kicks, [], "no change, no kick");
-    });
-
-    test("a changed type is saved, told to the health poll, logged, and stops the preview; no encoder is disconnected", async () => {
+    test("a changed type is saved, told to the health poll, logged, and stops the preview", async () => {
       const harness = createHarness();
       const p = harness.db.createPipeline();
 
@@ -583,7 +562,6 @@ describe("Pipelines API integration", () => {
       );
       assert.deepEqual(harness.inputChanges, [["srt/srt", "rtmp/rtmp"]]);
       assert.deepEqual(harness.previewService.stopped, [p.id]);
-      assert.deepEqual(harness.kicks, []);
       assert.deepEqual(
         harness.db.getPipelineLogs(p.id).map((l) => l.message),
         ["Input type changed from SRT to RTMP"],

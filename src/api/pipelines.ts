@@ -11,11 +11,9 @@ import {
 import type { Switcher } from "../services/switcher.ts";
 import type { CreatePipelineOptions, Db, InputSettings } from "../types.ts";
 import { pipelineEventSeverity } from "../utils/activityFeed.ts";
-import type { KickStream } from "../utils/boundedKick.ts";
 import type { DiagnosticsLogger } from "../utils/diagnostics.ts";
 import {
   INPUT_LABELS,
-  inputStreamName,
   inputTypeOf,
   onAirInputType,
   onAirStreamName,
@@ -59,7 +57,6 @@ export function registerPipelineApi(
   sharedEncodes: Pick<SharedEncodes, "inUse">,
   previewService: PreviewService,
   srtRelayService: SrtRelayService,
-  kickStream: KickStream,
   diagnostics: DiagnosticsLogger,
   switcher: Pick<
     Switcher,
@@ -184,10 +181,6 @@ export function registerPipelineApi(
       // The preview shows a stream that is not read any more: it is started again by hand.
       if (settings.backup !== existing.backup || typesChanged.length > 0)
         previewService.stop(id);
-      // No encoder is disconnected, but the backup one when backup turns off, so that its
-      // reconnect is refused with the reason.
-      if (existing.backup && !settings.backup)
-        kickStream("live", inputStreamName(existing.streamKey, "backup"));
       diagnostics.event("pipeline-inputs-changed", {
         pipelineId: id,
         ...settings,

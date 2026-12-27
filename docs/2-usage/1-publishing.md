@@ -108,8 +108,8 @@ on (the hook cannot tell the Switcher from another local publisher, see the
 [security review](../3-operations/6-security-review.md#with-backup-on-the-switcher-stream-is-accepted-from-loopback-not-from-the-switcher-alone)). The setting alone decides; the server never guesses from which name an
 encoder used. A refused attempt is listed under **Rejected publishers** with its reason, "backup is
 off for this pipeline" or "this name is the Switcher's". Turning backup on or off never disconnects
-the main encoder; turning it off disconnects an RTMP backup encoder, while an SRT one stays connected, unread. Turning it either way also stops a
-running preview.
+an encoder: with it off, a backup encoder that is still publishing stays connected, unread, and is refused
+when it next connects. Turning it either way stops a running preview.
 
 ### A standby input in trouble
 
