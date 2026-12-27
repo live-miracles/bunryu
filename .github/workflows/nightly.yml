@@ -2,7 +2,7 @@ name: Nightly tests
 
 # CI only runs when someone pushes, so this is what notices a flaky test, a
 # runner or Node update that breaks the suite, or a change that landed while
-# nobody was looking at the repository. Both jobs run daily on the latest Node 26
+# nobody was looking at the repository. The jobs run daily on the latest Node 26
 # and on the runner image that matches production (Ubuntu 24.04). The label is
 # pinned: `ubuntu-latest` is moving to Ubuntu 26.04. Move it when production does.
 on:
@@ -88,6 +88,44 @@ jobs:
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: fault-scenario-logs
+          path: |
+            /tmp/bunryu-ui/diagnostics
+            /tmp/bunryu-ui/*.log
+            /tmp/bunryu-ui/*.out
+          retention-days: 14
+
+  switching:
+    name: Backup switching (${{ matrix.scenario }})
+    runs-on: ubuntu-24.04
+    # `all` takes about 15 minutes and leaves out `auto`, which takes about 5.
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        scenario: [all, auto]
+    env:
+      WORK: /tmp/bunryu-ui
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: "26"
+          cache: npm
+      - run: npm ci
+      - run: bash scripts/dev-server-install.sh
+      - run: bash scripts/test-stack.sh start
+      - name: Run the switching scenarios
+        shell: bash
+        run: node scripts/test-switch.mjs ${{ matrix.scenario }} 2>&1 | tee "$WORK/switch.log"
+      - name: Stop the stack
+        if: always()
+        run: bash scripts/test-stack.sh stop
+      # Logs only, all synthetic, as in the fault scenarios above.
+      - name: Upload the stack logs
+        if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: switching-logs-${{ matrix.scenario }}
           path: |
             /tmp/bunryu-ui/diagnostics
             /tmp/bunryu-ui/*.log
