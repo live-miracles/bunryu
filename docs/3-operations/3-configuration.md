@@ -33,6 +33,11 @@ which file and exits with status 78, which systemd does not restart (see
 | `output_watchdog.memory_limit_mb`             | `200`                                                                   | FFmpeg RSS limit (MB) before an output is killed and restarted; applies to `copy` and any `videoEncoding` not listed below                                                                                                                                                                                                                |
 | `output_watchdog.memory_limit_mb_by_encoding` | `{vertical_rotate: 650, vertical_blur: 650, "720p": 650, "1080p": 950}` | Per-`videoEncoding` RSS limit override (MB); libx264 transcode profiles run at a much higher legitimate baseline than `copy`                                                                                                                                                                                                              |
 
+The `output_watchdog` settings are optional and no installed file has them: without them the app
+uses the defaults above, including any an update changes. To change one, add only that one, for
+example `"output_watchdog": { "memory_limit_mb": 300 }`. A file written by an older install may
+still list the old values; delete the block to follow the defaults.
+
 Relative file paths are resolved from the directory of `bunryu.json`. Command names like `ffmpeg`
 and `ffprobe` are left as command names.
 

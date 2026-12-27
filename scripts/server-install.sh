@@ -381,7 +381,7 @@ as_service node -e 'const fs=require("fs");const [p,pass]=process.argv.slice(1);
 # App config, next to the other deployed configs and outside the git checkout.
 # The installer owns only what it must: the port (the units check it) and the file
 # paths. Every other key an operator added (trust_proxy behind a tunnel, watchdog
-# tuning, ...) stays; a missing or unreadable file starts from the defaults below.
+# tuning, ...) stays; a missing or unreadable file starts empty: the app has the defaults.
 # A dashboard_password left by an older install is removed: the app no longer reads
 # it, and it would keep the password in plain text.
 as_service node -e '
@@ -391,10 +391,10 @@ let c = null;
 try {
     c = JSON.parse(fs.readFileSync(p, "utf8"));
 } catch (e) {
-    if (e.code !== "ENOENT") console.error("Config: " + p + " is not valid JSON (" + e.message + "); starting from the defaults");
+    if (e.code !== "ENOENT") console.error("Config: " + p + " is not valid JSON (" + e.message + "); starting a new one");
 }
 if (!c || typeof c !== "object" || Array.isArray(c)) {
-    c = { output_watchdog: { warmup_ms: 90000, stall_ms: 45000, interval_ms: 5000, socket_warmup_ms: 15000, socket_grace_ms: 30000 } };
+    c = {};
 }
 Object.assign(c, {
     port: 8080,

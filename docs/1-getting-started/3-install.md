@@ -161,7 +161,7 @@ The repository copies both runtime config files during install:
 - `/etc/bunryu/srs.conf`
 - `/etc/bunryu/goryu.json`
 
-The app's own `/etc/bunryu/bunryu.json` (the unit sets `BUNRYU_CONFIG` to it) is updated, not replaced: the installer sets only `port` and the file paths, and removes a `dashboard_password` an older version left there. Any other setting you add, such as `trust_proxy` or watchdog values, stays across updates. A file that is not valid JSON is replaced by the defaults, with a notice.
+The app's own `/etc/bunryu/bunryu.json` (the unit sets `BUNRYU_CONFIG` to it) is updated, not replaced: the installer sets only `port` and the file paths, and removes a `dashboard_password` an older version left there. Any other setting you add, such as `trust_proxy` or watchdog values, stays across updates. A file that is not valid JSON is replaced by a new one, with a notice.
 
 SRS only reads its config at startup, and Goryu only reads its
 JSON config file at startup.

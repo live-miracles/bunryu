@@ -92,18 +92,10 @@ let c = null;
 try {
     c = JSON.parse(fs.readFileSync(p, "utf8"));
 } catch (e) {
-    if (e.code !== "ENOENT") console.error("Config: " + p + " is not valid JSON (" + e.message + "); starting from the defaults");
+    if (e.code !== "ENOENT") console.error("Config: " + p + " is not valid JSON (" + e.message + "); starting a new one");
 }
 if (!c || typeof c !== "object" || Array.isArray(c)) {
-    c = {
-        output_watchdog: {
-            warmup_ms: 90000,
-            stall_ms: 45000,
-            interval_ms: 5000,
-            socket_warmup_ms: 15000,
-            socket_grace_ms: 30000,
-        },
-    };
+    c = {};
 }
 Object.assign(c, {
     port: 8080,
