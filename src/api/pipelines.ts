@@ -14,7 +14,6 @@ import { pipelineEventSeverity } from "../utils/activityFeed.ts";
 import type { KickStream } from "../utils/boundedKick.ts";
 import type { DiagnosticsLogger } from "../utils/diagnostics.ts";
 import {
-  allStreamNames,
   INPUT_LABELS,
   inputStreamName,
   inputTypeOf,
@@ -69,13 +68,6 @@ export function registerPipelineApi(
   // Told of saved input settings, so what it knows of a stream no longer read is dropped.
   health: Pick<HealthService, "inputsChanged">,
 ): void {
-  // Disconnects whoever publishes on a deleted pipeline's key: the key is no pipeline's by
-  // now, so the publisher's reconnect is refused as an unknown key. That is every
-  // name of the key, the Switcher stream included.
-  const disconnectPublisher = (streamKey: string): void => {
-    for (const name of allStreamNames(streamKey)) kickStream("live", name);
-  };
-
   // A pipeline always gets a stream key of its own. With no body it is named
   // "Pipeline <id>"; the dashboard's configuration paste sends a name, a group and the
   // input settings.
@@ -275,8 +267,9 @@ export function registerPipelineApi(
   });
 
   // The one way a pipeline is deleted (by itself or with its group): stop the preview,
-  // retire every output row, delete the pipeline, then disconnect its publisher. Refuses
-  // while any output, shared encodes included, is in use.
+  // retire every output row, delete the pipeline. Refuses while any output, shared encodes
+  // included, is in use. An encoder still publishing on its key is left connected, unread; its
+  // reconnect is refused as an unknown key.
   async function removePipeline(id: number): Promise<{ error: string } | null> {
     const busy = pipelineBusyReason(
       db,
@@ -292,12 +285,8 @@ export function registerPipelineApi(
     await Promise.all(outputs.map((o) => outputService.retire(o.id)));
     await switcher.retire(id);
 
-    // The key is read before the row goes, and its publisher is disconnected after, so
-    // the reconnect is refused.
-    const streamKey = db.getPipeline(id)?.streamKey;
     try {
       db.deletePipeline(id);
-      if (streamKey !== undefined) disconnectPublisher(streamKey);
       diagnostics.event("pipeline-deleted", { pipelineId: id });
       return null;
     } catch (error) {

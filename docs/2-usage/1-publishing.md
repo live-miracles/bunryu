@@ -27,9 +27,9 @@ its pipeline:
    they must not run at the same time.
 4. Delete the old pipeline. Its key works until then.
 
-Deleting a pipeline disconnects an RTMP encoder still publishing with its key at once; an SRT
-encoder [stays connected](../3-operations/5-known-issues.md) until it drops or you restart it, but
-nothing reads its stream. Reconnects are refused (the **Rejected publishers** list shows them as an
+An encoder still publishing with a deleted pipeline's key
+[stays connected](../3-operations/5-known-issues.md) until it drops or you stop it, but nothing
+reads its stream. Reconnects are refused (the **Rejected publishers** list shows them as an
 unknown key).
 
 ## Input type
@@ -109,7 +109,7 @@ on (the hook cannot tell the Switcher from another local publisher, see the
 encoder used. A refused attempt is listed under **Rejected publishers** with its reason, "backup is
 off for this pipeline" or "this name is the Switcher's". Turning backup on or off never disconnects
 the main encoder; turning it off disconnects an RTMP backup encoder, while an SRT one stays connected, unread. Turning it either way also stops a
-running preview. Deleting the pipeline does the same to all three names.
+running preview.
 
 ### A standby input in trouble
 

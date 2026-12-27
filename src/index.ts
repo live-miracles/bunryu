@@ -242,8 +242,8 @@ const supportBundles = createSupportBundles({
 const hookApp = express();
 hookApp.disable("x-powered-by");
 hookApp.use(express.json());
-// One bounded kicker for the hooks (a refused publisher) and the pipeline routes (a key
-// that was replaced or deleted), so they share its cooldown and its single sweep at a time.
+// One bounded kicker for the hooks (a refused publisher) and the pipeline routes (the
+// backup encoder when backup is turned off), so they share its cooldown and its single sweep at a time.
 const kickStream = createBoundedKicker();
 registerPublishHooks(
   hookApp,

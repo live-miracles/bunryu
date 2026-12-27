@@ -129,10 +129,10 @@ on an input set to SRT, so a passphrase does not keep such publishers off the se
 A leaked key is retired by [replacing its pipeline](../2-usage/1-publishing.md#the-stream-key):
 a key never changes, and works until its pipeline is deleted. Nothing reads it
 from then on, and new connections with it are refused as an unknown key and
-listed in the rejected publishers. Whoever still publishes with it over RTMP is disconnected at
-once. An SRT publisher stays connected, using incoming bandwidth, until it drops by itself, because
-Goryu cannot be told to disconnect it ([known issues](5-known-issues.md)); restarting
-`goryu.service` ends it, and every other live SRT stream with it. A key belongs
+listed in the rejected publishers. Whoever still publishes with it stays
+connected, using incoming bandwidth, until it drops by itself ([known issues](5-known-issues.md));
+restarting its server (`srs.service` for RTMP, `goryu.service` for SRT) ends it, and every other
+live stream of that server with it. A key belongs
 to one pipeline and goes away with it; a pipeline created later gets a new random key, never
 a deleted one's. Deleting is refused while the pipeline's outputs run, so the operator
 chooses the moment, and the encoder has to be given the new pipeline's key. The recommended setup also

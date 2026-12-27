@@ -118,8 +118,7 @@ and they're also hardened at the SRS and Goryu layer:
 - Every publish attempt is checked against a per-pipeline
   stream key via SRS's `on_publish` hook (RTMP) or Goryu's `publish_hook` (SRT); unknown keys (a typo, or the key of a
   deleted pipeline), and any app other than
-  `live`, are rejected before any restream starts. Deleting a pipeline
-  also disconnects whoever still publishes RTMP on its key. A pipeline
+  `live`, are rejected before any restream starts. A pipeline
   with backup on also takes `back_<key>`, with the same secret, and `swch_<key>`, the Switcher
   stream, only from this host (any local publisher, not only the Switcher: see the
   [security review](6-security-review.md#with-backup-on-the-switcher-stream-is-accepted-from-loopback-not-from-the-switcher-alone));
@@ -153,8 +152,8 @@ No Bunryu setting turns the check off, and a passphrase change or an update writ
 `publish_hook` back into `goryu.json`. Goryu reads that file itself, though: with the value
 emptied by hand, the check is off until one of those has restored it and Goryu has restarted.
 
-- Goryu asks once, when an encoder connects. After a pipeline is
-  deleted, an SRT encoder on its key stays connected until it reconnects, and nothing
+- Goryu asks once, when an encoder connects, and so does SRS. After a pipeline is
+  deleted, an encoder on its key stays connected until it drops, and nothing
   reads it.
 - While the app is down, new encoders are refused, by Goryu and by SRS. Streams already live
   carry on, also through [a restart of `bunryu.service`](4-reliability.md).

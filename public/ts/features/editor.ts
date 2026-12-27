@@ -511,10 +511,9 @@ export async function submitPipelineForm(
   });
 }
 
-// What becomes of an encoder on a deleted pipeline's key: only SRS can be told to disconnect
-// one, Goryu cannot.
+// What becomes of an encoder on a deleted pipeline's key.
 const DELETED_KEY_ENCODERS =
-  "An RTMP encoder still using it is disconnected now; an SRT encoder stays connected until it is stopped, but its stream is not used.";
+  "An encoder still using it stays connected until it is stopped, but its stream is not used.";
 
 export async function confirmDeletePipeline(
   id: string,

@@ -92,13 +92,6 @@ function makeFakeSwitcher() {
   return { calls, answers, switcher };
 }
 
-// The streams a key's publishers can be on: every name of the key.
-const streamsOfKey = (key: string) => [
-  `live/${key}`,
-  `live/back_${key}`,
-  `live/swch_${key}`,
-];
-
 function createHarness() {
   const app = express();
   const db = createDb(":memory:");
@@ -783,39 +776,6 @@ describe("Pipelines API integration", () => {
       );
       assert.equal(harness.db.listOutputsForPipeline(p.id).length, 0);
     });
-
-    test("disconnects the publisher on the deleted pipeline's key, after the pipeline is gone", async () => {
-      const harness = createHarness();
-      const p = harness.db.createPipeline();
-      const other = harness.db.createPipeline();
-
-      const res = await harness.request("DELETE", `/api/pipelines/${p.id}`);
-
-      assert.equal(res.status, 200);
-      assert.deepEqual(harness.kicks, streamsOfKey(p.streamKey));
-      assert.equal(
-        harness.db.listPipelines().some((x) => x.streamKey === p.streamKey),
-        false,
-      );
-      assert.ok(harness.db.getPipeline(other.id));
-    });
-
-    test("a refused delete disconnects nobody", async () => {
-      const harness = createHarness();
-      const p = harness.db.createPipeline();
-      const o = harness.db.createOutput({
-        pipelineId: p.id,
-        name: "X",
-        url: "rtmp://x",
-      });
-      harness.db.setOutputDesiredState(o.id, "running");
-
-      assert.equal(
-        (await harness.request("DELETE", `/api/pipelines/${p.id}`)).status,
-        409,
-      );
-      assert.deepEqual(harness.kicks, []);
-    });
   });
 
   describe("DELETE /api/settings/pipeline-groups/:id", () => {
@@ -874,10 +834,6 @@ describe("Pipelines API integration", () => {
         new Set(pipelines.map((p) => p.id)),
       );
       assert.ok(harness.db.getPipeline(other.id));
-      assert.deepEqual(
-        new Set(harness.kicks),
-        new Set(pipelines.flatMap((p) => streamsOfKey(p.streamKey))),
-      );
     });
 
     test("409s naming the pipelines with a running output and deletes nothing", async () => {
