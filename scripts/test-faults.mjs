@@ -65,11 +65,21 @@ import fs from "node:fs";
 import net from "node:net";
 import os from "node:os";
 import path from "node:path";
+import {
+  APP,
+  diagnosticsEvents as allEvents,
+  check,
+  loggedIn,
+  login,
+  waitFor as poll,
+  api as request,
+  results,
+  sleep,
+} from "./scenario-harness.mjs";
 import { DEST_PORT_BASE, PORTS, srtPassphrase, WORK } from "./stack-env.ts";
 
 const REPO = path.resolve(import.meta.dirname, "..");
 const { APP_PORT, RTMP_PORT, SRT_PORT, GORYU_STATUS_PORT } = PORTS;
-const APP = `http://127.0.0.1:${APP_PORT}`;
 const SHIM = path.join(WORK, "ffmpeg-shim.sh");
 // Destination numbers are the last octet of 192.0.2.<N> in the output URL, which
 // the stack's ffmpeg shim maps to $WORK/dest-<N>.port.
@@ -84,64 +94,24 @@ const HEALTHY_OUTPUTS = 50;
 const SMALL_HEALTHY_OUTPUTS = 10;
 const PIPELINE = 1;
 
-const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
-const results = [];
 let skipped = 0;
 
-function check(name, ok, detail = "") {
-  results.push(ok);
-  console.log(
-    `${ok ? "PASS" : "FAIL"}  ${name}${detail ? `  (${detail})` : ""}`,
-  );
-}
+// Every wait here is labelled at its call, and polls every 2 s unless it says otherwise.
+const waitFor = (what, fn, timeoutMs, everyMs = 2000) =>
+  poll(fn, timeoutMs, everyMs);
+
+const api = async (method, route, body) =>
+  (await request(method, route, body)).body;
+
+const diagnosticsEvents = (event, outputId, sinceMs) =>
+  allEvents(event, sinceMs).filter((e) => !outputId || e.outputId === outputId);
 
 function skip(what, reason) {
   skipped++;
   console.log(`SKIP  ${what}  (${reason})`);
 }
 
-async function waitFor(what, fn, timeoutMs, everyMs = 2000) {
-  const until = Date.now() + timeoutMs;
-  for (;;) {
-    const value = await fn();
-    if (value) return value;
-    if (Date.now() > until) return null;
-    await sleep(everyMs);
-  }
-}
-
 // ── app API ─────────────────────────────────────────────────────────────────
-
-let cookie = "";
-
-async function api(method, route, body) {
-  const res = await fetch(`${APP}${route}`, {
-    method,
-    headers: { "content-type": "application/json", cookie },
-    body: body === undefined ? undefined : JSON.stringify(body),
-    signal: AbortSignal.timeout(15_000),
-  });
-  const text = await res.text();
-  if (!res.ok)
-    throw new Error(
-      `${method} ${route} -> ${res.status} ${text.slice(0, 200)}`,
-    );
-  return text ? JSON.parse(text) : null;
-}
-
-async function login() {
-  const res = await fetch(`${APP}/api/auth/login`, {
-    method: "POST",
-    headers: { "content-type": "application/json" },
-    body: JSON.stringify({ password: "admin" }),
-  });
-  if (!res.ok)
-    throw new Error(`login failed (${res.status}); is the stack running?`);
-  cookie = res.headers
-    .getSetCookie()
-    .map((c) => c.split(";")[0])
-    .join("; ");
-}
 
 async function outputsHealth() {
   const health = await api("GET", "/api/health");
@@ -201,30 +171,6 @@ function sample(destPids) {
     ffmpegRssMb: mb(ffmpegs.reduce((sum, p) => sum + p.rssKb, 0)),
     appFds: fdCount(appPid),
   };
-}
-
-// ── diagnostics ─────────────────────────────────────────────────────────────
-
-function diagnosticsEvents(event, outputId, sinceMs = 0) {
-  const dir = path.join(WORK, "diagnostics");
-  if (!fs.existsSync(dir)) return [];
-  const events = [];
-  for (const file of fs.readdirSync(dir).filter((f) => f.endsWith(".jsonl"))) {
-    for (const line of fs
-      .readFileSync(path.join(dir, file), "utf8")
-      .split("\n")) {
-      if (!line.includes(event)) continue;
-      try {
-        const e = JSON.parse(line);
-        if (e.event !== event || (outputId && e.outputId !== outputId))
-          continue;
-        if (Date.parse(e.ts) >= sinceMs) events.push(e);
-      } catch {
-        /* a partial last line */
-      }
-    }
-  }
-  return events;
 }
 
 // ── destinations ────────────────────────────────────────────────────────────
@@ -2028,7 +1974,7 @@ try {
   cleanup();
 }
 try {
-  if (cookie) await removeSrtPipelines();
+  if (loggedIn()) await removeSrtPipelines();
 } catch (err) {
   console.error(`the scenario's pipelines were not removed: ${err.message}`);
   results.push(false);

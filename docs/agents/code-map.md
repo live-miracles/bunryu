@@ -92,6 +92,7 @@ Dashboard code cannot import backend code: a rule both need is worked out on the
 - `test/helpers/`: `http.ts` (request and response doubles), `verdicts.ts`, `freshImport.ts` (loads a
   module again, for one that reads the environment at load), `waitFor.ts` (waits for a condition).
 - `scripts/stack-env.ts` - the test stack's ports and work directory, for every script that uses it.
+- `scripts/scenario-harness.mjs` - checks, waiting, app API and diagnostics events of the two scenario scripts.
 - `scripts/dev-ready.ts` - the readiness gate of `npm run dev`.
 - `scripts/rtmp-port.sh` - which RTMP port the installer and the Docker entrypoint write into `srs.conf`.
 - `docker/entrypoint.sh` keeps the readiness ordering of the systemd units. The media binary pins are

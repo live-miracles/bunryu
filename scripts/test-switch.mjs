@@ -40,11 +40,19 @@
 import { spawn } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
+import {
+  api,
+  check,
+  diagnosticsEvents,
+  login,
+  results,
+  sleep,
+  waitFor,
+} from "./scenario-harness.mjs";
 import { PORTS, srtPassphrase, WORK } from "./stack-env.ts";
 
 const REPO = path.resolve(import.meta.dirname, "..");
 const FFMPEG = path.join(REPO, "objs/ffmpeg");
-const APP = `http://127.0.0.1:${PORTS.APP_PORT}`;
 const SRS_API = `http://127.0.0.1:${PORTS.API_PORT}`;
 const RTMP = `rtmp://127.0.0.1:${PORTS.RTMP_PORT}`;
 const SRT = `srt://127.0.0.1:${PORTS.SRT_PORT}`;
@@ -57,59 +65,6 @@ const scenario =
   "all";
 const switchesAt = args.indexOf("--switches");
 const switches = switchesAt >= 0 ? Number(args[switchesAt + 1]) : 8;
-
-const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
-const results = [];
-function check(name, ok, detail = "") {
-  results.push(ok);
-  console.log(
-    `${ok ? "PASS" : "FAIL"}  ${name}${detail ? `  (${detail})` : ""}`,
-  );
-}
-
-async function waitFor(fn, timeoutMs, everyMs = 500) {
-  const until = Date.now() + timeoutMs;
-  for (;;) {
-    const value = await fn();
-    if (value) return value;
-    if (Date.now() > until) return null;
-    await sleep(everyMs);
-  }
-}
-
-// ── app API ─────────────────────────────────────────────────────────────────
-
-let cookie = "";
-
-async function api(method, route, body, okStatuses = []) {
-  const res = await fetch(`${APP}${route}`, {
-    method,
-    headers: { "content-type": "application/json", cookie },
-    body: body === undefined ? undefined : JSON.stringify(body),
-    signal: AbortSignal.timeout(15_000),
-  });
-  const text = await res.text();
-  const json = text ? JSON.parse(text) : null;
-  if (!res.ok && !okStatuses.includes(res.status))
-    throw new Error(
-      `${method} ${route} -> ${res.status} ${text.slice(0, 200)}`,
-    );
-  return { status: res.status, body: json };
-}
-
-async function login() {
-  const res = await fetch(`${APP}/api/auth/login`, {
-    method: "POST",
-    headers: { "content-type": "application/json" },
-    body: JSON.stringify({ password: "admin" }),
-  });
-  if (!res.ok)
-    throw new Error(`login failed (${res.status}); is the stack running?`);
-  cookie = res.headers
-    .getSetCookie()
-    .map((c) => c.split(";")[0])
-    .join("; ");
-}
 
 // ── processes: the encoders ─────────────────────────────────────────────────
 
@@ -255,26 +210,6 @@ async function allRunning(timeoutMs = 40_000) {
     timeoutMs,
     500,
   );
-}
-
-function diagnosticsEvents(event, sinceMs) {
-  const dir = path.join(WORK, "diagnostics");
-  if (!fs.existsSync(dir)) return [];
-  const events = [];
-  for (const file of fs.readdirSync(dir).filter((f) => f.endsWith(".jsonl"))) {
-    for (const line of fs
-      .readFileSync(path.join(dir, file), "utf8")
-      .split("\n")) {
-      if (!line.includes(event)) continue;
-      try {
-        const e = JSON.parse(line);
-        if (e.event === event && Date.parse(e.ts) >= sinceMs) events.push(e);
-      } catch {
-        /* a partial last line */
-      }
-    }
-  }
-  return events;
 }
 
 // The names published now on the server of a protocol: Goryu has the SRT streams, SRS the RTMP ones.
