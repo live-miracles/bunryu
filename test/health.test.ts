@@ -15,6 +15,7 @@ import express from "express";
 import type { HealthSwitcher } from "../src/services/health.ts";
 import {
   type HealthService,
+  type HealthServiceDeps,
   type HealthSnapshot,
   isProbeUsable,
 } from "../src/services/health.ts";
@@ -413,6 +414,28 @@ const NO_SWITCHER: HealthSwitcher = {
   }),
 };
 
+// The fake shared encodes of a test that has none.
+const NO_SHARED_ENCODES: HealthServiceDeps["sharedEncodes"] = {
+  list: () => [],
+  getStats: () => {
+    throw new Error("no shared encodes");
+  },
+};
+
+// A test names the dependencies it cares about; the rest are fakes that do nothing.
+function healthDeps(
+  given: Pick<HealthServiceDeps, "db"> & Partial<HealthServiceDeps>,
+): HealthServiceDeps {
+  return {
+    outputService: makeFakeOutputService(),
+    srtRelayService: makeFakeSrtRelay(),
+    inputState: makeFakeInputState(),
+    switcher: NO_SWITCHER,
+    sharedEncodes: NO_SHARED_ENCODES,
+    ...given,
+  };
+}
+
 async function loadHealthService(t: TestContext) {
   fs.writeFileSync(
     path.join(tempDir, "bunryu.json"),
@@ -472,14 +495,7 @@ describe("createHealthService poll orchestration", () => {
     const createHealthService = await loadHealthService(t);
     const db = makeFakeDb([]);
     const service = createHealthService(
-      db,
-      makeFakeOutputService(),
-      makeFakeSrtRelay(),
-      makeFakeInputState(),
-      undefined,
-      undefined,
-      fakeSrs({ streams: down, clients: down }),
-      NO_SWITCHER,
+      healthDeps({ db, srs: fakeSrs({ streams: down, clients: down }) }),
     );
     const app = express();
     service.registerRoutes(app);
@@ -527,14 +543,7 @@ describe("createHealthService poll orchestration", () => {
     );
     const diagnostics = makeDiagnosticsSpy();
     const service = createHealthService(
-      db,
-      makeFakeOutputService(),
-      makeFakeSrtRelay(),
-      makeFakeInputState(),
-      diagnostics,
-      undefined,
-      fakeSrs(),
-      NO_SWITCHER,
+      healthDeps({ db, diagnostics, srs: fakeSrs() }),
     );
     const app = express();
     service.registerRoutes(app);
@@ -586,17 +595,13 @@ describe("createHealthService poll orchestration", () => {
     t.after(() => process.off("unhandledRejection", onUnhandled));
     const events: DiagEvent[] = [];
     const service = createHealthService(
-      db,
-      makeFakeOutputService(),
-      makeFakeSrtRelay(),
-      makeFakeInputState(),
-      {
-        event: (event, fields) => events.push({ event, ...fields }),
-        close: async () => {},
-      },
-      undefined,
-      undefined,
-      NO_SWITCHER,
+      healthDeps({
+        db,
+        diagnostics: {
+          event: (event, fields) => events.push({ event, ...fields }),
+          close: async () => {},
+        },
+      }),
     );
 
     service.start();
@@ -616,17 +621,13 @@ describe("createHealthService poll orchestration", () => {
     const createHealthService = await loadHealthService(t);
     const events: DiagEvent[] = [];
     const service = createHealthService(
-      makeFakeDb([]),
-      makeFakeOutputService(),
-      makeFakeSrtRelay(),
-      makeFakeInputState(),
-      {
-        event: (event, fields) => events.push({ event, ...fields }),
-        close: async () => {},
-      },
-      undefined,
-      undefined,
-      NO_SWITCHER,
+      healthDeps({
+        db: makeFakeDb([]),
+        diagnostics: {
+          event: (event, fields) => events.push({ event, ...fields }),
+          close: async () => {},
+        },
+      }),
     );
     const seen: HealthSnapshot[] = [];
     service.onSnapshot((snapshot) => seen.push(snapshot));
@@ -657,14 +658,10 @@ describe("createHealthService poll orchestration", () => {
     const down = new Error("down");
     const createHealthService = await loadHealthService(t);
     const service = createHealthService(
-      makeFakeDb([]),
-      makeFakeOutputService(),
-      makeFakeSrtRelay(),
-      makeFakeInputState(),
-      undefined,
-      undefined,
-      fakeSrs({ streams: down, clients: down }),
-      NO_SWITCHER,
+      healthDeps({
+        db: makeFakeDb([]),
+        srs: fakeSrs({ streams: down, clients: down }),
+      }),
     );
     const app = express();
     service.registerRoutes(app);
@@ -690,16 +687,7 @@ describe("createHealthService poll orchestration", () => {
       return jsonResponse({ code: 0, clients: [] });
     });
     const createHealthService = await loadHealthService(t);
-    const service = createHealthService(
-      makeFakeDb([]),
-      makeFakeOutputService(),
-      makeFakeSrtRelay(),
-      makeFakeInputState(),
-      undefined,
-      undefined,
-      undefined,
-      NO_SWITCHER,
-    );
+    const service = createHealthService(healthDeps({ db: makeFakeDb([]) }));
     const app = express();
     service.registerRoutes(app);
 
@@ -715,14 +703,13 @@ describe("createHealthService poll orchestration", () => {
   test("a clients-endpoint failure alone does not flip srsReachable false (streams endpoint is load-bearing)", async (t) => {
     const createHealthService = await loadHealthService(t);
     const service = createHealthService(
-      makeFakeDb([]),
-      makeFakeOutputService(),
-      makeFakeSrtRelay(),
-      makeFakeInputState(),
-      undefined,
-      undefined,
-      fakeSrs({ streams: [], clients: new Error("clients endpoint down") }),
-      NO_SWITCHER,
+      healthDeps({
+        db: makeFakeDb([]),
+        srs: fakeSrs({
+          streams: [],
+          clients: new Error("clients endpoint down"),
+        }),
+      }),
     );
     const app = express();
     service.registerRoutes(app);
@@ -745,17 +732,13 @@ describe("createHealthService poll orchestration", () => {
     const down = new Error("down");
     const createHealthService = await loadHealthService(t);
     const service = createHealthService(
-      makeFakeDb([]),
-      makeFakeOutputService(),
-      makeFakeSrtRelay(),
-      makeFakeInputState(),
-      undefined,
-      undefined,
-      fakeSrs({
-        streams: () => (failing ? down : []),
-        clients: () => (failing ? down : []),
+      healthDeps({
+        db: makeFakeDb([]),
+        srs: fakeSrs({
+          streams: () => (failing ? down : []),
+          clients: () => (failing ? down : []),
+        }),
       }),
-      NO_SWITCHER,
     );
     const app = express();
     service.registerRoutes(app);
@@ -799,17 +782,13 @@ describe("createHealthService poll orchestration", () => {
     const createHealthService = await loadHealthService(t);
     const db = makeFakeDb([pipeline]);
     const service = createHealthService(
-      db,
-      makeFakeOutputService(),
-      makeFakeSrtRelay(),
-      makeFakeInputState(),
-      undefined,
-      undefined,
-      fakeSrs({
-        streams: () => (reachable ? [liveStream] : down),
-        clients: () => (reachable ? [] : down),
+      healthDeps({
+        db,
+        srs: fakeSrs({
+          streams: () => (reachable ? [liveStream] : down),
+          clients: () => (reachable ? [] : down),
+        }),
       }),
-      NO_SWITCHER,
     );
     const app = express();
     service.registerRoutes(app);
@@ -869,16 +848,16 @@ describe("createHealthService poll orchestration", () => {
       { id: 2, name: "Off", streamKey: "key02_b", backup: false },
     ]);
     const service = createHealthService(
-      db,
-      makeFakeOutputService(),
-      makeFakeSrtRelay(),
-      makeFakeInputState(),
-      undefined,
-      undefined,
-      fakeSrs({
-        streams: [stream("key01_a"), stream("swch_key01_a"), stream("key02_b")],
+      healthDeps({
+        db,
+        srs: fakeSrs({
+          streams: [
+            stream("key01_a"),
+            stream("swch_key01_a"),
+            stream("key02_b"),
+          ],
+        }),
       }),
-      NO_SWITCHER,
     );
     const app = express();
     service.registerRoutes(app);
@@ -933,16 +912,7 @@ describe("createHealthService poll orchestration", () => {
     const db = makeFakeDb([pipeline]);
     db.appendLogThrows = true;
     const outputService = makeFakeOutputService();
-    const service = createHealthService(
-      db,
-      outputService,
-      makeFakeSrtRelay(),
-      makeFakeInputState(),
-      undefined,
-      undefined,
-      undefined,
-      NO_SWITCHER,
-    );
+    const service = createHealthService(healthDeps({ db, outputService }));
     const app = express();
     service.registerRoutes(app);
 
@@ -988,14 +958,7 @@ describe("createHealthService poll orchestration", () => {
     const createHealthService = await loadHealthService(t);
     const outputService = makeFakeOutputService();
     const service = createHealthService(
-      makeFakeDb([pipeline]),
-      outputService,
-      makeFakeSrtRelay(),
-      makeFakeInputState(),
-      undefined,
-      undefined,
-      undefined,
-      NO_SWITCHER,
+      healthDeps({ db: makeFakeDb([pipeline]), outputService }),
     );
     const app = express();
     service.registerRoutes(app);
@@ -1015,16 +978,7 @@ describe("createHealthService poll orchestration", () => {
       return jsonResponse({ code: 0, streams: [], clients: [] });
     });
     const createHealthService = await loadHealthService(t);
-    const service = createHealthService(
-      makeFakeDb([]),
-      makeFakeOutputService(),
-      makeFakeSrtRelay(),
-      makeFakeInputState(),
-      undefined,
-      undefined,
-      undefined,
-      NO_SWITCHER,
-    );
+    const service = createHealthService(healthDeps({ db: makeFakeDb([]) }));
 
     service.start();
     await settlePoll();
@@ -1067,14 +1021,7 @@ describe("createHealthService poll orchestration", () => {
     const createHealthService = await loadHealthService(t);
     const inputState = makeFakeInputState();
     const service = createHealthService(
-      makeFakeDb(pipelines),
-      makeFakeOutputService(),
-      makeFakeSrtRelay(),
-      inputState,
-      undefined,
-      undefined,
-      undefined,
-      NO_SWITCHER,
+      healthDeps({ db: makeFakeDb(pipelines), inputState }),
     );
     const app = express();
     service.registerRoutes(app);
@@ -1122,16 +1069,7 @@ describe("createHealthService poll orchestration", () => {
     const createHealthService = await loadHealthService(t);
     const db = makeFakeDb(pipelines);
     const diagnostics = makeDiagnosticsSpy();
-    const service = createHealthService(
-      db,
-      makeFakeOutputService(),
-      makeFakeSrtRelay(),
-      makeFakeInputState(),
-      diagnostics,
-      undefined,
-      undefined,
-      NO_SWITCHER,
-    );
+    const service = createHealthService(healthDeps({ db, diagnostics }));
     const app = express();
     service.registerRoutes(app);
 
@@ -1165,16 +1103,7 @@ describe("createHealthService poll orchestration", () => {
       return jsonResponse({ code: 0, clients: [] });
     });
     const createHealthService = await loadHealthService(t);
-    const service = createHealthService(
-      makeFakeDb([]),
-      makeFakeOutputService(),
-      makeFakeSrtRelay(),
-      makeFakeInputState(),
-      undefined,
-      undefined,
-      undefined,
-      NO_SWITCHER,
-    );
+    const service = createHealthService(healthDeps({ db: makeFakeDb([]) }));
     const app = express();
     service.registerRoutes(app);
 
@@ -1236,14 +1165,12 @@ describe("createHealthService diagnostics and bonded-leg alerts", () => {
       mainType: "srt" as const,
     };
     const service = createHealthService(
-      makeFakeDb([pipeline]),
-      makeFakeOutputService(),
-      relay,
-      makeFakeInputState(),
-      diagnostics,
-      undefined,
-      fakeSrs(),
-      NO_SWITCHER,
+      healthDeps({
+        db: makeFakeDb([pipeline]),
+        srtRelayService: relay,
+        diagnostics,
+        srs: fakeSrs(),
+      }),
     );
     const app = express();
     service.registerRoutes(app);
@@ -1340,14 +1267,9 @@ describe("createHealthService diagnostics and bonded-leg alerts", () => {
         return { kill() {} };
       });
       const service = createHealthService(
-        makeFakeDb([{ id: 1, name: "P1", streamKey: "key01" }]),
-        makeFakeOutputService(),
-        makeFakeSrtRelay(),
-        makeFakeInputState(),
-        undefined,
-        undefined,
-        undefined,
-        NO_SWITCHER,
+        healthDeps({
+          db: makeFakeDb([{ id: 1, name: "P1", streamKey: "key01" }]),
+        }),
       );
       const app = express();
       service.registerRoutes(app);
@@ -1476,16 +1398,7 @@ describe("createHealthService diagnostics and bonded-leg alerts", () => {
       const diagnostics = makeDiagnosticsSpy();
       const db = makeFakeDb([{ id: 1, name: "P1", streamKey: "key01" }]);
       const app = express();
-      const service = createHealthService(
-        db,
-        makeFakeOutputService(),
-        makeFakeSrtRelay(),
-        makeFakeInputState(),
-        diagnostics,
-        undefined,
-        undefined,
-        NO_SWITCHER,
-      );
+      const service = createHealthService(healthDeps({ db, diagnostics }));
       service.registerRoutes(app);
       t.mock.timers.enable({ apis: ["setInterval", "Date"], now: Date.now() });
       service.start();
@@ -1683,16 +1596,7 @@ describe("createHealthService diagnostics and bonded-leg alerts", () => {
           streamKey,
         })),
       );
-      const service = createHealthService(
-        db,
-        makeFakeOutputService(),
-        makeFakeSrtRelay(),
-        makeFakeInputState(),
-        undefined,
-        undefined,
-        undefined,
-        NO_SWITCHER,
-      );
+      const service = createHealthService(healthDeps({ db }));
       t.mock.timers.enable({ apis: ["setInterval", "Date"], now: Date.now() });
       service.start();
       await sleep(2000); // every pipeline's probe, 200 ms apart
@@ -1785,14 +1689,7 @@ describe("createHealthService diagnostics and bonded-leg alerts", () => {
       const diagnostics = makeDiagnosticsSpy();
       const db = makeFakeDb([{ id: 1, name: "P1", streamKey: "key01" }]);
       const service = createHealthService(
-        db,
-        outputs,
-        makeFakeSrtRelay(),
-        makeFakeInputState(),
-        diagnostics,
-        undefined,
-        undefined,
-        NO_SWITCHER,
+        healthDeps({ db, outputService: outputs, diagnostics }),
       );
       t.mock.timers.enable({ apis: ["setInterval", "Date"], now: Date.now() });
       service.start();
@@ -1963,16 +1860,7 @@ describe("createHealthService diagnostics and bonded-leg alerts", () => {
         { id: 1, name: "P1", streamKey: "key01" },
         { id: 2, name: "P2", streamKey: "key02" },
       ]);
-      const service = createHealthService(
-        db,
-        makeFakeOutputService(),
-        makeFakeSrtRelay(),
-        makeFakeInputState(),
-        undefined,
-        undefined,
-        undefined,
-        NO_SWITCHER,
-      );
+      const service = createHealthService(healthDeps({ db }));
       const app = express();
       service.registerRoutes(app);
       t.mock.timers.enable({ apis: ["setInterval", "Date"], now: Date.now() });
@@ -2049,14 +1937,11 @@ describe("createHealthService diagnostics and bonded-leg alerts", () => {
       mainType: "srt" as const,
     };
     const service = createHealthService(
-      makeFakeDb([pipeline]),
-      makeFakeOutputService(),
-      relay,
-      makeFakeInputState(),
-      diagnostics,
-      undefined,
-      undefined,
-      NO_SWITCHER,
+      healthDeps({
+        db: makeFakeDb([pipeline]),
+        srtRelayService: relay,
+        diagnostics,
+      }),
     );
     t.mock.timers.enable({ apis: ["setInterval"] });
     service.start();
@@ -2113,14 +1998,7 @@ describe("createHealthService diagnostics and bonded-leg alerts", () => {
       mainType: "srt" as const,
     };
     const service = createHealthService(
-      makeFakeDb([pipeline]),
-      makeFakeOutputService(),
-      relay,
-      makeFakeInputState(),
-      undefined,
-      undefined,
-      undefined,
-      NO_SWITCHER,
+      healthDeps({ db: makeFakeDb([pipeline]), srtRelayService: relay }),
     );
     const app = express();
     service.registerRoutes(app);
@@ -2177,14 +2055,10 @@ describe("createHealthService diagnostics and bonded-leg alerts", () => {
       });
     const relay = makeFakeSrtRelayMutable(status());
     const service = createHealthService(
-      makeFakeDb([{ id: 1, name: "P1", streamKey: "key01" }]),
-      makeFakeOutputService(),
-      relay,
-      makeFakeInputState(),
-      undefined,
-      undefined,
-      undefined,
-      NO_SWITCHER,
+      healthDeps({
+        db: makeFakeDb([{ id: 1, name: "P1", streamKey: "key01" }]),
+        srtRelayService: relay,
+      }),
     );
     const app = express();
     service.registerRoutes(app);
@@ -2221,37 +2095,33 @@ describe("createHealthService diagnostics and bonded-leg alerts", () => {
     });
     const createHealthService = await loadHealthService(t);
     const service = createHealthService(
-      makeFakeDb(
-        [{ id: 1, name: "P1", streamKey: "key01" }],
-        [
-          {
-            id: 1,
-            pipelineId: 1,
-            name: "out",
-            desiredState: "running",
-            videoEncoding: "copy",
-            url: "rtmp://dest.example/live/k",
-            audioEncoding: "copy",
-            lastError: null,
-            hasErrorHistory: false,
-          },
-        ],
-      ),
-      {
-        ...makeFakeOutputService(),
-        getStats: () => ({
-          ...makeFakeOutputService().getStats(0),
-          status: "running",
-          warningReason: "falling behind",
-          warningSinceMs: 1234,
-        }),
-      },
-      makeFakeSrtRelay(),
-      makeFakeInputState(),
-      undefined,
-      undefined,
-      undefined,
-      NO_SWITCHER,
+      healthDeps({
+        db: makeFakeDb(
+          [{ id: 1, name: "P1", streamKey: "key01" }],
+          [
+            {
+              id: 1,
+              pipelineId: 1,
+              name: "out",
+              desiredState: "running",
+              videoEncoding: "copy",
+              url: "rtmp://dest.example/live/k",
+              audioEncoding: "copy",
+              lastError: null,
+              hasErrorHistory: false,
+            },
+          ],
+        ),
+        outputService: {
+          ...makeFakeOutputService(),
+          getStats: () => ({
+            ...makeFakeOutputService().getStats(0),
+            status: "running",
+            warningReason: "falling behind",
+            warningSinceMs: 1234,
+          }),
+        },
+      }),
     );
     const app = express();
     service.registerRoutes(app);
@@ -2288,14 +2158,7 @@ describe("createHealthService diagnostics and bonded-leg alerts", () => {
       mainType: "srt" as const,
     };
     const service = createHealthService(
-      makeFakeDb([pipeline]),
-      makeFakeOutputService(),
-      relay,
-      makeFakeInputState(),
-      undefined,
-      undefined,
-      undefined,
-      NO_SWITCHER,
+      healthDeps({ db: makeFakeDb([pipeline]), srtRelayService: relay }),
     );
     const app = express();
     service.registerRoutes(app);
@@ -2353,14 +2216,11 @@ describe("createHealthService diagnostics and bonded-leg alerts", () => {
       mainType: "srt" as const,
     };
     const service = createHealthService(
-      makeFakeDb([pipeline]),
-      makeFakeOutputService(),
-      relay,
-      makeFakeInputState(),
-      diagnostics,
-      undefined,
-      undefined,
-      NO_SWITCHER,
+      healthDeps({
+        db: makeFakeDb([pipeline]),
+        srtRelayService: relay,
+        diagnostics,
+      }),
     );
     const app = express();
     service.registerRoutes(app);
@@ -2437,14 +2297,11 @@ describe("createHealthService diagnostics and bonded-leg alerts", () => {
       mainType: "srt" as const,
     };
     const service = createHealthService(
-      makeFakeDb([pipeline]),
-      makeFakeOutputService(),
-      relay,
-      makeFakeInputState(),
-      makeDiagnosticsSpy(),
-      undefined,
-      undefined,
-      NO_SWITCHER,
+      healthDeps({
+        db: makeFakeDb([pipeline]),
+        srtRelayService: relay,
+        diagnostics: makeDiagnosticsSpy(),
+      }),
     );
     const app = express();
     service.registerRoutes(app);
@@ -2538,14 +2395,11 @@ describe("createHealthService diagnostics and bonded-leg alerts", () => {
       mainType: "srt" as const,
     };
     const service = createHealthService(
-      makeFakeDb([pipeline]),
-      makeFakeOutputService(),
-      relay,
-      makeFakeInputState(),
-      makeDiagnosticsSpy(),
-      undefined,
-      undefined,
-      NO_SWITCHER,
+      healthDeps({
+        db: makeFakeDb([pipeline]),
+        srtRelayService: relay,
+        diagnostics: makeDiagnosticsSpy(),
+      }),
     );
     const app = express();
     service.registerRoutes(app);
@@ -2578,19 +2432,20 @@ describe("createHealthService diagnostics and bonded-leg alerts", () => {
     const createHealthService = await loadHealthService(t);
     const diagnostics = makeDiagnosticsSpy();
     const service = createHealthService(
-      makeFakeDb([
-        { id: 1, name: "P1", streamKey: "key01" },
-        { id: 2, name: "P2", streamKey: "key02", mainType: "srt" },
-      ]),
-      makeFakeOutputService(),
-      makeFakeSrtRelay((name) =>
-        makeBondingStatus({ inputActive: name === "key02" }),
-      ),
-      makeFakeInputState(),
-      diagnostics,
-      undefined,
-      fakeSrs({ streams: [streamFixture()], clients: new Error("timed out") }),
-      NO_SWITCHER,
+      healthDeps({
+        db: makeFakeDb([
+          { id: 1, name: "P1", streamKey: "key01" },
+          { id: 2, name: "P2", streamKey: "key02", mainType: "srt" },
+        ]),
+        srtRelayService: makeFakeSrtRelay((name) =>
+          makeBondingStatus({ inputActive: name === "key02" }),
+        ),
+        diagnostics,
+        srs: fakeSrs({
+          streams: [streamFixture()],
+          clients: new Error("timed out"),
+        }),
+      }),
     );
     const app = express();
     service.registerRoutes(app);
@@ -2634,16 +2489,13 @@ describe("createHealthService diagnostics and bonded-leg alerts", () => {
       });
       const createHealthService = await loadHealthService(t);
       const service = createHealthService(
-        makeFakeDb([
-          { id: 1, name: "P1", streamKey: "key01", mainType: "srt" as const },
-        ]),
-        makeFakeOutputService(),
-        makeFakeSrtRelayMutable(status),
-        makeFakeInputState(),
-        makeDiagnosticsSpy(),
-        undefined,
-        undefined,
-        NO_SWITCHER,
+        healthDeps({
+          db: makeFakeDb([
+            { id: 1, name: "P1", streamKey: "key01", mainType: "srt" as const },
+          ]),
+          srtRelayService: makeFakeSrtRelayMutable(status),
+          diagnostics: makeDiagnosticsSpy(),
+        }),
       );
       const app = express();
       service.registerRoutes(app);
@@ -2713,14 +2565,7 @@ describe("createHealthService diagnostics and bonded-leg alerts", () => {
       };
       const fakeDb = db ?? makeFakeDb([pipeline]);
       const service = createHealthService(
-        fakeDb,
-        makeFakeOutputService(),
-        relay,
-        makeFakeInputState(),
-        diagnostics,
-        undefined,
-        undefined,
-        NO_SWITCHER,
+        healthDeps({ db: fakeDb, srtRelayService: relay, diagnostics }),
       );
       t.mock.timers.enable({
         apis: withDate ? ["setInterval", "Date"] : ["setInterval"],
@@ -3042,14 +2887,11 @@ describe("createHealthService diagnostics and bonded-leg alerts", () => {
       mainType: "srt" as const,
     };
     const service = createHealthService(
-      makeFakeDb([pipeline]),
-      makeFakeOutputService(),
-      relay,
-      makeFakeInputState(),
-      diagnostics,
-      undefined,
-      undefined,
-      NO_SWITCHER,
+      healthDeps({
+        db: makeFakeDb([pipeline]),
+        srtRelayService: relay,
+        diagnostics,
+      }),
     );
     const app = express();
     service.registerRoutes(app);
@@ -3097,14 +2939,7 @@ describe("createHealthService diagnostics and bonded-leg alerts", () => {
     const diagnostics = makeDiagnosticsSpy();
     const pipeline = { id: 1, name: "P1", streamKey: "key01" };
     const service = createHealthService(
-      makeFakeDb([pipeline]),
-      makeFakeOutputService(),
-      makeFakeSrtRelay(),
-      makeFakeInputState(),
-      diagnostics,
-      undefined,
-      undefined,
-      NO_SWITCHER,
+      healthDeps({ db: makeFakeDb([pipeline]), diagnostics }),
     );
     const app = express();
     service.registerRoutes(app);
@@ -3153,14 +2988,10 @@ describe("createHealthService diagnostics and bonded-leg alerts", () => {
       const createHealthService = await loadHealthService(t);
       const diagnostics = makeDiagnosticsSpy();
       const service = createHealthService(
-        makeFakeDb([{ id: 1, name: "P1", streamKey: "key01" }]),
-        makeFakeOutputService(),
-        makeFakeSrtRelay(),
-        makeFakeInputState(),
-        diagnostics,
-        undefined,
-        undefined,
-        NO_SWITCHER,
+        healthDeps({
+          db: makeFakeDb([{ id: 1, name: "P1", streamKey: "key01" }]),
+          diagnostics,
+        }),
       );
       const app = express();
       service.registerRoutes(app);
@@ -3219,14 +3050,9 @@ describe("createHealthService diagnostics and bonded-leg alerts", () => {
       });
       const createHealthService = await loadHealthService(t);
       const service = createHealthService(
-        makeFakeDb([{ id: 1, name: "P1", streamKey: "key01" }]),
-        makeFakeOutputService(),
-        makeFakeSrtRelay(),
-        makeFakeInputState(),
-        undefined,
-        undefined,
-        undefined,
-        NO_SWITCHER,
+        healthDeps({
+          db: makeFakeDb([{ id: 1, name: "P1", streamKey: "key01" }]),
+        }),
       );
       const app = express();
       service.registerRoutes(app);
@@ -3266,14 +3092,7 @@ describe("createHealthService diagnostics and bonded-leg alerts", () => {
     const diagnostics = makeDiagnosticsSpy();
     const pipeline = { id: 1, name: "P1", streamKey: "key01" };
     const service = createHealthService(
-      makeFakeDb([pipeline]),
-      makeFakeOutputService(),
-      makeFakeSrtRelay(),
-      makeFakeInputState(),
-      diagnostics,
-      undefined,
-      undefined,
-      NO_SWITCHER,
+      healthDeps({ db: makeFakeDb([pipeline]), diagnostics }),
     );
     const app = express();
     service.registerRoutes(app);
@@ -3397,14 +3216,10 @@ describe("createHealthService diagnostics and bonded-leg alerts", () => {
     const createHealthService = await loadHealthService(t);
     const diagnostics = makeDiagnosticsSpy();
     const service = createHealthService(
-      makeFakeDb([{ id: 1, name: "P1", streamKey: "key01" }]),
-      makeFakeOutputService(),
-      makeFakeSrtRelay(),
-      makeFakeInputState(),
-      diagnostics,
-      undefined,
-      undefined,
-      NO_SWITCHER,
+      healthDeps({
+        db: makeFakeDb([{ id: 1, name: "P1", streamKey: "key01" }]),
+        diagnostics,
+      }),
     );
     const app = express();
     service.registerRoutes(app);
@@ -3471,21 +3286,18 @@ describe("createHealthService diagnostics and bonded-leg alerts", () => {
     const createHealthService = await loadHealthService(t);
     const diagnostics = makeDiagnosticsSpy();
     const service = createHealthService(
-      makeFakeDb([{ id: 1, name: "P1", streamKey: "key01" }]),
-      makeFakeOutputService(),
-      makeFakeSrtRelay(),
-      makeFakeInputState(),
-      diagnostics,
-      () => ({
-        node: { cpuPercent: 4, ramBytes: 1 },
-        srs: { cpuPercent: 31.5, ramBytes: 1 },
-        relay: { cpuPercent: null, ramBytes: null },
-        hostCpuPercent: null,
-        hostRxBytesPerSec: null,
-        hostTxBytesPerSec: null,
+      healthDeps({
+        db: makeFakeDb([{ id: 1, name: "P1", streamKey: "key01" }]),
+        diagnostics,
+        getProcessUsage: () => ({
+          node: { cpuPercent: 4, ramBytes: 1 },
+          srs: { cpuPercent: 31.5, ramBytes: 1 },
+          relay: { cpuPercent: null, ramBytes: null },
+          hostCpuPercent: null,
+          hostRxBytesPerSec: null,
+          hostTxBytesPerSec: null,
+        }),
       }),
-      undefined,
-      NO_SWITCHER,
     );
     const cpuEvents = () =>
       diagnostics.events.filter((e) => e.event.startsWith("host-cpu-"));
@@ -3545,14 +3357,10 @@ describe("createHealthService diagnostics and bonded-leg alerts", () => {
     const createHealthService = await loadHealthService(t);
     const diagnostics = makeDiagnosticsSpy();
     const service = createHealthService(
-      makeFakeDb([{ id: 1, name: "P1", streamKey: "key01" }]),
-      makeFakeOutputService(),
-      makeFakeSrtRelay(),
-      makeFakeInputState(),
-      diagnostics,
-      undefined,
-      undefined,
-      NO_SWITCHER,
+      healthDeps({
+        db: makeFakeDb([{ id: 1, name: "P1", streamKey: "key01" }]),
+        diagnostics,
+      }),
     );
     const app = express();
     service.registerRoutes(app);
@@ -3636,21 +3444,18 @@ describe("createHealthService diagnostics and bonded-leg alerts", () => {
     const diagnostics = makeDiagnosticsSpy();
     const MB = 1024 * 1024;
     const service = createHealthService(
-      makeFakeDb([{ id: 1, name: "P1", streamKey: "key01" }]),
-      makeFakeOutputService(),
-      makeFakeSrtRelay(),
-      makeFakeInputState(),
-      diagnostics,
-      () => ({
-        node: { cpuPercent: 7, ramBytes: 1 }, // node RSS is read fresh, not from here
-        srs: { cpuPercent: 12, ramBytes: 48 * MB },
-        relay: { cpuPercent: null, ramBytes: 10 * MB },
-        hostCpuPercent: 64,
-        hostRxBytesPerSec: 1000,
-        hostTxBytesPerSec: 9000,
+      healthDeps({
+        db: makeFakeDb([{ id: 1, name: "P1", streamKey: "key01" }]),
+        diagnostics,
+        getProcessUsage: () => ({
+          node: { cpuPercent: 7, ramBytes: 1 }, // node RSS is read fresh, not from here
+          srs: { cpuPercent: 12, ramBytes: 48 * MB },
+          relay: { cpuPercent: null, ramBytes: 10 * MB },
+          hostCpuPercent: 64,
+          hostRxBytesPerSec: 1000,
+          hostTxBytesPerSec: 9000,
+        }),
       }),
-      undefined,
-      NO_SWITCHER,
     );
 
     t.mock.timers.enable({ apis: ["setInterval"] });
@@ -3702,14 +3507,10 @@ describe("createHealthService diagnostics and bonded-leg alerts", () => {
     const createHealthService = await loadHealthService(t);
     const diagnostics = makeDiagnosticsSpy();
     const service = createHealthService(
-      makeFakeDb([{ id: 1, name: "P1", streamKey: "key01" }]),
-      makeFakeOutputService(),
-      makeFakeSrtRelay(),
-      makeFakeInputState(),
-      diagnostics,
-      undefined,
-      undefined,
-      NO_SWITCHER,
+      healthDeps({
+        db: makeFakeDb([{ id: 1, name: "P1", streamKey: "key01" }]),
+        diagnostics,
+      }),
     );
     const deltas = () =>
       diagnostics.events
@@ -3739,14 +3540,10 @@ describe("createHealthService diagnostics and bonded-leg alerts", () => {
     const createHealthService = await loadHealthService(t);
     const diagnostics = makeDiagnosticsSpy();
     const service = createHealthService(
-      makeFakeDb([{ id: 1, name: "P1", streamKey: "key01" }]),
-      makeFakeOutputService(),
-      makeFakeSrtRelay(),
-      makeFakeInputState(),
-      diagnostics,
-      undefined,
-      undefined,
-      NO_SWITCHER,
+      healthDeps({
+        db: makeFakeDb([{ id: 1, name: "P1", streamKey: "key01" }]),
+        diagnostics,
+      }),
     );
 
     t.mock.timers.enable({ apis: ["setInterval"] });
@@ -3777,16 +3574,7 @@ describe("createHealthService diagnostics and bonded-leg alerts", () => {
     const createHealthService = await loadHealthService(t);
     const diagnostics = makeDiagnosticsSpy();
     const db = makeFakeDb([{ id: 1, name: "P1", streamKey: "key01" }]);
-    const service = createHealthService(
-      db,
-      makeFakeOutputService(),
-      makeFakeSrtRelay(),
-      makeFakeInputState(),
-      diagnostics,
-      undefined,
-      undefined,
-      NO_SWITCHER,
-    );
+    const service = createHealthService(healthDeps({ db, diagnostics }));
 
     t.mock.timers.enable({ apis: ["setInterval"] });
     service.start();
@@ -3831,14 +3619,10 @@ describe("createHealthService diagnostics and bonded-leg alerts", () => {
       errors.push(args.join(" ")),
     );
     const service = createHealthService(
-      makeFakeDb([{ id: 1, name: "P1", streamKey: "key01" }]),
-      makeFakeOutputService(),
-      makeFakeSrtRelay(),
-      makeFakeInputState(),
-      diagnostics,
-      undefined,
-      undefined,
-      NO_SWITCHER,
+      healthDeps({
+        db: makeFakeDb([{ id: 1, name: "P1", streamKey: "key01" }]),
+        diagnostics,
+      }),
     );
 
     t.mock.timers.enable({ apis: ["setInterval"] });
@@ -3944,22 +3728,21 @@ describe("shared encodes in the health snapshot", () => {
     });
     const createHealthService = await loadHealthService(t);
     const service = createHealthService(
-      makeFakeDb([pipeline], outputs),
-      outputService ??
-        ({
-          ...makeFakeOutputService(),
-          getStats: (id: string) => outputStats[id],
-        } as unknown as OutputService),
-      makeFakeSrtRelay(),
-      makeFakeInputState(),
-      diagnostics,
-      undefined,
-      undefined,
-      NO_SWITCHER,
-      {
-        list: () => encodes,
-        getStats: (id: string) => encodeStats[id] ?? statsFor({ ready: true }),
-      } as never,
+      healthDeps({
+        db: makeFakeDb([pipeline], outputs),
+        outputService:
+          outputService ??
+          ({
+            ...makeFakeOutputService(),
+            getStats: (id: string) => outputStats[id],
+          } as unknown as OutputService),
+        diagnostics,
+        sharedEncodes: {
+          list: () => encodes,
+          getStats: (id: string) =>
+            encodeStats[id] ?? statsFor({ ready: true }),
+        } as never,
+      }),
     );
     const app = express();
     service.registerRoutes(app);
@@ -4218,14 +4001,7 @@ describe("pipelines with a backup input: the Switcher stream carries the on-air 
     const diagnostics = makeDiagnosticsSpy();
     const switcher = fakeSwitcher();
     const service = createHealthService(
-      db,
-      makeFakeOutputService(),
-      makeFakeSrtRelay(),
-      makeFakeInputState(),
-      diagnostics,
-      undefined,
-      srs,
-      switcher,
+      healthDeps({ db, diagnostics, srs, switcher }),
     );
     const app = express();
     service.registerRoutes(app);
@@ -4306,16 +4082,7 @@ describe("pipelines with a backup input: the Switcher stream carries the on-air 
       streams: [plainStream({ name: "back_key11" })],
       clients: [],
     });
-    const service = createHealthService(
-      db,
-      makeFakeOutputService(),
-      makeFakeSrtRelay(),
-      makeFakeInputState(),
-      undefined,
-      undefined,
-      srs,
-      switcher,
-    );
+    const service = createHealthService(healthDeps({ db, srs, switcher }));
     const app = express();
     service.registerRoutes(app);
     t.mock.timers.enable({ apis: ["setInterval", "Date"], now: 1_000_000 });
@@ -4348,17 +4115,14 @@ describe("pipelines with a backup input: the Switcher stream carries the on-air 
     const db = makeFakeDb([pipeline]);
     const switcher = fakeSwitcher();
     const service = createHealthService(
-      db,
-      makeFakeOutputService(),
-      makeFakeSrtRelay(),
-      makeFakeInputState(),
-      undefined,
-      undefined,
-      fakeSrs({
-        streams: [plainStream({ name: "back_key11" })],
-        clients: [],
+      healthDeps({
+        db,
+        srs: fakeSrs({
+          streams: [plainStream({ name: "back_key11" })],
+          clients: [],
+        }),
+        switcher,
       }),
-      switcher,
     );
     t.mock.timers.enable({ apis: ["setInterval", "Date"], now: 1_000_000 });
     service.start();
@@ -4406,14 +4170,13 @@ describe("pipelines with a backup input: the Switcher stream carries the on-air 
     ]);
     const onAirPipeline = db.listPipelines()[0];
     const service = createHealthService(
-      db,
-      makeFakeOutputService(),
-      relay,
-      makeFakeInputState(),
-      makeDiagnosticsSpy(),
-      undefined,
-      fakeSrs(),
-      fakeSwitcher(),
+      healthDeps({
+        db,
+        srtRelayService: relay,
+        diagnostics: makeDiagnosticsSpy(),
+        srs: fakeSrs(),
+        switcher: fakeSwitcher(),
+      }),
     );
     const app = express();
     service.registerRoutes(app);
@@ -4469,14 +4232,13 @@ describe("pipelines with a backup input: the Switcher stream carries the on-air 
       { ...pipeline, mainType: "srt", backupType: "srt" },
     ]);
     const service = createHealthService(
-      db,
-      makeFakeOutputService(),
-      relay,
-      makeFakeInputState(),
-      makeDiagnosticsSpy(),
-      undefined,
-      fakeSrs(),
-      fakeSwitcher(),
+      healthDeps({
+        db,
+        srtRelayService: relay,
+        diagnostics: makeDiagnosticsSpy(),
+        srs: fakeSrs(),
+        switcher: fakeSwitcher(),
+      }),
     );
     const app = express();
     service.registerRoutes(app);
@@ -4667,24 +4429,31 @@ describe("SRS and Goryu are read each for itself", () => {
     const diagnostics = makeDiagnosticsSpy();
     const autoSwitches: string[] = [];
     const service = createHealthService(
-      db,
-      outputService,
-      relay,
-      inputState,
-      diagnostics,
-      undefined,
-      { streams: answer, clients: async () => [] },
-      {
-        ...NO_SWITCHER,
-        requestAutoSwitch: (id, to) => {
-          autoSwitches.push(to);
-          const row = db.getPipeline(id);
-          assert.ok(row);
-          const from = row.onAir;
-          row.onAir = to;
-          return { ok: true, switched: true, from, to, outputsRestart: false };
+      healthDeps({
+        db,
+        outputService,
+        srtRelayService: relay,
+        inputState,
+        diagnostics,
+        srs: { streams: answer, clients: async () => [] },
+        switcher: {
+          ...NO_SWITCHER,
+          requestAutoSwitch: (id, to) => {
+            autoSwitches.push(to);
+            const row = db.getPipeline(id);
+            assert.ok(row);
+            const from = row.onAir;
+            row.onAir = to;
+            return {
+              ok: true,
+              switched: true,
+              from,
+              to,
+              outputsRestart: false,
+            };
+          },
         },
-      },
+      }),
     );
     t.after(() => service.shutdown());
     const app = express();

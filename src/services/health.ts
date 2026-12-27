@@ -270,24 +270,29 @@ async function settledWithin(
   clearTimeout(timer);
 }
 
-const NO_SHARED_ENCODES = {
-  list: () => [],
-  getStats: () => {
-    throw new Error("no shared encodes");
-  },
-};
+export interface HealthServiceDeps {
+  db: Db;
+  outputService: OutputService;
+  srtRelayService: SrtRelayService;
+  inputState: InputState;
+  diagnostics?: DiagnosticsLogger;
+  getProcessUsage?: () => ProcessUsages;
+  srs?: SrsApi;
+  switcher: HealthSwitcher;
+  sharedEncodes: Pick<SharedEncodes, "list" | "getStats">;
+}
 
-export function createHealthService(
-  db: Db,
-  outputService: OutputService,
-  srtRelayService: SrtRelayService,
-  inputState: InputState,
-  diagnostics: DiagnosticsLogger | undefined,
-  getProcessUsage: (() => ProcessUsages) | undefined,
-  srs: SrsApi = httpSrsApi,
-  switcher: HealthSwitcher,
-  sharedEncodes: Pick<SharedEncodes, "list" | "getStats"> = NO_SHARED_ENCODES,
-) {
+export function createHealthService({
+  db,
+  outputService,
+  srtRelayService,
+  inputState,
+  diagnostics,
+  getProcessUsage,
+  srs = httpSrsApi,
+  switcher,
+  sharedEncodes,
+}: HealthServiceDeps) {
   let snapshot: HealthSnapshot = {
     generatedAt: new Date().toISOString(),
     srsReachable: false,

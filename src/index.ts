@@ -67,11 +67,7 @@ import {
 } from "./utils/keyVaultConfig.ts";
 import { readUdpBufferCeilings } from "./utils/procStats.ts";
 import { readRelayConfig } from "./utils/relayConfig.ts";
-import {
-  fetchSrsClientsForHealth,
-  fetchSrsStreams,
-  httpSrsApi,
-} from "./utils/srs.ts";
+import { fetchSrsClientsForHealth, fetchSrsStreams } from "./utils/srs.ts";
 
 const app = express();
 const PORT = readAppConfig().port;
@@ -198,17 +194,16 @@ const switcher = createSwitcher({
   jobs,
   diagnostics,
 });
-const healthService = createHealthService(
+const healthService = createHealthService({
   db,
   outputService,
   srtRelayService,
   inputState,
   diagnostics,
-  resourceUsage.processUsage,
-  httpSrsApi,
+  getProcessUsage: resourceUsage.processUsage,
   switcher,
   sharedEncodes,
-);
+});
 const keyVaultReporter = createKeyVaultReporter({
   getInstance: () => serverNameOf(db),
   getConfig: () => {
