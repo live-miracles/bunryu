@@ -1,4 +1,5 @@
 import type { InputProtocol, InputSettings } from "../types.ts";
+import { MAX_NAME_LENGTH, nameProblem } from "./name.ts";
 import {
   completeOutputs,
   type OutputPayloadFields,
@@ -13,8 +14,7 @@ import {
 // Stream keys are not part of it: each instance has its own, and a pasted pipeline takes one
 // of the target's. Pure: the dashboard feature does the calls.
 
-// The same bounds the server enforces on a name and on the number of groups.
-export const MAX_NAME_LENGTH = 80;
+// The same bound the server enforces on the number of groups.
 export const MAX_PIPELINE_GROUPS = 50;
 
 // The input settings are copied; which input is on air is not (a paste starts on main).
@@ -83,15 +83,8 @@ function parseLabel(
     return { error: `Each ${what} must have a non-empty name.` };
   }
   const name = value.trim();
-  if (name.length > MAX_NAME_LENGTH) {
-    return {
-      error: `A ${what} name must be at most ${MAX_NAME_LENGTH} characters.`,
-    };
-  }
-  // oxlint-disable-next-line no-control-regex
-  if (/[\u0000-\u001f\u007f]/.test(name)) {
-    return { error: `A ${what} name contains control characters.` };
-  }
+  const problem = nameProblem(name);
+  if (problem) return { error: `A ${what} name ${problem}.` };
   return { name };
 }
 

@@ -81,6 +81,7 @@ wired in `features/dashboard-entry.ts`.
 - `core/config-payload.ts` is Settings' Copy / Paste configuration and a group's Copy / Paste,
   `core/output-payload.ts` the outputs' Copy / Paste. Every Copy and Paste goes through
   `copyText` and `readClipboard` in `core/utils.ts`, which work over plain HTTP.
+- `core/name.ts` - the server's bounds on a name, for the dashboard's own checks.
 - `core/chart-view.ts` and `features/time-charts.ts` - every time chart.
 - `core/hints.ts` - the "Hint:" lines for known errors and alert codes.
 

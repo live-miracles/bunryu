@@ -85,6 +85,14 @@ describe("parseOutputsPayload", () => {
         'Pasted item 2: "rtmp://h/a b" is not an rtmp://, rtmps:// or srt:// URL.',
       ],
       [second({ name: 1 }), "Pasted item 2: name must be text."],
+      [
+        second({ name: "x".repeat(81) }),
+        "Pasted item 2: name must be at most 80 characters.",
+      ],
+      [
+        second({ name: "a\u0007b" }),
+        "Pasted item 2: name contains control characters.",
+      ],
       [second({ watchUrl: 5 }), "Pasted item 2: watchUrl must be text."],
       [
         second({ watchUrl: "youtu.be/abc" }),

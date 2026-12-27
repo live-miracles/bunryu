@@ -1,8 +1,6 @@
 import * as api from "../core/api.ts";
-import {
-  MAX_NAME_LENGTH,
-  MAX_PIPELINE_GROUPS,
-} from "../core/config-payload.ts";
+import { MAX_PIPELINE_GROUPS } from "../core/config-payload.ts";
+import { MAX_NAME_LENGTH } from "../core/name.ts";
 import { outputInUse } from "../core/pipeline.ts";
 import { state } from "../core/state.ts";
 import {

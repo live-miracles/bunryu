@@ -1,6 +1,7 @@
 import type { InputProtocol } from "../types.ts";
 import { adjustedAudioEncoding, isAudioEncoding } from "./audio-encoding.ts";
 import { isDestinationUrl } from "./destination.ts";
+import { nameProblem } from "./name.ts";
 import { isWatchUrl } from "./output-form.ts";
 
 // What the Copy / Paste buttons put on the clipboard and read back. Copy writes JSON: a list
@@ -98,7 +99,9 @@ function parseOutputItem(item: unknown): PastedOutput | { error: string } {
     if (typeof value !== "string") return { error: `${field} must be text.` };
     if (value.trim()) fields[field] = value.trim();
   }
-  const { url, audioEncoding, watchUrl } = fields;
+  const { name, url, audioEncoding, watchUrl } = fields;
+  const problem = name === undefined ? null : nameProblem(name);
+  if (problem) return { error: `name ${problem}.` };
   if (url === undefined) return { error: "no url." };
   if (!isPastedUrl(url)) {
     return {
