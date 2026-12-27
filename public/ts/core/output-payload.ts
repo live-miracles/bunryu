@@ -7,7 +7,8 @@ import { isWatchUrl } from "./output-form.ts";
 // What the Copy / Paste buttons put on the clipboard and read back. Copy writes JSON: a list
 // of a pipeline's outputs, or one object for the open output form. Paste also takes what is
 // written by hand: only the destination is required, and plain text is read as destination
-// URLs. Each parser returns the outputs or the message to show the operator.
+// URLs. Each parser takes the video encodings the server has (/api/config) and returns the
+// outputs or the message to show the operator.
 
 export interface OutputPayloadFields {
   name: string;
@@ -88,7 +89,10 @@ const PASTED_FIELDS = [
 
 // One output: an object, or just its destination URL. A field that is missing, null or blank
 // is left out; one with a wrong value refuses the paste, so a typo never becomes a default.
-function parseOutputItem(item: unknown): PastedOutput | { error: string } {
+function parseOutputItem(
+  item: unknown,
+  encodings: readonly string[],
+): PastedOutput | { error: string } {
   const raw = typeof item === "string" ? { url: item } : item;
   if (!raw || typeof raw !== "object" || Array.isArray(raw))
     return { error: "not an output or a destination URL." };
@@ -99,7 +103,7 @@ function parseOutputItem(item: unknown): PastedOutput | { error: string } {
     if (typeof value !== "string") return { error: `${field} must be text.` };
     if (value.trim()) fields[field] = value.trim();
   }
-  const { name, url, audioEncoding, watchUrl } = fields;
+  const { name, videoEncoding, url, audioEncoding, watchUrl } = fields;
   const problem = name === undefined ? null : nameProblem(name);
   if (problem) return { error: `name ${problem}.` };
   if (url === undefined) return { error: "no url." };
@@ -108,6 +112,8 @@ function parseOutputItem(item: unknown): PastedOutput | { error: string } {
       error: `${quoted(url)} is not an rtmp://, rtmps:// or srt:// URL.`,
     };
   }
+  if (videoEncoding !== undefined && !encodings.includes(videoEncoding))
+    return { error: `${quoted(videoEncoding)} is not a video encoding.` };
   if (audioEncoding !== undefined && !isAudioEncoding(audioEncoding))
     return { error: `${quoted(audioEncoding)} is not an audio setting.` };
   if (watchUrl !== undefined && !isWatchUrl(watchUrl))
@@ -118,10 +124,11 @@ function parseOutputItem(item: unknown): PastedOutput | { error: string } {
 // A list of outputs, which may be empty (a pipeline of a configuration may have none).
 export function parseOutputItems(
   items: readonly unknown[],
+  encodings: readonly string[],
 ): { outputs: PastedOutput[] } | { error: string } {
   const outputs: PastedOutput[] = [];
   for (const [i, item] of items.entries()) {
-    const output = parseOutputItem(item);
+    const output = parseOutputItem(item, encodings);
     if ("error" in output)
       return { error: `${itemLabel(i, items.length)}: ${output.error}` };
     outputs.push(output);
@@ -141,6 +148,7 @@ function splitUrls(text: string): string[] {
 // The pipeline's Paste, any number of outputs: JSON (a list or one object), otherwise URLs.
 export function parseOutputsPayload(
   text: string,
+  encodings: readonly string[],
 ): { outputs: PastedOutput[] } | { error: string } {
   const trimmed = text.trim();
   let items: unknown[];
@@ -162,14 +170,15 @@ export function parseOutputsPayload(
     items = parts;
   }
   if (items.length === 0) return { error: "No outputs found in clipboard." };
-  return parseOutputItems(items);
+  return parseOutputItems(items, encodings);
 }
 
 // The output form's Paste: exactly one output.
 export function parseSingleOutputPayload(
   text: string,
+  encodings: readonly string[],
 ): { output: PastedOutput } | { error: string } {
-  const parsed = parseOutputsPayload(text);
+  const parsed = parseOutputsPayload(text, encodings);
   if ("error" in parsed) return parsed;
   const [output, ...more] = parsed.outputs;
   if (more.length > 0) {
@@ -178,19 +187,6 @@ export function parseSingleOutputPayload(
     };
   }
   return { output: output! };
-}
-
-// The server lists the encodings it has (/api/config), so this check is apart from the parser.
-export function unknownEncodingError(
-  outputs: readonly PastedOutput[],
-  known: readonly string[],
-): string | null {
-  for (const [i, { videoEncoding }] of outputs.entries()) {
-    if (videoEncoding !== undefined && !known.includes(videoEncoding)) {
-      return `${itemLabel(i, outputs.length)}: ${quoted(videoEncoding)} is not a video encoding.`;
-    }
-  }
-  return null;
 }
 
 // Pasting appends to the pipeline's outputs. An output whose destination one of them already

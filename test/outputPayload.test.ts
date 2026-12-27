@@ -8,12 +8,14 @@ import {
   parseSingleOutputPayload,
   pasteResultMessage,
   splitNewOutputs,
-  unknownEncodingError,
   withPastedAudio,
 } from "../public/ts/core/output-payload.ts";
 
+const ENCODINGS = ["copy", "720p"];
+const parse = (text: string) => parseOutputsPayload(text, ENCODINGS);
+const parseOne = (text: string) => parseSingleOutputPayload(text, ENCODINGS);
 // The pasted output, or undefined when the paste was refused.
-const outputOf = (parsed: ReturnType<typeof parseSingleOutputPayload>) =>
+const outputOf = (parsed: ReturnType<typeof parseOne>) =>
   "output" in parsed ? parsed.output : undefined;
 
 const item = {
@@ -28,20 +30,20 @@ describe("parseOutputsPayload", () => {
   const read = { ...item, name: "Main" };
 
   test("reads Copy's list and trims what it holds", () => {
-    assert.deepEqual(parseOutputsPayload(JSON.stringify([item])), {
+    assert.deepEqual(parse(JSON.stringify([item])), {
       outputs: [read],
     });
   });
 
   test("takes one object, a URL string in a list, and only a URL", () => {
-    assert.deepEqual(parseOutputsPayload(JSON.stringify(item)), {
+    assert.deepEqual(parse(JSON.stringify(item)), {
       outputs: [read],
     });
     const list = JSON.stringify([
       "rtmp://h/app/a",
       { url: " srt://h:1 ", name: " ", videoEncoding: null, watchUrl: "" },
     ]);
-    assert.deepEqual(parseOutputsPayload(list), {
+    assert.deepEqual(parse(list), {
       outputs: [{ url: "rtmp://h/app/a" }, { url: "srt://h:1" }],
     });
   });
@@ -49,7 +51,7 @@ describe("parseOutputsPayload", () => {
   test("splits plain URLs at whitespace, and at commas only before another URL", () => {
     const srt = "srt://h:1?streamid=#!::r=a,m=publish;x";
     const text = `rtmp://h/a rtmps://h/b\n\n\t${srt}, rtmp://h/c,rtmp://h/d;RTMP://h/e,\r\n`;
-    const parsed = parseOutputsPayload(text);
+    const parsed = parse(text);
     assert.ok("outputs" in parsed);
     assert.deepEqual(
       parsed.outputs.map((o) => o.url),
@@ -104,36 +106,30 @@ describe("parseOutputsPayload", () => {
       ],
     ];
     for (const [text, error] of cases) {
-      assert.deepEqual(parseOutputsPayload(text), { error }, text);
+      assert.deepEqual(parse(text), { error }, text);
     }
   });
 
   test("takes every way an audio setting is written", () => {
     for (const audioEncoding of ["copy", "1", "1c0", "0,1", "0, 1", "1c0b192"])
       assert.ok(
-        "outputs" in
-          parseOutputsPayload(JSON.stringify({ ...item, audioEncoding })),
+        "outputs" in parse(JSON.stringify({ ...item, audioEncoding })),
         audioEncoding,
       );
     for (const audioEncoding of ["copyb128", "0b100", "0,1c0"])
       assert.ok(
-        "error" in
-          parseOutputsPayload(JSON.stringify({ ...item, audioEncoding })),
+        "error" in parse(JSON.stringify({ ...item, audioEncoding })),
         audioEncoding,
       );
   });
 
   test("an encoding the server does not have is refused and named", () => {
-    const known = ["copy", "720p"];
-    const outputs = [{ url: "rtmp://h/a" }, { url: "rtmp://h/b" }];
-    assert.equal(unknownEncodingError(outputs, known), null);
-    assert.equal(
-      unknownEncodingError(
-        [outputs[0]!, { ...outputs[1]!, videoEncoding: "8k" }],
-        known,
-      ),
-      'Pasted item 2: "8k" is not a video encoding.',
-    );
+    const list = [{ url: "rtmp://h/a" }, { url: "rtmp://h/b" }];
+    const bad = [list[0], { ...list[1], videoEncoding: "8k" }];
+    assert.ok("outputs" in parse(JSON.stringify(list)));
+    assert.deepEqual(parse(JSON.stringify(bad)), {
+      error: 'Pasted item 2: "8k" is not a video encoding.',
+    });
   });
 });
 
@@ -187,7 +183,7 @@ describe("withPastedAudio", () => {
 
 describe("parseSingleOutputPayload", () => {
   test("a bare destination URL leaves the other fields to the form", () => {
-    assert.deepEqual(parseSingleOutputPayload(" rtmp://h/app/k\n"), {
+    assert.deepEqual(parseOne(" rtmp://h/app/k\n"), {
       output: { url: "rtmp://h/app/k" },
     });
   });
@@ -195,18 +191,18 @@ describe("parseSingleOutputPayload", () => {
   test("takes one output, also as a list of one", () => {
     const read = { ...item, name: "Main" };
     for (const text of [JSON.stringify(item), JSON.stringify([item])])
-      assert.deepEqual(outputOf(parseSingleOutputPayload(text)), read);
+      assert.deepEqual(outputOf(parseOne(text)), read);
   });
 
   test("refuses several outputs, and what the pipeline's Paste refuses", () => {
     const several = "Paste one output here; the pipeline's Paste adds several.";
-    assert.deepEqual(parseSingleOutputPayload("rtmp://h/a rtmp://h/b"), {
+    assert.deepEqual(parseOne("rtmp://h/a rtmp://h/b"), {
       error: several,
     });
-    assert.deepEqual(parseSingleOutputPayload(JSON.stringify([item, item])), {
+    assert.deepEqual(parseOne(JSON.stringify([item, item])), {
       error: several,
     });
-    assert.deepEqual(parseSingleOutputPayload('{"name":"x"}'), {
+    assert.deepEqual(parseOne('{"name":"x"}'), {
       error: "Pasted output: no url.",
     });
   });

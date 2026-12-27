@@ -33,6 +33,9 @@ const plainInputs = {
 // The input types a pasted pipeline has to say.
 const types = { mainType: "srt", backupType: "srt" } as const;
 
+const parsePasted = (text: string) =>
+  parseConfigPayload(text, ["copy", "720p"]);
+
 // planConfigPaste and parseConfigPayload answer with a value or { error }. A test that
 // expects the value gets it narrowed here, and one that expects the refusal reads its text.
 const planOf = (
@@ -86,7 +89,7 @@ describe("parseConfigPayload", () => {
     );
     // An empty watch link reads as none, like any blank field.
     const { watchUrl: _empty, ...read } = out("rtmp://h/a");
-    assert.deepEqual(parseConfigPayload(JSON.stringify(config)), {
+    assert.deepEqual(parsePasted(JSON.stringify(config)), {
       config: {
         ...config,
         pipelines: [{ ...config.pipelines[0]!, outputs: [read] }],
@@ -122,8 +125,8 @@ describe("parseConfigPayload", () => {
         ["srt", false, "srt", false],
       ],
     );
-    assert.deepEqual(parseConfigPayload(JSON.stringify(config)), { config });
-    const bare = parseConfigPayload(
+    assert.deepEqual(parsePasted(JSON.stringify(config)), { config });
+    const bare = parsePasted(
       JSON.stringify({ pipelines: [{ name: "A", ...types }] }),
     );
     assert.ok("config" in bare);
@@ -134,7 +137,7 @@ describe("parseConfigPayload", () => {
   });
 
   test("the on-air input is not part of a copy, and auto-switch without backup is dropped", () => {
-    const parsed = parseConfigPayload(
+    const parsed = parsePasted(
       JSON.stringify({
         pipelines: [
           {
@@ -168,7 +171,7 @@ describe("parseConfigPayload", () => {
     ]) {
       assert.ok(
         "error" in
-          parseConfigPayload(
+          parsePasted(
             JSON.stringify({ pipelines: [{ name: "A", ...types, ...bad }] }),
           ),
         JSON.stringify(bad),
@@ -179,7 +182,7 @@ describe("parseConfigPayload", () => {
   test("refuses a pipeline without its input types, or with another word for one", () => {
     const parse = (fields: object) =>
       errorOf(
-        parseConfigPayload(
+        parsePasted(
           JSON.stringify({ pipelines: [{ name: "Hall", ...fields }] }),
         ),
       );
@@ -192,7 +195,7 @@ describe("parseConfigPayload", () => {
   });
 
   test("adds a pipeline's group that the list leaves out", () => {
-    const parsed = parseConfigPayload(
+    const parsed = parsePasted(
       JSON.stringify({
         pipelines: [{ name: "A", ...types, group: " Morning ", outputs: [] }],
       }),
@@ -209,19 +212,17 @@ describe("parseConfigPayload", () => {
       '{"pipelines":[]}',
       '{"pipelines":[5]}',
     ]) {
-      assert.ok("error" in parseConfigPayload(text), text);
+      assert.ok("error" in parsePasted(text), text);
     }
   });
 
   test("refuses a name that is empty, too long or twice in the clipboard", () => {
     const pipelines = (list: unknown[]) => JSON.stringify({ pipelines: list });
-    assert.ok("error" in parseConfigPayload(pipelines([{ name: " " }])));
-    assert.ok(
-      "error" in parseConfigPayload(pipelines([{ name: "x".repeat(81) }])),
-    );
+    assert.ok("error" in parsePasted(pipelines([{ name: " " }])));
+    assert.ok("error" in parsePasted(pipelines([{ name: "x".repeat(81) }])));
     assert.match(
       errorOf(
-        parseConfigPayload(
+        parsePasted(
           pipelines([
             { name: "A", ...types },
             { name: "a", ...types },
@@ -236,11 +237,19 @@ describe("parseConfigPayload", () => {
     const bad = JSON.stringify({
       pipelines: [{ name: "A", ...types, outputs: [{ url: "x" }] }],
     });
-    assert.match(errorOf(parseConfigPayload(bad)), /^Pipeline "A": /);
+    assert.match(errorOf(parsePasted(bad)), /^Pipeline "A": /);
+    const outputs = [{ url: "rtmp://h/a", videoEncoding: "480p" }];
+    const unknown = JSON.stringify({
+      pipelines: [{ name: "A", ...types, outputs }],
+    });
+    assert.equal(
+      errorOf(parsePasted(unknown)),
+      'Pipeline "A": Pasted output: "480p" is not a video encoding.',
+    );
   });
 
   test("an output needs only its URL: unnamed ones are numbered per pipeline", () => {
-    const parsed = parseConfigPayload(
+    const parsed = parsePasted(
       JSON.stringify({
         pipelines: [
           { name: "A", ...types, outputs: ["rtmp://h/a", "rtmp://h/b"] },
@@ -512,7 +521,7 @@ describe("a group's Copy and Paste", () => {
       config.pipelines.map((p) => [p.name, p.group]),
       [["A", "Evening"]],
     );
-    assert.ok(!("error" in parseConfigPayload(JSON.stringify(config))));
+    assert.ok(!("error" in parsePasted(JSON.stringify(config))));
   });
 
   // Each pasted pipeline's name after the paste, and the one it is added to, if any.

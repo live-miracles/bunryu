@@ -44,13 +44,12 @@ import {
   parseSingleOutputPayload,
   pasteResultMessage,
   splitNewOutputs,
-  unknownEncodingError,
   withPastedAudio,
 } from "../core/output-payload.ts";
 import { pipelineBusyHint } from "../core/pipeline.ts";
 import { pipelineSections } from "../core/pipeline-sections.ts";
 import { parseSrtUrl, type SrtFormValues } from "../core/srt.ts";
-import { state } from "../core/state.ts";
+import { state, videoEncodings } from "../core/state.ts";
 import {
   confirmDialog,
   copyText,
@@ -703,10 +702,6 @@ function sinkKeyFieldHtml(server: ServerId, key: string): string {
 
 function outModal(): HTMLDialogElement {
   return document.getElementById("edit-out-modal") as HTMLDialogElement;
-}
-
-function videoEncodings(): readonly string[] {
-  return state.config.encodings ?? ["copy", "720p", "1080p"];
 }
 
 function outVideoEncodingOptions(selected: string): string {
@@ -1645,17 +1640,12 @@ export async function pasteOutputIntoForm(): Promise<void> {
   const text = await readClipboard();
   if (text === null) return;
 
-  const parsed = parseSingleOutputPayload(text);
+  const parsed = parseSingleOutputPayload(text, videoEncodings());
   if ("error" in parsed) {
     api.showError(parsed.error);
     return;
   }
   const payload = parsed.output;
-  const encodingError = unknownEncodingError([payload], videoEncodings());
-  if (encodingError) {
-    api.showError(encodingError);
-    return;
-  }
 
   if (payload.name) {
     const nameEl = document.getElementById(
@@ -1746,14 +1736,9 @@ export async function pasteOutputs(
   const text = await readClipboard();
   if (text === null) return;
 
-  const parsed = parseOutputsPayload(text);
+  const parsed = parseOutputsPayload(text, videoEncodings());
   if ("error" in parsed) {
     api.showError(parsed.error);
-    return;
-  }
-  const encodingError = unknownEncodingError(parsed.outputs, videoEncodings());
-  if (encodingError) {
-    api.showError(encodingError);
     return;
   }
 

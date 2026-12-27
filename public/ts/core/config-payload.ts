@@ -115,6 +115,7 @@ function parseInputType(
 
 export function parseConfigPayload(
   text: string,
+  encodings: readonly string[],
 ): { config: ConfigPayload } | { error: string } {
   let parsed: unknown;
   try {
@@ -189,6 +190,7 @@ export function parseConfigPayload(
     }
     const outputs = parseOutputItems(
       (item.outputs as unknown[] | undefined) ?? [],
+      encodings,
     );
     if ("error" in outputs)
       return { error: `Pipeline "${name.name}": ${outputs.error}` };

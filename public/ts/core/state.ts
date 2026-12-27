@@ -90,6 +90,11 @@ export const state: AppState = {
   switching: new Set(),
 };
 
+// The video encodings the server has, or the common ones until its config has loaded.
+export function videoEncodings(): readonly string[] {
+  return state.config.encodings ?? ["copy", "720p", "1080p"];
+}
+
 // "Now" on the server's clock: the health snapshot's own generatedAt rather than
 // the browser's Date.now(). Comparing a server-issued timestamp against the
 // client's wall clock makes staleness detection sensitive to client/server

@@ -15,7 +15,7 @@ import {
   planHasWork,
 } from "../core/config-payload.ts";
 import { pipelineBusyHint } from "../core/pipeline.ts";
-import { state } from "../core/state.ts";
+import { state, videoEncodings } from "../core/state.ts";
 import {
   confirmDialog,
   copyText,
@@ -61,7 +61,7 @@ function existingPipelines(): ExistingPipeline[] {
 async function readConfig(): Promise<ConfigPayload | null> {
   const text = await readClipboard();
   if (text === null) return null;
-  const parsed = parseConfigPayload(text);
+  const parsed = parseConfigPayload(text, videoEncodings());
   if ("error" in parsed) {
     api.showError(parsed.error);
     return null;
