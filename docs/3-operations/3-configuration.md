@@ -43,7 +43,8 @@ and `ffprobe` are left as command names.
 
 SRS values are inferred from `srs.conf`:
 
-- RTMP pull/publish port from top-level `listen`
+- RTMP pull/publish port from top-level `listen`; the installer or Docker sets it, see
+  [RTMP port](../1-getting-started/3-install.md#rtmp-port)
 - SRS HTTP API port from `http_api { listen ... }`
 - SRS log tail path from `srs_log_file`, if present — otherwise the dashboard
   falls back to `journalctl -u srs.service` (production's `srs.conf` logs to

@@ -2811,12 +2811,33 @@ test stack with real FFmpeg.
 
 ## Ingest protection
 
+### RTMP listens on 1935, and a server can choose another port
+
+**Decision (December 2026):** the default RTMP port is the standard **1935**; it was 21935.
+`BUNRYU_RTMP_PORT` sets another one, for the installer and for Docker. The installer keeps the
+port a server already has; Docker takes it from the container's settings on every start.
+[`rtmp-port.sh`](../../scripts/rtmp-port.sh) has the rule for both.
+
+**Why:**
+
+- Encoders and tools expect 1935. A default published in a public repository hides nothing, and
+  the port never protected an input: the stream key does. The cost is more scanner noise in the
+  logs, which a server's own port avoids.
+- The installer replaces `srs.conf` on every update, so without keeping the port an update
+  would disconnect every encoder of a server that is not on the default.
+- The installer also gives the port to the nftables limit below, which would otherwise
+  silently guard the wrong port.
+- Docker does not keep the port in its volume: it has to equal the published port, which is
+  in the container's settings and not visible from inside.
+- Only 1024 to 32767: SRS runs without the right to open lower ports, and from 32768 the kernel
+  may have given the port to an outgoing connection when SRS restarts.
+
 ### Limit RTMP connections per source address with nftables
 
 **Decision (December 2026):** the native install allows one source address at most **200
-connections** to the RTMP port (`21935`); more are refused with a TCP reset. The rule is
+connections** to the RTMP port; more are refused with a TCP reset. The rule is
 [`rtmp-limit.nft`](../../rtmp-limit.nft), loaded from `/opt/bunryu` by `srs.service` just
-before SRS starts. There is no setting. Refusals are logged by the kernel and shown in the
+before SRS starts; the unit passes it the server's RTMP port. The limit has no setting. Refusals are logged by the kernel and shown in the
 dashboard's **Server Logs**.
 
 **Why:**
@@ -2875,7 +2896,7 @@ RTMP port.
   `/etc/nftables.conf`.
 
 **What to do instead:** for small events rely on strong stream keys, a strong SRT
-passphrase and the non-default RTMP port (`21935`). For larger or higher-risk
+passphrase. For larger or higher-risk
 events allow only the encoders' IPs in the cloud firewall, or keep the origin private and
 put a media-aware ingest edge or a provider firewall/DDoS layer in front of it.
 
@@ -2934,7 +2955,8 @@ key.
   `trust_proxy`): every setting someone needs next would need adding to the list.
 - **The same merge for `srs.conf` and `goryu.json`:** they are refreshed from the
   repo on purpose, because the app, the units and the docs assume their hook URLs,
-  ports and SRT settings. Only the SRT passphrase is kept.
+  ports and SRT settings. Only the SRT passphrase and the
+  [RTMP port](#rtmp-listens-on-1935-and-a-server-can-choose-another-port) are kept.
 - **Generate and print once, for the native install**, the previous behavior: the leak
   above. It is kept only for Docker (see the exception in the decision).
 - **A first-run "choose a password" page in the dashboard, for Docker**: nothing would be

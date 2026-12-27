@@ -3555,7 +3555,7 @@ describe("shared renditions", async () => {
         "-rw_timeout",
         "600000000",
         "-i",
-        "rtmp://127.0.0.1:21935/live/stream-key",
+        "rtmp://127.0.0.1:1935/live/stream-key",
         "-progress",
         "pipe:1",
         "-map",
@@ -4385,7 +4385,7 @@ describe("shared renditions", async () => {
       assert.deepEqual(
         fleet.spawnsTo(YOUTUBE)[0].args,
         buildFfmpegArgs(
-          "rtmp://127.0.0.1:21935/live/stream-key",
+          "rtmp://127.0.0.1:1935/live/stream-key",
           YOUTUBE,
           "1",
           "720p",
@@ -4472,7 +4472,7 @@ describe("shared renditions", async () => {
       assert.deepEqual(
         fleet.spawnsTo(YOUTUBE)[0].args,
         buildFfmpegArgs(
-          "rtmp://127.0.0.1:21935/live/stream-key",
+          "rtmp://127.0.0.1:1935/live/stream-key",
           YOUTUBE,
           "1",
           "720p",

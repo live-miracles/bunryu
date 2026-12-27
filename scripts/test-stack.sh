@@ -170,7 +170,7 @@ case "${1:-}" in
   "output_watchdog": { $WATCHDOG,
                        "socket_warmup_ms": 3600000, "socket_grace_ms": 3600000 } }
 JSON
-    sed -e "s/listen              21935;/listen              $RTMP_PORT;/" \
+    sed -e "s/^listen .*/listen              $RTMP_PORT;/" \
       -e "s/listen          127.0.0.1:1985;/listen          127.0.0.1:$API_PORT;/" \
       -e "s#127.0.0.1:8082#127.0.0.1:$HOOK_PORT#g" "$REPO/srs.conf" > "$WORK/srs.conf"
     sed -e "s/10081/$SRT_PORT/" -e "s/10008/$SRT_READER_PORT/" -e "s/8081/$GORYU_STATUS_PORT/" \

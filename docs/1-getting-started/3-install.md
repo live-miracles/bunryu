@@ -122,11 +122,11 @@ Then give the encoders their old port and stream IDs again and reopen `10080/udp
 
 Default ports from `srs.conf` and `goryu.json`:
 
-| Port  | Protocol | Purpose                                                   |
-| ----- | -------- | --------------------------------------------------------- |
-| 21935 | TCP      | RTMP input (non-default port to avoid 1935 scanner noise) |
-| 10081 | UDP      | SRT input (bonded or plain, passphrase required)          |
-| 8080  | TCP      | Dashboard + API                                           |
+| Port  | Protocol | Purpose                                          |
+| ----- | -------- | ------------------------------------------------ |
+| 1935  | TCP      | RTMP input ([another port](#rtmp-port))          |
+| 10081 | UDP      | SRT input (bonded or plain, passphrase required) |
+| 8080  | TCP      | Dashboard + API                                  |
 
 Do **not** expose 8080 if the dashboard is served through a tunnel, or 8081 (Goryu
 status). The SRS HTTP API (1985) is bound to `127.0.0.1` in `srs.conf`, and SRS's
@@ -136,10 +136,30 @@ firewall. The same goes for the port Goryu serves the SRT inputs on (`reader_por
 **10008/udp**, no passphrase). None of them needs a firewall rule; check with `ss -tulnp`
 after install that 1985, 8082 and 10008 listen only on `127.0.0.1`.
 
-**Allow only your encoders' IPs (recommended).** On a cloud server, open the ingest
-ports (21935, 10081) only to the public IPs your encoders publish from, in the
-provider's firewall (on GCP, a VPC firewall rule with those source ranges). This is
-the recommended production setup: SRS's connection limit is shared by every client,
+### RTMP port
+
+A first install listens on 1935. To choose another port, on the first install or later, run
+the installer with it:
+
+```bash
+sudo BUNRYU_RTMP_PORT=<port> bash /opt/bunryu/scripts/server-install.sh
+```
+
+Updates keep the port the server has, so give it only once. A server installed when the
+default was 21935 stays on 21935. The port must be from 1024 to 32767 and not one Bunryu uses
+itself (1985, 8080, 8081, 8082). Don't edit `srs.conf` instead: the
+[connection limit](../4-reference/3-design-decisions.md#limit-rtmp-connections-per-source-address-with-nftables)
+would stay on the old port until the installer runs.
+
+Changing it disconnects every RTMP encoder, so do it between events: open the new port in the
+cloud firewall, run the installer, then change the port in every encoder and in every output
+that pushes RTMP to this server.
+
+### Allow only your encoders' IPs (recommended)
+
+On a cloud server, open the ingest ports (1935, 10081) only to the public IPs your
+encoders publish from, in the provider's firewall (on GCP, a VPC firewall rule with those
+source ranges). This is the recommended production setup: SRS's connection limit is shared by every client,
 including the server's own FFmpeg processes, and hosts that hold enough
 connections open could block encoders from reconnecting. The installer limits each source
 address to 200 connections on the RTMP port

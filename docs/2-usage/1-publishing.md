@@ -209,7 +209,7 @@ is not detected ([why](../4-reference/3-design-decisions.md#automatic-switch-fro
 
 | Protocol          | Port      | URL shape                                                                                                             |
 | ----------------- | --------- | --------------------------------------------------------------------------------------------------------------------- |
-| RTMP              | 21935/tcp | `rtmp://<public-host>:21935/live/<stream-key>`                                                                        |
+| RTMP              | 1935/tcp  | `rtmp://<public-host>:1935/live/<stream-key>`                                                                         |
 | SRT (single link) | 10081/udp | `srt://<public-host>:10081?mode=caller&streamid=<stream-key>&passphrase=<passphrase>&pbkeylen=16`                     |
 | SRT (bonded)      | 10081/udp | `srt://<public-host>:10081?mode=caller&grouptype=broadcast&streamid=<stream-key>&passphrase=<passphrase>&pbkeylen=16` |
 
@@ -377,7 +377,7 @@ ffmpeg -re -f lavfi -i testsrc2=size=1280x720:rate=30 \
   -f lavfi -i sine=frequency=440 \
   -c:v libx264 -preset veryfast -b:v 2500k -pix_fmt yuv420p -g 60 \
   -c:a aac -b:a 128k \
-  -f flv rtmp://localhost:21935/live/<stream-key>
+  -f flv rtmp://localhost:1935/live/<stream-key>
 ```
 
 To see an output run without a real destination, forward one pipeline into
@@ -385,7 +385,7 @@ another on the same server:
 
 1. Create two pipelines, A and B, both with the input type RTMP.
 2. Add an output to A with the destination
-   `rtmp://localhost:21935/live/<stream-key-of-B>`. An output cannot point back at
+   `rtmp://localhost:1935/live/<stream-key-of-B>`. An output cannot point back at
    its own pipeline.
 3. Run the command above with A's stream key.
 
@@ -401,7 +401,7 @@ RTMP:
 ```bash
 ffmpeg -re -stream_loop -1 -i video.mp4 \
   -c:v libx264 -preset veryfast -b:v 2500k -c:a aac -b:a 128k \
-  -f flv rtmp://localhost:21935/live/<stream-key>
+  -f flv rtmp://localhost:1935/live/<stream-key>
 ```
 
 SRT, single link (if the passphrase check is disabled, drop

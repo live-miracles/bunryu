@@ -13,6 +13,9 @@
 # Only its hash is stored, in the database; it is never generated or printed.
 #   sudo BUNRYU_DASHBOARD_PASSWORD='choose-a-long-password' bash scripts/server-install.sh
 #
+# The RTMP port is 1935 on a first install; an update keeps the server's port. To choose or change it:
+#   sudo BUNRYU_RTMP_PORT=<port> bash /opt/bunryu/scripts/server-install.sh
+#
 # Optional:
 #   REPO_URL=https://github.com/your-fork/bunryu sudo bash scripts/server-install.sh
 #
@@ -175,6 +178,19 @@ else
   apt-get install -y nodejs
   echo "Installed: $(node --version)"
 fi
+
+# RTMP port: BUNRYU_RTMP_PORT, else the one this server already uses, else the default. Checked
+# before the long downloads. Only the file is read as the service user (see as_service); the
+# port goes into a unit that root runs, so root checks it.
+if [[ ! -f "$CONF_DIR/srs.conf" ]]; then
+  srs_conf="$(cat "$APP_DIR/srs.conf")"
+elif id "$SERVICE_USER" &> /dev/null; then
+  srs_conf="$(as_service cat "$CONF_DIR/srs.conf")"
+else
+  srs_conf="$(cat "$CONF_DIR/srs.conf")"
+fi
+RTMP_PORT="$(bash "$APP_DIR/scripts/rtmp-port.sh" <<< "$srs_conf")"
+echo "RTMP port: $RTMP_PORT"
 
 # Initial dashboard password and database decision, settled before the long
 # downloads. The password is set only on an empty database, so it is required exactly
@@ -380,8 +396,10 @@ if [[ ! -f "$CONF_DIR/goryu.json" || "$SRT_PASSPHRASE" == bunryu-default-srt-pas
 else
   echo "SRT passphrase: keeping existing value"
 fi
-as_service cp "$APP_DIR/srs.conf" "$CONF_DIR/srs.conf"
-# Both are replaced from the repository on every update; only the passphrase carries over.
+# Both are replaced from the repository on every update; only the RTMP port and the SRT
+# passphrase carry over.
+sed -E "s/^listen[[:space:]].*/listen              $RTMP_PORT;/" "$APP_DIR/srs.conf" \
+  | as_service tee "$CONF_DIR/srs.conf" > /dev/null
 as_service cp "$APP_DIR/goryu.json" "$CONF_DIR/goryu.json"
 echo "Config: refreshed $CONF_DIR/srs.conf from repository"
 echo "Config: refreshed $CONF_DIR/goryu.json from repository"
@@ -529,7 +547,7 @@ WorkingDirectory=/run/bunryu-srs
 $WAIT_READY
 # The per-source connection limit on the RTMP port. "+" runs it as root outside the sandbox;
 # "-" still starts SRS, without the limit, if it cannot load (the error is in this journal).
-ExecStartPre=-+/usr/sbin/nft -f $APP_DIR/rtmp-limit.nft
+ExecStartPre=-+/usr/sbin/nft -D rtmp_port=$RTMP_PORT -f $APP_DIR/rtmp-limit.nft
 ExecStart=/usr/local/bin/srs -c $CONF_DIR/srs.conf
 Restart=always
 RestartSec=2
@@ -643,8 +661,8 @@ echo "Config:    $CONF_DIR/srs.conf, $CONF_DIR/goryu.json"
 echo "Data:      $DATA_DIR/db.sqlite"
 echo ""
 echo "Security:"
-echo "  RTMP now listens on 21935 (was 1935) - update your GCP firewall rule"
-echo "  and encoder URLs. The dashboard shows the current publish URLs."
+echo "  RTMP listens on $RTMP_PORT/tcp: the cloud firewall and the encoder URLs must use this"
+echo "  port. The dashboard shows the current publish URLs."
 echo "  SRT requires a passphrase (see $CONF_DIR/goryu.json); it is included"
 echo "  in the SRT publish URLs shown in the dashboard."
 echo ""

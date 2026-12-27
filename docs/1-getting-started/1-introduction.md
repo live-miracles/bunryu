@@ -12,7 +12,7 @@ and every failure leaves enough evidence to explain it afterwards.
 ## How it works
 
 ```
-OBS / ffmpeg  ──RTMP──►  SRS (21935)    ──FFmpeg──►  YouTube / Facebook / ...
+OBS / ffmpeg  ──RTMP──►  SRS (1935)     ──FFmpeg──►  YouTube / Facebook / ...
               ──SRT───►  goryu (10081)  ──FFmpeg──►  rtmp:// or srt://
 ```
 

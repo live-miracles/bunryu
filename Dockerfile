@@ -64,6 +64,7 @@ COPY --from=build /app/package.json /app/srs.conf /app/goryu.json /app/
 COPY --from=build /app/node_modules /app/node_modules
 COPY --from=build /app/dist /app/dist
 COPY --from=build /app/public /app/public
+COPY scripts/rtmp-port.sh /app/scripts/rtmp-port.sh
 COPY docker/entrypoint.sh /usr/local/bin/bunryu-entrypoint
 RUN useradd --system --home /data --shell /usr/sbin/nologin bunryu \
     && mkdir -p /data && chown bunryu:bunryu /data
@@ -72,7 +73,7 @@ WORKDIR /data
 VOLUME /data
 ENV NODE_ENV=production
 # Dashboard/API, RTMP input, SRT input.
-EXPOSE 8080/tcp 21935/tcp 10081/udp
+EXPOSE 8080/tcp 1935/tcp 10081/udp
 HEALTHCHECK --interval=15s --timeout=5s --start-period=30s --retries=3 \
     CMD curl -fsS http://127.0.0.1:8080/api/ready || exit 1
 STOPSIGNAL SIGTERM

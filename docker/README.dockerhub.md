@@ -16,7 +16,7 @@ production servers use the native systemd install.
 
 ```bash
 docker run -d --name bunryu --restart unless-stopped \
-  -p 8080:8080 -p 21935:21935 -p 10081:10081/udp \
+  -p 8080:8080 -p 1935:1935 -p 10081:10081/udp \
   -v bunryu-data:/data nandisha0/bunryu:latest
 docker logs bunryu 2>&1 | grep -A3 "generated the dashboard password"
 ```
@@ -28,8 +28,11 @@ choose the password yourself, add `-e BUNRYU_DASHBOARD_PASSWORD='choose-a-long-p
 | Port  | Protocol | Purpose                |
 | ----- | -------- | ---------------------- |
 | 8080  | TCP      | Dashboard and REST API |
-| 21935 | TCP      | RTMP input             |
+| 1935  | TCP      | RTMP input             |
 | 10081 | UDP      | SRT input              |
+
+To use another RTMP port, set it in the container too, so the dashboard shows the right
+URLs: `-e BUNRYU_RTMP_PORT=<port> -p <port>:<port>`.
 
 Everything persistent (database, config, generated passphrase, diagnostics)
 lives in the `/data` volume.

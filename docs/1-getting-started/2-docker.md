@@ -29,7 +29,7 @@ docker exec bunryu ffmpeg -re -f lavfi -i testsrc2=size=1280x720:rate=30 \
   -f lavfi -i sine=frequency=440 \
   -c:v libx264 -preset veryfast -b:v 2500k -pix_fmt yuv420p -g 60 \
   -c:a aac -b:a 128k \
-  -f flv rtmp://localhost:21935/live/<stream-key>
+  -f flv rtmp://localhost:1935/live/<stream-key>
 ```
 
 The image is x86_64 only. On Apple Silicon Macs and other ARM hosts it runs
@@ -65,7 +65,7 @@ Or without compose:
 ```bash
 docker build -t bunryu .
 docker run -d --name bunryu --restart unless-stopped \
-  -p 8080:8080 -p 21935:21935 -p 10081:10081/udp \
+  -p 8080:8080 -p 1935:1935 -p 10081:10081/udp \
   -v bunryu-data:/data bunryu
 docker logs bunryu 2>&1 | grep -A3 "generated the dashboard password"
 ```
@@ -88,6 +88,12 @@ Add `-e BUNRYU_DASHBOARD_PASSWORD='choose-a-long-password'` to choose the passwo
   set yourself is never logged. The container also generates a random SRT passphrase.
 - **Public host**: set **Settings → Public Host** to the address encoders use,
   so the dashboard's publish URLs are correct.
+- **RTMP port**: 1935. For another one, start with `BUNRYU_RTMP_PORT=<port> docker compose up -d`
+  (or put the variable in `.env`, so later starts keep it), or with
+  `docker run -e BUNRYU_RTMP_PORT=<port> -p <port>:<port> …`. The published port and the
+  variable must be the same, or the dashboard's publish URLs are wrong. Editing
+  `/data/srs.conf` has no effect: it is written again on every start. A container made for the
+  earlier default needs `21935` here, or its encoders moved to 1935.
 - **Limitations**: the dashboard's SRS/Goryu/app log viewers read journald, so
   they are empty in Docker; use `docker compose logs`. A support bundle
   lacks those logs too, and the system parts whose command the image does not have; its

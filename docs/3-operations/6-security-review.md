@@ -20,7 +20,7 @@ defaults, such as publishing the dashboard port on every interface, are not find
 | Listener                        | Exposure                                                                                                           | Protection                                                                   |
 | ------------------------------- | ------------------------------------------------------------------------------------------------------------------ | ---------------------------------------------------------------------------- |
 | Dashboard and API, `8080/tcp`   | Not opened by the installer. Meant to be reached through a zero-trust tunnel ([Remote access](2-remote-access.md)) | Tunnel identity check, then the dashboard password and a session cookie      |
-| RTMP ingest, `21935/tcp`        | Reachable by encoders; the recommended setup allows only their IPs in the cloud firewall                           | Per-pipeline stream key checked by SRS's `on_publish` hook; playback refused |
+| RTMP ingest, `1935/tcp`         | Reachable by encoders; the recommended setup allows only their IPs in the cloud firewall                           | Per-pipeline stream key checked by SRS's `on_publish` hook; playback refused |
 | SRT ingest, `10081/udp`         | Reachable by encoders; allowlisted like RTMP where the encoders' IPs are fixed                                     | Passphrase checked at the handshake, then the same stream key check          |
 | Goryu's readers, `10008/udp`    | Loopback only                                                                                                      | Goryu binds it to `127.0.0.1`; no passphrase                                 |
 | SRS HTTP API, `1985/tcp`        | Loopback only                                                                                                      | Bound to `127.0.0.1` in `srs.conf`                                           |
@@ -111,8 +111,8 @@ production system:
 RTMP carries the key and the video in clear text, as the protocol does. Each pipeline has
 its own key, an unknown key or an app other than `live` is refused before anything is
 forwarded. For links that cross an untrusted network the same input accepts SRT, which is
-encrypted with a per-server passphrase checked at the handshake. The RTMP port is a
-non-default one to keep scanner noise out of the logs.
+encrypted with a per-server passphrase checked at the handshake. The RTMP port is the
+standard 1935 unless the operator sets another; the port is not a protection, as a scan finds any.
 
 A pipeline with backup on takes a second name for its backup encoder, `back_<key>`, with the
 same secret and the same handling: refused unless the pipeline has backup on, retired by
@@ -328,14 +328,15 @@ be refused by it, the **Refused RTMP connections** section of Server Logs names 
 and on the host:
 
 ```bash
-sudo ss -tn state established '( sport = :21935 )'   # who holds RTMP connections
+sudo ss -tn state established '( sport = :1935 )'    # who holds RTMP connections
 sudo nft list set inet bunryu rtmp_sources           # addresses the limit is counting
 sudo nft delete table inet bunryu                    # lift the limit now
 ```
 
 Deleting the table does not interrupt streams. The limit comes back the next time SRS starts
-(a reboot, an update, or `sudo nft -f /opt/bunryu/rtmp-limit.nft` to load it without
-restarting SRS, which would drop every stream).
+(a reboot or an update). To load it without restarting SRS, which would drop every stream, run
+`sudo nft -D rtmp_port=1935 -f /opt/bunryu/rtmp-limit.nft`. Use the server's own RTMP port in
+these commands if it is not 1935.
 
 The other unauthenticated surfaces are bounded. A flood of refused publishes is counted
 in a fixed-size structure and logged once a minute per key, with the stream name cut to

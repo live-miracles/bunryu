@@ -55,7 +55,7 @@ Paths are relative to the repo root. Work in the scratchpad; only the finished G
    docker compose -p bunryu-demo -f compose.yaml -f skills/record-bunryu-demo/compose.demo.yaml up -d --build
    ```
 
-   The dashboard is `http://localhost:8080` (RTMP in on 21935). The first build takes a
+   The dashboard is `http://localhost:8080` (RTMP in on 1935). The first build takes a
    few minutes; use a separate `-p` project so other containers are untouched.
 
 2. **Record** (the Electron window opens on the screen and must stay visible):

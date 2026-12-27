@@ -42,6 +42,12 @@ prepare_data() {
   chmod 750 "$DATA_DIR"
   cd "$DATA_DIR" || exit 1
 
+  # The RTMP port is not kept in the volume: it has to match the port published on the
+  # container, so it comes from the same place, the container's settings (BUNRYU_RTMP_PORT).
+  local rtmp_port
+  rtmp_port="$(bash "$APP_DIR/scripts/rtmp-port.sh" < "$APP_DIR/srs.conf")" || exit 1
+  log "RTMP port: $rtmp_port"
+
   # Dashboard password: BUNRYU_DASHBOARD_PASSWORD, which the app hashes into an
   # empty database (see the Authentication section of docs/3-operations/1-security.md),
   # so it matters exactly when there is no database yet. The image is for trying
@@ -77,7 +83,7 @@ prepare_data() {
   if [[ ! -f goryu.json || "$srt_pass" == bunryu-default-srt-passphrase ]]; then
     srt_pass="$(random_secret)"
   fi
-  cp "$APP_DIR/srs.conf" srs.conf
+  sed -E "s/^listen[[:space:]].*/listen              $rtmp_port;/" "$APP_DIR/srs.conf" > srs.conf
   cp "$APP_DIR/goryu.json" goryu.json
   node -e 'const fs=require("fs");const [p,pass]=process.argv.slice(1);const c=JSON.parse(fs.readFileSync(p,"utf8"));c.passphrase=pass;fs.writeFileSync(p,JSON.stringify(c,null,4)+"\n");' \
     goryu.json "$srt_pass"

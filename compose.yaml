@@ -12,12 +12,15 @@ services:
     restart: unless-stopped
     ports:
       - "8080:8080/tcp" # dashboard + API
-      - "21935:21935/tcp" # RTMP input
+      - "${BUNRYU_RTMP_PORT:-1935}:${BUNRYU_RTMP_PORT:-1935}/tcp" # RTMP input
       - "10081:10081/udp" # SRT input
     environment:
       # Initial dashboard password (only seeds an empty database); empty means the
       # entrypoint generates one and prints it once.
       BUNRYU_DASHBOARD_PASSWORD: ${BUNRYU_DASHBOARD_PASSWORD:-}
+      # The RTMP port inside the container, the same as the published one above, so the
+      # dashboard's publish URLs are right.
+      BUNRYU_RTMP_PORT: ${BUNRYU_RTMP_PORT:-1935}
     volumes:
       - bunryu-data:/data
     # Leaves time for the control plane to stop every FFmpeg output cleanly.

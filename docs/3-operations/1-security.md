@@ -100,7 +100,7 @@ Hardening that is on by default:
 - **Hooks:** `/api/srs/*` and `/api/goryu/*` are served only on `127.0.0.1:<hook_port>`;
   client IPs in hook bodies must be IP literals, so a request cannot forge log lines.
 
-**RTMP/SRT ingest ports (21935, 10081) are different** — encoders
+**RTMP/SRT ingest ports (1935, 10081) are different** — encoders
 have to reach them. The recommended setup opens them only to the encoders' IPs in the
 cloud firewall (see [Firewall ports](../1-getting-started/3-install.md#firewall-ports)),
 and they're also hardened at the SRS and Goryu layer:
@@ -121,8 +121,9 @@ and they're also hardened at the SRS and Goryu layer:
 - SRS's `on_play` rejects any playback request not from loopback, and Goryu's public port
   takes publishers only, so the public ports are ingest-only: nothing can pull a stream back
   out through them.
-- RTMP listens on a non-default port (`21935`, not `1935`) to cut down on
-  generic scanner noise.
+- RTMP listens on the standard port, which scanners try; the stream key check above is what
+  keeps them out. A server can use [another port](../1-getting-started/3-install.md#rtmp-port)
+  for less log noise.
 - Rejected publish/play attempts are logged with the attempted stream name, cut
   to its first 128 characters (repeated rejections of the same key are throttled
   to one line a minute),
