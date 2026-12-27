@@ -4,6 +4,9 @@
 #
 # Pinned media binaries match scripts/server-install.sh; bump both together.
 # x86_64 only, like the native installer.
+#
+# The image runs on Ubuntu 24.04, as production does. Node.js has no official Ubuntu image, so
+# its binary and the native module come from the Debian 12 one: its glibc is older, so both run here.
 
 FROM node:26-bookworm-slim AS build
 WORKDIR /app
@@ -16,12 +19,12 @@ RUN npm ci --ignore-scripts && npm rebuild better-sqlite3
 COPY . .
 RUN npm run build && npm prune --omit=dev
 
-FROM debian:bookworm-slim AS media
+FROM ubuntu:24.04 AS media
 ARG SRS_RELEASE_TAG=v7.0-r0
 ARG SRS_FILENAME=SRS-CentOS7-x86_64-7.0-r0.zip
 ARG SRS_SHA256=df96d78eaaf125f10b6d25815b7893527703772dad664bad45608d468c327e12
-ARG SRT_RELEASE_TAG=v4.1.0
-ARG SRT_SHA256=5e818c6b6895a9a9fe32bf4b47fc3286ce0186b60639fb92ea82f69b7eb63277
+ARG SRT_RELEASE_TAG=v4.2.0
+ARG SRT_SHA256=fd91af52dd49df03f8cd80c772694ae8d5cbb4cd39771ffd58b4cd3faec3909e
 # Our own build (scripts/build-ffmpeg.sh).
 ARG FFMPEG_BUILD_TAG=ffmpeg-n7.1.4-7-gadcf20da26-bunryu1
 ARG FFMPEG_SHA256=162308999cdb3d5433bc51d3c82a17f2649875bdfc2132f1401cf2f2e536f5b1
@@ -45,12 +48,14 @@ RUN set -eux; \
     install -m 755 "$(find relay -type f -name goryu -perm -111 | head -1)" /out/bin/goryu; \
     if [ -d relay/lib ]; then install -m 755 relay/lib/* /out/lib/; fi
 
-FROM node:26-bookworm-slim
+FROM ubuntu:24.04
 # tini reaps orphaned ffmpeg processes and forwards signals; iproute2 provides
-# `ss` for the output socket watchdog; curl is the readiness gate.
+# `ss` for the output socket watchdog; curl is the readiness gate;
+# node needs libatomic1; tzdata makes a TZ setting work.
 RUN apt-get update -q \
-    && apt-get install -y -q --no-install-recommends tini iproute2 curl ca-certificates \
+    && apt-get install -y -q --no-install-recommends tini iproute2 curl ca-certificates libatomic1 tzdata \
     && rm -rf /var/lib/apt/lists/*
+COPY --from=build /usr/local/bin/node /usr/local/bin/
 COPY --from=media /out/bin/ /usr/local/bin/
 # The relay's bundled libsrt/C++ runtime is loaded by the relay only
 # (LD_LIBRARY_PATH in docker/entrypoint.sh), never registered system-wide.

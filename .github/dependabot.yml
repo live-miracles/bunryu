@@ -17,9 +17,11 @@ updates:
     schedule:
       interval: weekly
     open-pull-requests-limit: 3
-  # Base images of the Docker image (node and debian slim).
+  # Base images of the Docker image (node and Ubuntu). Ubuntu stays on the release production runs.
   - package-ecosystem: docker
     directory: /
     schedule:
       interval: weekly
     open-pull-requests-limit: 3
+    ignore:
+      - dependency-name: ubuntu

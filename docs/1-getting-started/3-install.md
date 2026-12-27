@@ -1,8 +1,9 @@
 # Native install
 
 The native install is the supported way to run Bunryu in production; the
-[Docker image](2-docker.md) is for testing and demos. It targets Debian/Ubuntu on x86_64 and sets up three systemd services.
+[Docker image](2-docker.md) is for testing and demos. It needs Ubuntu 24.04 or Debian 13 or newer on x86_64 and sets up three systemd services.
 Use **Ubuntu 24.04 LTS** for a new server: it is the version CI tests on.
+Ubuntu 22.04 and Debian 12 are too old for the Goryu it installs: the installer stops there before changing anything.
 
 | Service          | Purpose                                                                    |
 | ---------------- | -------------------------------------------------------------------------- |
