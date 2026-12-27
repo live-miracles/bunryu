@@ -77,7 +77,7 @@ describe("the Add Pipeline form", () => {
       "pipe-main-type-select": fakeElement(),
       "pipe-backup-input": fakeElement(),
       "pipe-backup-type-select": fakeElement(),
-      "pipe-backup-type-row": fakeElement(),
+      "pipe-backup-fields": fakeElement(),
       "pipe-input-types-note": fakeElement(),
       "pipe-auto-switch-input": fakeElement(),
       "pipe-backup-hint": fakeElement(),

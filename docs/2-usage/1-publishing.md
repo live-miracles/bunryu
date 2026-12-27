@@ -68,10 +68,10 @@ input of the other type; switching between the two restarts the outputs (see
 
 A pipeline can have a **main input** and a **backup input**. Turn on **Backup input** in the
 pipeline's **Add** or **Edit** dialog (the API's `backup` setting, `POST /api/pipelines/:id`).
-The backup input has an [input type](#input-type) of its own, chosen on the same row, which starts
-as the main input's; the dialog says so when the two differ, because a switch then restarts the
-outputs. Below it, **Automatic switching** is the `autoSwitch` setting, off by default and only for
-a pipeline with backup on: see [Automatic switch](#automatic-switch).
+With it on, **Backup input type** is the [input type](#input-type) of its own that the backup
+input has, which starts as the main input's; the dialog says so when the two differ, because a
+switch then restarts the outputs. Beside it, **Automatic switching** is the `autoSwitch` setting,
+off by default and only for a pipeline with backup on: see [Automatic switch](#automatic-switch).
 These settings change only while no output of the pipeline is in use, as for a key, and the dialog
 disables them with that reason while one is; turning backup off puts the main input on air.
 The main encoder keeps publishing to the pipeline's stream key; backup only adds a second name for

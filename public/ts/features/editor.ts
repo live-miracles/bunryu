@@ -340,8 +340,7 @@ function populateGroupSelect(currentGroupId: number | null): void {
   select.innerHTML = options.join("");
 }
 
-const BACKUP_HINT =
-  "Adds a back_ key for a second encoder; the main encoder stays where it is. You choose which one is on air.";
+const BACKUP_HINT = "A second encoder, on a back_ key.";
 
 function inputFields(): {
   mainType: HTMLSelectElement;
@@ -387,13 +386,15 @@ function syncInputFields(busyReason: string | null): void {
   for (const field of [fields.mainType, fields.backup, fields.backupType])
     field.disabled = form.backupDisabled;
   fields.autoSwitch.disabled = form.autoSwitchDisabled;
-  for (const id of ["pipe-backup-type-row", "pipe-auto-switch-row"]) {
-    const row = document.getElementById(id);
-    row?.classList.toggle("hidden", !fields.backup.checked);
-    row?.classList.toggle("flex", fields.backup.checked);
-  }
+  const row = document.getElementById("pipe-backup-fields");
+  row?.classList.toggle("hidden", !fields.backup.checked);
+  row?.classList.toggle("flex", fields.backup.checked);
   const hint = document.getElementById("pipe-backup-hint");
-  if (hint) hint.textContent = form.reason ?? BACKUP_HINT;
+  if (hint) {
+    hint.textContent = form.reason ?? BACKUP_HINT;
+    // With backup on the fields speak for themselves; the reason they are disabled stays.
+    hint.classList.toggle("hidden", fields.backup.checked && !form.reason);
+  }
   for (const field of Object.values(fields)) field.title = form.reason ?? "";
   const note = document.getElementById("pipe-input-types-note");
   // Not before a new pipeline's type is chosen.
