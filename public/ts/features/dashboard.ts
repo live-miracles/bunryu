@@ -206,16 +206,20 @@ function startPolling(ms: number): void {
   pollTimer = setInterval(() => void refreshDashboard(), ms);
 }
 
-document.addEventListener("visibilitychange", () => {
-  if (document.hidden) {
-    startPolling(HIDDEN_POLL_MS);
-  } else {
-    startPolling(POLL_MS);
-    void refreshDashboard();
-  }
-});
+// The first refresh, then the poll (slower in a hidden tab). dashboard-entry.ts calls this
+// once; importing this module starts nothing.
+export function startDashboardRefresh(): void {
+  document.addEventListener("visibilitychange", () => {
+    if (document.hidden) {
+      startPolling(HIDDEN_POLL_MS);
+    } else {
+      startPolling(POLL_MS);
+      void refreshDashboard();
+    }
+  });
 
-void (async () => {
-  await refreshDashboard();
-  startPolling(document.hidden ? HIDDEN_POLL_MS : POLL_MS);
-})();
+  void (async () => {
+    await refreshDashboard();
+    startPolling(document.hidden ? HIDDEN_POLL_MS : POLL_MS);
+  })();
+}

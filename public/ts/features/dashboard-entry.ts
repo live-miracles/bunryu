@@ -4,7 +4,7 @@ import { state } from "../core/state.ts";
 import { getUrlParam, setUrlParam } from "../core/utils.ts";
 import type { PipelineInput } from "../types.ts";
 import { copyConfig, pasteConfig } from "./config-copy.ts";
-import { refreshDashboard } from "./dashboard.ts";
+import { refreshDashboard, startDashboardRefresh } from "./dashboard.ts";
 import {
   copyOutput,
   copyOutputs,
@@ -52,6 +52,8 @@ declare global {
     selectPipeline: (id: string | null) => void;
   }
 }
+
+startDashboardRefresh();
 
 // Below xl the panels stack (under the list, or in one column beside it), so after picking a
 // pipeline or a view, scroll its panel into view.

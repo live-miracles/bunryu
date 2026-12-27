@@ -102,7 +102,6 @@ describe("pipeline groups save as soon as they change", () => {
       addEventListener() {},
       title: "",
     };
-    // Importing the module pulls in the dashboard, which starts a refresh on load.
     globals.window = {
       location: { search: "", href: "" },
       addEventListener() {},

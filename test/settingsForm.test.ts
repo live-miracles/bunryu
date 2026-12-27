@@ -79,8 +79,7 @@ describe("settings forms do not fail silently", () => {
       addEventListener() {},
       title: "",
     };
-    // Importing the editor pulls in the dashboard module, which starts a refresh
-    // on load; its requests never settle here.
+    // Requests never settle here: a refused form sends nothing.
     browser.window = {
       location: { search: "", href: "" },
       addEventListener() {},
