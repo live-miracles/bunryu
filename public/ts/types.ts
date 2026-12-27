@@ -574,24 +574,8 @@ export interface InputTab {
   srtBonding: SrtBondingStatus;
 }
 
-export interface OutputView extends Output {
-  status: "running" | "stopped" | "failed";
-  pid: number | null;
-  bitrateKbps: number | null;
-  startedAtMs: number | null;
-  failures: number;
-  // When the pending retry after a failure is due (server clock), else null.
-  nextRetryAtMs: number | null;
-  warningReason: string | null;
-  // When the warning in warningReason began (ms since epoch).
-  warningSinceMs: number | null;
-  lastError: string | null;
-  hasErrorHistory: boolean;
+export interface OutputView extends Output, OutputStatus {
   lastErrorAt: number | null;
-  memoryUsageBytes: number | null;
-  memoryLimitBytes: number | null;
-  cpuPercent: number | null;
-  speed: number | null;
   // The shared encode this output is reading right now (health), else null.
   renditionId: string | null;
   // Shared encodes: whether the encode is writing data, and the outputs reading it.
