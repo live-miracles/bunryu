@@ -11,7 +11,7 @@ password and a session cookie. (That page is large: search it, don't read it who
 ## Rules
 
 - **Production may be live.** `GET` is always fine. Whatever interrupts a destination or encoder
-  (stop, restart, delete, changing a destination or encoding, regenerating a key, switching inputs)
+  (stop, restart, delete, changing a destination or encoding, switching inputs)
   is only for an action the user asked for on that instance, and never during a live event unless
   they said so.
 - **Never print or store secrets**: the password, stream keys, SRT passphrase, publish URLs and
@@ -63,7 +63,6 @@ Paths are under `/api/pipelines`.
 | Create a pipeline        | `POST ` with `{"name":"Main","mainType":"rtmp"}` (SRT without `mainType`)                                  |
 | Rename, input settings   | `POST /<id>` with `name` (always required) and `mainType`, `backup`, `backupType`, `autoSwitch`, `groupId` |
 | Switch inputs            | `POST /<id>/switch` with `{"to":"backup"}`                                                                 |
-| New stream key           | `POST /<id>/regenerate-key` (disconnects the encoder)                                                      |
 | Add outputs              | `POST /<id>/outputs` with one, or `/<id>/outputs/bulk` with `{"outputs":[…]}` (all or none)                |
 | Edit an output           | `POST /<id>/outputs/<outId>` with the changed fields; a new destination or encoding restarts a running one |
 | Start, stop, restart one | `POST /<id>/outputs/<outId>/start`, `/stop`, `/restart`                                                    |
@@ -79,6 +78,6 @@ After a start, poll `/api/health` until the output is `running` or `failed`: a `
 accepted, and `start-all` staggers the starts. An output started with no live input stays `stopped`
 until an encoder connects; that is not an error.
 
-A `409` means something is in use: input settings, regenerating a key, clearing outputs and deleting a
+A `409` means something is in use: input settings, clearing outputs and deleting a
 pipeline all need its outputs stopped, and a restart needs a running output and 5 s since the last one.
 Shared encodes (`sharedEncodes` in the health) are managed by the server; leave them alone.

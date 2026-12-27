@@ -60,8 +60,6 @@ describe("the Add Pipeline form", () => {
   let refused: boolean;
   let modalOpened: number;
   let modalClosed: number;
-  let confirmAnswer: "confirm" | "cancel";
-  let confirmClosed: () => void = () => {};
   const realDocument = globals.document;
   const realFetch = globals.fetch;
   const realWindow = globals.window;
@@ -75,8 +73,6 @@ describe("the Add Pipeline form", () => {
       "pipe-id-input": fakeElement("7"),
       "pipe-name-input": Object.assign(fakeElement("Leftover"), { focus() {} }),
       "pipe-modal-title": fakeElement(),
-      "pipe-key-fieldset": fakeElement(),
-      "pipe-regenerate-key-btn": fakeElement(),
       "pipe-group-select": fakeElement(),
       "pipe-main-type-select": fakeElement(),
       "pipe-backup-input": fakeElement(),
@@ -96,25 +92,6 @@ describe("the Add Pipeline form", () => {
       showModal: () => modalOpened++,
       close: () => modalClosed++,
     });
-    // The confirmation dialog: opening it answers at once, as `confirmAnswer` says.
-    confirmAnswer = "confirm";
-    const confirmModal = {
-      ...fakeElement(),
-      open: false,
-      returnValue: "cancel",
-      addEventListener(_event: string, onClose: () => void) {
-        confirmClosed = onClose;
-      },
-      showModal() {
-        confirmModal.returnValue = confirmAnswer;
-        confirmClosed();
-      },
-    };
-    elements["confirm-modal"] = confirmModal as unknown as FakeElement;
-    for (const id of ["ok", "cancel", "title", "message"])
-      elements[`confirm-modal-${id}`] = Object.assign(fakeElement(), {
-        focus() {},
-      });
     globals.document = {
       getElementById: (id: string) => elements[id] ?? null,
       querySelectorAll: () => [],
@@ -139,10 +116,7 @@ describe("the Add Pipeline form", () => {
       opts: { method?: string; body?: string },
     ) => {
       const path = String(url);
-      if (
-        opts.method !== "POST" ||
-        !/^\/api\/pipelines(\/\d+(\/regenerate-key)?)?$/.test(path)
-      ) {
+      if (opts.method !== "POST" || !/^\/api\/pipelines(\/\d+)?$/.test(path)) {
         return new Promise(() => {});
       }
       requests.push({
@@ -177,7 +151,7 @@ describe("the Add Pipeline form", () => {
     globals.window = realWindow;
   });
 
-  test("the + button opens an empty form with no group and no key section: the key is made on Save", () => {
+  test("the + button opens an empty form with no group", () => {
     editor().openAddPipeline();
 
     assert.equal(modalOpened, 1);
@@ -185,7 +159,6 @@ describe("the Add Pipeline form", () => {
     assert.equal(elements["pipe-id-input"].value, "");
     assert.equal(elements["pipe-name-input"].value, "");
     assert.match(elements["pipe-group-select"].innerHTML, /value="" selected/);
-    assert.ok(elements["pipe-key-fieldset"].classList.contains("hidden"));
     assert.equal(requests.length, 0);
   });
 
@@ -403,62 +376,6 @@ describe("the Add Pipeline form", () => {
         elements["pipe-backup-hint"].textContent,
         /Stop all outputs/,
       );
-    });
-  });
-
-  describe("Regenerate key", () => {
-    const hall = (outs: unknown[] = []) => {
-      const { state } =
-        require("../public/ts/core/state.ts") as typeof import("../public/ts/core/state.ts");
-      state.pipelines = [
-        { id: "7", name: "Hall", groupId: null, outs, renditions: [] },
-      ] as unknown as typeof state.pipelines;
-    };
-
-    test("is in the Edit form, enabled while no output is in use", () => {
-      hall();
-      editor().openEditPipeline("7");
-      assert.ok(!elements["pipe-key-fieldset"].classList.contains("hidden"));
-      assert.equal(elements["pipe-regenerate-key-btn"].disabled, false);
-    });
-
-    test("is disabled, with the reason, while an output is in use", () => {
-      hall([{ desiredState: "running", status: "running" }]);
-      editor().openEditPipeline("7");
-      assert.equal(elements["pipe-regenerate-key-btn"].disabled, true);
-      assert.match(
-        elements["pipe-regenerate-key-btn"].title,
-        /Stop all outputs/,
-      );
-    });
-
-    test("asks first, warning that the encoder needs the new key, then regenerates and closes the form", async () => {
-      hall();
-      editor().openEditPipeline("7");
-
-      void editor().regeneratePipelineKeyBtn();
-      await settle();
-
-      assert.match(
-        elements["confirm-modal-message"].textContent,
-        /RTMP encoder .*disconnected now.*SRT encoder stays connected.*new key/,
-      );
-      assert.deepEqual(
-        requests.map((r) => [r.method, r.url]),
-        [["POST", "/api/pipelines/7/regenerate-key"]],
-      );
-      assert.equal(modalClosed, 1);
-    });
-
-    test("declining changes nothing", async () => {
-      hall();
-      editor().openEditPipeline("7");
-      confirmAnswer = "cancel";
-
-      await editor().regeneratePipelineKeyBtn();
-
-      assert.deepEqual(requests, []);
-      assert.equal(modalClosed, 0);
     });
   });
 

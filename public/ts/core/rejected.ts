@@ -8,7 +8,7 @@ export function rejectedVia(r: RejectedPublish): string {
 const KEY_WHY: Record<RejectedPublish["reason"], string> = {
   assigned: "The key is assigned to a pipeline",
   unknown:
-    "Key not recognized (wrong secret, or the key was regenerated or its pipeline deleted)",
+    "Key not recognized (wrong secret, or the key's pipeline was deleted)",
   unrecognized: "Stream name is not a stream key (a typo, or a key cut short)",
   "backup-off":
     "Backup is off for this pipeline: publish to its normal key, not to back_…",

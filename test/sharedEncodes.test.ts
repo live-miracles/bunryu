@@ -267,7 +267,7 @@ describe("parsePipelines: shared encodes", () => {
     assert.deepEqual(single.renditions, []);
   });
 
-  test("a shared encode wanted running keeps delete and key change disabled after the outputs stop", () => {
+  test("a shared encode wanted running keeps delete disabled after the outputs stop", () => {
     const stop = "Stop all outputs before deleting";
     const user = (desiredState: "running" | "stopped") =>
       outputRow("1", { desiredState });

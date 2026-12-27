@@ -1,8 +1,8 @@
 import type { InputProtocol } from "../types.ts";
 // Remembers recent publish attempts that a publish hook (SRS's for RTMP, Goryu's for SRT)
 // rejected because the stream name is not a pipeline's key, and play attempts rejected
-// from outside, so the dashboard can show them. An encoder on a key that is no longer a
-// pipeline's (regenerated or deleted) is otherwise only a journal line.
+// from outside, so the dashboard can show them. An encoder on a deleted
+// pipeline's key is otherwise only a journal line.
 //
 // Names shaped like a stream key (32 hex, optionally with "back_" or "swch_" in front) are
 // tracked one entry per label: the optional prefix and the key's first 4 hex characters
@@ -42,8 +42,8 @@ export interface RejectedPublish {
   // refused.
   kind: RejectedKind;
   // 'assigned': the key belongs to a pipeline (a play, or a publish to an app other than
-  // live). 'unknown': a key-shaped name that matches no key (a stale key
-  // after a regenerate or a delete, or a typo). 'unrecognized': not shaped like a key.
+  // live). 'unknown': a key-shaped name that matches no key (a deleted
+  // pipeline's key, or a typo). 'unrecognized': not shaped like a key.
   // 'backup-off': the pipeline's back_ input, which has backup off.
   // 'switcher': the pipeline's swch_ stream, which only its Switcher publishes.
   reason: RejectedPublishReason;

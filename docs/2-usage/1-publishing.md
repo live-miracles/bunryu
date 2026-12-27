@@ -16,15 +16,21 @@ Each pipeline has its own stream key, made when the pipeline is created, 32 rand
 characters: the secret that lets an encoder publish to it. Two pipelines never share a key, and a key goes away with
 its pipeline (a pipeline created later never gets it back).
 
-To retire a key (an encoder was misconfigured, or the key leaked), open the pipeline's **Edit**
-dialog and press **Regenerate key**. The pipeline keeps its number and gets a new random part,
-and nothing reads the old key any more. An RTMP encoder still publishing with it is disconnected
-at once; an SRT encoder [stays connected](../3-operations/5-known-issues.md) until it drops or you restart it. Reconnects are
-refused (the **Rejected publishers** list shows them as an unknown key) until the encoder is
-given the new key, so have the new URL ready. The input may be live, but regenerating is
-refused while any output of the pipeline is running, shared encodes included, because every
-output pulls the input by its key: stop them first, then start them again. Deleting a pipeline
-treats its publisher the same way.
+A key never changes. To retire one (an encoder was misconfigured, or the key leaked), replace
+its pipeline:
+
+1. Create a new pipeline with the same [input settings](#input-type), and
+   [copy the outputs](2-outputs.md) to it. A group's [Copy and Paste](#pipeline-groups) does this
+   for all its pipelines at once.
+2. Give the encoder the new pipeline's URL.
+3. Stop the old pipeline's outputs, then start the new one's. Both have the same destinations, so
+   they must not run at the same time.
+4. Delete the old pipeline. Its key works until then.
+
+Deleting a pipeline disconnects an RTMP encoder still publishing with its key at once; an SRT
+encoder [stays connected](../3-operations/5-known-issues.md) until it drops or you restart it, but
+nothing reads its stream. Reconnects are refused (the **Rejected publishers** list shows them as an
+unknown key).
 
 ## Input type
 
@@ -103,7 +109,7 @@ on (the hook cannot tell the Switcher from another local publisher, see the
 encoder used. A refused attempt is listed under **Rejected publishers** with its reason, "backup is
 off for this pipeline" or "this name is the Switcher's". Turning backup on or off never disconnects
 the main encoder; turning it off disconnects an RTMP backup encoder, while an SRT one stays connected, unread. Turning it either way also stops a
-running preview. Regenerating the key or deleting the pipeline does the same to all three names.
+running preview. Deleting the pipeline does the same to all three names.
 
 ### A standby input in trouble
 
@@ -282,7 +288,7 @@ next line, and every change is in the diagnostics.
 ## Pipeline buttons
 
 Hover a pipeline in the sidebar to show its **Log** (clock icon: input online and offline,
-probe results, legs joining or leaving), **Edit** (name, group, Regenerate key, [input type](#input-type), [backup input](#backup-input))
+probe results, legs joining or leaving), **Edit** (name, group, [input type](#input-type), [backup input](#backup-input))
 and **Delete** buttons. Delete is greyed out while any of its outputs is running. A touch
 screen does not show them.
 
@@ -469,7 +475,7 @@ copied unchanged, and only the audio is re-encoded to AAC.
   own about 20 s after nobody is watching (see
   [Security](../3-operations/1-security.md)).
 
-Publishes with an unknown stream key (a typo, or the old key of a regenerated or deleted
+Publishes with an unknown stream key (a typo, or the key of a deleted
 pipeline), or to any app other than `live`, are rejected before any output starts: by SRS for RTMP and
 [by the SRT server](../3-operations/1-security.md#srt-encoders-are-checked-at-the-srt-server),
 which disconnects the encoder. Recent rejected attempts are listed under the pipeline list ("Rejected

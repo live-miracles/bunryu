@@ -114,11 +114,10 @@ export function createInputLifecycle({
     why: string;
     startedBeforeMs: number;
   }>();
-  // The input each pipeline was last seen to have on air, on which key, of which type, and
+  // The input each pipeline was last seen to have on air, of which type, and
   // whether a Switcher carries it.
   const followed = pipelineMaps.map<{
     onAir: PipelineInput;
-    streamKey: string;
     type: InputProtocol;
     viaSwitcher: boolean;
   }>();
@@ -255,13 +254,8 @@ export function createInputLifecycle({
       const id = pipeline.id;
       const streamName = onAirStreamName(pipeline);
       const type = onAirInputType(pipeline);
-      const { stream } = reading;
+      const { stream, known } = reading;
       const before = followed.get(id);
-      // The last known state is that of the key: once it was replaced, the input is not live
-      // until it is seen on the new one.
-      const known =
-        reading.known ||
-        (before !== undefined && before.streamKey !== pipeline.streamKey);
       const prevConnected = connected.get(id) ?? false;
       const prevLive = inputState.isLive(id);
       const nowConnected = known ? stream !== null : prevConnected;
@@ -276,7 +270,6 @@ export function createInputLifecycle({
           before.onAir !== pipeline.onAir;
         followed.set(id, {
           onAir: pipeline.onAir,
-          streamKey: pipeline.streamKey,
           type,
           viaSwitcher: pipeline.backup,
         });

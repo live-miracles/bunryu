@@ -89,7 +89,7 @@ function setup({ backup = true } = {}) {
   const poll = (
     input: PipelineInput,
     status: SrtRelayStreamStatus,
-    { times = 1, known = true, name = `${input}-stream` } = {},
+    { times = 1, known = true } = {},
   ) => {
     let link: ReturnType<typeof links.observe> | null = null;
     for (let i = 0; i < times; i++) {
@@ -97,7 +97,7 @@ function setup({ backup = true } = {}) {
       link = links.observe(
         { id: 1, backup },
         input,
-        { name, status, recvKbps: null, known },
+        { status, recvKbps: null, known },
         now,
       );
     }
@@ -157,20 +157,12 @@ describe("the SRT links of a pipeline's inputs", () => {
     assert.match(lines[0], /^Bonded input connected with 2 legs/);
   });
 
-  test("a group stands as last known while Goryu cannot be read, and is formed anew by another Goryu or key", () => {
-    for (const change of ["goryu", "key"] as const) {
-      const { links, poll } = setup();
-      poll("backup", stream(BOTH), { times: 5 });
-      assert.equal(
-        poll("backup", stream([]), { known: false }).expectedLegs,
-        2,
-      );
-      if (change === "goryu") links.forgetGroups();
-      const one = poll("backup", stream(BOTH.slice(0, 1)), {
-        name: change === "key" ? "replaced" : "backup-stream",
-      });
-      assert.equal(one.expectedLegs, 1, change);
-    }
+  test("a group stands as last known while Goryu cannot be read, and is formed anew by another Goryu", () => {
+    const { links, poll } = setup();
+    poll("backup", stream(BOTH), { times: 5 });
+    assert.equal(poll("backup", stream([]), { known: false }).expectedLegs, 2);
+    links.forgetGroups();
+    assert.equal(poll("backup", stream(BOTH.slice(0, 1))).expectedLegs, 1);
   });
 
   test("an interval alert compares two polls of one connection, stays for its hold and goes with the input", () => {
@@ -190,11 +182,6 @@ describe("the SRT links of a pipeline's inputs", () => {
       "srt-packet-loss",
     ]);
     assert.deepEqual(interval(poll("main", stream([]))), []);
-    // Another stream's higher counters are not growth.
-    assert.deepEqual(
-      interval(poll("main", counts(9000, 900), { name: "replaced" })),
-      [],
-    );
   });
 
   test("Goryu's error is one line per input, updated when it repeats", () => {

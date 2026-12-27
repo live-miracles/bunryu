@@ -567,7 +567,6 @@ export function createHealthService(
         pipeline,
         which,
         {
-          name,
           status: inputStreamStatus(srtRelayService, name, type),
           recvKbps: srtRelayService.getPublisher(name)?.recvKbps ?? null,
           known: known || type === "rtmp",

@@ -402,7 +402,7 @@ describe("SRS publish hook integration", () => {
     // One rebuild of the key set for all 50.
     assert.equal(harness.calls.listPipelines, 1);
 
-    // A config change (e.g. a regenerated key) refreshes the labelling.
+    // A config change (e.g. a new pipeline) refreshes the labelling.
     harness.bumpConfigRev();
     await harness.play({
       app: "live",

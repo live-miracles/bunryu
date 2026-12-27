@@ -80,8 +80,6 @@ export interface PipelineInputsDeps {
 }
 
 interface Publisher {
-  // The stream name it publishes.
-  name: string;
   cid: string | null;
   protocol: InputProtocol;
   sinceMs: number;
@@ -109,7 +107,7 @@ export function createPipelineInputs({
   };
 
   // When each input stopped publishing; absent while it publishes, for one that never did, and
-  // for one that went away because its name or settings were changed here.
+  // for one that went away because its settings were changed here.
   const droppedAt: Record<PipelineInput, Map<number, number>> = {
     main: pipelineMaps.map<number>(),
     backup: pipelineMaps.map<number>(),
@@ -146,14 +144,13 @@ export function createPipelineInputs({
         const reading = streams.input(name, type);
         known[input].set(id, reading.known);
         const previous = publishers[input].get(id);
-        // The last known state is that of the name: after its key was replaced the input is
-        // not live until it is seen on the new one.
-        if (!reading.known && (!previous || previous.name === name)) continue;
+        // The last known state stands.
+        if (!reading.known) continue;
         const { stream } = reading;
         if (!stream) {
           if (previous) {
             forget(id, input);
-            if (previous.name === name) droppedAt[input].set(id, Date.now());
+            droppedAt[input].set(id, Date.now());
             diagnostics?.event("pipeline-input-transition", {
               pipelineId: id,
               input,
@@ -183,7 +180,6 @@ export function createPipelineInputs({
         }
         droppedAt[input].delete(id);
         publishers[input].set(id, {
-          name,
           cid: cid ?? previous?.cid ?? null,
           protocol: type,
           sinceMs: previous?.sinceMs ?? Date.now(),

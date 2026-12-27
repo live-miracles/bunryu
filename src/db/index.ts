@@ -572,15 +572,6 @@ export function createDb(dbPath?: string): Db {
       return rowToPipeline(stmtGetPipeline.get(id) as Record<string, unknown>);
     },
 
-    regeneratePipelineKey(id: number): Pipeline | null {
-      const result = sqlite
-        .prepare("UPDATE pipelines SET stream_key = ? WHERE id = ?")
-        .run(newStreamKey(), id);
-      if (result.changes === 0) return null;
-      bumpConfigRev();
-      return rowToPipeline(stmtGetPipeline.get(id) as Record<string, unknown>);
-    },
-
     deletePipeline(id: number): boolean {
       // Its outputs go by ON DELETE CASCADE, their History here (ids are never
       // reused, so this is about size, not correctness).

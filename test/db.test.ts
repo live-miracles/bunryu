@@ -74,27 +74,6 @@ describe("Stream keys", () => {
       raw.close();
     });
   });
-
-  test("regeneratePipelineKey gives a new random key and bumps the config revision", () => {
-    const db = makeDb();
-    db.createPipeline();
-    const p = db.createPipeline();
-    const other = must(db.getPipeline(1)).streamKey;
-    const rev = db.getConfigRev();
-    const after = must(db.regeneratePipelineKey(p.id));
-    assert.match(after.streamKey, /^[a-f0-9]{32}$/);
-    assert.notEqual(after.streamKey, p.streamKey);
-    assert.equal(must(db.getPipeline(p.id)).streamKey, after.streamKey);
-    assert.equal(must(db.getPipeline(1)).streamKey, other);
-    assert.ok(db.getConfigRev() > rev);
-  });
-
-  test("regeneratePipelineKey returns null for an unknown id, without a revision bump", () => {
-    const db = makeDb();
-    const rev = db.getConfigRev();
-    assert.equal(db.regeneratePipelineKey(9999), null);
-    assert.equal(db.getConfigRev(), rev);
-  });
 });
 
 // ── Input settings ─────────────────────────────

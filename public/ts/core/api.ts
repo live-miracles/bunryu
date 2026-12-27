@@ -415,10 +415,6 @@ export const changePassword = (currentPassword: string, newPassword: string) =>
     body: { currentPassword, newPassword },
   });
 
-// Replaces the random part of the pipeline's stream key and disconnects its RTMP publisher.
-export const regeneratePipelineKey = (id: string) =>
-  apiRequest(`/api/pipelines/${id}/regenerate-key`, { method: "POST" });
-
 export const resetSrtPassphrase = () =>
   apiRequest<{ ok: boolean }>("/api/settings/reset-srt-passphrase", {
     method: "POST",

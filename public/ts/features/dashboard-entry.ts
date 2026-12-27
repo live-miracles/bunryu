@@ -19,7 +19,6 @@ import {
   openSettings,
   pasteOutputIntoForm,
   pasteOutputs,
-  regeneratePipelineKeyBtn,
   resetSrtPassphraseBtn,
   saveBackupInputOption,
   showSrsLogs,
@@ -204,7 +203,6 @@ const CLICK: Record<string, Handler> = {
   "download-support-bundle": () => downloadSupportBundle(),
   "add-pipeline": () => openAddPipeline(),
   "pipeline-form": (el) => submitPipelineForm(button(el)),
-  "regenerate-pipeline-key": (el) => regeneratePipelineKeyBtn(button(el)),
   "add-pipeline-group": () => addPipelineGroup(),
   "pipeline-group-form": (el) => submitPipelineGroupForm(button(el)),
   "add-output": () => {

@@ -32,9 +32,6 @@ import type { SrtRelayStreamStatus } from "./srtRelay.ts";
 
 // What Goryu says about an input's stream at this poll.
 export interface SrtLinkReading {
-  // The stream name the input is published to. Under another one (its key was replaced) the
-  // counters and the legs are another connection's.
-  name: string;
   status: SrtRelayStreamStatus;
   recvKbps: number | null;
   // False while Goryu cannot be read: the bonded group stands as last known.
@@ -114,7 +111,6 @@ function createInputLinks(
   { db, historyMs, healthWindowMs, diagnostics }: SrtLinksDeps,
 ) {
   const maps = createPipelineMaps();
-  const names = maps.map<string>();
   const samples = maps.map<RelayInputSample>();
   const holds = maps.map<AlertHold>();
   // What the pipeline's log lines about this input start with: only a pipeline with two inputs
@@ -204,14 +200,8 @@ function createInputLinks(
       reading: SrtLinkReading,
       now: number,
     ): SrtLink {
-      const { name, status, known } = reading;
+      const { status, known } = reading;
       linePrefixes.set(id, backup ? `${INPUT_LABELS[input]} input: ` : "");
-      if (names.get(id) !== name) {
-        names.set(id, name);
-        samples.delete(id);
-        holds.delete(id);
-        legs.forgetGroup(id);
-      }
       const interval = intervalAlerts(id, reading);
       const group = known
         ? legs.observe(id, status.input, status.inputActive, now)
@@ -228,7 +218,7 @@ function createInputLinks(
     },
 
     forgetGroups(): void {
-      for (const id of names.keys()) legs.forgetGroup(id);
+      for (const id of samples.keys()) legs.forgetGroup(id);
     },
 
     history: (pipelineId: number): InputLegHistory[] =>

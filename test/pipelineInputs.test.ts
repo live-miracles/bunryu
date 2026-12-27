@@ -105,7 +105,7 @@ describe("pipeline inputs (main and backup)", () => {
     assert.equal(inputs.isLive(1, "backup"), false);
   });
 
-  test("an input that stops publishing has the time it did, until it is back; a changed key or type is no drop", () => {
+  test("an input that stops publishing has the time it did, until it is back; a changed type is no drop", () => {
     const { inputs, poll } = setup();
     const dropped = () => inputs.status(PIPELINE, "backup").droppedAtMs;
     const on = [live("back_key01_aaaa")];
@@ -119,9 +119,6 @@ describe("pipeline inputs (main and backup)", () => {
     assert.notEqual(dropped(), null);
     poll(on);
     assert.equal(dropped(), null, "it is back");
-    poll([], { ...PIPELINE, streamKey: "key02_bbbb" });
-    assert.equal(dropped(), null, "its key was replaced");
-    poll(on);
     poll([]);
     inputs.forgetInput(1, "backup");
     assert.equal(dropped(), null, "its type was changed");
@@ -213,11 +210,6 @@ describe("pipeline inputs (main and backup)", () => {
     assert.equal(inputs.isReady(1, "main"), false);
     assert.equal(inputs.status(PIPELINE, "main").known, false);
     assert.deepEqual(main.calls, []);
-
-    // Its key replaced meanwhile: nothing is known to be live on the new one.
-    poll([], { ...PIPELINE, streamKey: "key02_bbbb" }, false);
-    assert.equal(inputs.isLive(1, "main"), false);
-    assert.deepEqual(main.calls, ["clear 1"]);
   });
 
   test("an input's status carries its protocol and its probe", () => {

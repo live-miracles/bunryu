@@ -159,9 +159,6 @@ export interface Db {
     name: string,
     groupId?: number | null,
   ): Pipeline | null;
-  // Replaces the pipeline's stream key with a new random one; null
-  // when there is no such pipeline.
-  regeneratePipelineKey(id: number): Pipeline | null;
   // Turning backup off puts the main input on air. The caller keeps auto-switch off, and
   // `backupType` as `mainType`, while backup is off. Null when there is no such pipeline.
   setPipelineInputs(id: number, inputs: InputSettings): Pipeline | null;

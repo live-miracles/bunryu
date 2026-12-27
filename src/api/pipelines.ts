@@ -69,11 +69,11 @@ export function registerPipelineApi(
   // Told of saved input settings, so what it knows of a stream no longer read is dropped.
   health: Pick<HealthService, "inputsChanged">,
 ): void {
-  // Disconnects whoever publishes on a key the pipeline no longer has (replaced or
-  // deleted): the key is no pipeline's by now, so the publisher's reconnect is refused
-  // as an unknown key. That is every name of the key, the Switcher stream included.
-  const disconnectPublisher = (oldKey: string): void => {
-    for (const name of allStreamNames(oldKey)) kickStream("live", name);
+  // Disconnects whoever publishes on a deleted pipeline's key: the key is no pipeline's by
+  // now, so the publisher's reconnect is refused as an unknown key. That is every
+  // name of the key, the Switcher stream included.
+  const disconnectPublisher = (streamKey: string): void => {
+    for (const name of allStreamNames(streamKey)) kickStream("live", name);
   };
 
   // A pipeline always gets a stream key of its own. With no body it is named
@@ -272,37 +272,6 @@ export function registerPipelineApi(
     if (!db.getPipeline(id))
       return res.status(404).json({ error: "Pipeline not found" });
     return res.json({ history: switcher.history(id) });
-  });
-
-  // Replaces the random part of the pipeline's stream key. Every output and shared encode
-  // pulls the input by its key: with none in use, the next start of each reads the new
-  // one. The input may be live: its publisher is disconnected, and its reconnect is refused
-  // until the encoder is given the new key.
-  app.post("/api/pipelines/:id/regenerate-key", (req, res) => {
-    const id = parseId(req.params.id);
-    if (id === null) return res.status(400).json({ error: "invalid id" });
-    const existing = db.getPipeline(id);
-    if (!existing) return res.status(404).json({ error: "Pipeline not found" });
-    const busy = pipelineBusyReason(
-      db,
-      outputService,
-      sharedEncodes,
-      id,
-      "Stop all outputs before regenerating the stream key",
-    );
-    if (busy) return res.status(409).json({ error: busy });
-
-    // The preview pulls a fixed stream key and has no retry loop, so it would stay
-    // pinned to the old key. Stop it; the user can play it again on the new key.
-    previewService.stop(id);
-    const pipeline = db.regeneratePipelineKey(id);
-    if (!pipeline) return res.status(404).json({ error: "Pipeline not found" });
-    disconnectPublisher(existing.streamKey);
-    console.log(
-      `[pipelines] stream key of pipeline ${id} regenerated; its publisher on the old key is disconnected`,
-    );
-    diagnostics.event("pipeline-key-regenerated", { pipelineId: id });
-    return res.json(pipeline);
   });
 
   // The one way a pipeline is deleted (by itself or with its group): stop the preview,

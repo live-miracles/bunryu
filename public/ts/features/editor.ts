@@ -445,8 +445,7 @@ function readInputSettings(): InputSettings {
   });
 }
 
-// The "+" opens the same dialog as Edit, empty. The stream key is made when the pipeline is
-// saved, so the key section is only in the Edit dialog.
+// The "+" opens the same dialog as Edit, empty.
 export function openAddPipeline(): void {
   const nameEl = document.getElementById("pipe-name-input") as HTMLInputElement;
   nameEl.value = "";
@@ -454,7 +453,6 @@ export function openAddPipeline(): void {
   (document.getElementById("pipe-id-input") as HTMLInputElement).value = "";
   (document.getElementById("pipe-modal-title") as HTMLElement).textContent =
     "Add Pipeline";
-  document.getElementById("pipe-key-fieldset")?.classList.add("hidden");
   populateGroupSelect(null);
   showInputSettings(
     { mainType: "srt", backup: false, backupType: "srt", autoSwitch: false },
@@ -477,16 +475,6 @@ export function openEditPipeline(id: string): void {
   (document.getElementById("pipe-id-input") as HTMLInputElement).value = id;
   (document.getElementById("pipe-modal-title") as HTMLElement).textContent =
     "Edit Pipeline";
-  document.getElementById("pipe-key-fieldset")?.classList.remove("hidden");
-  const regenBtn = document.getElementById(
-    "pipe-regenerate-key-btn",
-  ) as HTMLButtonElement;
-  const busy = pipelineBusyHint(
-    pipeline,
-    "Stop all outputs before regenerating the stream key",
-  );
-  regenBtn.disabled = busy !== null;
-  regenBtn.title = busy ?? "";
   populateGroupSelect(pipeline.groupId);
   showInputSettings(pipeline, inputsBusyReason(pipeline));
   modal.showModal();
@@ -523,33 +511,10 @@ export async function submitPipelineForm(
   });
 }
 
-// What becomes of an encoder on a retired key: only SRS can be told to disconnect one, Goryu cannot.
-const RETIRED_KEY_ENCODERS =
+// What becomes of an encoder on a deleted pipeline's key: only SRS can be told to disconnect
+// one, Goryu cannot.
+const DELETED_KEY_ENCODERS =
   "An RTMP encoder still using it is disconnected now; an SRT encoder stays connected until it is stopped, but its stream is not used.";
-
-// The Edit dialog's "Regenerate key": the pipeline gets a new stream key and nothing reads the old
-// one any more, so the confirmation says the encoder needs the new key.
-export async function regeneratePipelineKeyBtn(
-  btn?: HTMLButtonElement,
-): Promise<void> {
-  const id = (
-    document.getElementById("pipe-id-input") as HTMLInputElement
-  ).value.trim();
-  const pipeline = state.pipelines.find((p) => p.id === id);
-  if (!pipeline) return;
-  const confirmed = await confirmDialog({
-    title: "Regenerate stream key?",
-    message: `Pipeline "${pipeline.name}" gets a new stream key and the old one stops working. ${RETIRED_KEY_ENCODERS} Give the encoder the new key to publish again.`,
-    confirmLabel: "Regenerate",
-    danger: true,
-  });
-  if (!confirmed) return;
-  await withBusy(btn, async () => {
-    if (!(await api.regeneratePipelineKey(id))) return;
-    pipeModal().close();
-    await refreshAfterMutation();
-  });
-}
 
 export async function confirmDeletePipeline(
   id: string,
@@ -561,8 +526,8 @@ export async function confirmDeletePipeline(
   const confirmed = await confirmDialog({
     title: "Delete pipeline?",
     message: pipeline
-      ? `Pipeline "${pipeline.name}" and all its outputs will be deleted, and its stream key stops working. ${RETIRED_KEY_ENCODERS}`
-      : `This pipeline and all its outputs will be deleted, and its stream key stops working. ${RETIRED_KEY_ENCODERS}`,
+      ? `Pipeline "${pipeline.name}" and all its outputs will be deleted, and its stream key stops working. ${DELETED_KEY_ENCODERS}`
+      : `This pipeline and all its outputs will be deleted, and its stream key stops working. ${DELETED_KEY_ENCODERS}`,
     confirmLabel: "Delete",
     danger: true,
   });

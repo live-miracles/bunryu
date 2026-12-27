@@ -4784,29 +4784,6 @@ describe("SRS and Goryu are read each for itself", () => {
     assert.equal(ready(h).srt, true);
   });
 
-  test("a key replaced while the other server is down: the input is not live on the old one", async (t) => {
-    const h = await start(t);
-    h.took();
-    h.goryu.state = "down";
-    await tickPoll(t);
-    const row = h.db.getPipeline(RTMP);
-    assert.ok(row);
-    row.streamKey = "newkey";
-    await tickPoll(t);
-    await tickPoll(t);
-    assert.deepEqual(h.took().lines, ["1 offline"]);
-    assert.equal(h.inputState.isLive(RTMP), false);
-    assert.equal(h.inputState.isLive(SRT), true);
-
-    h.srs.streams.add("newkey");
-    await tickPoll(t);
-    assert.deepEqual(h.took(), {
-      lines: ["1 online"],
-      started: [RTMP],
-      restarted: [],
-    });
-  });
-
   test("SRS down: the SRT input stays live and ready, only its shared encodes wait", async (t) => {
     const h = await start(t);
     h.took();

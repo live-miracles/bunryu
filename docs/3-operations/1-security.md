@@ -46,8 +46,8 @@ Hardening that is on by default:
   and destination URL, and the SRT passphrase in FFmpeg command lines. Its filename says so.
   Send it privately to the developers, never attach it to an issue. The password hash,
   sessions, the Key Vault secret, the config files and process environments are not in it. If
-  one leaks, regenerate the stream keys and the SRT passphrase, and change the destinations'
-  own stream keys.
+  one leaks, [replace every pipeline](../2-usage/1-publishing.md#the-stream-key) to retire its stream
+  key, reset the SRT passphrase, and change the destinations' own stream keys.
 - **FFmpeg gets a minimal environment:** output, preview and probe
   processes receive only `PATH`, `LANG`, `LC_ALL`, `TZ`, `SSL_CERT_FILE`,
   `SSL_CERT_DIR` and `LD_LIBRARY_PATH`. The app's own variables, such as
@@ -116,10 +116,10 @@ and they're also hardened at the SRS and Goryu layer:
   none, and listens on `127.0.0.1` only. The passphrase can be replaced from Settings; see
   [SRS and SRT server config](../1-getting-started/3-install.md#srs-and-srt-server-config).
 - Every publish attempt is checked against a per-pipeline
-  stream key via SRS's `on_publish` hook (RTMP) or Goryu's `publish_hook` (SRT); unknown keys (a typo, or the old key of a
-  regenerated or deleted pipeline), and any app other than
-  `live`, are rejected before any restream starts. Regenerating a pipeline's key, or
-  deleting the pipeline, also disconnects whoever still publishes RTMP on the old key. A pipeline
+  stream key via SRS's `on_publish` hook (RTMP) or Goryu's `publish_hook` (SRT); unknown keys (a typo, or the key of a
+  deleted pipeline), and any app other than
+  `live`, are rejected before any restream starts. Deleting a pipeline
+  also disconnects whoever still publishes RTMP on its key. A pipeline
   with backup on also takes `back_<key>`, with the same secret, and `swch_<key>`, the Switcher
   stream, only from this host (any local publisher, not only the Switcher: see the
   [security review](6-security-review.md#with-backup-on-the-switcher-stream-is-accepted-from-loopback-not-from-the-switcher-alone));
@@ -153,8 +153,8 @@ No Bunryu setting turns the check off, and a passphrase change or an update writ
 `publish_hook` back into `goryu.json`. Goryu reads that file itself, though: with the value
 emptied by hand, the check is off until one of those has restored it and Goryu has restarted.
 
-- Goryu asks once, when an encoder connects. After a key is regenerated or a pipeline
-  deleted, an SRT encoder on the old key stays connected until it reconnects, and nothing
+- Goryu asks once, when an encoder connects. After a pipeline is
+  deleted, an SRT encoder on its key stays connected until it reconnects, and nothing
   reads it.
 - While the app is down, new encoders are refused, by Goryu and by SRS. Streams already live
   carry on, also through [a restart of `bunryu.service`](4-reliability.md).

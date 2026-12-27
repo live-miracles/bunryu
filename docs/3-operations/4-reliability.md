@@ -185,8 +185,7 @@ inputs. The rules, the same for both servers (`services/liveStreams.ts`):
   input keeps its last known state: no disconnect line, no restart, no automatic switch. The
   dashboard shows it as not connected, and nothing that reads it is started; what runs is left to
   its watchdogs, which pause. A bonded input's lost legs stay counted too, until Goryu can be
-  read again (or a restarted Goryu forms the group anew). An input whose stream key was replaced
-  meanwhile is disconnected: the last known state was the old key's.
+  read again (or a restarted Goryu forms the group anew).
 - **The other server's inputs are unaffected.** With SRS down an SRT input stays live and its
   direct outputs run and start; with Goryu down RTMP inputs do.
 - **A shared encode of an SRT input needs both**, as do the outputs that read it: it pulls from

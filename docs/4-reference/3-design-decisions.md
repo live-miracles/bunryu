@@ -2534,7 +2534,7 @@ columns, and since schema version 11 `main_type` and `backup_type`
 ([ADR 0015](../adr/0015-the-input-type-decides-which-stream-is-read.md)). The main encoder publishes to the plain `<key>` with backup on or off;
 with it on the hook also takes `back_<key>`, and `swch_<key>` from loopback. The setting alone
 decides, so what the hook does never depends on which input is live. The settings change only while
-no output is in use (the rule behind regenerating a key), because the stream the outputs read and
+no output is in use (the rule behind deleting a pipeline), because the stream the outputs read and
 what the Switcher does change with them; a name or group edit never depends on it, which a
 configuration paste relies on. A paste gives an idle existing pipeline the pasted settings and leaves
 one whose outputs run alone, saying so. Turning backup off disconnects the backup encoder, so the

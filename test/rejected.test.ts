@@ -46,7 +46,7 @@ describe("rejected attempt explanation", () => {
     );
     assert.match(
       rejectedWhy(entry({ reason: "unknown" })),
-      /wrong secret, or the key was regenerated or its pipeline deleted/,
+      /wrong secret, or the key's pipeline was deleted/,
     );
     assert.match(
       rejectedWhy(entry({ reason: "unrecognized" })),
