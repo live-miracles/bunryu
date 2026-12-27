@@ -81,7 +81,7 @@ describe("the Add Pipeline form", () => {
       "pipe-input-types-note": fakeElement(),
       "pipe-auto-switch-input": fakeElement(),
       "pipe-backup-hint": fakeElement(),
-      "pipe-backup-row": fakeElement(),
+      "pipe-backup-box": fakeElement(),
       "error-msg": fakeElement(),
       "error-alert": fakeElement(),
     };
@@ -345,7 +345,7 @@ describe("the Add Pipeline form", () => {
       const before = state.config;
       state.config = { ...before, backupInputOption: false };
       const hidden = () =>
-        elements["pipe-backup-row"].classList.contains("hidden");
+        elements["pipe-backup-box"].classList.contains("hidden");
 
       editor().openAddPipeline();
       assert.equal(hidden(), true);

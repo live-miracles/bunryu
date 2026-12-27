@@ -374,98 +374,86 @@
 
     <!-- Pipeline modal -->
     <dialog id="edit-pipe-modal" class="modal">
-      <div class="modal-box w-fit max-w-[95vw]">
+      <div class="modal-box w-[92vw] max-w-3xl max-sm:p-3">
         <input type="hidden" id="pipe-id-input">
-        <div class="mx-auto mt-2 px-4">
-          <h2 class="mb-3 text-xl font-bold" id="pipe-modal-title">
-            Add Pipeline
-          </h2>
+        <div class="mx-auto mt-2 space-y-4 px-4 max-sm:px-1">
+          <h2 class="text-xl font-bold" id="pipe-modal-title">Add Pipeline</h2>
           <div class="flex flex-wrap items-end gap-3">
-            <fieldset class="fieldset">
+            <fieldset class="fieldset min-w-48 flex-1">
               <legend class="fieldset-legend">Pipeline Name</legend>
               <input
                 type="text"
                 id="pipe-name-input"
                 autocomplete="off"
-                class="input w-48"
+                class="input w-full"
                 placeholder="My Stream"
                 data-clear-error="input-error"
                 data-enter="pipe-save-btn"
               >
             </fieldset>
             <fieldset class="fieldset">
+              <legend class="fieldset-legend">Input type</legend>
+              <select
+                id="pipe-main-type-select"
+                class="select w-32 text-sm"
+                data-change="pipeline-input-type"
+                data-clear-error="select-error"
+              >
+                <option value="" disabled hidden>Select</option>
+                <option value="srt">SRT</option>
+                <option value="rtmp">RTMP</option>
+              </select>
+            </fieldset>
+            <fieldset class="fieldset max-sm:min-w-36 max-sm:flex-1">
               <legend class="fieldset-legend">Group</legend>
               <select
-                class="select w-36 text-sm"
+                class="select w-48 text-sm max-sm:w-full"
                 id="pipe-group-select"
               ></select>
             </fieldset>
           </div>
-          <fieldset class="fieldset mt-2" id="pipe-backup-fieldset">
-            <legend class="fieldset-legend">Inputs</legend>
+          <div id="pipe-backup-box">
             <div
-              class="border-base-300 bg-base-200/40 divide-base-300 w-full max-w-md divide-y rounded-lg border"
+              class="border-base-300 bg-base-200/40 divide-base-300 divide-y rounded-lg border"
             >
-              <label
-                class="flex cursor-pointer items-start justify-between gap-4 px-4 py-3"
+              <div
+                class="flex flex-wrap items-center gap-x-4 gap-y-2 px-4 py-3"
               >
-                <span class="flex flex-col gap-0.5">
-                  <span class="text-sm font-medium">Input type</span>
-                  <span class="text-muted text-xs"
-                    >How the encoder publishes. Only this protocol is
-                    read.</span
-                  >
-                </span>
-                <select
-                  id="pipe-main-type-select"
-                  class="select select-sm w-24 shrink-0"
-                  data-change="pipeline-input-type"
-                  data-clear-error="select-error"
+                <label
+                  for="pipe-backup-input"
+                  class="flex min-w-52 flex-1 cursor-pointer flex-col gap-0.5"
                 >
-                  <option value="" disabled hidden>Select</option>
-                  <option value="srt">SRT</option>
-                  <option value="rtmp">RTMP</option>
-                </select>
-              </label>
-              <label
-                id="pipe-backup-row"
-                class="flex cursor-pointer items-start justify-between gap-4 px-4 py-3"
-              >
-                <span class="flex flex-col gap-0.5">
                   <span class="text-sm font-medium">Backup input</span>
                   <span class="text-muted text-xs" id="pipe-backup-hint">
                     Adds a back_ key for a second encoder; the main encoder
                     stays where it is. You choose which one is on air.
                   </span>
-                </span>
-                <input
-                  type="checkbox"
-                  id="pipe-backup-input"
-                  class="toggle toggle-sm toggle-accent mt-0.5"
-                  data-change="pipeline-backup"
-                >
-              </label>
-              <label
-                id="pipe-backup-type-row"
-                class="hidden cursor-pointer items-start justify-between gap-4 px-4 py-3"
-              >
-                <span class="flex flex-col gap-0.5">
-                  <span class="text-sm font-medium">Backup input type</span>
-                  <span class="text-muted text-xs"
-                    >How the second encoder publishes.</span
+                </label>
+                <div class="ml-auto flex items-center gap-4">
+                  <label
+                    id="pipe-backup-type-row"
+                    class="hidden items-center gap-2"
                   >
-                </span>
-                <select
-                  id="pipe-backup-type-select"
-                  class="select select-sm w-24 shrink-0"
-                  data-change="pipeline-input-type"
-                  data-clear-error="select-error"
-                >
-                  <option value="" disabled hidden>Select</option>
-                  <option value="srt">SRT</option>
-                  <option value="rtmp">RTMP</option>
-                </select>
-              </label>
+                    <span class="text-muted text-xs">Input type</span>
+                    <select
+                      id="pipe-backup-type-select"
+                      class="select select-sm w-24"
+                      data-change="pipeline-input-type"
+                      data-clear-error="select-error"
+                    >
+                      <option value="" disabled hidden>Select</option>
+                      <option value="srt">SRT</option>
+                      <option value="rtmp">RTMP</option>
+                    </select>
+                  </label>
+                  <input
+                    type="checkbox"
+                    id="pipe-backup-input"
+                    class="toggle toggle-sm toggle-accent"
+                    data-change="pipeline-backup"
+                  >
+                </div>
+              </div>
               <label
                 id="pipe-auto-switch-row"
                 class="hidden cursor-pointer items-start justify-between gap-4 px-4 py-3"
@@ -486,9 +474,9 @@
             </div>
             <p
               id="pipe-input-types-note"
-              class="text-warning mt-2 hidden max-w-md text-xs"
+              class="text-warning mt-2 hidden text-xs"
             ></p>
-          </fieldset>
+          </div>
         </div>
         <div class="modal-action">
           <form method="dialog">

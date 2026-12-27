@@ -371,12 +371,12 @@ function showInputSettings(
   fields.backupType.value = settings.backupType;
   fields.autoSwitch.checked = settings.backup && settings.autoSwitch;
   // With the option off in Settings, only a pipeline that has backup on still shows the
-  // Backup input row, so that it can be turned off.
+  // Backup input box, so that it can be turned off.
   const hideBackup =
     state.config.backupInputOption === false && !settings.backup;
-  const row = document.getElementById("pipe-backup-row");
-  row?.classList.toggle("hidden", hideBackup);
-  row?.classList.toggle("flex", !hideBackup);
+  document
+    .getElementById("pipe-backup-box")
+    ?.classList.toggle("hidden", hideBackup);
   syncInputFields(busyReason);
 }
 
