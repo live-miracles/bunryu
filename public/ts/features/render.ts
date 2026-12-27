@@ -17,12 +17,7 @@ import {
   shorterRange,
 } from "../core/chart-view.ts";
 import { audioSpecLines, videoSpec } from "../core/media-spec.ts";
-import {
-  duplicateDestinations,
-  outputAdvice,
-  restreamAdvice,
-  restreamLoops,
-} from "../core/output-advice.ts";
+import { adviceByOutput } from "../core/output-advice.ts";
 import { deriveOutputMedia } from "../core/output-media.ts";
 import {
   matchesOutputFilter,
@@ -1533,28 +1528,17 @@ function renderOutputsList(pipeline: PipelineView): void {
     return;
   }
 
-  // Destination URL → the outputs that use it, across all pipelines, to flag duplicates.
-  const dupUrls = duplicateDestinations(state.pipelines);
-  const loops = restreamLoops(state.pipelines);
-  const restreams = restreamAdvice(state.pipelines);
-
   const ctx = {
     relayProcessRunning: state.health.srtRelay?.status === "running",
     nowMs: healthNowMs(),
+    advice: adviceByOutput(state.pipelines),
   };
-  const advice = new Map(
-    pipeline.outs.map((o) => [
-      o.id,
-      outputAdvice(o, pipeline, dupUrls, loops, restreams),
-    ]),
-  );
-  const rows = pipelineProblems(pipeline, { ...ctx, advice }).outputs.map(
-    (found) => ({
-      output: found.output,
-      hasIssue: outputHasIssue(found),
-      active: outputIsActive(found),
-    }),
-  );
+  const rows = pipelineProblems(pipeline, ctx).outputs.map((found) => ({
+    output: found.output,
+    notices: found.notices,
+    hasIssue: outputHasIssue(found),
+    active: outputIsActive(found),
+  }));
   const { outputsListSearch: query, outputsListFilter: filter } = state;
   const visible = rows.filter((row) =>
     matchesOutputFilter(row.output, row, query, filter),
@@ -1572,12 +1556,8 @@ function renderOutputsList(pipeline: PipelineView): void {
     visible.length === 0
       ? `<p class="text-sm text-muted">${escapeHtml(noMatchingOutputsText(query, filter))}</p>`
       : visible
-          .map(({ output }) =>
-            renderOutputCard(output, pipeline, dupUrls, {
-              pendingOutputs,
-              loops,
-              restreams,
-            }),
+          .map(({ output, notices }) =>
+            renderOutputCard(output, pipeline, notices, pendingOutputs),
           )
           .join("");
 

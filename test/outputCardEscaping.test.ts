@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { describe, test } from "node:test";
+import { outputAdvice } from "../public/ts/core/output-advice.ts";
 import { state } from "../public/ts/core/state.ts";
 import { renderOutputCard } from "../public/ts/features/output-card.ts";
 import type { OutputView, Pipeline, PipelineView } from "../public/ts/types.ts";
@@ -43,13 +44,15 @@ const pipelineView = () =>
     backup: false,
     onAir: "main",
   }) as unknown as PipelineView;
-const card = (view: OutputFixture) =>
-  renderOutputCard(
-    withVerdict(view, input) as unknown as OutputView,
+const card = (view: OutputFixture) => {
+  const out = withVerdict(view, input) as unknown as OutputView;
+  return renderOutputCard(
+    out,
     pipelineView(),
-    new Map(),
-    deps,
+    outputAdvice(out, pipelineView(), new Map()),
+    deps.pendingOutputs,
   );
+};
 const render = (url: string) => card(output(url));
 
 describe("output card escaping", () => {

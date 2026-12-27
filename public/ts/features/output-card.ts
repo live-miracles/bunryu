@@ -1,11 +1,7 @@
 import { audioEncodingLabel } from "../core/audio-encoding.ts";
 import { restreamLabel } from "../core/destination.ts";
 import { errorHint } from "../core/hints.ts";
-import {
-  type DupRef,
-  outputAdvice,
-  stoppedAdvice,
-} from "../core/output-advice.ts";
+import { stoppedAdvice } from "../core/output-advice.ts";
 import type { PendingOutputs } from "../core/pending-outputs.ts";
 import { healthNowMs, state } from "../core/state.ts";
 import {
@@ -32,14 +28,6 @@ import {
   outputMetricsBadge,
 } from "./output-badges.ts";
 import { hintIconHtml, issueLinesHtml } from "./status-tooltip.ts";
-
-type OutputCardDeps = {
-  pendingOutputs: PendingOutputs;
-  // The outputs that loop back into their own pipeline (restreamLoops).
-  loops?: ReadonlyMap<string, string>;
-  // The outputs with an unlikely address, or whose restream may not arrive (restreamAdvice).
-  restreams?: ReadonlyMap<string, string>;
-};
 
 const ICON_WARN = `<svg xmlns="http://www.w3.org/2000/svg" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3Z"/><path d="M12 9v4"/><path d="M12 17h.01"/></svg>`;
 
@@ -94,8 +82,9 @@ function outputWarnings(
 export function renderOutputCard(
   output: OutputView,
   pipeline: PipelineView,
-  dupUrls: Map<string, DupRef[]>,
-  deps: OutputCardDeps,
+  // The output's advice lines (adviceByOutput in core/output-advice.ts).
+  advice: readonly string[],
+  pendingOutputs: PendingOutputs,
 ): string {
   const { input } = pipeline;
   const isStopped = output.desiredState === "stopped";
@@ -171,13 +160,6 @@ export function renderOutputCard(
   const historyBtn = output.hasErrorHistory
     ? `<button class="btn btn-xs btn-square btn-ghost ${output.lastError !== null ? `text-${tone}` : ""}" data-action="error-info" data-out-id="${output.id}" title="Error history">${ICON_HISTORY}</button>`
     : "";
-  const advice = outputAdvice(
-    output,
-    pipeline,
-    dupUrls,
-    deps.loops,
-    deps.restreams,
-  );
   const warnings = outputWarnings(output);
   // The dot's hover text: the same problems as the lines below, so it never shows
   // a colour without the reason. A healthy output has nothing to say.
@@ -234,7 +216,7 @@ export function renderOutputCard(
   const cardTint = tintColor
     ? `style="background:color-mix(in oklab, var(--${tintColor === "error" ? "dot-bad" : "dot-warn"}) 12%, var(--panel))"`
     : "";
-  const isPending = deps.pendingOutputs.has(output.id);
+  const isPending = pendingOutputs.has(output.id);
 
   return `
     <div class="bg-base-100 px-2.5 py-1.5 border border-base-content/10 rounded-lg w-full min-w-0 space-y-0 cursor-grab group/out" draggable="true" data-output-card="${output.id}" ${cardTint}>

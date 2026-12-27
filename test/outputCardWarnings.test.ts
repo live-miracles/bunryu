@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { describe, test } from "node:test";
-import type { DupRef } from "../public/ts/core/output-advice.ts";
+import { type DupRef, outputAdvice } from "../public/ts/core/output-advice.ts";
 import { renderOutputCard } from "../public/ts/features/output-card.ts";
 import type { OutputView, PipelineView } from "../public/ts/types.ts";
 import { withInputVerdict, withVerdict } from "./helpers/verdicts.ts";
@@ -51,8 +51,8 @@ const card = (
   renderOutputCard(
     out as unknown as OutputView,
     pipelineOf(input),
-    dupUrls,
-    cardDeps,
+    outputAdvice(out as unknown as OutputView, pipelineOf(input), dupUrls),
+    cardDeps.pendingOutputs,
   );
 const render = (over: Partial<OutputView>, input = rtmpInput) =>
   card(
