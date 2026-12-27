@@ -80,8 +80,8 @@ ends with `DONE`, or `ABORTED <reason>` if the guard fired.
 
 ## Production observations
 
-The benchmark has no real network, so it misses the cost of sending (about 0.004
-vCPU per Mbps sent, measured on production). `observe-prod.py` recomputes that from
+The benchmark has no real network, so it misses the cost of sending (on
+production 0.004 vCPU per Mbps in 128-byte RTMP chunks, about 0.0005 in large ones). `observe-prod.py` recomputes that from
 the server's own per-minute `health-snapshot` events and the outputs table:
 
 ```bash

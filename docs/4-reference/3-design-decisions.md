@@ -771,8 +771,9 @@ output):
 | 20 outputs to an SRS that announces 128, the pinned builds |            7.8% |             2.2% |
 
 65536 was no better than 4096 (2.6%, one run). The received frames were identical, and a destination
-frozen mid-stream still ends the output after about 32 s with either size (`-rw_timeout`). The saving
-on the production machine type has not been measured.
+frozen mid-stream still ends the output after about 32 s with either size (`-rw_timeout`). On production
+an 8 Mbps copy output to YouTube cost 3.6% of a vCPU before (`n2`) and 0.9% with it (`n2d`,
+2026-12-27, 23 hours); the machine changed at the same time, so not all of that is the option's.
 
 - **Only YouTube,** because it is the one found to announce no size. Facebook and Instagram do not need
   the option: both announce 4096 on connect (checked in FFmpeg's debug log, 2026-12-27), FFmpeg follows
@@ -1219,7 +1220,7 @@ the dashboard, and no cost model for individual machine families.
   well as a form would.
 - **A single number would imply precision the data does not have.** An encode's CPU
   varies by about 1.5x with the content (1080p: 1.5 vCPUs on a clean test pattern,
-  2.5 on noisy motion), and only one machine family was measured. The table shows
+  2.5 on noisy motion), and only two machine families were measured, not with the same load. The table shows
   ranges and a headroom rule instead.
 - **Less to maintain.** A dashboard widget is code to test, ships in every install
   and reaches only people who have already installed it; the audience is the person
@@ -1227,8 +1228,23 @@ the dashboard, and no cost model for individual machine families.
 - **Docs are plain Markdown,** rendered by GitHub and the org site, so an
   interactive widget has nowhere to live in them.
 
-**Evidence:** two sources, both on the production VM (GCP `n2`, 4 vCPU, 4 GB,
-FFmpeg 7.1.4). The benchmark ran on 2026-10-18 in an idle window. A private SRS pair on loopback ports with copies of
+**Evidence:** production since the move to an `n2d-highcpu-2` (AMD EPYC Milan, Ubuntu 24.04, our own
+FFmpeg 7.1.4 build), read from the per-minute health snapshots of 26-27 December 2026 and grouped
+by which inputs and outputs were running:
+
+| Running                            | Minutes | Goryu |  SRS | Outputs (vCPU each)                           | Host |
+| ---------------------------------- | ------: | ----: | ---: | --------------------------------------------- | ---: |
+| Bonded 9 Mbps, RTMP 8 Mbps         |      28 |  0.09 | 0.01 | audio 0.085, copy 0.007                       | 0.21 |
+| The same and a plain SRT 9 Mbps    |     185 |  0.23 | 0.02 | audio 0.090 and 0.093, copy 0.007             | 0.43 |
+| The same and a bonded 22 Mbps (4K) |    1170 |  0.38 | 0.01 | audio 0.097, 0.098 and 0.112 (4K), copy 0.009 | 0.70 |
+
+In a 30 s sample libsrt's receiving
+threads used 0.13 of Goryu's vCPU and its sending thread 0.08. The previous production VM (`n2`,
+stock FFmpeg) was live in the same days: 0.036 for an 8 Mbps copy output to YouTube, 0.006 to another
+platform, 0.075-0.09 for a shared audio encode.
+
+The older evidence is from the production VM of October (GCP `n2`, 4 vCPU, 4 GB, FFmpeg 7.1.4), and
+its sending cost is that of 128-byte RTMP chunks. The benchmark ran on 2026-10-18 in an idle window. A private SRS pair on loopback ports with copies of
 the production binaries was fed a generated 1080p30 ~6 Mbps stream. FFmpeg ran with
 the application's own arguments, each case 15 s warm-up and 45 s measured, CPU from
 `/proc/<pid>/stat`, `nice 19`, aborting if production FFmpeg or a live stream
@@ -1280,7 +1296,8 @@ This replaces the earlier "about one core per encode", "negligible" copy cost an
 "hundreds of outputs on modest hardware" statements, which did not match these
 measurements.
 
-**Costs:** the numbers are for one machine family. `720p` and `vertical_rotate` were
+**Costs:** the current output figures rest on four outputs of one server, and the examples with 100
+outputs multiply them. Everything about video encodes is from the `n2`. `720p` and `vertical_rotate` were
 measured on the production feeds, `1080p` from 4K only for speed and memory (it does
 not keep up on 4 vCPUs), and the benchmark input was 1080p30. Copy outputs on an SRT
 input and audio re-encodes on an RTMP input have no clean production observation.
@@ -1290,6 +1307,8 @@ They exclude previews.
 
 - FFmpeg, x264 or an encoding profile changes, since every cost above depends on
   them.
+- An event with many outputs has run on the `n2d`: replace the extrapolation, and the advice to
+  double it, with what that measured.
 - Other machine families (`c3`, `n4`) are measured.
 - People keep asking for an interactive tool: a spreadsheet linked from the page is
   the cheapest next step before a dashboard feature.
@@ -1306,8 +1325,8 @@ fixed number of keys either.
 **Why:**
 
 - **The machine is the limit, and the operator knows it.** Whether 500 outputs fit
-  depends on bitrate, protocol and audio re-encodes (about 4 vCPUs per 100 copy
-  outputs at 8 Mbps, see [Sizing a server](../1-getting-started/4-sizing.md)). A fixed
+  depends on bitrate, protocol and audio re-encodes (an estimated 1 vCPU per 100 copy
+  outputs at 8 Mbps from an RTMP input, 15 if each has its own audio re-encode, see [Sizing a server](../1-getting-started/4-sizing.md)). A fixed
   number is too high for a small VM and needlessly low for a large one.
 - **A cap refuses work during an event.** The old output limit (500, enforced in the
   database layer) answered the 501st with `409`, and the bulk create refused a
@@ -1460,8 +1479,8 @@ encode's badge is judged the same way and leaves out only an expected bitrate. T
 **Why:**
 
 - **Every healthy copy output printed the same "8.0 Mbps / 0.4% / 35 MB"**, which carried
-  no information until it differed, and it was clutter on 100 rows. A copy output costs 1
-  to 4% of a core and about 35 MB ([sizing](../1-getting-started/4-sizing.md)), so 50% of a
+  no information until it differed, and it was clutter on 100 rows. A copy output costs
+  about 1 to 4% of a core and 35 MB ([sizing](../1-getting-started/4-sizing.md)), so 50% of a
   core is far outside normal; an output with a video encode runs at 100% or more by design,
   which is why its CPU is shown always and not as an alert.
 - **The band is wide because the numbers differ for normal reasons.** On an SRT input

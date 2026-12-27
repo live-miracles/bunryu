@@ -33,7 +33,7 @@ def snapshots(days):
 
 def main():
     db = sqlite3.connect(DB, uri=True)
-    meta = {r[0]: r[1:] for r in db.execute(
+    meta = {str(r[0]): r[1:] for r in db.execute(
         'select id, encoding, audio_encoding, substr(url, 1, 6) from outputs')}
     per_output = collections.defaultdict(list)  # class -> (vCPU, MB, Mbps)
     busy = []  # snapshots with many outputs: totals
