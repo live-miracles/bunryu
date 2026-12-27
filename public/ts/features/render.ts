@@ -1707,10 +1707,6 @@ function renderRejectedPublishes(): void {
         r.kind === "play"
           ? `<span class="badge badge-sm badge-warning badge-outline shrink-0">Play request</span>`
           : "";
-      const streamsBadge =
-        r.reason === "unrecognized"
-          ? `<span class="badge badge-sm badge-ghost shrink-0" title="Distinct unrecognized stream names combined in this row">${r.streams}${r.streamsCapped ? "+" : ""} stream${r.streams === 1 && !r.streamsCapped ? "" : "s"}</span>`
-          : "";
       const recent = r.lastAttemptAgoMs < 60_000;
       return `<li class="flex flex-col gap-1 py-1.5 ${recent ? "" : "opacity-50"}">
                 <div class="flex items-center gap-2">
@@ -1721,7 +1717,6 @@ function renderRejectedPublishes(): void {
                     <span class="min-w-0 truncate text-xs text-muted" title="${escapeHtml(via)}">${escapeHtml(via)}</span>
                 </div>
                 <div class="flex items-center gap-2 pl-5">
-                    ${streamsBadge}
                     <span class="badge badge-sm badge-error shrink-0 gap-1 px-2" title="${r.attempts} rejected attempt${r.attempts === 1 ? "" : "s"}">${ICON_CROSS}${r.attempts}</span>
                     <span class="tabular-nums text-xs text-muted">${formatUptime(r.lastAttemptAgoMs)} ago</span>
                 </div>

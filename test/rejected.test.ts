@@ -13,8 +13,6 @@ function entry(overrides: Partial<RejectedPublish>): RejectedPublish {
     ip: null,
     attempts: 1,
     lastAttemptAgoMs: 0,
-    streams: 1,
-    streamsCapped: false,
     ...overrides,
   };
 }

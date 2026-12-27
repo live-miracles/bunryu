@@ -1337,8 +1337,6 @@ export const catalog: Entry[] = [
             ip: "203.0.113.20",
             attempts: 14,
             lastAttemptAgoMs: 8000,
-            streams: 1,
-            streamsCapped: false,
           },
           {
             label: "swch_3f9a…",
@@ -1348,8 +1346,6 @@ export const catalog: Entry[] = [
             ip: "203.0.113.31",
             attempts: 3,
             lastAttemptAgoMs: 95_000,
-            streams: 1,
-            streamsCapped: false,
           },
           {
             label: "unrecognized",
@@ -1359,8 +1355,6 @@ export const catalog: Entry[] = [
             ip: "198.51.100.9",
             attempts: 6,
             lastAttemptAgoMs: 20_000,
-            streams: 2,
-            streamsCapped: false,
           },
           {
             label: "c07e…",
@@ -1370,8 +1364,6 @@ export const catalog: Entry[] = [
             ip: "203.0.113.44",
             attempts: 2,
             lastAttemptAgoMs: 40_000,
-            streams: 1,
-            streamsCapped: false,
           },
         ],
       };

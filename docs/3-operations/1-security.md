@@ -130,8 +130,7 @@ and they're also hardened at the SRS and Goryu layer:
 - Rejected publishes also appear in the dashboard under the pipeline list
   ("Rejected publish attempts", kept for 5 minutes): one row per key, labelled by its first 4 hex characters (with its `back_` or `swch_` prefix),
   plus one aggregate "Unrecognized" row per protocol for empty or non-key
-  stream names. The row shows how many distinct names it combines (counted by
-  an in-memory hash, capped at 100); names are never shown or stored.
+  stream names, which are never shown or stored.
   Outside `on_play` rejections are listed too, marked "Play request".
 
 ### SRT encoders are checked at the SRT server

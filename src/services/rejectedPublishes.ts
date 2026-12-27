@@ -8,12 +8,9 @@ import type { InputProtocol } from "../types.ts";
 // tracked one entry per label: the optional prefix and the key's first 4 hex characters
 // ("back_3f9a…"). Every other name (empty, a typo, a key cut short, a scan) is folded
 // into one aggregate entry per protocol, so the map is bounded no matter what a public
-// RTMP port is sent. The aggregate also counts distinct names (by a short in-memory
-// hash, never the name) so the dashboard can say how many different streams it stands
-// for. The rest of a key, and any other name, is never stored, returned or logged — only
-// the label.
+// RTMP port is sent. The rest of a key, and any other name, is never stored, returned or
+// logged — only the label.
 
-import { createHash } from "node:crypto";
 import { createLogThrottle } from "../utils/logThrottle.ts";
 
 export type RejectedPublishReason =
@@ -51,11 +48,6 @@ export interface RejectedPublish {
   ip: string | null;
   attempts: number;
   lastAttemptAgoMs: number;
-  // Distinct stream names seen recently. Always 1 for a key label; for the
-  // 'unrecognized' aggregate, how many different names it combines.
-  streams: number;
-  // True when the distinct-name set is full, so `streams` is a lower bound.
-  streamsCapped: boolean;
 }
 
 export interface RecordResult {
@@ -78,8 +70,6 @@ const RETENTION_MS = 5 * 60_000;
 const PRUNE_INTERVAL_MS = 1000;
 // One label per pipeline plus the stale ones; this only guards against malformed labels.
 const MAX_ENTRIES = 200;
-// Distinct names tracked per aggregate entry; beyond this the count is "N+".
-const MAX_DISTINCT_NAMES = 100;
 
 interface Entry {
   label: string;
@@ -89,9 +79,6 @@ interface Entry {
   ip: string | null;
   attempts: number;
   lastAttemptAt: number;
-  // Aggregate entries only: short hash of each distinct name -> last seen.
-  names: Map<string, number> | null;
-  namesCapped: boolean;
 }
 
 export interface RejectedPublishes {
@@ -124,15 +111,7 @@ export function createRejectedPublishes(
 
   function prune(at: number): void {
     for (const [entryKey, entry] of entries) {
-      if (at - entry.lastAttemptAt > RETENTION_MS) {
-        entries.delete(entryKey);
-        continue;
-      }
-      if (!entry.names) continue;
-      for (const [hash, seenAt] of entry.names) {
-        if (at - seenAt > RETENTION_MS) entry.names.delete(hash);
-      }
-      if (entry.names.size < MAX_DISTINCT_NAMES) entry.namesCapped = false;
+      if (at - entry.lastAttemptAt > RETENTION_MS) entries.delete(entryKey);
     }
     // Attempts that stopped inside a throttle window would otherwise never have
     // their count logged.
@@ -165,17 +144,6 @@ export function createRejectedPublishes(
       entries.has(entryKey)
     ) {
       const prev = entries.get(entryKey);
-      const names = label === OTHER_BUCKET ? (prev?.names ?? new Map()) : null;
-      let namesCapped = prev?.namesCapped ?? false;
-      if (names) {
-        const hash = createHash("sha256")
-          .update(stream)
-          .digest("hex")
-          .slice(0, 16);
-        if (names.has(hash) || names.size < MAX_DISTINCT_NAMES)
-          names.set(hash, at);
-        else namesCapped = true;
-      }
       entries.set(entryKey, {
         label: label === OTHER_BUCKET ? OTHER_LABEL : label,
         kind,
@@ -184,8 +152,6 @@ export function createRejectedPublishes(
         ip,
         attempts: (prev?.attempts ?? 0) + 1,
         lastAttemptAt: at,
-        names,
-        namesCapped,
       });
     }
 
@@ -217,8 +183,6 @@ export function createRejectedPublishes(
         ip: e.ip,
         attempts: e.attempts,
         lastAttemptAgoMs: at - e.lastAttemptAt,
-        streams: e.names ? e.names.size : 1,
-        streamsCapped: e.namesCapped,
       }));
   }
 

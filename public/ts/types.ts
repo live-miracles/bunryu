@@ -473,8 +473,6 @@ export interface RejectedPublish {
   ip: string | null;
   attempts: number;
   lastAttemptAgoMs: number;
-  streams: number;
-  streamsCapped: boolean;
 }
 
 export interface RejectedPublishesData {

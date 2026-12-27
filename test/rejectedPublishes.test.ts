@@ -130,32 +130,9 @@ describe("rejected publishes store", () => {
     assert.equal(rtmp.reason, "unrecognized");
     assert.equal(rtmp.label, "");
     assert.equal(rtmp.attempts, 502);
-    assert.equal(rtmp.streams, 100);
-    assert.equal(rtmp.streamsCapped, true);
-    assert.equal(list.find((e) => e.protocol === "srt")?.streams, 1);
+    assert.equal(list.find((e) => e.protocol === "srt")?.attempts, 1);
     assert.ok(!JSON.stringify(list).includes("whatever"));
     assert.ok(!JSON.stringify(list).includes("junk"));
-  });
-
-  test("counts distinct unrecognized names, not attempts, and ages them out", () => {
-    const { store, advance } = clockedStore();
-    for (let i = 0; i < 20; i++) {
-      store.record("typo-a", "unknown", "srt", null, "publish");
-      store.record("typo-b", "unknown", "srt", null, "publish");
-      advance(1000);
-    }
-    let [entry] = store.list();
-    assert.equal(entry.attempts, 40);
-    assert.equal(entry.streams, 2);
-    assert.equal(entry.streamsCapped, false);
-
-    // typo-b stops retrying; typo-a keeps going, so only it stays counted.
-    for (let i = 0; i < 6 * 60; i++) {
-      store.record("typo-a", "unknown", "srt", null, "publish");
-      advance(1000);
-    }
-    [entry] = store.list();
-    assert.equal(entry.streams, 1);
   });
 
   test("only exactly 32 lowercase hex characters, with or without an input prefix, is key-shaped", () => {
@@ -179,15 +156,6 @@ describe("rejected publishes store", () => {
         ["back_a1a1…", "unknown"],
       ],
     );
-  });
-
-  test("a key label always counts as one stream", () => {
-    const { store } = clockedStore();
-    store.record(key("a1a1"), "unknown", "srt", null, "publish");
-    store.record(key("a1a1", "b"), "unknown", "srt", null, "publish");
-    const [entry] = store.list();
-    assert.equal(entry.streams, 1);
-    assert.equal(entry.streamsCapped, false);
   });
 
   test("keeps play and publish rejections of the same key as separate entries", () => {
@@ -222,8 +190,8 @@ describe("rejected publishes store", () => {
     const play = list.find((e) => e.kind === "play");
     assert.ok(play);
     assert.equal(play.reason, "unrecognized");
-    assert.equal(play.streams, 2);
-    assert.equal(list.find((e) => e.kind === "publish")?.streams, 1);
+    assert.equal(play.attempts, 2);
+    assert.equal(list.find((e) => e.kind === "publish")?.attempts, 1);
   });
 
   test("stays bounded under a flood of distinct key labels", () => {

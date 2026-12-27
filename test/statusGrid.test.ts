@@ -605,8 +605,6 @@ describe("rejectedPublishersCount", () => {
       ip: null,
       attempts: 3,
       lastAttemptAgoMs: 1000,
-      streams: 1,
-      streamsCapped: false,
     }) as RejectedPublish;
 
   test("is how many were refused lately, 0 when none", () => {
