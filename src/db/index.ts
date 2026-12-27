@@ -26,8 +26,7 @@ import { setupDatabaseSchema } from "./schema.ts";
 const PIPELINE_SELECT =
   "SELECT id, name, stream_key, group_id, backup, main_type, backup_type, auto_switch, on_air FROM pipelines";
 
-// A stream key is only a secret: 32 random hex characters. A deleted pipeline's id is
-// reused by the next one, so the key is what keeps an old key from working again.
+// A stream key is only a secret: 32 random hex characters, with no label (ADR 0008).
 function newStreamKey(): string {
   return crypto.randomBytes(16).toString("hex");
 }
@@ -151,11 +150,6 @@ export function createDb(dbPath?: string): Db {
   const stmtLoadPipelines = sqlite.prepare(`${PIPELINE_SELECT} ORDER BY id`);
   const stmtLoadOutputs = sqlite.prepare(
     "SELECT * FROM outputs ORDER BY pipeline_id, id",
-  );
-  // Lightweight id/pipeline map for the 5s health poll — avoids loading every
-  // output row just to group output ids by pipeline.
-  const stmtLoadOutputIds = sqlite.prepare(
-    "SELECT id, pipeline_id, desired_state FROM outputs ORDER BY pipeline_id, id",
   );
   // Targeted single-row lookups for the hot retry / process-exit paths.
   const stmtGetPipeline = sqlite.prepare(`${PIPELINE_SELECT} WHERE id = ?`);
@@ -627,23 +621,6 @@ export function createDb(dbPath?: string): Db {
 
     listOutputs(): Output[] {
       return loadAllOutputs();
-    },
-
-    listOutputIds(): {
-      id: number;
-      pipelineId: number;
-      lastError: string | null;
-      hasErrorHistory: boolean;
-    }[] {
-      const histories = loadOutputHistories();
-      return (stmtLoadOutputIds.all() as Record<string, unknown>[]).map((r) => {
-        const errorHistory = histories.get(outputJobId(r.id as number)) ?? [];
-        return {
-          id: r.id as number,
-          pipelineId: r.pipeline_id as number,
-          ...deriveOutputErrorFields(errorHistory, r.desired_state as string),
-        };
-      });
     },
 
     listOutputsForPipeline(pipelineId: number): Output[] {

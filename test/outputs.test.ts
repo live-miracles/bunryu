@@ -341,7 +341,7 @@ describe("output watchdog", () => {
     });
     const service = createOutputService(db, makeReadyInputState());
 
-    service.shutdown();
+    service.jobs.shutdown();
     // A Start request or a health restart landing in the flush window.
     await service.start(1);
     service.restartPipelineOutputs(1, 0);
@@ -381,7 +381,7 @@ describe("output watchdog", () => {
       /Restarting output: no ffmpeg output progress for \d+s/,
     );
 
-    service.shutdown();
+    service.jobs.shutdown();
   });
 
   test("does not kill while ffmpeg output progress continues advancing", async (t) => {
@@ -403,7 +403,7 @@ describe("output watchdog", () => {
     assert.equal(service.getStats(1).status, "running");
     assert.equal(db.lastError, null);
 
-    service.shutdown();
+    service.jobs.shutdown();
   });
 
   test("still kills stalled output when recording History fails", async (t) => {
@@ -424,7 +424,7 @@ describe("output watchdog", () => {
     assert.equal(service.getStats(1).status, "failed");
     assert.equal(service.getStats(1).failures, 1);
 
-    service.shutdown();
+    service.jobs.shutdown();
   });
 
   test("marks warningReason when RSS crosses 70% of the memory limit", async (t) => {
@@ -456,7 +456,7 @@ describe("output watchdog", () => {
     assert.equal(service.getStats(1).memoryUsageBytes, 150000 * 1024);
     assert.equal(service.getStats(1).memoryLimitBytes, 200 * 1024 * 1024);
 
-    service.shutdown();
+    service.jobs.shutdown();
   });
 
   test("clears memory warningReason once RSS drops back below the threshold", async (t) => {
@@ -490,7 +490,7 @@ describe("output watchdog", () => {
     assert.equal(service.getStats(1).memoryUsageBytes, 50000 * 1024);
     assert.deepEqual(proc.killSignals, []);
 
-    service.shutdown();
+    service.jobs.shutdown();
   });
 
   test("doubles the memory limit for a high-res (4K) input", async (t) => {
@@ -524,7 +524,7 @@ describe("output watchdog", () => {
     assert.equal(service.getStats(1).memoryLimitBytes, 200 * 1024 * 1024 * 2);
     assert.match(service.getStats(1).warningReason || "", /High memory usage/);
 
-    service.shutdown();
+    service.jobs.shutdown();
   });
 
   test("warns when RTMP destination socket is closing before grace elapses", async (t) => {
@@ -550,7 +550,7 @@ describe("output watchdog", () => {
     assert.match(service.getStats(1).warningReason || "", /CLOSE-WAIT/);
     assert.deepEqual(proc.killSignals, []);
 
-    service.shutdown();
+    service.jobs.shutdown();
   });
 
   test("does not turn ss failures into missing socket kills", async (t) => {
@@ -574,7 +574,7 @@ describe("output watchdog", () => {
     assert.deepEqual(proc.killSignals, []);
     assert.equal(db.lastError, null);
 
-    service.shutdown();
+    service.jobs.shutdown();
   });
 
   test("progress watchdog still kills while socket warning grace is open", async (t) => {
@@ -602,7 +602,7 @@ describe("output watchdog", () => {
       /watchdog: ffmpeg output stalled; restarting process/,
     );
 
-    service.shutdown();
+    service.jobs.shutdown();
   });
 
   test("kills and retries when RTMP destination socket stays unhealthy", async (t) => {
@@ -644,7 +644,7 @@ describe("output watchdog", () => {
       /Restarting output: RTMP socket CLOSE-WAIT on destination port 1935/,
     );
 
-    service.shutdown();
+    service.jobs.shutdown();
   });
 
   // Only the input pull is connected: ffmpeg opened the stream from SRS and then
@@ -719,7 +719,7 @@ describe("output watchdog", () => {
     assert.ok(warning);
     assert.match(warning.message, /^No input data: /);
 
-    service.shutdown();
+    service.jobs.shutdown();
   });
 
   const readerOf = (over: Record<string, unknown>) => ({
@@ -785,7 +785,7 @@ describe("output watchdog", () => {
       ],
     });
 
-    service.shutdown();
+    service.jobs.shutdown();
   });
 
   test("readers are capped in the record and counted", async (t) => {
@@ -818,7 +818,7 @@ describe("output watchdog", () => {
     assert.match(String(db.lastError), /reader alive=112s sent=1000B/);
     assert.doesNotMatch(String(db.lastError), /reader alive=100s/);
 
-    service.shutdown();
+    service.jobs.shutdown();
   });
 
   test("streams and readers can fail independently", async (t) => {
@@ -843,7 +843,7 @@ describe("output watchdog", () => {
       /srs_readers: unavailable \(SRS API unreachable\)/,
     );
 
-    service.shutdown();
+    service.jobs.shutdown();
   });
 
   test("outputs found stuck together share one request to SRS", async (t) => {
@@ -888,7 +888,7 @@ describe("output watchdog", () => {
     assert.deepEqual(procs[1].killSignals, ["SIGTERM"]);
     assert.deepEqual([streamCalls, clientCalls], [1, 1]);
 
-    service.shutdown();
+    service.jobs.shutdown();
   });
 
   test("a destination socket lost after data was written keeps the destination wording", async (t) => {
@@ -919,7 +919,7 @@ describe("output watchdog", () => {
     );
     assert.doesNotMatch(String(db.lastError), /No input data/);
 
-    service.shutdown();
+    service.jobs.shutdown();
   });
 
   test("the restart goes ahead and says so when SRS does not answer", async (t) => {
@@ -951,7 +951,7 @@ describe("output watchdog", () => {
       "no answer in 2000 ms",
     );
 
-    service.shutdown();
+    service.jobs.shutdown();
   });
 
   test("the source of an SRT input is described by Goryu, the reader that lost most first", async (t) => {
@@ -978,7 +978,7 @@ describe("output watchdog", () => {
       );
       await service.start(1);
       await sleep(100);
-      service.shutdown();
+      service.jobs.shutdown();
       t.mock.restoreAll();
       const event = diagnostics.events.find(
         (e) => e.event === "ffmpeg-restart",
@@ -1029,7 +1029,7 @@ describe("output watchdog", () => {
     assert.deepEqual(proc.killSignals, signals);
     assert.doesNotMatch(db.lastError ?? "", /watchdog/);
 
-    service.shutdown();
+    service.jobs.shutdown();
   });
 
   test("the progress watchdog restart records the input source too", async (t) => {
@@ -1054,7 +1054,7 @@ describe("output watchdog", () => {
     assert.match(String(db.lastError), /input_source: live\/stream-key/);
     assert.match(String(db.lastError), /srs_stream: publish=active/);
 
-    service.shutdown();
+    service.jobs.shutdown();
   });
 
   // The health poll asks whether a watchdog found an output's input stuck, so it can
@@ -1083,7 +1083,7 @@ describe("output watchdog", () => {
     assert.equal(service.takeInputFault(1), true);
     assert.equal(service.takeInputFault(1), false, "taking it clears it");
 
-    service.shutdown();
+    service.jobs.shutdown();
   });
 
   test("a progress stall restart is recorded as an input fault", async (t) => {
@@ -1100,7 +1100,7 @@ describe("output watchdog", () => {
     assert.deepEqual(proc.killSignals, ["SIGTERM"]);
     assert.equal(service.takeInputFault(1), true);
 
-    service.shutdown();
+    service.jobs.shutdown();
   });
 
   test("a destination socket restart is not an input fault", async (t) => {
@@ -1123,7 +1123,7 @@ describe("output watchdog", () => {
     assert.deepEqual(proc.killSignals, ["SIGTERM"]);
     assert.equal(service.takeInputFault(1), false);
 
-    service.shutdown();
+    service.jobs.shutdown();
   });
 
   test("an input fault older than 30 s is dropped, not acted on at the next connect", async (t) => {
@@ -1140,7 +1140,7 @@ describe("output watchdog", () => {
 
     t.mock.timers.enable({ apis: ["Date"], now: Date.now() + 31_000 });
     assert.equal(service.takeInputFault(1), false);
-    service.shutdown();
+    service.jobs.shutdown();
   });
 
   test("ignores local RTMP outputs in socket watchdog", async (t) => {
@@ -1167,7 +1167,7 @@ describe("output watchdog", () => {
     assert.deepEqual(proc.killSignals, []);
     assert.equal(db.lastError, null);
 
-    service.shutdown();
+    service.jobs.shutdown();
   });
 
   test("ignores IPv6 localhost RTMP outputs in socket watchdog", async (t) => {
@@ -1194,7 +1194,7 @@ describe("output watchdog", () => {
     assert.deepEqual(proc.killSignals, []);
     assert.equal(db.lastError, null);
 
-    service.shutdown();
+    service.jobs.shutdown();
   });
 
   test("keeps RTMP output healthy when remote destination socket is established", async (t) => {
@@ -1219,7 +1219,7 @@ describe("output watchdog", () => {
     assert.equal(service.getStats(1).warningReason, null);
     assert.deepEqual(proc.killSignals, []);
 
-    service.shutdown();
+    service.jobs.shutdown();
   });
 });
 
@@ -1252,7 +1252,7 @@ describe("output ffmpeg environment", () => {
     assert.equal(env.BUNRYU_DASHBOARD_PASSWORD, undefined);
     assert.equal(env.PATH, process.env.PATH);
 
-    service.shutdown();
+    service.jobs.shutdown();
   });
 });
 
@@ -1310,7 +1310,7 @@ describe("output stop/start race", () => {
     assert.equal(service.getStats(1).status, "running");
     assert.equal(service.getStats(1).failures, 0);
 
-    service.shutdown();
+    service.jobs.shutdown();
   });
 
   test("does not restart when the output stays stopped", async (t) => {
@@ -1337,7 +1337,7 @@ describe("output stop/start race", () => {
     assert.equal(procs.length, 1);
     assert.equal(service.getStats(1).status, "stopped");
 
-    service.shutdown();
+    service.jobs.shutdown();
   });
 
   test("stopping during a retry backoff (no live process) still records a stopped marker", async (t) => {
@@ -1372,7 +1372,7 @@ describe("output stop/start race", () => {
     assert.equal(db.lastErrorKind, "stopped");
     assert.match(String(db.lastError), /\n$/);
 
-    service.shutdown();
+    service.jobs.shutdown();
   });
 
   test("an audio transcode logs how FFmpeg read its input once; a copy logs nothing", async (t) => {
@@ -1401,7 +1401,7 @@ describe("output stop/start race", () => {
       await service.start(1);
       proc.stderr.write(block.join(""));
       await sleep(10);
-      service.shutdown();
+      service.jobs.shutdown();
       return diagnostics.events.filter((e) => e.event === "ffmpeg-input-info");
     };
 
@@ -1448,7 +1448,7 @@ describe("output stop/start race", () => {
       "Stopped after 5 failed attempts. Last error: Connection to tcp://youtube.example:1935 failed: Connection refused",
     );
 
-    service.shutdown();
+    service.jobs.shutdown();
   });
 
   test("stopping after fewer failed attempts is a plain stop", async (t) => {
@@ -1475,7 +1475,7 @@ describe("output stop/start race", () => {
     assert.equal(stop.failedAttempts, undefined);
     assert.equal(stop.message, "");
 
-    service.shutdown();
+    service.jobs.shutdown();
   });
 
   test("a run that stays up for a minute breaks the streak of failed attempts", async (t) => {
@@ -1518,7 +1518,7 @@ describe("output stop/start race", () => {
     assert.equal(lastOf(db.errorRecords).kind, "stopped");
     assert.equal(lastOf(db.errorRecords).failedAttempts, undefined);
 
-    service.shutdown();
+    service.jobs.shutdown();
   });
 
   test("getStats reports when the next retry is due, and nothing once it ran or was stopped", async (t) => {
@@ -1554,7 +1554,7 @@ describe("output stop/start race", () => {
     service.stop(1);
     assert.equal(service.getStats(1).nextRetryAtMs, null);
 
-    service.shutdown();
+    service.jobs.shutdown();
   });
 
   test("the retry delay starts over after a run that stayed up", async (t) => {
@@ -1607,7 +1607,7 @@ describe("output stop/start race", () => {
       "failures still counts every exit",
     );
 
-    service.shutdown();
+    service.jobs.shutdown();
   });
 
   test("retry delays are shortened by up to a quarter at random", async (t) => {
@@ -1632,7 +1632,7 @@ describe("output stop/start race", () => {
     assert.ok(retry);
     assert.equal(retry.delayMs, 750);
 
-    service.shutdown();
+    service.jobs.shutdown();
   });
 
   test("an output left with nothing driving it is started again by the backstop", async (t) => {
@@ -1671,7 +1671,7 @@ describe("output stop/start race", () => {
       diagnostics.events.some((e) => e.event === "job-restarted-by-backstop"),
     );
 
-    service.shutdown();
+    service.jobs.shutdown();
   });
 
   test("a start that fails before spawning leaves one History record per episode", async (t) => {
@@ -1728,7 +1728,7 @@ describe("output stop/start race", () => {
 
     assert.equal(started().length, 2);
 
-    service.shutdown();
+    service.jobs.shutdown();
   });
 
   test("stopping a live attempt after repeated failed attempts records the count and the last failure", async (t) => {
@@ -1784,7 +1784,7 @@ describe("output stop/start race", () => {
     );
     assert.equal(service.getStats(1).status, "stopped");
 
-    service.shutdown();
+    service.jobs.shutdown();
   });
 
   test("stopping an output that recovered and has stayed up for a minute is a plain stop", async (t) => {
@@ -1824,7 +1824,7 @@ describe("output stop/start race", () => {
     assert.equal(lastOf(db.errorRecords).kind, "stopped");
     assert.equal(lastOf(db.errorRecords).failedAttempts, undefined);
 
-    service.shutdown();
+    service.jobs.shutdown();
   });
 
   test("stopping an output with pending stderr records it as a stopped-kind diagnostic entry", async (t) => {
@@ -1849,7 +1849,7 @@ describe("output stop/start race", () => {
     assert.equal(db.lastErrorKind, "stopped");
     assert.match(String(db.lastError), /Connection stuck, retrying handshake/);
 
-    service.shutdown();
+    service.jobs.shutdown();
   });
 
   test("stopping a clean output still records an empty stopped-kind marker", async (t) => {
@@ -1876,7 +1876,7 @@ describe("output stop/start race", () => {
     assert.equal(db.lastErrorKind, "stopped");
     assert.match(String(db.lastError), /\n$/);
 
-    service.shutdown();
+    service.jobs.shutdown();
   });
 
   test("shutdown does not record diagnostic entries even with pending stderr", async (t) => {
@@ -1891,7 +1891,7 @@ describe("output stop/start race", () => {
     proc.stderr.write("some routine warning\n");
     await sleep(15);
 
-    service.shutdown();
+    service.jobs.shutdown();
     await sleep(15);
 
     assert.equal(db.lastError, null);
@@ -1973,7 +1973,7 @@ describe("output service control surface", () => {
     );
     assert.equal(lastOf(ended).reason, "ended with ffmpeg exit");
 
-    service.shutdown();
+    service.jobs.shutdown();
   });
 
   test("an unhealthy destination socket episode that clears by itself is recorded", async (t) => {
@@ -2008,7 +2008,7 @@ describe("output service control surface", () => {
       diagnostics.events.some((e) => e.event === "ffmpeg-warning-ended"),
     );
 
-    service.shutdown();
+    service.jobs.shutdown();
   });
 
   test("a media clock running-fast episode is recorded when pacing returns to realtime", async (t) => {
@@ -2046,7 +2046,7 @@ describe("output service control surface", () => {
       /media clock is running fast.*lasted/,
     );
 
-    service.shutdown();
+    service.jobs.shutdown();
   });
 
   test("the card shows the last measured bitrate, and none while FFmpeg reports N/A or 0", async (t) => {
@@ -2068,7 +2068,7 @@ describe("output service control surface", () => {
     assert.equal(await bitrate("0.0kbits/s"), null);
     assert.equal(await bitrate("garbage"), null);
 
-    service.shutdown();
+    service.jobs.shutdown();
   });
 
   test("a total_size that goes back or is N/A is not progress, so the stall error keeps the largest", async (t) => {
@@ -2087,7 +2087,7 @@ describe("output service control surface", () => {
     assert.match(String(db.lastError), /last_total_size=8192/);
     assert.match(String(db.lastError), /last_out_time_us=1000000/);
 
-    service.shutdown();
+    service.jobs.shutdown();
   });
 
   test("a media clock that stops for 15 s shows a stalled warning with its age", async (t) => {
@@ -2119,7 +2119,7 @@ describe("output service control surface", () => {
     await sleep(10);
     assert.equal(service.getStats(1).warningReason, null);
 
-    service.shutdown();
+    service.jobs.shutdown();
   });
 
   test("the card shows one warning at a time: socket, then memory, then timing, then falling behind", async (t) => {
@@ -2188,7 +2188,7 @@ describe("output service control surface", () => {
     await sleep(40);
     assert.match(String(reason()), /FFmpeg media progress has stalled/);
 
-    service.shutdown();
+    service.jobs.shutdown();
   });
 
   describe("falling behind realtime", () => {
@@ -2249,7 +2249,7 @@ describe("output service control surface", () => {
       );
       assert.match(db.errorRecords[0].message, /falling behind.*lasted/);
 
-      service.shutdown();
+      service.jobs.shutdown();
     });
 
     test("reports when the warning started, and nothing once it clears", async (t) => {
@@ -2263,7 +2263,7 @@ describe("output service control surface", () => {
 
       for (let i = 0; i < 65; i++) await progress(1000, 1_000_000);
       assert.equal(service.getStats(1).warningSinceMs, null);
-      service.shutdown();
+      service.jobs.shutdown();
     });
 
     test("reports the speed of each finished window, skipping the first after a start", async (t) => {
@@ -2280,7 +2280,7 @@ describe("output service control surface", () => {
       // Above realtime (a backlog draining) is reported as well.
       for (let i = 0; i < 30; i++) await progress(1000, 1_200_000);
       assert.equal(service.getStats(1).speed, 1.2);
-      service.shutdown();
+      service.jobs.shutdown();
     });
 
     test("the speed is dropped once progress pauses", async (t) => {
@@ -2292,7 +2292,7 @@ describe("output service control surface", () => {
       assert.equal(service.getStats(1).speed, null);
       await progress(0, 1_000_000);
       assert.equal(service.getStats(1).speed, null, "the window restarted");
-      service.shutdown();
+      service.jobs.shutdown();
     });
 
     test("one slow window (a brief input hiccup) does not warn", async (t) => {
@@ -2302,7 +2302,7 @@ describe("output service control surface", () => {
       for (let i = 0; i < 90; i++) await progress(1000, 1_000_000);
 
       assert.equal(service.getStats(1).warningReason, null);
-      service.shutdown();
+      service.jobs.shutdown();
     });
 
     test("realtime pacing never warns", async (t) => {
@@ -2312,7 +2312,7 @@ describe("output service control surface", () => {
 
       assert.equal(service.getStats(1).warningReason, null);
       assert.ok(!diagnostics.events.some((e) => e.kind === "falling-behind"));
-      service.shutdown();
+      service.jobs.shutdown();
     });
 
     test("a long gap in progress ends the warning instead of leaving it stale", async (t) => {
@@ -2325,7 +2325,7 @@ describe("output service control surface", () => {
       // then media flows again: the old slow windows no longer apply.
       await progress(60_000, 1_000_000);
       assert.equal(service.getStats(1).warningReason, null);
-      service.shutdown();
+      service.jobs.shutdown();
     });
   });
 
@@ -2340,7 +2340,7 @@ describe("output service control surface", () => {
     await assert.rejects(() => service.start(99), /Output not found/);
     assert.equal(service.getStats(99).status, "stopped");
 
-    service.shutdown();
+    service.jobs.shutdown();
   });
 
   test("start() throws for an invalid destination URL and never spawns", async (t) => {
@@ -2355,7 +2355,7 @@ describe("output service control surface", () => {
     await assert.rejects(() => service.start(1), /Invalid output URL/);
     assert.equal(service.getStats(1).status, "stopped");
 
-    service.shutdown();
+    service.jobs.shutdown();
   });
 
   test("start() does not spawn while the input is not ready, and getStats stays stopped", async (t) => {
@@ -2375,7 +2375,7 @@ describe("output service control surface", () => {
     assert.equal(service.getStats(1).status, "stopped");
     assert.equal(service.getStats(1).pid, null);
 
-    service.shutdown();
+    service.jobs.shutdown();
   });
 
   test("a second concurrent start() while one is already running does not spawn twice", async (t) => {
@@ -2393,7 +2393,7 @@ describe("output service control surface", () => {
     assert.equal(spawnCount, 1);
     assert.equal(service.getStats(1).status, "running");
 
-    service.shutdown();
+    service.jobs.shutdown();
   });
 
   test("getStats for an output that was never started returns stopped defaults", async (t) => {
@@ -2425,7 +2425,7 @@ describe("output service control surface", () => {
       renditionId: null,
     });
 
-    service.shutdown();
+    service.jobs.shutdown();
   });
 
   test("stopAndWait resolves only after the process actually exits", async (t) => {
@@ -2451,7 +2451,7 @@ describe("output service control surface", () => {
     assert.equal(resolved, true);
     assert.equal(service.getStats(1).status, "stopped");
 
-    service.shutdown();
+    service.jobs.shutdown();
   });
 
   test("stopAndWait on an already-stopped output resolves immediately", async (t) => {
@@ -2465,7 +2465,7 @@ describe("output service control surface", () => {
     await service.stopAndWait(1);
     assert.equal(service.getStats(1).status, "stopped");
 
-    service.shutdown();
+    service.jobs.shutdown();
   });
 
   test("retire marks the output desired-stopped before the kill and waits for the exit", async (t) => {
@@ -2509,7 +2509,7 @@ describe("output service control surface", () => {
     assert.equal(service.getStats(1).status, "stopped");
     assert.equal(spawns, 1, "not respawned after the kill");
 
-    service.shutdown();
+    service.jobs.shutdown();
   });
 
   test("retire drops a pending retry so it never fires", async (t) => {
@@ -2532,7 +2532,7 @@ describe("output service control surface", () => {
     assert.equal(service.getStats(1).status, "stopped");
     assert.equal(rowOf(db, 1).desiredState, "stopped");
 
-    service.shutdown();
+    service.jobs.shutdown();
   });
 
   test("retire on an output that never ran just marks it desired-stopped", async (t) => {
@@ -2548,7 +2548,7 @@ describe("output service control surface", () => {
     assert.equal(service.getStats(1).status, "stopped");
     assert.equal(rowOf(db, 1).desiredState, "stopped");
 
-    service.shutdown();
+    service.jobs.shutdown();
   });
 });
 
@@ -2628,7 +2628,7 @@ describe("restartPipelineOutputs", () => {
     assert.equal(service.getStats(2).status, "stopped");
     assert.equal(service.getStats(3).status, "running");
 
-    service.shutdown();
+    service.jobs.shutdown();
   });
 
   test("skips outputs already actively running instead of double-spawning", async (t) => {
@@ -2658,7 +2658,7 @@ describe("restartPipelineOutputs", () => {
       "must not spawn a second ffmpeg for an already-running output",
     );
 
-    service.shutdown();
+    service.jobs.shutdown();
   });
 
   test("staggers restarts and resets each failure counter to 0", async (t) => {
@@ -2702,7 +2702,7 @@ describe("restartPipelineOutputs", () => {
     assert.equal(service.getStats(2).status, "running");
     assert.equal(service.getStats(2).failures, 0);
 
-    service.shutdown();
+    service.jobs.shutdown();
   });
 
   test("a nonexistent pipeline schedules nothing and does not throw", async (t) => {
@@ -2714,7 +2714,7 @@ describe("restartPipelineOutputs", () => {
     const scheduled = service.restartPipelineOutputs(9999, 0);
     assert.equal(scheduled, 0);
 
-    service.shutdown();
+    service.jobs.shutdown();
   });
 });
 
@@ -2798,7 +2798,7 @@ describe("output diagnostics events", () => {
     assert.equal(retry.attempt, 1);
     assert.equal(retry.delayMs, 1000);
 
-    service.shutdown();
+    service.jobs.shutdown();
   });
 
   test("the log tag reads <pipeline>-<output>; diagnostics carry the bare output id and the pipelineId", async (t) => {
@@ -2826,7 +2826,7 @@ describe("output diagnostics events", () => {
     const events = diagnostics.events.filter((e) => e.outputId === 7);
     assert.ok(events.length > 0);
     assert.ok(events.every((e) => e.pipelineId === 1));
-    service.shutdown();
+    service.jobs.shutdown();
   });
 
   test("tags every event of one run with the pipeline, a run id and the pid", async (t) => {
@@ -2859,7 +2859,7 @@ describe("output diagnostics events", () => {
     assert.ok(exited);
     assert.equal(typeof exited.ranMs, "number");
 
-    service.shutdown();
+    service.jobs.shutdown();
   });
 
   test("a timestamp warning split across two stderr reads is still recognized", async (t) => {
@@ -2891,7 +2891,7 @@ describe("output diagnostics events", () => {
       /^\[vost#0:0.*Non-monotonic DTS; .*changing to 11121\.$/,
     );
 
-    service.shutdown();
+    service.jobs.shutdown();
   });
 
   test("an exit with the same stderr tail as the previous exit does not repeat it", async (t) => {
@@ -2938,7 +2938,7 @@ describe("output diagnostics events", () => {
       ["1#1", "1#2", "1#3"],
     );
 
-    service.shutdown();
+    service.jobs.shutdown();
   });
 
   test("does not emit a second media-clock-recovered event when media pacing was never flagged as fast", async (t) => {
@@ -2961,7 +2961,7 @@ describe("output diagnostics events", () => {
       "realtime-paced progress must not emit any media-clock diagnostics event",
     );
 
-    service.shutdown();
+    service.jobs.shutdown();
   });
 
   test("does not emit a diagnostics event for unstructured stderr that matches no known warning pattern", async (t) => {
@@ -2982,7 +2982,7 @@ describe("output diagnostics events", () => {
       "routine stderr noise must not be classified as a timestamp warning",
     );
 
-    service.shutdown();
+    service.jobs.shutdown();
   });
   describe("timestamp warning bursts", () => {
     const audioLine = (n: number) =>
@@ -3083,7 +3083,7 @@ describe("output diagnostics events", () => {
       const after = service.getStats(1);
       assert.equal(after.warningReason, null);
 
-      service.shutdown();
+      service.jobs.shutdown();
     });
 
     test("an output stuck out of sync after a video gap is restarted, at most once per interval; the same flood without a gap is not", async (t) => {
@@ -3151,7 +3151,7 @@ describe("output diagnostics events", () => {
       await fault(procs[1], { gap: true });
       assert.deepEqual(procs[1].killSignals, ["SIGTERM"]);
 
-      service.shutdown();
+      service.jobs.shutdown();
     });
 
     test("decode errors alone are logged, shown on the card only once sustained", async (t) => {
@@ -3203,7 +3203,7 @@ describe("output diagnostics events", () => {
       );
       assert.equal(db.lastErrorKind, null, "a warning is not the output error");
 
-      service.shutdown();
+      service.jobs.shutdown();
     });
 
     test("brief join-noise bursts are never written to the output History", async (t) => {
@@ -3242,7 +3242,7 @@ describe("output diagnostics events", () => {
         ["stopped"],
       );
 
-      service.shutdown();
+      service.jobs.shutdown();
     });
 
     test("a timestamp burst is recorded once, at its end, in the output History", async (t) => {
@@ -3279,7 +3279,7 @@ describe("output diagnostics events", () => {
         /timestamp warnings stopped.*100 warnings/,
       );
 
-      service.shutdown();
+      service.jobs.shutdown();
     });
 
     test("timestamp bursts reach the output History at most once per interval", async (t) => {
@@ -3318,7 +3318,7 @@ describe("output diagnostics events", () => {
       await sleep(40);
       assert.equal(db.errorRecords.length, 2);
 
-      service.shutdown();
+      service.jobs.shutdown();
     });
 
     test("a timestamp burst cut short by an output stop is recorded before the stop marker", async (t) => {
@@ -3346,7 +3346,7 @@ describe("output diagnostics events", () => {
       );
       assert.match(db.errorRecords[0].message, /ended with ffmpeg exit/);
 
-      service.shutdown();
+      service.jobs.shutdown();
     });
 
     test("records an open burst on the ffmpeg-exited event", async (t) => {
@@ -3371,7 +3371,7 @@ describe("output diagnostics events", () => {
       const exited = eventsNamed(diagnostics, "ffmpeg-exited")[0];
       assert.deepEqual(exited.timestampBurst, { durationMs: 0, count: 2 });
 
-      service.shutdown();
+      service.jobs.shutdown();
     });
   });
 });
@@ -3617,8 +3617,8 @@ describe("shared renditions", async () => {
         "srt://dest.example:9000?mode=caller",
       ]);
 
-      service.shutdown();
-      srtService.shutdown();
+      service.jobs.shutdown();
+      srtService.jobs.shutdown();
     });
 
     test("a shared output copies the rendition stream and nothing else", async (t) => {
@@ -3641,7 +3641,7 @@ describe("shared renditions", async () => {
         ],
         RENDITION_URL,
       );
-      service.shutdown();
+      service.jobs.shutdown();
     });
 
     test("a shared output to an SRT destination copies the rendition into mpegts", async (t) => {
@@ -3674,7 +3674,7 @@ describe("shared renditions", async () => {
         fleet.spawnsTo(srtDest)[0].args,
         buildFfmpegArgs(RENDITION_URL, srtDest, "copy", "copy"),
       );
-      service.shutdown();
+      service.jobs.shutdown();
     });
 
     test("the rendition itself takes the existing path: pull the input, encode, publish", async (t) => {
@@ -3697,7 +3697,7 @@ describe("shared renditions", async () => {
       );
       assert.ok(args.includes("-readrate"), "SRT origin to RTMP is paced");
       assert.ok(args.includes("aresample=async=1:first_pts=0"));
-      service.shutdown();
+      service.jobs.shutdown();
     });
   });
 
@@ -3739,7 +3739,7 @@ describe("shared renditions", async () => {
       t.mock.timers.tick(1);
       await flush();
       assert.equal(fleet.spawnsTo(YOUTUBE).length, 1);
-      service.shutdown();
+      service.jobs.shutdown();
     });
 
     test("total_size=0 is not ready", async (t) => {
@@ -3754,7 +3754,7 @@ describe("shared renditions", async () => {
       await flush();
 
       assert.equal(service.encodes.getStats(ENCODE).ready, false);
-      service.shutdown();
+      service.jobs.shutdown();
     });
 
     test("a shared output does not start while the input is down, even with the rendition running", async (t) => {
@@ -3770,7 +3770,7 @@ describe("shared renditions", async () => {
       await service.start(2);
 
       assert.equal(fleet.spawnsTo(YOUTUBE).length, 0);
-      service.shutdown();
+      service.jobs.shutdown();
     });
 
     test("direct outputs still gate on the input, with the 5 s re-check", async (t) => {
@@ -3791,7 +3791,7 @@ describe("shared renditions", async () => {
       t.mock.timers.tick(1);
       await flush();
       assert.equal(fleet.spawned.length, 1);
-      service.shutdown();
+      service.jobs.shutdown();
     });
   });
 
@@ -3894,7 +3894,7 @@ describe("shared renditions", async () => {
       assert.deepEqual(event.outputIds.sort(), [2, 3]);
       assert.equal(event.encodeId, ENCODE);
       assert.match(event.reason, /exit=1/);
-      service.shutdown();
+      service.jobs.shutdown();
     });
 
     test("a dependent that was only waiting to start also gets the record", async (t) => {
@@ -3914,7 +3914,7 @@ describe("shared renditions", async () => {
         1,
         "only the earlier stop signal",
       );
-      service.shutdown();
+      service.jobs.shutdown();
     });
 
     test("a dependent whose desired state is stopped gets nothing", async (t) => {
@@ -3929,7 +3929,7 @@ describe("shared renditions", async () => {
       await flush();
 
       assert.equal(db.recordsFor(3).length, 0);
-      service.shutdown();
+      service.jobs.shutdown();
     });
 
     test("a deliberate stop of the rendition leaves its dependents alone", async (t) => {
@@ -3943,7 +3943,7 @@ describe("shared renditions", async () => {
       assert.deepEqual(fleet.procFor(TWITCH).killSignals, []);
       assert.equal(db.recordsFor(2).length, 0);
       assert.equal(db.recordsFor(3).length, 0);
-      service.shutdown();
+      service.jobs.shutdown();
     });
 
     test("a watchdog-killed rendition explains the watchdog reason to its dependents", async (t) => {
@@ -3972,7 +3972,7 @@ describe("shared renditions", async () => {
         records[0].message,
         /^Shared encode 720p · T2 160k failed: watchdog: output progress stalled/,
       );
-      service.shutdown();
+      service.jobs.shutdown();
     });
   });
 
@@ -4004,7 +4004,7 @@ describe("shared renditions", async () => {
         [],
         "not killed for stalling",
       );
-      service.shutdown();
+      service.jobs.shutdown();
     });
 
     test("control: the same stall with a ready rendition does kill the shared output", async (t) => {
@@ -4028,7 +4028,7 @@ describe("shared renditions", async () => {
       await sleep(4 * FLEET_STALL_MS);
 
       assert.deepEqual(fleet.procFor(YOUTUBE).killSignals, ["SIGTERM"]);
-      service.shutdown();
+      service.jobs.shutdown();
     });
 
     test("the watchdog still skips a shared output while the input is down", async (t) => {
@@ -4056,7 +4056,7 @@ describe("shared renditions", async () => {
       await sleep(4 * FLEET_STALL_MS);
 
       assert.deepEqual(fleet.procFor(YOUTUBE).killSignals, []);
-      service.shutdown();
+      service.jobs.shutdown();
     });
 
     test("the memory limit of a shared output is the copy limit; the rendition keeps its preset limit", async (t) => {
@@ -4086,7 +4086,7 @@ describe("shared renditions", async () => {
           200 * 1024 * 1024,
         "the 720p preset limit applies to the encode",
       );
-      service.shutdown();
+      service.jobs.shutdown();
     });
   });
 
@@ -4100,7 +4100,7 @@ describe("shared renditions", async () => {
 
       assert.equal(service.restart(2), false);
       assert.equal(service.restart(99), false);
-      service.shutdown();
+      service.jobs.shutdown();
     });
 
     test('restarting an ordinary output stops it with a "Restarted by user" record and starts it again', async (t) => {
@@ -4126,7 +4126,7 @@ describe("shared renditions", async () => {
       await flush();
       assert.equal(fleet.spawnsTo(YOUTUBE).length, 2, "respawned");
       assert.equal(service.getStats(1).status, "running");
-      service.shutdown();
+      service.jobs.shutdown();
     });
 
     test("restarting a rendition restarts its dependents first, none of it counted as a failure", async (t) => {
@@ -4193,7 +4193,7 @@ describe("shared renditions", async () => {
       await flush();
       assert.equal(fleet.spawnsTo(YOUTUBE).length, 2);
       assert.equal(fleet.spawnsTo(TWITCH).length, 2);
-      service.shutdown();
+      service.jobs.shutdown();
     });
   });
 
@@ -4236,7 +4236,7 @@ describe("shared renditions", async () => {
         assert.equal(stopped[0].message.split("\n")[0], `Restarted: ${WHY}`);
       }
       assert.equal(db.recordsFor(3, "stopped").length, 0);
-      service.shutdown();
+      service.jobs.shutdown();
     });
 
     test("leaves outputs that started after the new publisher connected", async (t) => {
@@ -4250,7 +4250,7 @@ describe("shared renditions", async () => {
       t.mock.timers.tick(1000);
       await flush();
       assert.deepEqual(fleet.procFor(YOUTUBE).killSignals, []);
-      service.shutdown();
+      service.jobs.shutdown();
     });
 
     test("restarts a shared encode once, with its readers, and not the readers separately", async (t) => {
@@ -4283,7 +4283,7 @@ describe("shared renditions", async () => {
         db.recordsFor(2, "stopped")[0].message,
         /^Shared encode restarted: input format changed/,
       );
-      service.shutdown();
+      service.jobs.shutdown();
     });
   });
 
@@ -4308,7 +4308,7 @@ describe("shared renditions", async () => {
         null,
         "only while it pulls one",
       );
-      service.shutdown();
+      service.jobs.shutdown();
     });
 
     test("an output reading a shared encode names it in its events; the encode has its own key", async (t) => {
@@ -4359,7 +4359,7 @@ describe("shared renditions", async () => {
       );
       assert.ok(exited);
       assert.equal(exited.renditionId, ENCODE);
-      service.shutdown();
+      service.jobs.shutdown();
     });
   });
   describe("when to share", () => {
@@ -4392,7 +4392,7 @@ describe("shared renditions", async () => {
         ),
       );
       assert.equal(service.getStats(2).renditionId, null);
-      service.shutdown();
+      service.jobs.shutdown();
     });
 
     test("a single output does not wait for a rendition and uses the 5 s input re-check", async (t) => {
@@ -4412,7 +4412,7 @@ describe("shared renditions", async () => {
       t.mock.timers.tick(4000);
       await flush();
       assert.equal(fleet.spawnsTo(YOUTUBE).length, 1);
-      service.shutdown();
+      service.jobs.shutdown();
     });
 
     test("an output that started direct keeps running direct when a second one is configured; the new one shares", async (t) => {
@@ -4453,7 +4453,7 @@ describe("shared renditions", async () => {
         1,
         "only the output that reads it counts",
       );
-      service.shutdown();
+      service.jobs.shutdown();
     });
 
     test("an output waiting for the encode goes direct if it stops being shared", async (t) => {
@@ -4478,7 +4478,7 @@ describe("shared renditions", async () => {
           "720p",
         ),
       );
-      service.shutdown();
+      service.jobs.shutdown();
     });
 
     test("readersOf counts the running outputs reading a rendition and drops when they stop", async (t) => {
@@ -4498,7 +4498,7 @@ describe("shared renditions", async () => {
       await service.stopAndWait(3);
       assert.equal(service.encodes.readersOf(ENCODE), 0);
       assert.equal(service.encodes.readersOf("nope"), 0);
-      service.shutdown();
+      service.jobs.shutdown();
     });
 
     test("a rendition failure restarts the output reading it, never one that runs direct", async (t) => {
@@ -4536,7 +4536,7 @@ describe("shared renditions", async () => {
       );
       assert.equal(crashRecords(db, 2).length, 0);
       assert.equal(service.getStats(2).status, "running");
-      service.shutdown();
+      service.jobs.shutdown();
     });
 
     test("a reader that stopped being shared mid-run is still restarted with its rendition", async (t) => {
@@ -4557,7 +4557,7 @@ describe("shared renditions", async () => {
       assert.deepEqual(fleet.procFor(YOUTUBE).killSignals, ["SIGTERM"]);
       const stopped = db.recordsFor(2, "stopped");
       assert.match(stopped[0].message, /^Shared encode restarted by user/);
-      service.shutdown();
+      service.jobs.shutdown();
     });
   });
 });
@@ -4599,7 +4599,7 @@ describe("manual start", () => {
       { outputId: 1, sourceReady: true },
     );
 
-    service.shutdown();
+    service.jobs.shutdown();
   });
 
   test("starts by the app itself leave no record", async (t) => {
@@ -4619,7 +4619,7 @@ describe("manual start", () => {
       false,
     );
 
-    service.shutdown();
+    service.jobs.shutdown();
   });
 
   test("pressing Start on a running output records nothing", async (t) => {
@@ -4635,7 +4635,7 @@ describe("manual start", () => {
 
     assert.deepEqual(db.errorRecords, []);
 
-    service.shutdown();
+    service.jobs.shutdown();
   });
 
   test("a start while the input is not live says the output is waiting", async (t) => {
@@ -4655,7 +4655,7 @@ describe("manual start", () => {
     );
     assert.equal(service.getStats(1).status, "stopped");
 
-    service.shutdown();
+    service.jobs.shutdown();
   });
 });
 
@@ -4731,7 +4731,7 @@ describe("recovery from a crash", () => {
     await sleep(40);
     assert.deepEqual(db.recovered, ["1"], "only once");
 
-    service.shutdown();
+    service.jobs.shutdown();
   });
 
   test("a crash recorded during this run is not one it recovered from", async (t) => {
@@ -4753,7 +4753,7 @@ describe("recovery from a crash", () => {
 
     assert.deepEqual(db.recovered, []);
 
-    service.shutdown();
+    service.jobs.shutdown();
   });
 
   test("an output that is not writing data has not recovered", async (t) => {
@@ -4774,6 +4774,6 @@ describe("recovery from a crash", () => {
 
     assert.deepEqual(db.recovered, []);
 
-    service.shutdown();
+    service.jobs.shutdown();
   });
 });

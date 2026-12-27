@@ -190,12 +190,6 @@ export interface Db {
   ): Output[];
   getOutput(id: number): Output | null;
   listOutputs(): Output[];
-  listOutputIds(): {
-    id: number;
-    pipelineId: number;
-    lastError: string | null;
-    hasErrorHistory: boolean;
-  }[];
   listOutputsForPipeline(pipelineId: number): Output[];
   updateOutput(
     id: number,

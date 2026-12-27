@@ -76,7 +76,6 @@ function makeFakeOutputService() {
     reconcile() {
       this.reconciled++;
     },
-    shutdown() {},
   };
 }
 

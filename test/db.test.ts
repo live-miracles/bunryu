@@ -731,7 +731,7 @@ describe("Output CRUD", () => {
     const stopped = db.getOutput(o.id);
     assert.match(stopped?.lastError ?? "", /Stopped after 5 failed attempts$/);
     assert.match(
-      db.listOutputIds().find((out) => out.id === o.id)?.lastError ?? "",
+      db.listOutputs().find((out) => out.id === o.id)?.lastError ?? "",
       /Stopped after 5 failed attempts$/,
     );
     assert.equal(db.getJobHistory(outputJobId(o.id)).at(-1)?.failedAttempts, 5);
@@ -762,7 +762,7 @@ describe("Output CRUD", () => {
     assert.equal(got?.lastError, null);
     assert.equal(got?.hasErrorHistory, true);
 
-    const listed = db.listOutputIds().find((out) => out.id === o.id);
+    const listed = db.listOutputs().find((out) => out.id === o.id);
     assert.equal(listed?.lastError, null);
     assert.equal(listed?.hasErrorHistory, true);
   });

@@ -103,9 +103,6 @@ export interface OutputService {
   // process to exit, then drops any retry its exit left behind. Safe to call
   // on an output that is not running.
   retire(outputId: number): Promise<void>;
-  // Kills every Job's ffmpeg without waiting (the runner is shared); returns the output
-  // ids that were running.
-  shutdown(): number[];
 }
 
 // What the Job module compares: a different url or encoding restarts a running
@@ -336,13 +333,6 @@ export function createOutputService(
         db.setOutputDesiredState(outputId, "stopped");
       }
       await jobs.retire(outputJobId(outputId));
-    },
-
-    shutdown(): number[] {
-      return jobs
-        .shutdown()
-        .filter((id) => id.startsWith(OUTPUT_JOB_PREFIX))
-        .map(outputIdOf);
     },
   };
   return service;
