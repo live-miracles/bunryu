@@ -150,7 +150,7 @@ prices with these products.
 ## When not to use Bunryu
 
 - You need a native ARM or Apple Silicon deployment, or a Windows or macOS host.
-  Bunryu installs on Debian or Ubuntu x86_64 and the [Docker image](2-docker.md) is
+  Bunryu installs on Ubuntu 24.04 or Debian 13 or newer, x86_64, and the [Docker image](2-docker.md) is
   x86_64 only.
 - You need hardware encoding. Bunryu's video encodings are CPU profiles, and most
   outputs are meant to copy the stream.

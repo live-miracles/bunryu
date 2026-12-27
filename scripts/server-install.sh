@@ -36,6 +36,15 @@ if [[ "$(uname -m)" != "x86_64" ]]; then
   exit 1
 fi
 
+# Goryu is built on Ubuntu 24.04 and does not start with an older glibc. Refused here, before
+# anything is changed, so that a reinstall does not replace a Goryu that works.
+GLIBC_NEEDED=2.38
+GLIBC_FOUND="$(getconf GNU_LIBC_VERSION | awk '{ print $2 }')"
+if [[ "$(printf '%s\n' "$GLIBC_NEEDED" "$GLIBC_FOUND" | sort -V | head -n 1)" != "$GLIBC_NEEDED" ]]; then
+  echo "ERROR: Goryu needs glibc $GLIBC_NEEDED or newer, this system has $GLIBC_FOUND. Use Ubuntu 24.04 or Debian 13 or newer; nothing was changed." >&2
+  exit 1
+fi
+
 REPO_URL="${REPO_URL:-https://github.com/live-miracles/bunryu}"
 APP_DIR=/opt/bunryu
 DATA_DIR=/var/lib/bunryu
@@ -70,9 +79,9 @@ SRS_URL="https://github.com/ossrs/srs/releases/download/${SRS_RELEASE_TAG}/${SRS
 
 # Pinned goryu binary — published from the standalone relay repo.
 # The Dockerfile pins the same SRS, relay and FFmpeg builds; bump both together.
-SRT_RELEASE_TAG="${SRT_RELEASE_TAG:-v4.1.0}"
+SRT_RELEASE_TAG="${SRT_RELEASE_TAG:-v4.2.0}"
 SRT_FILENAME="goryu-linux-x86_64.tar.gz"
-SRT_SHA256="${SRT_SHA256:-5e818c6b6895a9a9fe32bf4b47fc3286ce0186b60639fb92ea82f69b7eb63277}"
+SRT_SHA256="${SRT_SHA256:-fd91af52dd49df03f8cd80c772694ae8d5cbb4cd39771ffd58b4cd3faec3909e}"
 SRT_URL="${SRT_URL:-https://github.com/live-miracles/goryu/releases/download/${SRT_RELEASE_TAG}/${SRT_FILENAME}}"
 
 # Our own build of FFmpeg 7.1 with scripts/ffmpeg/*.patch. scripts/build-ffmpeg.sh makes it and
