@@ -778,9 +778,8 @@ on the production machine type has not been measured.
   the option: both announce 4096 on connect (checked in FFmpeg's debug log, 2026-12-27), FFmpeg follows
   that, and an 8 Mbps copy output to either cost about 2.5% of a vCPU without it (one 25 s run each).
   Another platform that announces none costs as much as YouTube did; add it once it has been tested.
-- **Not for every destination:** with the option, Instagram took the stream, but Facebook closed the
-  connection right after the publish request. That was one attempt, seconds after another stream with
-  the same key, so the option may not be the cause.
+  Both also take a stream sent with the option. (Facebook refuses a key again for a while after its
+  stream ends, with or without the option: 45 s later it still did, 66 s later it accepted.)
 - **The app relies on the pinned build** and always passes the option; the startup check only names a
   build without it. A fallback was left out because the installer and the Docker image install exactly
   this build. FFmpeg exits on an option it does not know, so going back means installing the previous
