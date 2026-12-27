@@ -3605,7 +3605,7 @@ describe("shared renditions", async () => {
         "-c:a",
         "aac",
         "-b:a",
-        "128k",
+        "160k",
         "-ac",
         "2",
         "-ar",
@@ -3867,7 +3867,7 @@ describe("shared renditions", async () => {
         );
         assert.match(
           records[0].message,
-          /^Shared encode 720p · T2 failed: exit=1\nConnection reset by peer/,
+          /^Shared encode 720p · T2 160k failed: exit=1\nConnection reset by peer/,
         );
         assert.equal(service.getStats(id).status, "failed");
         assert.equal(service.getStats(id).failures, 1);
@@ -3970,7 +3970,7 @@ describe("shared renditions", async () => {
       assert.equal(records.length, 1);
       assert.match(
         records[0].message,
-        /^Shared encode 720p · T2 failed: watchdog: output progress stalled/,
+        /^Shared encode 720p · T2 160k failed: watchdog: output progress stalled/,
       );
       service.shutdown();
     });

@@ -634,19 +634,41 @@
                 <option value="1080p">1080p</option>
               </select>
             </fieldset>
+          </div>
+
+          <label class="flex cursor-pointer items-center gap-2">
+            <input
+              type="checkbox"
+              id="out-audio-reencode-input"
+              class="toggle toggle-sm toggle-accent"
+              data-change="out-audio-reencode"
+            >
+            <span class="text-sm font-medium">Re-encode audio (AAC)</span>
+          </label>
+          <p id="out-audio-copy-note" class="text-muted text-sm">
+            Audio is copied: every track to SRT, the first track to RTMP.
+          </p>
+          <div id="out-audio-fields" class="flex flex-wrap items-end gap-3">
             <fieldset class="fieldset max-sm:w-full">
-              <legend class="fieldset-legend">Audio Encoding</legend>
+              <legend class="fieldset-legend">Track</legend>
               <select
                 class="select w-40 max-sm:w-full"
-                id="out-audio-encoding-input"
+                id="out-audio-track-input"
                 data-change="out-audio"
               ></select>
             </fieldset>
             <fieldset class="fieldset max-sm:w-full">
-              <legend class="fieldset-legend">Track Channels</legend>
+              <legend class="fieldset-legend">Channels</legend>
               <select
                 class="select w-40 max-sm:w-full"
                 id="out-audio-channel-input"
+              ></select>
+            </fieldset>
+            <fieldset class="fieldset max-sm:w-full">
+              <legend class="fieldset-legend">Bitrate</legend>
+              <select
+                class="select w-40 max-sm:w-full"
+                id="out-audio-bitrate-input"
               ></select>
             </fieldset>
           </div>

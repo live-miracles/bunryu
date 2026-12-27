@@ -71,7 +71,8 @@ Paths are under `/api/pipelines`.
 
 An output is `{"name", "url", "videoEncoding", "audioEncoding"}`. `videoEncoding` is `copy` unless
 asked otherwise. `audioEncoding` is `copy`, a track (`1`), one channel of a track (`0c1`) or, for SRT
-destinations only, a list (`0,1`); all count from 0. For an RTMP destination fed by an SRT input, pick
+destinations only, a list (`0,1`); all count from 0. A re-encode is at 160 kbps unless the value ends
+in `b96`, `b128`, `b192`, `b256` or `b320` (`0b192`). For an RTMP destination fed by an SRT input, pick
 a track instead of `copy`.
 
 After a start, poll `/api/health` until the output is `running` or `failed`: a `200` only means it was

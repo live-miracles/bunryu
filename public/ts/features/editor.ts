@@ -1,6 +1,8 @@
 import { ansiLineToHtml } from "../core/ansi.ts";
 import * as api from "../core/api.ts";
 import {
+  AUDIO_BITRATES,
+  adjustedAudioEncoding,
   channelChoices,
   joinAudioEncoding,
   splitAudioEncoding,
@@ -37,11 +39,9 @@ import {
   saveLabel,
 } from "../core/output-form.ts";
 import {
-  defaultAudioEncoding,
   outputsToCopy,
   parseOutputsPayload,
   parseSingleOutputPayload,
-  pastedAudioEncoding,
   pasteResultMessage,
   splitNewOutputs,
   withPastedAudio,
@@ -503,8 +503,15 @@ export async function submitPipelineForm(
       const created = await api.createPipeline({ name, groupId, inputs });
       if (!created) return;
       setUrlParam("p", String(created.id));
-    } else if (!(await api.updatePipeline(id, name, groupId, inputs))) {
-      return;
+    } else {
+      const saved = await api.updatePipeline(id, name, groupId, inputs);
+      if (!saved) return;
+      const count = saved.audioUpdatedOutputs ?? 0;
+      if (count > 0)
+        showNotice(
+          `Audio updated on ${count} output${count === 1 ? "" : "s"} to suit the input type.`,
+          "success",
+        );
     }
     pipeModal().close();
     await refreshAfterMutation();
@@ -705,21 +712,17 @@ function outVideoEncodingOptions(selected: string): string {
     .join("");
 }
 
-// Build the audio-track <option>s for one sink. "copy" is a literal stream copy.
-// "Track N" force-transcodes that track (also the fix for SRT-origin timestamp
-// jitter — see encodeAudioArgs in ffmpeg.ts). Which tracks are offered is
-// trackChoices' rule; those we have probe data for are named with it. A saved
-// track list is kept as its own option, so editing doesn't reset it to copy.
-function audioOptionsHtml(
+// The tracks to re-encode from. Which are offered is trackChoices' rule; those we have probe
+// data for are named with it. A saved track list is kept as its own option, so editing
+// doesn't lose it.
+function audioTrackOptionsHtml(
   pipeline: PipelineView | undefined,
   selected: string,
 ): string {
   const tracks = pipeline?.input.audioTracks ?? [];
   const byIndex = new Map(tracks.map((t) => [t.index, t] as const));
-  const options = [
-    `<option value="copy"${selected === "copy" ? " selected" : ""}>copy</option>`,
-  ];
-  let matched = selected === "copy";
+  const options: string[] = [];
+  let matched = false;
   for (const i of trackChoices(tracks, selected)) {
     const val = String(i);
     if (val === selected) matched = true;
@@ -740,6 +743,13 @@ function audioOptionsHtml(
     );
   }
   return options.join("");
+}
+
+function audioBitrateOptionsHtml(selected: number): string {
+  return AUDIO_BITRATES.map(
+    (kbps) =>
+      `<option value="${kbps}"${kbps === selected ? " selected" : ""}>${kbps} kbps</option>`,
+  ).join("");
 }
 
 function sinkRowHtmlForServer(server: ServerId, key = ""): string {
@@ -767,24 +777,24 @@ function audioChannelOptionsHtml(
   return options.join("");
 }
 
-function audioSelects(): {
+function audioFields(): {
+  reencode: HTMLInputElement;
   track: HTMLSelectElement;
   channel: HTMLSelectElement;
+  bitrate: HTMLSelectElement;
 } {
+  const field = (id: string) => document.getElementById(id);
   return {
-    track: document.getElementById(
-      "out-audio-encoding-input",
-    ) as HTMLSelectElement,
-    channel: document.getElementById(
-      "out-audio-channel-input",
-    ) as HTMLSelectElement,
+    reencode: field("out-audio-reencode-input") as HTMLInputElement,
+    track: field("out-audio-track-input") as HTMLSelectElement,
+    channel: field("out-audio-channel-input") as HTMLSelectElement,
+    bitrate: field("out-audio-bitrate-input") as HTMLSelectElement,
   };
 }
 
-// Offers the channels of the selected track. Copied audio can't be changed, so the channel
-// is only a choice for a re-encoded track.
+// Offers the channels of the selected track; a track list takes none.
 function fillChannelSelect(pipelineId: string, selected: string): void {
-  const { track, channel } = audioSelects();
+  const { track, channel } = audioFields();
   const probed = state.pipelines
     .find((p) => p.id === pipelineId)
     ?.input.audioTracks.find((t) => String(t.index) === track.value)?.channels;
@@ -795,44 +805,78 @@ function fillChannelSelect(pipelineId: string, selected: string): void {
   );
 }
 
-// Set while the form's Track 1 is the default below rather than the operator's choice, so
-// that an SRT destination gets "copy" back.
-let autoTrack = false;
-
-function fillAudioSelects(pipelineId: string, audioEncoding: string): void {
-  const pipeline = state.pipelines.find((p) => p.id === pipelineId);
-  const { track, channel } = splitAudioEncoding(audioEncoding);
-  audioSelects().track.innerHTML = audioOptionsHtml(pipeline, track);
-  fillChannelSelect(pipelineId, channel);
-  autoTrack = false;
+// The settings show only while the audio is re-encoded: copied audio has none.
+function showAudioFields(): void {
+  const { checked } = audioFields().reencode;
+  const fields = document.getElementById("out-audio-fields");
+  fields?.classList.toggle("hidden", !checked);
+  fields?.classList.toggle("flex", checked);
+  document
+    .getElementById("out-audio-copy-note")
+    ?.classList.toggle("hidden", checked);
 }
 
-// Track 1 instead of "copy" for an RTMP destination when an input is SRT, and back.
-function applyDefaultAudio(pipelineId: string, server: ServerId): void {
+function fillAudioFields(pipelineId: string, audioEncoding: string): void {
   const pipeline = state.pipelines.find((p) => p.id === pipelineId);
-  const shown = readAudioEncoding();
-  // A channel chosen on the default track makes it the operator's choice.
-  const current = autoTrack && shown === "0" ? "copy" : shown;
-  const next = defaultAudioEncoding(
-    current,
-    !isSrtServer(server),
-    pipeline ? inputTypesOf(pipeline) : [],
-  );
-  if (next !== shown) fillAudioSelects(pipelineId, next);
-  autoTrack = next !== current;
+  const shown = splitAudioEncoding(audioEncoding);
+  const { reencode, track, bitrate } = audioFields();
+  reencode.checked = shown.reencode;
+  track.innerHTML = audioTrackOptionsHtml(pipeline, shown.track);
+  fillChannelSelect(pipelineId, shown.channel);
+  bitrate.innerHTML = audioBitrateOptionsHtml(shown.bitrate);
+  showAudioFields();
 }
 
 function readAudioEncoding(): string {
-  const { track, channel } = audioSelects();
-  return joinAudioEncoding(track.value, channel.value);
+  const { reencode, track, channel, bitrate } = audioFields();
+  return reencode.checked
+    ? joinAudioEncoding(track.value, channel.value, Number(bitrate.value))
+    : "copy";
+}
+
+// The destination the form's audio was last set for.
+let formServer: ServerId = "custom-rtmp";
+
+function showDestinationRow(server: ServerId, key: string): void {
+  formServer = server;
+  const container = document.getElementById("out-sinks-container");
+  if (container) container.innerHTML = sinkRowHtmlForServer(server, key);
+  syncSrtHostVisibility();
+}
+
+// Makes the form's audio suit the input and the destination (adjustedAudioEncoding).
+function adjustAudio(pipelineId: string, switchedToSrt: boolean): void {
+  const pipeline = state.pipelines.find((p) => p.id === pipelineId);
+  const shown = readAudioEncoding();
+  const next = adjustedAudioEncoding(
+    shown,
+    !isSrtServer(formServer),
+    pipeline ? inputTypesOf(pipeline) : [],
+    switchedToSrt,
+  );
+  if (next !== shown) fillAudioFields(pipelineId, next);
+}
+
+// The destination was changed in the form.
+function chooseServer(server: ServerId, key: string): void {
+  const switchedToSrt = !isSrtServer(formServer) && isSrtServer(server);
+  showDestinationRow(server, key);
+  adjustAudio(
+    (document.getElementById("out-pipe-id-input") as HTMLInputElement).value,
+    switchedToSrt,
+  );
+  refreshSaveLabel();
 }
 
 export function onOutAudioChange(): void {
-  autoTrack = false;
   fillChannelSelect(
     (document.getElementById("out-pipe-id-input") as HTMLInputElement).value,
-    audioSelects().channel.value,
+    audioFields().channel.value,
   );
+}
+
+export function onOutAudioReencodeToggle(): void {
+  showAudioFields();
 }
 
 function populateDestinationDetected(
@@ -841,10 +885,8 @@ function populateDestinationDetected(
   key: string,
   audioEncoding: string,
 ): void {
-  const container = document.getElementById("out-sinks-container");
-  if (container) container.innerHTML = sinkRowHtmlForServer(server, key);
-  syncSrtHostVisibility();
-  fillAudioSelects(pipelineId, audioEncoding);
+  showDestinationRow(server, key);
+  fillAudioFields(pipelineId, audioEncoding);
 }
 
 function populateDestination(
@@ -861,15 +903,7 @@ function populateDestination(
 }
 
 export function onOutServerChange(select: HTMLSelectElement): void {
-  const server = select.value as ServerId;
-  const container = document.getElementById("out-sinks-container");
-  if (container) container.innerHTML = sinkRowHtmlForServer(server, "");
-  syncSrtHostVisibility();
-  applyDefaultAudio(
-    (document.getElementById("out-pipe-id-input") as HTMLInputElement).value,
-    server,
-  );
-  refreshSaveLabel();
+  chooseServer(select.value as ServerId, "");
 }
 
 // If a full RTMP/RTMPS/SRT URL is pasted into the key field, split it into
@@ -884,14 +918,7 @@ export function onSinkKeyPaste(event: ClipboardEvent): void {
   const { server, key } = detectServer(text, restreamTargets());
   if (server === "custom-rtmp" && key === text) return;
   event.preventDefault();
-  const container = document.getElementById("out-sinks-container");
-  if (container) container.innerHTML = sinkRowHtmlForServer(server, key);
-  syncSrtHostVisibility();
-  applyDefaultAudio(
-    (document.getElementById("out-pipe-id-input") as HTMLInputElement).value,
-    server,
-  );
-  refreshSaveLabel();
+  chooseServer(server, key);
 }
 
 // Fills the output modal from what the model says it opens with, and opens it.
@@ -920,8 +947,7 @@ function showOutputForm(
     init.destination.key,
     init.audioEncoding,
   );
-  if (init.mode === "add")
-    applyDefaultAudio(pipelineId, init.destination.server);
+  if (init.mode === "add") adjustAudio(pipelineId, false);
   (document.getElementById("out-modal-title") as HTMLElement).textContent =
     init.mode === "add" ? "Add Output" : "Edit Output";
   (document.getElementById("out-save-btn") as HTMLButtonElement).disabled =
@@ -1682,13 +1708,15 @@ export async function pasteOutputIntoForm(): Promise<void> {
     ).innerHTML = outVideoEncodingOptions(payload.videoEncoding);
   }
   const pipeline = state.pipelines.find((p) => p.id === pipelineId);
-  const audioEncoding =
-    payload.audioEncoding ??
-    pastedAudioEncoding(
-      autoTrack && readAudioEncoding() === "0" ? "copy" : readAudioEncoding(),
-      payload.url,
-      pipeline ? inputTypesOf(pipeline) : [],
-    );
+  // A paste that names no audio keeps the form's, and for an SRT destination counts as
+  // switching to it when the form had an RTMP one.
+  const toRtmp = !payload.url.trim().startsWith("srt://");
+  const audioEncoding = adjustedAudioEncoding(
+    payload.audioEncoding ?? readAudioEncoding(),
+    toRtmp,
+    pipeline ? inputTypesOf(pipeline) : [],
+    payload.audioEncoding === undefined && !isSrtServer(formServer) && !toRtmp,
+  );
   populateDestination(pipelineId, {
     url: payload.url,
     audioEncoding,

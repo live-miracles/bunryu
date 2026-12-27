@@ -254,7 +254,7 @@ describe("parsePipelines: shared encodes", () => {
 
     const [idle] = p.renditions;
     assert.equal(idle.id, "1:copy_a0");
-    assert.equal(idle.name, "Shared encode T1");
+    assert.equal(idle.name, "Shared encode T1 160k");
     assert.equal(idle.verdict.status, "off");
     assert.equal(idle.dependents.length, 2);
     assert.equal(outOf(p, "1").sharedEncode?.id, idle.id);
@@ -503,9 +503,9 @@ describe("sharedEncodeLabel and sharedEncodeUsage", () => {
     }) as unknown as OutputView;
 
   test("names the video unless it is copy and the audio track as T<n>", () => {
-    assert.equal(sharedEncodeLabel(r("720p", "1")), "720p · T2");
-    assert.equal(sharedEncodeLabel(r("copy", "0")), "T1");
-    assert.equal(sharedEncodeLabel(r("copy", "0c1")), "T1 Ch2");
+    assert.equal(sharedEncodeLabel(r("720p", "1")), "720p · T2 160k");
+    assert.equal(sharedEncodeLabel(r("copy", "0")), "T1 160k");
+    assert.equal(sharedEncodeLabel(r("copy", "0c1")), "T1 Ch2 160k");
     assert.equal(sharedEncodeLabel(r("1080p", "copy")), "1080p");
   });
 
@@ -573,7 +573,7 @@ describe("Shared encodes card", () => {
       "the card title already says it; the row shows only the encoding",
     );
     assert.match(html, />720p</);
-    assert.match(html, />T2</);
+    assert.match(html, />T2 160k</);
     assert.match(html, /2 outs · 2 reads/);
     assert.match(html, /1m 5s/);
     // An encode always shows its CPU (what it costs); the other figures only when off.
@@ -722,11 +722,11 @@ describe("Shared encodes card", () => {
     );
     assert.match(
       both,
-      /<span class="badge badge-xs badge-accent badge-soft whitespace-nowrap">T2<\/span>/,
+      /<span class="badge badge-xs badge-accent badge-soft whitespace-nowrap">T2 160k<\/span>/,
     );
 
     const audioOnly = only("copy", "0");
-    assert.match(audioOnly, />T1</);
+    assert.match(audioOnly, />T1 160k</);
     assert.ok(!audioOnly.includes(">copy<"), "copy video is not a badge");
     assert.ok(!audioOnly.includes("badge-sm badge-accent"));
 
@@ -879,7 +879,7 @@ describe("Shared encodes card", () => {
       at('aria-label="status"'),
       at('data-action="restart-shared"'),
       at(">720p<"),
-      at(">T2<"),
+      at(">T2 160k<"),
       at("1m 5s"),
       at("2 outs · 2 reads"),
       at("120 kbps"),

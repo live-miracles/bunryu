@@ -362,6 +362,23 @@ describe("buildFfmpegArgs", () => {
     assert.deepEqual(maps, ["0:v:0?", "0:a:1"]);
   });
 
+  test("a re-encode is at 160 kbps unless the value names another bitrate", () => {
+    for (const [audioEncoding, bitrate, maps] of [
+      ["0", "160k", ["0:v:0?", "0:a:0"]],
+      ["1c0b96", "96k", ["0:v:0?", "0:a:1"]],
+      ["0,1b320", "320k", ["0:v:0", "0:a:0", "0:a:1"]],
+    ] as const) {
+      const url = audioEncoding.includes(",") ? "srt://out:9000" : "rtmp://out";
+      const args = buildFfmpegArgs("rtmp://in", url, audioEncoding);
+      assert.equal(args[args.indexOf("-b:a") + 1], bitrate, audioEncoding);
+      assert.deepEqual(
+        args.filter((a, i) => args[i - 1] === "-map"),
+        maps,
+        audioEncoding,
+      );
+    }
+  });
+
   test("one channel of a track is sent on both sides, after the SRT timestamp fix", () => {
     const argsFor = (input: string, url: string) => {
       const args = buildFfmpegArgs(input, url, "1c2");
@@ -522,6 +539,14 @@ describe("validateAudioEncoding", () => {
   test("accepts single and comma track lists", () => {
     assert.equal(validateAudioEncoding("0"), "0");
     assert.equal(validateAudioEncoding("0, 1 ,2"), "0,1,2");
+  });
+  test("takes a listed bitrate and leaves the default one out", () => {
+    assert.equal(validateAudioEncoding("0b192"), "0b192");
+    assert.equal(validateAudioEncoding("1c0b96"), "1c0b96");
+    assert.equal(validateAudioEncoding("0, 1b320"), "0,1b320");
+    assert.equal(validateAudioEncoding("0b160"), "0");
+    for (const bad of ["0b64", "0b", "b192", "copyb192", "0b192b192", "0c1b"])
+      assert.equal(validateAudioEncoding(bad), null, bad);
   });
   test("accepts one channel of one track, up to the limits", () => {
     assert.equal(validateAudioEncoding(" 0c1 "), "0c1");

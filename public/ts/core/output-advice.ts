@@ -4,7 +4,7 @@ import type {
   PipelineInput,
   PipelineView,
 } from "../types.ts";
-import { parseSingleTrack } from "./audio-encoding.ts";
+import { parseSingleTrack, splitAudioBitrate } from "./audio-encoding.ts";
 import {
   inputLabel,
   inputStreamName,
@@ -121,7 +121,11 @@ function encodingAdvice(
     }
   }
   if (type === "srt" && tracks.length > 0) {
-    const outOfRange = (single ? String(single.track) : output.audioEncoding)
+    const outOfRange = (
+      single
+        ? String(single.track)
+        : splitAudioBitrate(output.audioEncoding).selection
+    )
       .split(",")
       .map((value) => value.trim())
       .filter((value) => /^\d+$/.test(value))

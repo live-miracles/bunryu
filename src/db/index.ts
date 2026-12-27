@@ -543,21 +543,35 @@ export function createDb(dbPath?: string): Db {
       return row ? rowToPipeline(row) : null;
     },
 
-    setPipelineInputs(id: number, inputs: InputSettings): Pipeline | null {
+    // `outputAudio` is the audio settings that change with the input types: both are saved or
+    // neither is.
+    setPipelineInputs(
+      id: number,
+      inputs: InputSettings,
+      outputAudio: readonly { id: number; audioEncoding: string }[] = [],
+    ): Pipeline | null {
       const backup = inputs.backup ? 1 : 0;
-      // Backup off means the main input is the only one, so it is the one on air.
-      const result = sqlite
-        .prepare(
-          "UPDATE pipelines SET backup = ?, auto_switch = ?, main_type = ?, backup_type = ?, on_air = CASE WHEN ? = 1 THEN on_air ELSE 'main' END WHERE id = ?",
-        )
-        .run(
-          backup,
-          inputs.autoSwitch ? 1 : 0,
-          inputs.mainType,
-          inputs.backupType,
-          backup,
-          id,
+      const result = sqlite.transaction(() => {
+        // Backup off means the main input is the only one, so it is the one on air.
+        const updated = sqlite
+          .prepare(
+            "UPDATE pipelines SET backup = ?, auto_switch = ?, main_type = ?, backup_type = ?, on_air = CASE WHEN ? = 1 THEN on_air ELSE 'main' END WHERE id = ?",
+          )
+          .run(
+            backup,
+            inputs.autoSwitch ? 1 : 0,
+            inputs.mainType,
+            inputs.backupType,
+            backup,
+            id,
+          );
+        const setAudio = sqlite.prepare(
+          "UPDATE outputs SET audio_encoding = ? WHERE id = ? AND pipeline_id = ?",
         );
+        for (const output of outputAudio)
+          setAudio.run(output.audioEncoding, output.id, id);
+        return updated;
+      })();
       if (result.changes === 0) return null;
       bumpConfigRev();
       return rowToPipeline(stmtGetPipeline.get(id) as Record<string, unknown>);

@@ -1,5 +1,9 @@
 import type { Output } from "../types.ts";
-import { isKnownEncoding, parseSingleTrack } from "./ffmpeg.ts";
+import {
+  isKnownEncoding,
+  parseSingleTrack,
+  splitAudioBitrate,
+} from "./ffmpeg.ts";
 import { readSrsConfigValues } from "./srsConfig.ts";
 
 // Shared encodes (renditions): outputs of one pipeline that need the same encode (the
@@ -121,7 +125,8 @@ export function renditionUrl(pipelineId: number, recipe: Recipe): string {
 
 // Short, like the dashboard's output cards: only what is encoded. Video is left out
 // when it is copied, audio is T<n> (T1 = track 0, as on the cards), with Ch<n> when one
-// channel is sent on both sides, and left out when it is the source audio. A recipe always has at least one of the two.
+// channel is sent on both sides, then the bitrate, and left out when it is the source audio.
+// A recipe always has at least one of the two.
 export function renditionName(recipe: Recipe): string {
   const parts: string[] = [];
   if (recipe.videoEncoding !== "copy") parts.push(recipe.videoEncoding);
@@ -129,7 +134,8 @@ export function renditionName(recipe: Recipe): string {
   if (audio) {
     const channel =
       audio.channel === null ? "" : ` Ch${Number(audio.channel) + 1}`;
-    parts.push(`T${Number(audio.track) + 1}${channel}`);
+    const { bitrate } = splitAudioBitrate(recipe.audioEncoding);
+    parts.push(`T${Number(audio.track) + 1}${channel} ${bitrate}k`);
   }
   return `Shared encode ${parts.join(" · ")}`;
 }

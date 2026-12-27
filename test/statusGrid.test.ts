@@ -138,7 +138,7 @@ describe("buildStatusCards", () => {
     assert.equal(card.dots.length, 1);
     assert.deepEqual(
       card.encodes.map((d) => d.name),
-      ["Shared encode T2"],
+      ["Shared encode T2 160k"],
     );
     assert.deepEqual(card.tally, { good: 1, warn: 0, error: 0, off: 0 });
     assert.equal(card.hasIssue, false);

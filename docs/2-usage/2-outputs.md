@@ -69,34 +69,65 @@ measured on a GCP `n2` and depend on the content; see
 
 ## Audio
 
-| Audio setting                | Result                                                                                                                                   |
-| ---------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------- |
-| `copy`                       | Forwards the audio unchanged: every track to an SRT destination, the first track to RTMP, which carries only one                         |
-| Track number (`0`, `1`, ...) | Forwards that track, re-encoded to AAC 128 kbps stereo 48 kHz. Outputs on the same track (and video encoding) share the encode           |
-| One channel (`0c1`)          | Forwards that audio channel of the track (here Track 1, Ch 2) on both the left and the right, re-encoded the same way                    |
-| Several tracks (`0,1`)       | Forwards each listed track; SRT destinations only, since RTMP carries a single audio track. Never shared: each output encodes on its own |
+An output copies the input's audio unless **Re-encode audio (AAC)** is on in the output form.
+Copy forwards it unchanged: every track to an SRT destination, the first track to RTMP, which
+carries only one. A re-encode is AAC stereo 48 kHz, with three settings:
+
+- **Track:** the audio track to send.
+- **Channels:** all of them, or one channel on both sides.
+- **Bitrate:** 96, 128, 160 (the default), 192, 256 or 320 kbps. A higher bitrate cannot bring
+  back what the input has already lost. Some platforms have a limit, such as 256 kbps.
+
+In the API all of this is one value, `audioEncoding`. Tracks and channels count from 0 there.
+
+| `audioEncoding`              | Result                                                                                                        |
+| ---------------------------- | ------------------------------------------------------------------------------------------------------------- |
+| `copy`                       | The audio unchanged                                                                                           |
+| Track number (`0`, `1`, ...) | That track, re-encoded                                                                                        |
+| One channel (`0c1`)          | That channel of the track (here Track 1, Ch 2) on both the left and the right                                 |
+| Several tracks (`0,1`)       | Each listed track; SRT destinations only. The form has no choice for it, but keeps the one a saved output has |
+| With a bitrate (`0c1b192`)   | The same at 192 kbps; a track list takes one bitrate for all its tracks                                       |
+
+The output's card shows what is re-encoded, such as `T1 160k` or `T1 Ch2 192k`.
 
 The output form offers Track 1 and two channels. When the connected input has more, they are
 listed too; open the form again if the input connected while it was open. A track or channel
 that a saved output already uses is always listed, so saving keeps it.
 
-When an input of the pipeline has the [input type](1-publishing.md#input-type) SRT and the
-destination is RTMP, a new output starts on Track 1 instead of `copy`, and choosing an RTMP
-server on a form still on `copy` does the same. A saved output opens with what it saved.
+### Audio settings that change by themselves
+
+Bunryu moves audio between copy and Track 1 (all channels) where the other one suits the input
+and the destination better. "An SRT input" means that one of the pipeline's inputs has the
+[input type](1-publishing.md#input-type) SRT.
+
+| Input       | Destination | Change          | When                                                                      |
+| ----------- | ----------- | --------------- | ------------------------------------------------------------------------- |
+| SRT         | RTMP        | copy to Track 1 | The destination is chosen or pasted, or the pipeline's input type changes |
+| RTMP only   | RTMP        | Track 1 to copy | The destination is chosen or pasted, or the pipeline's input type changes |
+| SRT or RTMP | SRT         | Track 1 to copy | The form's destination changes from RTMP to SRT                           |
+
+- A chosen track (Track 2 and up) or channel is never changed. Track 1 at another bitrate
+  counts as Track 1 and moves too.
+- Choosing and pasting mean the output form and a pipeline's **Paste**. A
+  [configuration paste](1-publishing.md#copy-a-configuration-to-another-server) keeps the audio
+  of the outputs it adds, and a saved output opens with what it saved.
+- You can change the setting again afterwards.
+- A change of input type saves the pipeline and its RTMP outputs together, says how many outputs
+  changed, and writes it to the pipeline's **Log**.
 
 With `copy` to SRT, an audio track that the input declares but sends no data on stops the
 output from starting. The card names the track while such an input is connected: fix it on
 the encoder, or select a track.
 
-When an SRT input is forwarded to an RTMP destination, select a track instead of
-`copy`: re-encoding absorbs the timestamp jitter that SRT inputs can carry, and
-the dashboard warns on outputs that don't.
+When an SRT input is forwarded to an RTMP destination, re-encode instead of copying:
+re-encoding absorbs the timestamp jitter that SRT inputs can carry, and the dashboard warns on
+outputs that don't.
 
-**Track Channels** in the output form is for an input with a silent or faulty side: pick the
-good channel and viewers hear it on both sides. In a stereo track Ch 1 is the left and Ch 2
-the right; a track can carry more (Ch 1 to Ch 6 for 5.1). It needs a track selected, not `copy`,
-and a single one. The output's card shows it as `T1 Ch2`. The numbers in the API count from 0,
-so that is `0c1`.
+### One channel on both sides
+
+**Channels** is for an input with a silent or faulty side: pick the good channel and viewers
+hear it on both sides. In a stereo track Ch 1 is the left and Ch 2 the right; a track can carry
+more (Ch 1 to Ch 6 for 5.1). It needs a single track.
 
 - **All channels**, the default, keeps the whole track: re-encoding plays mono on both sides and
   mixes 5.1 down to stereo.
@@ -107,9 +138,9 @@ so that is `0c1`.
   shows a yellow line while such an input is connected.
 - Nothing switches channels by itself: if the chosen one goes silent, so does the output.
 
-For an RTMP input forwarded to an RTMP destination, keep `copy` unless you need
-one channel: selecting Track 1 as it is only adds the AAC re-encode (extra CPU) with no
-timing benefit, and the dashboard warns on outputs that do it.
+For an RTMP input forwarded to an RTMP destination, keep `copy` unless you need one channel
+or another bitrate: re-encoding Track 1 as it is only costs CPU, with no timing benefit, and
+the dashboard warns on outputs that do it.
 
 ## Shared encodes
 
@@ -127,7 +158,7 @@ pipeline input ──► shared encode "720p · T2" (encodes once)
 ```
 
 **What is shared.** Outputs share when their _recipe_ is identical (the same
-video encoding and the same single audio track and channel) **and at least two outputs of
+video encoding and the same single audio track, channel and bitrate) **and at least two outputs of
 the pipeline are configured with it**, whether they are running or not.
 
 | Output                                                                             | Shared?                                                                     |
@@ -215,16 +246,17 @@ so outputs that were running are started again automatically when the input
 comes back or the server restarts.
 
 In the output editor, **Paste** fills the form from one copied output or a destination URL, such
-as a Key Vault copy. When that names no audio setting, the destination is RTMP and an input of
-the pipeline is SRT, a form still on `copy` switches to Track 1. Over HTTP, Paste opens a box
+as a Key Vault copy. The audio setting is then
+[made to suit the input and the destination](#audio-settings-that-change-by-themselves). Over HTTP, Paste opens a box
 to [paste into](1-publishing.md#pasting-over-http).
 
 **Copy** puts the pipeline's outputs on the clipboard, and **Paste** adds the outputs on the
 clipboard to the end of a pipeline's list, in this or another pipeline. The pasted outputs
 start stopped and the running ones are not touched, so it works at any time. An output
 whose destination URL the pipeline already uses is skipped, and a message says how many
-were added and how many skipped. A pasted output that names no `audioEncoding` gets `copy`,
-or Track 1 when it goes to RTMP and an input of the pipeline is SRT. An output that would
+were added and how many skipped. Each pasted output's audio is
+[made to suit the input and the destination](#audio-settings-that-change-by-themselves), and one
+that names no `audioEncoding` starts from `copy`. An output that would
 publish back into the pipeline's own
 input (or into another pipeline that leads back to it) is added too, with a yellow line on
 its card.

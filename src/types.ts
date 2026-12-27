@@ -161,7 +161,11 @@ export interface Db {
   ): Pipeline | null;
   // Turning backup off puts the main input on air. The caller keeps auto-switch off, and
   // `backupType` as `mainType`, while backup is off. Null when there is no such pipeline.
-  setPipelineInputs(id: number, inputs: InputSettings): Pipeline | null;
+  setPipelineInputs(
+    id: number,
+    inputs: InputSettings,
+    outputAudio?: readonly { id: number; audioEncoding: string }[],
+  ): Pipeline | null;
   setPipelineOnAir(id: number, onAir: PipelineInput): Pipeline | null;
   deletePipeline(id: number): boolean;
 

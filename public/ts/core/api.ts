@@ -231,7 +231,8 @@ export const updatePipeline = (
   groupId?: number | null,
   inputs?: InputSettings,
 ) =>
-  apiRequest(`/api/pipelines/${id}`, {
+  // `audioUpdatedOutputs` counts the outputs whose audio a change of input type rewrote.
+  apiRequest<{ audioUpdatedOutputs?: number }>(`/api/pipelines/${id}`, {
     method: "POST",
     body: {
       name,

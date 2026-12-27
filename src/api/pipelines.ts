@@ -12,6 +12,7 @@ import type { Switcher } from "../services/switcher.ts";
 import type { CreatePipelineOptions, Db, InputSettings } from "../types.ts";
 import { pipelineEventSeverity } from "../utils/activityFeed.ts";
 import type { DiagnosticsLogger } from "../utils/diagnostics.ts";
+import { audioEncodingForInputChange } from "../utils/ffmpeg.ts";
 import {
   INPUT_LABELS,
   inputTypeOf,
@@ -48,6 +49,33 @@ function parseInputSettings(
   if (asked.autoSwitch && !settings.backup)
     return { error: "autoSwitch needs the backup input to be on" };
   return settings;
+}
+
+const hasSrtInput = (settings: InputSettings): boolean =>
+  inputTypeOf(settings, "main") === "srt" ||
+  (settings.backup && inputTypeOf(settings, "backup") === "srt");
+
+// The outputs whose audio a change of input settings rewrites (audioEncodingForInputChange):
+// none unless the pipeline gains or loses its last SRT input. None is in use then, which the
+// route checks first, so no running FFmpeg is concerned.
+function outputAudioChanges(
+  db: Db,
+  pipelineId: number,
+  before: InputSettings,
+  after: InputSettings,
+) {
+  const hasSrt = hasSrtInput(after);
+  if (hasSrt === hasSrtInput(before)) return [];
+  return db.listOutputsForPipeline(pipelineId).flatMap((output) => {
+    const audioEncoding = audioEncodingForInputChange(
+      output.audioEncoding,
+      output.url,
+      hasSrt,
+    );
+    return audioEncoding === output.audioEncoding
+      ? []
+      : [{ id: output.id, audioEncoding }];
+  });
 }
 
 export function registerPipelineApi(
@@ -175,7 +203,8 @@ export function registerPipelineApi(
     try {
       const updated = db.updatePipeline(id, name, groupId);
       if (updated && !settingsChanged) return res.json(updated);
-      const saved = updated && db.setPipelineInputs(id, settings);
+      const audioChanges = outputAudioChanges(db, id, existing, settings);
+      const saved = updated && db.setPipelineInputs(id, settings, audioChanges);
       if (!saved) return res.status(404).json({ error: "Pipeline not found" });
       health.inputsChanged(existing, saved);
       // The preview shows a stream that is not read any more: it is started again by hand.
@@ -184,6 +213,7 @@ export function registerPipelineApi(
       diagnostics.event("pipeline-inputs-changed", {
         pipelineId: id,
         ...settings,
+        audioUpdatedOutputIds: audioChanges.map((output) => output.id),
       });
       for (const input of typesChanged) {
         // With backup off there is one input, and `backupType` only follows it.
@@ -195,7 +225,16 @@ export function registerPipelineApi(
           `${settings.backup ? `${INPUT_LABELS[input]} input` : "Input"} type changed from ${inputTypeOf(existing, input).toUpperCase()} to ${inputTypeOf(settings, input).toUpperCase()}`,
         );
       }
-      return res.json(saved);
+      if (audioChanges.length > 0) {
+        const count = audioChanges.length;
+        appendPipelineLogSafe(
+          db,
+          id,
+          "input_type",
+          `Audio updated on ${count} output${count === 1 ? "" : "s"}: ${hasSrtInput(settings) ? "copy to Track 1" : "Track 1 to copy"}`,
+        );
+      }
+      return res.json({ ...saved, audioUpdatedOutputs: audioChanges.length });
     } catch (error) {
       const message =
         error instanceof Error ? error.message : "could not save pipeline";

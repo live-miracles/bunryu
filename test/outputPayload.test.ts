@@ -5,7 +5,6 @@ import {
   outputsToCopy,
   parseOutputsPayload,
   parseSingleOutputPayload,
-  pastedAudioEncoding,
   pasteResultMessage,
   splitNewOutputs,
   withPastedAudio,
@@ -80,36 +79,32 @@ describe("parseOutputsPayload", () => {
   });
 });
 
-describe("pastedAudioEncoding", () => {
-  test("copy becomes Track 1 for an RTMP destination when an input is SRT", () => {
-    const rtmp = "rtmp://h/app/k";
-    assert.equal(pastedAudioEncoding("copy", rtmp, ["srt"]), "0");
-    assert.equal(
-      pastedAudioEncoding("copy", "rtmps://h/app/k", ["rtmp", "srt"]),
-      "0",
-    );
-  });
-
-  test("an RTMP input, an SRT destination and a chosen track stay as they are", () => {
-    const rtmp = "rtmp://h/app/k";
-    assert.equal(pastedAudioEncoding("copy", rtmp, ["rtmp"]), "copy");
-    assert.equal(pastedAudioEncoding("copy", " srt://h:1", ["srt"]), "copy");
-    assert.equal(pastedAudioEncoding("2c0", rtmp, ["srt"]), "2c0");
-  });
-});
-
 describe("withPastedAudio", () => {
-  test("fills only the audio an output names none of", () => {
+  test("makes each output's audio suit the input and its destination", () => {
     const { audioEncoding, ...bare } = { ...item, url: "rtmp://h/app/k" };
     assert.equal(audioEncoding, "copy");
     const parsed = parseOutputsPayload(
-      JSON.stringify([bare, { ...bare, url: "srt://h:1" }, item]),
+      JSON.stringify([
+        bare,
+        item,
+        { ...item, audioEncoding: "0" },
+        { ...bare, url: " srt://h:1" },
+        { ...item, url: "srt://h:2", audioEncoding: "0" },
+        { ...item, audioEncoding: "2" },
+      ]),
     );
     assert.ok("outputs" in parsed);
     const audio = (types: ("srt" | "rtmp")[]) =>
       withPastedAudio(parsed.outputs, types).map((o) => o.audioEncoding);
-    assert.deepEqual(audio(["srt"]), ["0", "copy", "copy"]);
-    assert.deepEqual(audio(["rtmp"]), ["copy", "copy", "copy"]);
+    assert.deepEqual(audio(["srt"]), ["0", "0", "0", "copy", "0", "2"]);
+    assert.deepEqual(audio(["rtmp"]), [
+      "copy",
+      "copy",
+      "copy",
+      "copy",
+      "0",
+      "2",
+    ]);
   });
 });
 

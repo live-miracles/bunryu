@@ -40,7 +40,7 @@ function parseDestination(
   if (audioEncoding === null) {
     return {
       error:
-        'invalid audioEncoding (use "copy", a track such as "0", one channel of a track such as "0c1", or a track list such as "0,1")',
+        'invalid audioEncoding (use "copy", a track such as "0", one channel of a track such as "0c1", or a track list such as "0,1"; for another bitrate than 160 kbps add "b96", "b128", "b192", "b256" or "b320")',
     };
   }
   if (!url.startsWith("srt://") && audioEncoding.includes(",")) {

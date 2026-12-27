@@ -572,6 +572,57 @@ describe("Pipelines API integration", () => {
       assert.equal(harness.previewService.stopped.length, 1);
     });
 
+    test("losing or gaining an SRT input moves RTMP outputs between Track 1 and copy, and nothing else", async () => {
+      const harness = createHarness();
+      const p = harness.db.createPipeline();
+      const add = (url: string, audioEncoding: string) =>
+        harness.db.createOutput({
+          pipelineId: p.id,
+          name: "O",
+          url,
+          audioEncoding,
+        }).id;
+      const ids = [
+        add("rtmp://h/app/1", "0b192"),
+        add("rtmp://h/app/2", "1"),
+        add("rtmp://h/app/3", "0c1"),
+        add("srt://h:1", "0"),
+      ];
+      const audio = () =>
+        ids.map((id) => harness.db.getOutput(id)?.audioEncoding);
+
+      const toRtmp = await update(harness, p.id, {
+        name: p.name,
+        mainType: "rtmp",
+      });
+      assert.equal(toRtmp.body.audioUpdatedOutputs, 1);
+      assert.deepEqual(audio(), ["copy", "1", "0c1", "0"]);
+
+      const toSrt = await update(harness, p.id, {
+        name: p.name,
+        mainType: "srt",
+      });
+      assert.equal(toSrt.body.audioUpdatedOutputs, 1);
+      assert.deepEqual(audio(), ["0", "1", "0c1", "0"]);
+      assert.ok(
+        harness.db
+          .getPipelineLogs(p.id)
+          .some(
+            (l) => l.message === "Audio updated on 1 output: copy to Track 1",
+          ),
+      );
+
+      // An SRT backup keeps an SRT input on the pipeline.
+      const mixed = await update(harness, p.id, {
+        name: p.name,
+        backup: true,
+        mainType: "rtmp",
+        backupType: "srt",
+      });
+      assert.equal(mixed.body.audioUpdatedOutputs, 0);
+      assert.deepEqual(audio(), ["0", "1", "0c1", "0"]);
+    });
+
     test("the backup input starts with the main one's type, then has its own", async () => {
       const harness = createHarness();
       const p = harness.db.createPipeline({

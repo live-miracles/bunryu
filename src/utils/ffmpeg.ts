@@ -84,14 +84,50 @@ export const ENCODINGS: Record<string, VideoEncodingPreset> = {
   },
 };
 
+// The AAC bitrates, in kbps, a re-encoded track can have. The default is left out of the
+// stored value, so two ways of asking for it can't make two shared encodes.
+const AUDIO_BITRATES = [96, 128, 160, 192, 256, 320];
+const DEFAULT_AUDIO_BITRATE = 160;
+
+// "1c0b192" is the selection "1c0" at 192 kbps; without a "b" it is at the default. One
+// bitrate applies to every track of a track list.
+export function splitAudioBitrate(audioEncoding: string): {
+  selection: string;
+  bitrate: number;
+} {
+  const m = /^(.*)b(\d+)$/.exec(audioEncoding);
+  return m
+    ? { selection: m[1]!, bitrate: Number(m[2]) }
+    : { selection: audioEncoding, bitrate: DEFAULT_AUDIO_BITRATE };
+}
+
 // One audio track, and optionally the one audio channel of it to send on both sides: "1" is
 // track 1, "1c0" its channel 0 (both counted from 0). Null for copy and for a track list,
 // which takes no channel.
 export function parseSingleTrack(
   audioEncoding: string,
 ): { track: string; channel: string | null } | null {
-  const m = /^(\d+)(?:c(\d+))?$/.exec(audioEncoding);
+  const m = /^(\d+)(?:c(\d+))?$/.exec(
+    splitAudioBitrate(audioEncoding).selection,
+  );
   return m ? { track: m[1]!, channel: m[2] ?? null } : null;
+}
+
+// What an output's audio becomes when its pipeline's inputs start or stop including an SRT
+// one. An RTMP destination moves between "copy" and Track 1 only: copy from SRT can jitter,
+// and Track 1 from RTMP re-encodes for nothing. A chosen track or channel is never changed,
+// as it could not be got back, and neither is an SRT destination. The dashboard's form has
+// the same rule (adjustedAudioEncoding in public/ts/core/audio-encoding.ts).
+export function audioEncodingForInputChange(
+  audioEncoding: string,
+  url: string,
+  hasSrtInput: boolean,
+): string {
+  if (url.startsWith("srt://")) return audioEncoding;
+  if (hasSrtInput) return audioEncoding === "copy" ? "0" : audioEncoding;
+  return splitAudioBitrate(audioEncoding).selection === "0"
+    ? "copy"
+    : audioEncoding;
 }
 
 // Any non-'copy' audioEncoding (an explicit track selection) forces a real
@@ -107,6 +143,7 @@ export function parseSingleTrack(
 function encodeAudioArgs(
   isSrtOrigin: boolean,
   channel: string | null,
+  bitrate: number,
 ): string[] {
   const filters: string[] = [];
   if (isSrtOrigin) filters.push("aresample=async=1:first_pts=0");
@@ -117,7 +154,7 @@ function encodeAudioArgs(
     "-c:a",
     "aac",
     "-b:a",
-    "128k",
+    `${bitrate}k`,
     "-ac",
     "2",
     "-ar",
@@ -413,9 +450,10 @@ export function buildFfmpegArgs(
   if (isSrtOrigin && isRtmpDestination) args.push("-readrate", "1");
   args.push("-i", inputUrl, "-progress", "pipe:1");
 
+  const { selection, bitrate } = splitAudioBitrate(audioEncoding);
   const single = parseSingleTrack(audioEncoding);
   const mapArgs = buildSinkMapArgs(
-    single?.track ?? audioEncoding,
+    single?.track ?? selection,
     isSrtDestination,
   );
   // 'copy' always means a literal stream copy, regardless of origin/destination
@@ -424,7 +462,7 @@ export function buildFfmpegArgs(
   const audioArgs =
     audioEncoding === "copy"
       ? (["-c:a", "copy"] as const)
-      : encodeAudioArgs(isSrtOrigin, single?.channel ?? null);
+      : encodeAudioArgs(isSrtOrigin, single?.channel ?? null, bitrate);
   const fmt = isSrtDestination ? ["-f", "mpegts"] : ["-f", "flv"];
   args.push(
     ...mapArgs,
@@ -458,11 +496,20 @@ export function validateAudioEncoding(value: unknown): string | null {
   if (value === undefined || value === null || value === "" || value === "copy")
     return "copy";
   if (typeof value !== "string") return null;
-  const single = parseSingleTrack(value.trim());
+  const { selection, bitrate } = splitAudioBitrate(value.trim());
+  if (!AUDIO_BITRATES.includes(bitrate)) return null;
+  const valid = validateAudioSelection(selection);
+  if (valid === null || bitrate === DEFAULT_AUDIO_BITRATE) return valid;
+  return `${valid}b${bitrate}`;
+}
+
+// The tracks, and the channel, of a re-encode.
+function validateAudioSelection(value: string): string | null {
+  const single = parseSingleTrack(value);
   if (single && single.channel !== null) {
     return Number(single.track) < MAX_AUDIO_TRACKS &&
       Number(single.channel) < MAX_AUDIO_CHANNELS
-      ? value.trim()
+      ? value
       : null;
   }
   const parts = value.split(",").map((s) => s.trim());

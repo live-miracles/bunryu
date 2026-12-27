@@ -39,7 +39,10 @@ dialog (the API's `mainType` and `backupType`, SRT by default). A new pipeline's
 chosen, and saves only once you choose one. It alone decides which server Bunryu reads the input
 from; nothing is guessed from what the encoder does. Choose it before the event: like the backup
 setting it changes only while no output of the pipeline is in use. A change disconnects no encoder,
-but it stops a running preview.
+but it stops a running preview. A change that leaves the pipeline with no SRT input, or gives it
+its first one, also
+[moves some RTMP outputs' audio](2-outputs.md#audio-settings-that-change-by-themselves) between
+copy and Track 1.
 
 A valid key is accepted over both protocols. An encoder on the one that is not the input's type is
 an **ignored publisher**: it stays connected and its stream is not read, probed or previewed. It never

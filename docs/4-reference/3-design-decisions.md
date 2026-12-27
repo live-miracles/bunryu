@@ -111,7 +111,7 @@ FFmpeg if SRS added it. The price is more CPU and memory
   only ever saw a clean loopback connection. Results:
   - **Readers are disconnected under realistic loss.** With 80 ms one-way delay
     and 5–10% loss, MediaMTX closed the RTMP reader within seconds (`too many
-    reordered frames`). It rebuilds DTS from the H.264 bitstream for RTMP output,
+reordered frames`). It rebuilds DTS from the H.264 bitstream for RTMP output,
     and missing frames break that calculation. Every output of the pipeline would
     reconnect at once. The FFmpeg path stayed connected through 10% loss.
   - **HEVC video is dropped** for RTMP readers that don't announce enhanced-RTMP
@@ -505,7 +505,7 @@ FFmpeg.
 ### Outputs with the same encode share one FFmpeg (shared encodes)
 
 **Decision:** outputs on the same pipeline that need the same encode, meaning the
-same video preset and the same single audio track and channel, share one upstream FFmpeg, a
+same video preset and the same single audio track, channel and bitrate, share one upstream FFmpeg, a
 _shared encode_ (called a rendition in some code and event fields). It encodes once and
 publishes into SRS as an internal RTMP stream on loopback
 (`rtmp://127.0.0.1:<port>/internal/r<pipelineId>_<video>_a<audio>`); the sharing
@@ -620,6 +620,48 @@ first two.
 
 **Revisit when:** an input carries stereo pairs inside one track (then left and right each
 need a choice), or a destination requires real mono.
+
+### A re-encode's bitrate is chosen from a list, inside `audioEncoding`
+
+**Decision:** a re-encoded track is AAC stereo 48 kHz at 96, 128, 160, 192, 256 or 320 kbps, 160
+by default. The bitrate is a suffix of `audioEncoding` (`1c0b192`), left out at the default. The
+output form has one **Re-encode audio** switch with a track, channel and bitrate.
+
+**Why:**
+
+- **160 by default**, up from 128, which the operator found low. YouTube recommends 128 kbps
+  stereo and Meta prefers 128 with 256 as the most, so 160 leaves room and 256 or 320 are asked
+  for.
+- **A list**, so no value can be saved that fails only when FFmpeg starts.
+- **A suffix** needs no new column, so no database wipe: every stored value stays valid. A value
+  without one now means 160.
+- **Not offered:** other codecs and sample rates (AAC at 48 kHz covers the destinations), and
+  several output tracks with their own settings (RTMP carries one). A hardware encoder's channel
+  mapping screen was the model considered and found more than is needed.
+
+**Cost:** outputs share an encode only at the same bitrate.
+
+**Revisit when:** one track carries several feeds (then left and right each need a choice).
+
+### Audio moves by itself only between copy and Track 1
+
+**Decision:** choosing or pasting a destination, and changing a pipeline's input type, move an
+output's audio between copy and Track 1 (all channels) to suit the input and the destination
+([rules](../2-usage/2-outputs.md#audio-settings-that-change-by-themselves)). A chosen track or
+channel is never rewritten.
+
+**Why:**
+
+- Copy from SRT to RTMP can jitter, and Track 1 from RTMP to RTMP costs CPU for nothing; with
+  many outputs one is easily missed.
+- A rewritten choice of track could not be got back: eight language outputs on tracks 1 to 8
+  would all become Track 1 after a mistaken change of type and back. So an RTMP input with a
+  Track 2 output is left to its advice line, though that output cannot start.
+- The server rewrites on a change of type, in one transaction with the settings, so the API does
+  the same and a dropped connection cannot leave some outputs changed. No output is in use then.
+  The form has the same rule in the browser, and a test compares the two.
+
+**Cost:** Track 1 at a chosen bitrate moved to copy and back comes back at 160 kbps.
 
 ### Preview copies the video; only audio is encoded
 
@@ -2376,7 +2418,7 @@ warning alert. Nothing is restarted or rejected.
   pipeline fed by another pipeline's output read 5 keyframes in 12 s, mean 2.5 s and
   longest 4.0 s (one keyframe missing), while its source was still recovering from a
   reconnect (the shared encode restarted every ~6 s with `non-existing PPS 0
-  referenced`); minutes later both read a clean 2 s GOP, but the value stayed on the
+referenced`); minutes later both read a clean 2 s GOP, but the value stayed on the
   panel until the next reconnect. Waiting means one measurement of a settled stream,
   not a second one to correct the first. It also spreads the checks after a mass
   reconnect.
