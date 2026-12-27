@@ -343,7 +343,8 @@ function formatDayTime(ts: number, now: number): string {
     : `${date.toLocaleDateString([], { weekday: "short" })} ${formatClockTime(ts)}`;
 }
 
-// The range buttons, the arrows and Live above a set of charts.
+// The controls above a set of charts, at its two edges: the ranges, and the shown stretch
+// between its arrows with Live. A phone gives each group a full row.
 export function chartControlsHtml(
   view: ChartView,
   now: number,
@@ -353,18 +354,20 @@ export function chartControlsHtml(
   const live = view.endTs === null;
   const ranges = CHART_RANGES.map(
     ({ ms, label }) =>
-      `<button type="button" class="btn btn-xs join-item ${ms === view.rangeMs ? "btn-accent btn-soft" : ""}" data-chart-range="${ms}" aria-pressed="${ms === view.rangeMs}">${label}</button>`,
+      `<button type="button" class="btn btn-xs join-item max-sm:flex-1 ${ms === view.rangeMs ? "btn-accent btn-soft" : ""}" data-chart-range="${ms}" aria-pressed="${ms === view.rangeMs}">${label}</button>`,
   ).join("");
   const arrow = (nav: "older" | "newer", disabled: boolean): string =>
-    `<button type="button" class="btn btn-xs btn-ghost" data-chart-nav="${nav}" title="${nav === "older" ? "Earlier" : "Later"}" aria-label="${nav === "older" ? "Earlier" : "Later"}" ${disabled ? "disabled" : ""}>${nav === "older" ? "&#8592;" : "&#8594;"}</button>`;
-  return `<div class="mb-2 flex flex-wrap items-center justify-center gap-2 px-1">
-        <div class="join">${ranges}</div>
-        <div class="flex items-center gap-1">
+    `<button type="button" class="btn btn-xs join-item text-base" data-chart-nav="${nav}" title="${nav === "older" ? "Earlier" : "Later"}" aria-label="${nav === "older" ? "Earlier" : "Later"}" ${disabled ? "disabled" : ""}>${nav === "older" ? "&#8249;" : "&#8250;"}</button>`;
+  // The time's width fits two days' names, so the left arrow stays under the pointer.
+  return `<div class="mb-2 flex flex-wrap items-center justify-between gap-2">
+        <div class="join max-sm:w-full">${ranges}</div>
+        <div class="join items-center max-sm:w-full">
             ${arrow("older", !hasOlder(view, now, oldestTs))}
-            <span class="tabular-nums text-xs text-muted inline-flex w-32 justify-center whitespace-nowrap">${formatDayTime(from, now)} – ${formatDayTime(to, now)}</span>
+            <span class="tabular-nums text-xs inline-flex w-36 justify-center whitespace-nowrap max-sm:flex-1">${formatDayTime(from, now)} – ${formatDayTime(to, now)}</span>
             ${arrow("newer", live)}
+            <span class="bg-base-content/10 mx-0.5 h-3.5 w-px"></span>
+            <button type="button" class="btn btn-xs join-item ${live ? "btn-accent btn-soft" : "text-muted"}" data-chart-nav="live" aria-pressed="${live}" title="${live ? "Showing the latest samples" : "Back to the latest samples"}"><span class="size-1.5 rounded-full border border-current ${live ? "bg-current" : ""}"></span>Live</button>
         </div>
-        <button type="button" class="btn btn-xs ${live ? "btn-accent btn-soft" : "btn-outline"}" data-chart-nav="live" aria-pressed="${live}" title="${live ? "Showing the latest samples" : "Back to the latest samples"}">Live</button>
     </div>`;
 }
 
