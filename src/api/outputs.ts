@@ -9,10 +9,6 @@ import type { SharedEncodes } from "../services/renditions.ts";
 import type { Db, Output } from "../types.ts";
 import { cyan } from "../utils/ansiColor.ts";
 import {
-  checkOutputDestination,
-  isInternalAppDestination,
-} from "../utils/destination.ts";
-import {
   isKnownEncoding,
   validateAudioEncoding,
   validateOutputUrl,
@@ -50,7 +46,6 @@ function parseDestination(
 }
 
 const RESTART_LOCKOUT_MS = 5000;
-const RESERVED_APP_ERROR = "the internal app is reserved for shared encodes";
 
 interface OutputConfig {
   name: string;
@@ -61,18 +56,16 @@ interface OutputConfig {
 }
 
 // An output's settings from a request body, checked in the order the dashboard
-// reports them. `kind` says which check failed, for the bulk route's messages:
-// 'policy' errors (reserved app, blocked destination) are about the destination
-// an operator pasted, so a bulk request names the output they belong to.
+// reports them. `kind` says which check failed, for the bulk route's messages. Where the
+// destination points is not checked: the dashboard marks the unlikely ones (output-advice.ts).
 type ParsedOutputConfig =
   | { config: OutputConfig }
-  | { error: string; kind: "name" | "policy" | "field"; name: string };
+  | { error: string; kind: "name" | "field" };
 
-async function parseOutputConfig(body: unknown): Promise<ParsedOutputConfig> {
+function parseOutputConfig(body: unknown): ParsedOutputConfig {
   const b = body as Record<string, unknown> | null | undefined;
   const parsedName = parseName(b?.name);
-  if ("error" in parsedName)
-    return { error: parsedName.error, kind: "name", name: "" };
+  if ("error" in parsedName) return { error: parsedName.error, kind: "name" };
   const { name } = parsedName;
   const rawEncoding = b?.videoEncoding ?? "copy";
   const videoEncoding =
@@ -83,19 +76,13 @@ async function parseOutputConfig(body: unknown): Promise<ParsedOutputConfig> {
     return {
       error: `unknown videoEncoding: ${String(videoEncoding)}`,
       kind: "field",
-      name,
     };
   }
   const destination = parseDestination(b);
   if ("error" in destination)
-    return { error: destination.error, kind: "field", name };
-  if (await isInternalAppDestination(destination.url)) {
-    return { error: RESERVED_APP_ERROR, kind: "policy", name };
-  }
-  const blockedReason = await checkOutputDestination(destination.url);
-  if (blockedReason) return { error: blockedReason, kind: "policy", name };
+    return { error: destination.error, kind: "field" };
   const watch = parseWatchUrl(b?.watchUrl);
-  if ("error" in watch) return { error: watch.error, kind: "field", name };
+  if ("error" in watch) return { error: watch.error, kind: "field" };
   return { config: { name, videoEncoding, ...destination, ...watch } };
 }
 
@@ -112,14 +99,14 @@ export function registerOutputApi(
   outputService: OutputService,
   sharedEncodes: SharedEncodes,
 ): void {
-  app.post("/api/pipelines/:pipelineId/outputs", async (req, res) => {
+  app.post("/api/pipelines/:pipelineId/outputs", (req, res) => {
     const pipelineId = parseId(req.params.pipelineId);
     if (pipelineId === null)
       return res.status(400).json({ error: "invalid pipelineId" });
     if (!db.getPipeline(pipelineId))
       return res.status(404).json({ error: "Pipeline not found" });
 
-    const parsed = await parseOutputConfig(req.body);
+    const parsed = parseOutputConfig(req.body);
     if ("error" in parsed) return res.status(400).json({ error: parsed.error });
 
     let output: ReturnType<Db["createOutput"]>;
@@ -140,7 +127,7 @@ export function registerOutputApi(
     return res.status(201).json(output);
   });
 
-  app.post("/api/pipelines/:pipelineId/outputs/bulk", async (req, res) => {
+  app.post("/api/pipelines/:pipelineId/outputs/bulk", (req, res) => {
     const pipelineId = parseId(req.params.pipelineId);
     if (pipelineId === null)
       return res.status(400).json({ error: "invalid pipelineId" });
@@ -153,14 +140,12 @@ export function registerOutputApi(
 
     const validated: OutputConfig[] = [];
     for (const item of rawOutputs) {
-      const parsed = await parseOutputConfig(item);
+      const parsed = parseOutputConfig(item);
       if ("error" in parsed) {
         const error =
           parsed.kind === "name"
             ? `each output needs a valid name: ${parsed.error}`
-            : parsed.kind === "policy"
-              ? `${parsed.name}: ${parsed.error}`
-              : parsed.error;
+            : parsed.error;
         return res.status(400).json({ error });
       }
       validated.push(parsed.config);
@@ -218,7 +203,7 @@ export function registerOutputApi(
     return res.json({ ok: true });
   });
 
-  app.post("/api/pipelines/:pipelineId/outputs/:outId", async (req, res) => {
+  app.post("/api/pipelines/:pipelineId/outputs/:outId", (req, res) => {
     const { pipelineId, outId } = req.params;
     const output = ownedOutput(db, pipelineId, outId);
     if (!output) {
@@ -228,7 +213,7 @@ export function registerOutputApi(
     // Like name and videoEncoding, a field left out keeps its stored value,
     // so a script sending only { name } can't silently reset the audio tracks.
     const body = (req.body ?? {}) as Record<string, unknown>;
-    const parsed = await parseOutputConfig({
+    const parsed = parseOutputConfig({
       name: body.name === undefined ? output.name : body.name,
       videoEncoding: body.videoEncoding ?? output.videoEncoding,
       url: body.url === undefined ? output.url : body.url,

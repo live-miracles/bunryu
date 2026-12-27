@@ -51,7 +51,7 @@ interrupt a live stream.
 | Cross-site requests | `SameSite=Strict` cookie, JSON-only bodies, and a browser-declared cross-site write is refused                                                                                                                                                                                                                                                                     | [Security](1-security.md)                    |
 | Browser hardening   | A Content-Security-Policy that runs only the dashboard's own scripts; frame, sniffing, referrer, device-feature and cross-origin-embedding headers; HSTS over TLS; API answers are `no-store`; the dashboard escapes everything it renders                                                                                                                         | [Security](1-security.md)                    |
 | Input validation    | Bounded names, URLs and counts; destination schemes limited to `rtmp`, `rtmps` and `srt`; arguments passed to FFmpeg as an argument list, never through a shell                                                                                                                                                                                                    | [Security](1-security.md)                    |
-| Outbound policy     | Link-local, unspecified and loopback destinations refused by what the host resolves to, with the same host parsing FFmpeg uses; the reserved `internal` app refused; restream loops marked on the output card (SRS refuses the second publisher)                                                                                                                   | [Security](1-security.md)                    |
+| Outbound policy     | Destinations are not restricted; an unlikely address and a restream loop are marked on the output card. The Key Vault link refuses link-local and unspecified addresses, by what the host resolves to                                                                                                                                                              | [Security](1-security.md)                    |
 | Process isolation   | FFmpeg gets a minimal environment; the three services run as an unprivileged user; the application tree is root-owned                                                                                                                                                                                                                                              | [Security](1-security.md)                    |
 | Ingest              | Per-server random SRT passphrase, per-pipeline stream keys of 128 random bits, publish and play hooks; a valid key is accepted over both protocols, but only the [input type](../2-usage/1-publishing.md#input-type) is read, non-default RTMP port                                                                                                                | [Security](1-security.md)                    |
 | Data access         | One embedded SQLite database; every query is parameterised and the only dynamic SQL is a column list built from constants                                                                                                                                                                                                                                          | `src/db/index.ts`                            |
@@ -163,16 +163,13 @@ has been tested against the platforms in use. See [Design decisions](../4-refere
 ### The server connects to destinations an operator types in
 
 An output URL makes the server open a connection, so a stolen session could aim it at
-internal hosts. Link-local addresses (cloud metadata), the unspecified address and
-loopback outside the server's own ingest ports are refused, judged by what the name
-resolves to and with the host parsed as FFmpeg parses it; a URL with no host, which
-FFmpeg would resolve to this machine, is refused. Private LAN ranges are
-allowed on purpose, because pushing to a venue encoder or a local media server is a
-real use. The check is made when an output is saved, so a name that resolves elsewhere later is not
-caught. Key Vault
-reports use the same host check and refuse redirects. The connection speaks RTMP or SRT,
-not HTTP, and only FFmpeg's own error text comes back, so it cannot be used to read the
-content of internal services.
+internal hosts, this server's own ports or a link-local address (cloud metadata). This is
+accepted and only marked on the output's card. The connection speaks RTMP or SRT, not HTTP, and
+only FFmpeg's own error text comes back, so it cannot be used to read the content of internal
+services; it can tell whether a port is open. Private LAN addresses were always allowed, because
+pushing to a venue encoder or a local media server is a real use. Key Vault reports are
+HTTPS requests that carry a token, so their link still refuses link-local and unspecified
+addresses, judged by what the name resolves to when it is saved, and redirects are refused.
 
 ### SRT listener outputs accept connections
 

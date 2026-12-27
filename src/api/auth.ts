@@ -2,7 +2,7 @@ import crypto from "node:crypto";
 import net from "node:net";
 import type { Express, NextFunction, Request, Response } from "express";
 import type { Db } from "../types.ts";
-import { classifyAddress } from "../utils/destination.ts";
+import { classifyAddress } from "../utils/hostAddress.ts";
 
 const SESSION_MAX_AGE_MS = 7 * 24 * 60 * 60 * 1000; // 7 days
 const MIN_PASSWORD_LENGTH = 12;

@@ -581,6 +581,40 @@ describe("restreamAdvice", () => {
     assert.deepEqual([...restreamAdvice([a, b]).keys()], ["2-1"]);
   });
 
+  test("an address that is unlikely to be meant gets a line, and an ordinary one none", () => {
+    const lineFor = (url: string) =>
+      restreamAdvice([
+        withKey(1, "A", "kA", false, [out("1-1", "Out", url)]),
+      ]).get("1-1") ?? "";
+    for (const url of [
+      "rtmp://localhost:1985/live/k",
+      "rtmp://127.0.0.1:10081/live/k",
+      "rtmp://a@b@127.0.0.1:8080/live/k",
+      "rtmp://:8080/live/k",
+      "rtmps://[::1]/live/k",
+      "srt://0.0.0.0:9000",
+      "srt://127.0.0.1:1935?streamid=k",
+    ])
+      assert.match(lineFor(url), /^Points to this server itself/, url);
+    for (const url of [
+      "rtmp://127.0.0.1:1935/internal/r1_720p_a0",
+      "rtmp://localhost/internal/x",
+      "rtmp://live.example.com/internal/x",
+    ])
+      assert.match(lineFor(url), /internal app/, url);
+    for (const url of ["rtmp://169.254.10.20/live/k", "srt://[fe80::1]:9000"])
+      assert.match(lineFor(url), /link-local/, url);
+    for (const url of [
+      "rtmp://192.168.1.50:1935/live/k",
+      "rtmps://a.rtmps.example.com/internal/k",
+      "rtmp://127.0.0.1:1935/live/other",
+      "srt://10.0.0.7:9000?mode=caller",
+      "srt://0.0.0.0:9000?mode=listener",
+      "srt://:9000?latency=200&mode=listener",
+    ])
+      assert.equal(lineFor(url), "", url);
+  });
+
   test("an output into its own pipeline's input or Switcher name counts for a loop", () => {
     for (const name of ["kA", "back_kA", "swch_kA"]) {
       const a = withKey(1, "A", "kA", true, [out("1-1", "Loop", at(name))]);

@@ -31,7 +31,7 @@ fs.writeFileSync(path.join(tempDir, "goryu.json"), "{}");
 const { parseTcpSocketSnapshot } =
   require("../src/services/outputSockets.ts") as typeof import("../src/services/outputSockets.ts");
 const { classifyAddress } =
-  require("../src/utils/destination.ts") as typeof import("../src/utils/destination.ts");
+  require("../src/utils/hostAddress.ts") as typeof import("../src/utils/hostAddress.ts");
 const { parseName, isCleanUrlText } =
   require("../src/utils/inputLimits.ts") as typeof import("../src/utils/inputLimits.ts");
 const { validateOutputUrl } =

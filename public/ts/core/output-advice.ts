@@ -202,17 +202,36 @@ interface IngestTarget {
   proto: InputProtocol;
 }
 
+// `proto:host:port` of this server's RTMP and SRT ports, as the pipelines' publish URLs show
+// them: the public host or the loopback one, `localhost` and `127.0.0.1` alike.
+function ownEndpoints(pipelines: readonly PipelineView[]): Set<string> {
+  const endpoints = new Set<string>();
+  for (const p of pipelines) {
+    for (const url of [
+      p.rtmpPublishUrl,
+      p.srtPublishUrl,
+      p.rtmpPublishUrlLocal,
+      p.srtPublishUrlLocal,
+    ]) {
+      const parts = url ? ingestParts(url) : null;
+      if (!parts) continue;
+      for (const host of [parts.host, "localhost", "127.0.0.1"]) {
+        endpoints.add(`${parts.proto}:${host}:${parts.port}`);
+      }
+    }
+  }
+  return endpoints;
+}
+
 // Where a destination publishes on this server: the pipeline whose key it names and which of
 // its names it is (the plain key is the main input). The server refuses
 // nothing here, and another spelling of the address (a decimal IP, a name of this machine) is
 // not recognised. The destination is read as the form and a copied output write it:
-// this server's RTMP or SRT host and port as the pipelines' publish URLs show them (the public
-// host or the loopback one, `localhost` and `127.0.0.1` alike) and a stream name.
+// one of ownEndpoints and a stream name.
 function ingestResolver(
   pipelines: readonly PipelineView[],
 ): (url: string) => IngestTarget | undefined {
-  const loopback = new Set(["localhost", "127.0.0.1"]);
-  const endpoints = new Set<string>();
+  const endpoints = ownEndpoints(pipelines);
   const byName = new Map<string, Omit<IngestTarget, "proto">>();
   for (const p of pipelines) {
     byName.set(p.streamKey, { pipeline: p, name: "main" });
@@ -223,18 +242,6 @@ function ingestResolver(
       });
       // The Switcher stream (the server's name for what a backup pipeline's outputs read).
       byName.set(`swch_${p.streamKey}`, { pipeline: p, name: "switcher" });
-    }
-    for (const url of [
-      p.rtmpPublishUrl,
-      p.srtPublishUrl,
-      p.rtmpPublishUrlLocal,
-      p.srtPublishUrlLocal,
-    ]) {
-      const parts = url ? ingestParts(url) : null;
-      if (!parts) continue;
-      for (const host of [parts.host, ...loopback]) {
-        endpoints.add(`${parts.proto}:${host}:${parts.port}`);
-      }
     }
   }
   return (url) => {
@@ -251,8 +258,42 @@ function ingestResolver(
 const isRead = ({ pipeline, name, proto }: IngestTarget): boolean =>
   name === "switcher" || inputTypeOf(pipeline, name) === proto;
 
-// Output id → the advice line for each output that restreams into a pipeline of this
-// server in a way that may not arrive. Onto a pipeline's Switcher stream: that name takes one
+// The scheme, host, port and path of any destination. The host starts after the last "@" of
+// the authority, as FFmpeg reads it, and may be empty.
+const DESTINATION =
+  /^(rtmps?|srt):\/\/(?:[^/?#]*@)?(\[[^\]]*\]|[^:/?#]*)(?::(\d+))?([^?#]*)/;
+// Hosts that FFmpeg connects to this machine for; an empty one is read the same way.
+const THIS_MACHINE = /^(localhost|127\.[\d.]+|0\.0\.0\.0|\[::1?\]|)$/;
+const LINK_LOCAL = /^(169\.254\.|\[fe80:)/i;
+const DEFAULT_PORTS: Record<string, string> = { rtmp: "1935", rtmps: "443" };
+
+// The advice line for an address that is unlikely to be meant: the app that this server's
+// shared encodes use, another port of this machine, or a link-local address. Only the address
+// as typed is read, as a browser cannot resolve a name. An SRT listener connects nowhere.
+function addressAdvice(
+  url: string,
+  endpoints: ReadonlySet<string>,
+): string | undefined {
+  const m = DESTINATION.exec(url);
+  if (!m || (m[1] === "srt" && parseSrtUrl(url).mode === "listener"))
+    return undefined;
+  const [, scheme, host, port = DEFAULT_PORTS[scheme] ?? "", path] = m;
+  const proto = scheme === "srt" ? "srt" : "rtmp";
+  const here = THIS_MACHINE.test(host);
+  const ownPort = endpoints.has(
+    `${proto}:${here ? "127.0.0.1" : host}:${port}`,
+  );
+  if (ownPort && proto === "rtmp" && path.startsWith("/internal/"))
+    return "Publishes to this server's internal app, which its shared encodes use: it fails, or takes the place of a shared encode. Change this destination.";
+  if (here && !ownPort)
+    return `Points to this server itself, but not to its ${proto.toUpperCase()} input port, so it probably cannot work: check the address.`;
+  if (LINK_LOCAL.test(host))
+    return `${host} is a link-local address, which is rarely a streaming server: check the address.`;
+  return undefined;
+}
+
+// Output id → the advice line for each output whose address is unlikely to be meant
+// (addressAdvice), or that restreams into a pipeline of this server in a way that may not arrive. Onto a pipeline's Switcher stream: that name takes one
 // publisher, so the output and that pipeline's Switcher compete for it. Into an input over the
 // protocol that is not its type: nothing reads it. Both are allowed, as they may be
 // deliberate. Into its own pipeline, what is read is a loop (restreamLoops).
@@ -260,11 +301,16 @@ export function restreamAdvice(
   pipelines: readonly PipelineView[],
 ): Map<string, string> {
   const resolve = ingestResolver(pipelines);
+  const endpoints = ownEndpoints(pipelines);
   const advice = new Map<string, string>();
   for (const p of pipelines) {
     for (const o of p.outs) {
       const target = resolve(o.url);
-      if (!target) continue;
+      if (!target) {
+        const line = addressAdvice(o.url, endpoints);
+        if (line) advice.set(o.id, line);
+        continue;
+      }
       if (target.pipeline.id === p.id && isRead(target)) continue;
       const { pipeline, name, proto } = target;
       if (name === "switcher") {
@@ -338,7 +384,8 @@ export function restreamLoops(
 }
 
 // The advice for one output, one line each: a loop back into its own pipeline (`loops` is
-// restreamLoops), a restream that may not arrive (`restreams` is restreamAdvice), the other outputs with the same destination (`dupUrls` is
+// restreamLoops), an unlikely address or a restream that may not arrive (`restreams` is
+// restreamAdvice), the other outputs with the same destination (`dupUrls` is
 // duplicateDestinations), what to do about a stop after repeated failures, then the audio
 // settings.
 export function outputAdvice(

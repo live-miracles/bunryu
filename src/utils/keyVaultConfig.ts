@@ -1,5 +1,5 @@
 import crypto from "node:crypto";
-import { classifyAddress, resolveAddresses } from "./destination.ts";
+import { classifyAddress, resolveAddresses } from "./hostAddress.ts";
 
 // The Key Vault link as the operator sets it in Settings (stored as JSON in the
 // `keyVault` setting). The rules live here so that the Settings route refuses a wrong
@@ -145,7 +145,7 @@ export function parseKeyVaultInput(
   return { config: { url, ...deriveKeyVaultSecrets(secret) } };
 }
 
-// The server posts to whatever host the operator types, like an output destination:
+// The server posts to whatever host the operator types, with the saved token:
 // link-local (cloud metadata) and the unspecified address are refused, by what the
 // host resolves to. A name that does not resolve is allowed; the report then fails
 // and is logged like any other.

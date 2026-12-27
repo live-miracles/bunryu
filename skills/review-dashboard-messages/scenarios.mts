@@ -1645,6 +1645,20 @@ export const catalog: Entry[] = [
     },
   },
   {
+    id: "adv-address",
+    section: "Output advice",
+    title: "Points to this server itself, but not to its RTMP input port…",
+    when: "The output’s address, as typed, is this server on a port other than its own RTMP/SRT inputs. A link-local address (169.254.…) and this server’s internal app, which the shared encodes use, get a line of their own. Advice only: it is not refused and changes no status.",
+    clears: "When the destination is changed.",
+    shots: [
+      { kind: "out-card", out: 0 },
+      { kind: "status-dot", dot: 0 },
+      { kind: "ov-outputs" },
+    ],
+    pipelineView: true,
+    apply: (c) => cfgOut(c, 1, { url: "rtmp://localhost:1985/live/test" }),
+  },
+  {
     id: "adv-stopped",
     section: "Output advice",
     title: "Stopped after N attempts: check the link and stream key…",

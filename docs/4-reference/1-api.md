@@ -145,12 +145,8 @@ that want it:
   ago). A restart also restarts the outputs that read it; History records
   "Restarted by user" for the encode and "Shared encode restarted by user" for
   each reader.
-- **You cannot create outputs in the `internal` app.** Create, bulk create and
-  update refuse a destination that resolves to this host with a path under
-  `/internal/` (`400`, "the internal app is reserved for shared encodes").
-- **A restream loop is saved.** Create, bulk create and update accept a destination that
-  publishes into this server's own `live/<key>` when that key is the pipeline's own input
-  or the chain of restreams leads back to it (the dashboard marks the card).
+- **No destination is refused for where it points.** Create, bulk create and update accept a
+  restream loop, any address on this server and the `internal` app (the dashboard marks the card).
 - **Output stats carry `renditionId`** (`GET /api/health`, per output): the id of
   the shared encode a running output is pulling, else `null`. The internal streams
   never affect a pipeline's own `input` (liveness, readers).

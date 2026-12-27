@@ -37,7 +37,7 @@ type OutputCardDeps = {
   pendingOutputs: PendingOutputs;
   // The outputs that loop back into their own pipeline (restreamLoops).
   loops?: ReadonlyMap<string, string>;
-  // The outputs whose restream into another pipeline may not arrive (restreamAdvice).
+  // The outputs with an unlikely address, or whose restream may not arrive (restreamAdvice).
   restreams?: ReadonlyMap<string, string>;
 };
 

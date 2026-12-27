@@ -53,13 +53,10 @@ Hardening that is on by default:
   `SSL_CERT_DIR` and `LD_LIBRARY_PATH`. The app's own variables, such as
   `BUNRYU_DASHBOARD_PASSWORD`, stay out of the `/proc/<pid>/environ` of every
   FFmpeg process.
-- **Output destinations:** the server will not connect to
-  link-local/unspecified addresses (cloud metadata such as `169.254.169.254`), and
-  loopback only on the app's own RTMP/SRT ports (pipeline-to-pipeline restreams).
-  Hosts are resolved the way FFmpeg resolves them, so `2130706433` or `0x7f.1` are
-  treated as loopback, and a URL with no host (`rtmp://:1985/...`) is refused. Private LAN ranges and SRT `mode=listener` outputs are
-  deliberately allowed. The check is made when an output is saved, so a name that resolves
-  elsewhere later is not caught.
+- **Output destinations are not restricted.** A signed-in operator can point an output at any
+  address, on this server and its network too. The card warns about this server on a port other
+  than its own RTMP/SRT inputs, and about link-local addresses (`169.254.…`), judged by the
+  address as typed ([why this is accepted](6-security-review.md#the-server-connects-to-destinations-an-operator-types-in)).
 - **Restream loops are marked, not refused.** An output that publishes into `live/<key>` on
   this server's own RTMP/SRT port (`localhost`, `127.0.0.1` or the public host) when
   the key is its own pipeline's input, or the chain of such outputs leads back to it, is
@@ -67,11 +64,11 @@ Hardening that is on by default:
   (observed for an output into its own pipeline's key), so such an output fails and
   retries without touching the input. Any other spelling of this machine's address is not
   recognised and gets no warning.
-- **The `internal` RTMP app is reserved for shared encodes.** Outputs cannot
-  target it (any host spelling that resolves to this machine, with a path under
-  `/internal/`), and SRS's publish hook accepts that app only over RTMP from
-  loopback and only for a running shared encode. A pipeline key published there,
-  or any other name, is refused like an unknown key.
+- **The `internal` RTMP app is for shared encodes.** SRS's publish hook accepts it only over RTMP
+  from loopback and only under the name of a running shared encode. A pipeline key published
+  there, or any other name, is refused like an unknown key. An output on this server
+  that names a running encode's stream passes that check: it fails while the encode publishes, but
+  can take its place while the encode restarts. Its card warns about it.
 - **HLS previews** require the session cookie, and a preview nobody is fetching or
   keeping alive for 20s is stopped (closing the tab stops it at once). A dashboard
   tab left in the background for several minutes loses its preview and shows it
@@ -167,4 +164,5 @@ To set a new password when it has been forgotten:
 ```bash
 sudo bash /opt/bunryu/scripts/server-set-password.sh
 ```
+
 It asks for the new password, signs out every session and restarts the dashboard service. In Docker, run `docker exec -it -e BUNRYU_DASHBOARD_PASSWORD= bunryu node /app/dist/setPassword.js`, then `docker restart bunryu`.

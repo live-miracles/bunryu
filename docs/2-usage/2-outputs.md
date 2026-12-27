@@ -15,11 +15,13 @@ An SRT destination's card shows the same figures as an RTMP one (bitrate, speed)
 link statistics such as loss, retransmits or round-trip time: FFmpeg does not report them
 ([why](../4-reference/3-design-decisions.md#output-srt-link-statistics-are-not-shown)).
 
-For safety, outputs never connect to link-local addresses such as cloud
-metadata endpoints, and connect to loopback only on the server's own RTMP/SRT
-ports. The latter allows pipeline-to-pipeline restreams, for example feeding a
-second pipeline from an output of the first. See
-[Security](../3-operations/1-security.md) for the full rules.
+An output can point to this server's own RTMP/SRT input ports, for example to feed a second
+pipeline from an output of the first.
+
+Any address can be saved. The card warns about one that is unlikely to be meant: this server
+itself on another port, a link-local address (`169.254.…`), or the `internal` app, which the
+[shared encodes](#shared-encodes) use. It judges the address as typed: a name that resolves to
+one of these gets no warning.
 
 An output cannot send a pipeline back into itself. A destination on this server's
 own ingest (`live/<stream key>`) can be saved, but its card warns when that key is the
@@ -272,7 +274,7 @@ and Copy still act on every output of the pipeline. While it hides outputs the c
 dragged, because the saved order covers all of them.
 
 A card can also carry **advice** about how the output is set up, separate from what is
-happening to the stream: the same destination as another output, a destination that
+happening to the stream: the same destination as another output, an [address that is unlikely to be meant](#destinations), a destination that
 publishes back into this pipeline's own input (a loop; it cannot work), a destination on another pipeline's Switcher stream (it competes with that pipeline's Switcher for the name; use its Main or Backup input unless that is deliberate), a track selection the
 input cannot supply (an RTMP input has one audio track; an SRT input may have fewer than you
 chose), an audio channel the selected track does not have (the output is silent), an audio track with no data on an SRT output with copy audio (it cannot start), Track 1 re-encoding the audio (costs CPU), SRT to RTMP with copy audio (can

@@ -552,7 +552,7 @@ outputs pull that stream in copy mode.
   place while any output still reads it, so a live output is never interrupted by an
   edit to another.
 - **The internal app is reserved:** users cannot create, edit, start, stop or
-  delete shared encodes or point an output at the app; SRS's publish hook accepts it
+  delete shared encodes; an output pointed at the app is saved and marked on its card; SRS's publish hook accepts it
   only over RTMP from loopback for a running shared encode.
 - **Readiness is local** (process running and data written), not the 5 s health
   poll. When a shared encode exits on its own its readers are restarted and wait for it;
@@ -1136,9 +1136,9 @@ duplicate-destination line, so it costs the server nothing. Another spelling of 
 the loop as a stopped error, were tried and dropped as more logic than the case
 needs: the failure below is already contained. A re-check of every saved output when the app
 starts, which stopped loops and blocked destinations, was removed in December 2026 for the same
-reason: the API checks a destination when it is saved, and a restart should not turn off an output.
+reason, and because a restart should not turn off an output.
 
-**Why:** the destination rules allowed loopback on the server's own ports so pipelines
+**Why:** outputs may use loopback on the server's own ports so pipelines
 can restream into each other, and nothing stopped an operator pasting the pipeline's
 own publish URL. **Observed** on the test stack (2026-10-31, SRS 6.0-r2, FFmpeg
 7.1.4): a copy output pulling a live pipeline and pushing to the same key is refused
@@ -1153,6 +1153,24 @@ that reaches the server through another address or another machine is not recogn
 **Revisit when:** a loop shows up that the check misses (for example through a relay server
 on another host) or SRS starts letting a second publisher take over a live stream,
 which would turn a failing output into a feedback loop.
+
+### An output's address is not restricted, only marked
+
+**Decision (December 2026, replacing rules that refused to save it):** an output can point at
+any address. Its card shows a yellow advice line for this server on a port other than its own
+RTMP/SRT inputs, for a link-local address and for the `internal` app of the shared encodes.
+
+**Why:** the refusals needed a DNS lookup (up to 3 s) on every save and a copy of FFmpeg's URL
+parsing, and stopped a whole paste for one address. They protected little: only a signed-in
+operator can add an output, and it speaks RTMP or SRT, so it cannot read an HTTP service such as
+cloud metadata. A wrong address fails and retries on its own, like any other destination.
+
+**Tradeoffs:** the browser reads the address as typed, so a name or a decimal IP that leads to
+one of these gets no line. An output that names a running shared encode's stream can take its
+place while that encode restarts, and the outputs that read it then send the wrong video; that
+takes typing the encode's internal name on purpose.
+
+**Revisit when:** people who are not trusted operators can add outputs.
 
 ### The vertical encodes are 720×1280 at half the frame rate
 
@@ -1669,7 +1687,7 @@ browser. So is the advice about how an output or pipeline is configured (a desti
 another output uses, audio settings that do not suit the input): it is not a status, only the dashboard shows it, and its wording is the dashboard's to
 change, so it is a pure dashboard module (`public/ts/core/output-advice.ts`) and a change to
 it needs no server change. Every line is the same: one yellow line on the output's card (the
-same destination as another output, a loop, a track selection the input cannot supply, Track 1
+same destination as another output, an unlikely address, a loop, a track selection the input cannot supply, Track 1
 costing CPU, SRT to RTMP with copy audio). It does not tint the card, colour the status dot
 (which stays the server's verdict) or count in the pipeline list, the Overview, the Status view
 or Problems. An operator may mean them (the same destination on two pipelines is a primary and
@@ -1785,9 +1803,9 @@ dot, minus the advice (see
   (`reconfigure()`): it cancels the report on its way, drops the hashes (keyed by the old
   secret) and the failure episode, and sends to the new link at once. The token and the
   hash secret sit in the database, like the dashboard password's hash, so they are written
-  only and the dashboard reads back `secretSet`; an empty field keeps the saved value. The host is checked with the output destination policy's address
-  classes (link-local and unspecified are refused) because an operator-typed URL is a
-  server-side request like an output destination. A "Send test report" button
+  only and the dashboard reads back `secretSet`; an empty field keeps the saved value. Link-local and unspecified
+  addresses are refused because an operator-typed URL is a server-side HTTPS request that
+  carries the token. A "Send test report" button
   (one attempt, no retries, showing the receiver's answer such as `HTTP 401`) was removed:
   saving already sends a report at once, and a failure is logged and the next
   heartbeat sends the state again. A report is not retried within itself (the first

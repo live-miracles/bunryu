@@ -76,7 +76,7 @@ API ([control-bunryu](../control-bunryu/SKILL.md), bulk route), publish one shor
 - Kill by pid, never `pkill -f`: the pattern matches your own shell's command line. Publishers have
   `$WORK/pub.pid` or `pub-<key>.pid`; find a shared encode with `ps -eo pid,args`.
 - A flood for more than a few minutes can push a laptop into swapping. `stop` when done.
-- Outputs go to `rtmp://192.0.2.10` because the API refuses loopback destinations. With
+- Outputs go to `rtmp://192.0.2.10` a documentation address that nothing answers. With
   `$WORK/dest-<N>.port` present, the shim really pushes `rtmp://192.0.2.<N>/<name>` to that local
   port. `touch $WORK/real-outputs` makes every output run the real FFmpeg into `/dev/null` (CPU
   comparisons).
