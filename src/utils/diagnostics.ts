@@ -119,6 +119,9 @@ export function createDiagnosticsLogger(
     }
   };
 
+  // Every file not closed yet: the active one, and rotated-out ones still being written.
+  const openStreams = new Set<fs.WriteStream>();
+
   const openFile = (date: string, sequence: number): FileState => {
     const target = path.join(directory, fileName(date, sequence));
     let bytes = 0;
@@ -128,6 +131,8 @@ export function createDiagnosticsLogger(
       // New file.
     }
     const stream = fs.createWriteStream(target, { flags: "a", mode: 0o640 });
+    openStreams.add(stream);
+    stream.once("close", () => openStreams.delete(stream));
     stream.on("error", (err) => {
       if (state?.stream === stream) fail(err);
       else
@@ -211,13 +216,14 @@ export function createDiagnosticsLogger(
     close(): Promise<void> {
       if (cleanupTimer) clearInterval(cleanupTimer);
       cleanupTimer = null;
-      const stream = state?.stream;
+      state?.stream.end();
       state = null;
-      if (!stream || stream.destroyed) return Promise.resolve();
-      return new Promise((resolve) => {
-        stream.once("error", () => resolve());
-        stream.end(() => resolve());
-      });
+      // A stream closes after its last write, and after an error too.
+      const closed = [...openStreams].map(
+        (stream) =>
+          new Promise<void>((resolve) => stream.once("close", resolve)),
+      );
+      return Promise.all(closed).then(() => {});
     },
   };
 }

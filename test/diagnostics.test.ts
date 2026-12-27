@@ -354,6 +354,25 @@ describe("diagnostics logger total size cap", () => {
 });
 
 describe("diagnostics logger close()", () => {
+  test("close() also waits for the files rotated out just before it", async (t) => {
+    // A slow disk for the first file only.
+    const write = fs.write;
+    t.mock.method(fs, "write", (...args: Parameters<typeof write>) => {
+      const slow = String(args[1]).includes("rotated-out");
+      setTimeout(() => write(...args), slow ? 200 : 0);
+    });
+    const dir = tempDiagnosticsDir();
+    const logger = createDiagnosticsLogger(dir, { maxFileBytes: 60 });
+    logger.event("rotated-out");
+    logger.event("active");
+    await logger.close();
+
+    const events = listDiagnosticsFiles(dir).flatMap((file) =>
+      readLines(path.join(dir, file)).map((record) => record.event),
+    );
+    assert.deepEqual(events.sort(), ["active", "rotated-out"]);
+  });
+
   test("events written before close() are flushed and readable immediately after", async () => {
     const dir = tempDiagnosticsDir();
     const logger = createDiagnosticsLogger(dir);

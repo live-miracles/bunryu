@@ -89,7 +89,7 @@ Dashboard code cannot import backend code: a rule both need is worked out on the
 ## Tests, scripts and packaging
 
 - `test/helpers/`: `http.ts` (request and response doubles), `verdicts.ts`, `freshImport.ts` (loads a
-  module again, for one that reads the environment at load).
+  module again, for one that reads the environment at load), `waitFor.ts` (waits for a condition).
 - `scripts/stack-env.ts` - the test stack's ports and work directory, for every script that uses it.
 - `scripts/dev-ready.ts` - the readiness gate of `npm run dev`.
 - `docker/entrypoint.sh` keeps the readiness ordering of the systemd units. The media binary pins are
