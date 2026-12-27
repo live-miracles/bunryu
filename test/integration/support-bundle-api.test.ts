@@ -11,7 +11,6 @@ import type { AddressInfo } from "node:net";
 import os from "node:os";
 import path from "node:path";
 import { describe, type TestContext, test } from "node:test";
-import { setTimeout as delay } from "node:timers/promises";
 import zlib from "node:zlib";
 import express from "express";
 import {
@@ -26,6 +25,7 @@ import {
   type SupportBundleLimits,
 } from "../../src/services/supportBundle.ts";
 import { outputJobId } from "../../src/utils/jobId.ts";
+import { waitFor } from "../helpers/waitFor.ts";
 
 const PASSWORD = "correct horse battery staple";
 const KEY_VAULT_TOKEN = "fake-key-vault-token";
@@ -224,14 +224,6 @@ function isRunning(pid: number): boolean {
     return true;
   } catch {
     return false;
-  }
-}
-
-async function waitFor(condition: () => boolean): Promise<void> {
-  const deadline = Date.now() + 10_000;
-  while (!condition()) {
-    assert.ok(Date.now() < deadline, "timed out waiting");
-    await delay(10);
   }
 }
 

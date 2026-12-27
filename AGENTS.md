@@ -45,8 +45,9 @@ examples. Measure them with their real inputs: 1080p, and 4K for `1080p`; produc
 
 ## Working here
 
-- For parallel or long work use your own checkout, `scripts/worktree.sh add <name>`: another session
-  may be using the main one.
+- For parallel or long work use your own checkout, `scripts/worktree.sh add <name>`: other sessions
+  share the main one. There, reset, rebase, amend or stash only when every unpushed commit and
+  uncommitted edit is yours.
 - `scripts/test-stack.sh` runs an isolated local stack, and `scripts/test-faults.mjs` and
   `scripts/test-switch.mjs` run fault and backup-switching scenarios on it (`run-bunryu` skill).
   Exercise a change to supervision, startup, shutdown or watchdogs there, with the scenarios it touches.

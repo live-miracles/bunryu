@@ -9,17 +9,10 @@ import {
   type DiagnosticsLogger,
   runLogged,
 } from "../src/utils/diagnostics.ts";
+import { waitFor } from "./helpers/waitFor.ts";
 
 function sleep(ms: number) {
   return new Promise((resolve) => setTimeout(resolve, ms));
-}
-
-// createDiagnosticsLogger's write stream opens the file asynchronously (an
-// fs.open under the hood), so a bare synchronous close() does not guarantee
-// the file is on disk yet — every test settles this before asserting.
-async function closeAndSettle(logger: DiagnosticsLogger) {
-  logger.close();
-  await sleep(30);
 }
 
 function mkTempDir() {
@@ -76,7 +69,7 @@ describe("diagnostics logger basics", () => {
     const dir = tempDiagnosticsDir();
     const logger = createDiagnosticsLogger(dir);
     logger.event("srs-transition", { from: "up", to: "down" });
-    await closeAndSettle(logger);
+    await logger.close();
 
     const files = listDiagnosticsFiles(dir);
     assert.equal(files.length, 1);
@@ -93,7 +86,7 @@ describe("diagnostics logger basics", () => {
     logger.event("first", { n: 1 });
     logger.event("second", { n: 2 });
     logger.event("third", { n: 3 });
-    await closeAndSettle(logger);
+    await logger.close();
 
     const files = listDiagnosticsFiles(dir);
     assert.equal(files.length, 1);
@@ -108,7 +101,7 @@ describe("diagnostics logger basics", () => {
     const dir = tempDiagnosticsDir();
     const logger = createDiagnosticsLogger(dir);
     logger.event("bare-event");
-    await closeAndSettle(logger);
+    await logger.close();
 
     const files = listDiagnosticsFiles(dir);
     const [record] = readLines(path.join(dir, files[0]));
@@ -119,7 +112,7 @@ describe("diagnostics logger basics", () => {
     const dir = tempDiagnosticsDir();
     const logger = createDiagnosticsLogger(dir);
     logger.event("perm-check");
-    await closeAndSettle(logger);
+    await logger.close();
 
     assert.equal(fs.statSync(dir).mode & 0o777, 0o750);
     const files = listDiagnosticsFiles(dir);
@@ -130,11 +123,11 @@ describe("diagnostics logger basics", () => {
     const dir = tempDiagnosticsDir();
     const first = createDiagnosticsLogger(dir);
     first.event("before-restart");
-    await closeAndSettle(first);
+    await first.close();
 
     const second = createDiagnosticsLogger(dir);
     second.event("after-restart");
-    await closeAndSettle(second);
+    await second.close();
 
     const files = listDiagnosticsFiles(dir);
     assert.equal(
@@ -157,7 +150,7 @@ describe("diagnostics logger size rotation", () => {
     for (let i = 0; i < 20; i += 1) {
       logger.event("padded", { i, padding: "x".repeat(30) });
     }
-    await closeAndSettle(logger);
+    await logger.close();
 
     const files = listDiagnosticsFiles(dir);
     assert.ok(
@@ -184,7 +177,7 @@ describe("diagnostics logger size rotation", () => {
 
     const logger = createDiagnosticsLogger(dir, { maxFileBytes: 100 });
     logger.event("after-crash");
-    await closeAndSettle(logger);
+    await logger.close();
 
     // The oversized sequence-0 file must be left untouched...
     assert.equal(fs.readFileSync(staleFile, "utf8"), `${"x".repeat(150)}\n`);
@@ -208,7 +201,7 @@ describe("diagnostics logger day rotation", () => {
     logger.event("day-one");
     t.mock.timers.tick(25 * 60 * 60 * 1000);
     logger.event("day-two");
-    await closeAndSettle(logger);
+    await logger.close();
 
     const files = listDiagnosticsFiles(dir);
     assert.equal(files.length, 2, "expected one file per calendar day");
@@ -240,7 +233,7 @@ describe("diagnostics logger retention", () => {
 
     // Construction alone runs an initial cleanup pass.
     const logger = createDiagnosticsLogger(dir, { retentionMs: 5_000 });
-    await closeAndSettle(logger);
+    await logger.close();
 
     assert.equal(
       fs.existsSync(oldFile),
@@ -268,7 +261,7 @@ describe("diagnostics logger retention", () => {
     fs.utimesSync(twentyNineDaysOld, now - 29 * day, now - 29 * day);
 
     const logger = createDiagnosticsLogger(dir);
-    await closeAndSettle(logger);
+    await logger.close();
 
     assert.equal(fs.existsSync(thirtyOneDaysOld), false);
     assert.equal(fs.existsSync(twentyNineDaysOld), true);
@@ -286,7 +279,7 @@ describe("diagnostics logger retention", () => {
     fs.utimesSync(wrongExt, veryOld, veryOld);
 
     const logger = createDiagnosticsLogger(dir, { retentionMs: 1000 });
-    await closeAndSettle(logger);
+    await logger.close();
 
     assert.ok(fs.existsSync(unrelated));
     assert.ok(fs.existsSync(wrongExt));
@@ -310,7 +303,7 @@ describe("diagnostics logger total size cap", () => {
 
     // Total is 300 bytes; cap forces eviction down to at most 150.
     const logger = createDiagnosticsLogger(dir, { maxTotalBytes: 150 });
-    await closeAndSettle(logger);
+    await logger.close();
 
     assert.equal(
       fs.existsSync(oldest),
@@ -332,7 +325,7 @@ describe("diagnostics logger total size cap", () => {
       cleanupIntervalMs: 30,
     });
     logger.event("keep-me", { padding: "x".repeat(20) });
-    await sleep(30);
+    await waitFor(() => listDiagnosticsFiles(dir).length === 1);
     const activeFile = path.join(dir, listDiagnosticsFiles(dir)[0]);
 
     // Drop in an old-format rotated file that alone pushes the total over
@@ -343,8 +336,8 @@ describe("diagnostics logger total size cap", () => {
     const future = Date.now() / 1000 + 10;
     fs.utimesSync(junk, future, future);
 
-    await sleep(150);
-    await closeAndSettle(logger);
+    await waitFor(() => !fs.existsSync(junk));
+    await logger.close();
 
     assert.equal(
       fs.existsSync(junk),
@@ -365,7 +358,7 @@ describe("diagnostics logger close()", () => {
     const dir = tempDiagnosticsDir();
     const logger = createDiagnosticsLogger(dir);
     logger.event("final");
-    await closeAndSettle(logger);
+    await logger.close();
 
     const files = listDiagnosticsFiles(dir);
     assert.equal(readLines(path.join(dir, files[0]))[0].event, "final");
@@ -375,11 +368,7 @@ describe("diagnostics logger close()", () => {
     const dir = tempDiagnosticsDir();
     const logger = createDiagnosticsLogger(dir);
     logger.event("once");
-    assert.doesNotThrow(() => {
-      logger.close();
-      logger.close();
-    });
-    await sleep(30);
+    await Promise.all([logger.close(), logger.close()]);
   });
 });
 

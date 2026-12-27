@@ -103,6 +103,14 @@ function sleep(ms: number) {
   return new Promise<void>((resolve) => setTimeout(resolve, ms));
 }
 
+// Lets a poll and the unstaggered ffprobe it starts finish. The second wait begins after the
+// poll, so its timer is due after the probe's 0 ms one however long the poll took: with one
+// fixed wait, a poll slowed by a busy machine started its probe too late for the next poll.
+async function settle() {
+  await sleep(20);
+  await sleep(5);
+}
+
 // What GET /api/health serves: the snapshot plus the verdicts of every input and output.
 type HealthResponse = HealthSnapshot & { verdicts: HealthVerdicts };
 
@@ -344,7 +352,7 @@ function makeFakeSrtRelayMutable(initialStatus: SrtRelayStreamStatus) {
 
 async function tickPoll(t: TestContext, ms = 5000) {
   t.mock.timers.tick(ms);
-  await sleep(20);
+  await settle();
 }
 
 function makeFakeInputState() {
@@ -476,7 +484,7 @@ describe("createHealthService poll orchestration", () => {
     service.registerRoutes(app);
 
     service.start();
-    await sleep(20);
+    await settle();
 
     const snapshot = await getSnapshot(app);
     assert.equal(snapshot.srsReachable, false);
@@ -530,7 +538,7 @@ describe("createHealthService poll orchestration", () => {
     const app = express();
     service.registerRoutes(app);
     service.start();
-    await sleep(20);
+    await settle();
 
     let { verdicts } = await getSnapshot(app);
     assert.deepEqual(verdicts.inputs[1], { status: "off", issues: [] });
@@ -591,7 +599,7 @@ describe("createHealthService poll orchestration", () => {
     );
 
     service.start();
-    await sleep(20);
+    await settle();
     service.shutdown();
 
     assert.deepEqual(unhandled, []);
@@ -628,7 +636,7 @@ describe("createHealthService poll orchestration", () => {
     service.registerRoutes(app);
 
     service.start();
-    await sleep(20);
+    await settle();
     service.shutdown();
 
     assert.equal(seen.length, 1);
@@ -661,7 +669,7 @@ describe("createHealthService poll orchestration", () => {
     service.registerRoutes(app);
 
     service.start();
-    await sleep(20);
+    await settle();
     const snap1 = await getSnapshot(app);
     assert.equal(snap1.srsReachable, false);
     assert.equal(srsServiceEvents(service).length, 1);
@@ -695,7 +703,7 @@ describe("createHealthService poll orchestration", () => {
     service.registerRoutes(app);
 
     service.start();
-    await sleep(20);
+    await settle();
 
     const snapshot = await getSnapshot(app);
     assert.equal(snapshot.srsReachable, false);
@@ -719,7 +727,7 @@ describe("createHealthService poll orchestration", () => {
     service.registerRoutes(app);
 
     service.start();
-    await sleep(20);
+    await settle();
 
     const snapshot = await getSnapshot(app);
     assert.equal(snapshot.srsReachable, true);
@@ -753,13 +761,13 @@ describe("createHealthService poll orchestration", () => {
 
     t.mock.timers.enable({ apis: ["setInterval"] });
     service.start();
-    await sleep(20);
+    await settle();
     assert.equal((await getSnapshot(app)).srsReachable, false);
     assert.equal(srsServiceEvents(service).length, 1);
 
     failing = false;
     t.mock.timers.tick(5000);
-    await sleep(20);
+    await settle();
 
     assert.equal((await getSnapshot(app)).srsReachable, true);
     const events = srsServiceEvents(service);
@@ -807,7 +815,7 @@ describe("createHealthService poll orchestration", () => {
 
     t.mock.timers.enable({ apis: ["setInterval"] });
     service.start();
-    await sleep(20);
+    await settle();
     const liveSnap = await getSnapshot(app);
     assert.equal(liveSnap.pipelines["1"].input.connected, true);
     assert.equal(liveSnap.pipelines["1"].input.connected, true);
@@ -815,7 +823,7 @@ describe("createHealthService poll orchestration", () => {
 
     reachable = false;
     t.mock.timers.tick(5000);
-    await sleep(20);
+    await settle();
 
     const outageSnap = await getSnapshot(app);
     assert.equal(outageSnap.srsReachable, false);
@@ -874,7 +882,7 @@ describe("createHealthService poll orchestration", () => {
     const app = express();
     service.registerRoutes(app);
     service.start();
-    await sleep(20);
+    await settle();
 
     const snapshot = await getSnapshot(app);
     assert.equal(service.pipelineInputs.isLive(1, "main"), true);
@@ -938,7 +946,7 @@ describe("createHealthService poll orchestration", () => {
     service.registerRoutes(app);
 
     service.start();
-    await sleep(20);
+    await settle();
 
     const snapshot = await getSnapshot(app);
     assert.equal(snapshot.pipelines["1"].input.connected, true);
@@ -992,7 +1000,7 @@ describe("createHealthService poll orchestration", () => {
     service.registerRoutes(app);
 
     service.start();
-    await sleep(20);
+    await settle();
     assert.equal(outputService.restarts.length, 1);
 
     service.shutdown();
@@ -1018,7 +1026,7 @@ describe("createHealthService poll orchestration", () => {
     );
 
     service.start();
-    await sleep(20);
+    await settle();
     service.shutdown();
     const before = fetches;
     await tickPoll(t);
@@ -1071,7 +1079,7 @@ describe("createHealthService poll orchestration", () => {
     service.registerRoutes(app);
 
     service.start();
-    await sleep(20);
+    await settle();
     assert.equal(inputState.isLive(1), true);
 
     pipelines.length = 0;
@@ -1127,7 +1135,7 @@ describe("createHealthService poll orchestration", () => {
     service.registerRoutes(app);
 
     service.start();
-    await sleep(20);
+    await settle();
     assert.equal(db.logs.filter((l) => l.event === "online").length, 1);
 
     // Deleted while its input is live, then a pipeline with the same id is added
@@ -1170,7 +1178,7 @@ describe("createHealthService poll orchestration", () => {
     service.registerRoutes(app);
 
     service.start();
-    await sleep(20);
+    await settle();
 
     const snapshot = await getSnapshot(app);
     assert.deepEqual(snapshot.pipelines, {});
@@ -1241,7 +1249,7 @@ describe("createHealthService diagnostics and bonded-leg alerts", () => {
 
     t.mock.timers.enable({ apis: ["setInterval"] });
     service.start();
-    await sleep(20);
+    await settle();
     // Baseline poll: no previous sample yet, so no alerts should fire.
     assert.deepEqual((await getSnapshot(app)).pipelines["1"].alerts, []);
 
@@ -2051,7 +2059,7 @@ describe("createHealthService diagnostics and bonded-leg alerts", () => {
     );
     t.mock.timers.enable({ apis: ["setInterval"] });
     service.start();
-    await sleep(20);
+    await settle();
 
     // Drops on two polls with one clean poll between: one episode.
     // The interval alert is held in the payload for 30 s (six polls) after the last drop,
@@ -2117,7 +2125,7 @@ describe("createHealthService diagnostics and bonded-leg alerts", () => {
     service.registerRoutes(app);
     t.mock.timers.enable({ apis: ["setInterval", "Date"], now: Date.now() });
     service.start();
-    await sleep(20);
+    await settle();
 
     // The cellular leg comes back on a new IP; the old one never returns.
     relay.setStatus(
@@ -2126,7 +2134,7 @@ describe("createHealthService diagnostics and bonded-leg alerts", () => {
       }),
     );
     t.mock.timers.tick((24 * 60 + 1) * 60 * 1000 - 5000);
-    await sleep(20);
+    await settle();
     await tickPoll(t);
 
     const history = (
@@ -2181,7 +2189,7 @@ describe("createHealthService diagnostics and bonded-leg alerts", () => {
     service.registerRoutes(app);
     t.mock.timers.enable({ apis: ["setInterval", "Date"], now: Date.now() });
     service.start();
-    await sleep(20);
+    await settle();
 
     const sinceByPoll: Array<number | undefined> = [];
     for (const drops of [5, 5, 5]) {
@@ -2248,7 +2256,7 @@ describe("createHealthService diagnostics and bonded-leg alerts", () => {
     service.registerRoutes(app);
     t.mock.timers.enable({ apis: ["setInterval"] });
     service.start();
-    await sleep(20);
+    await settle();
 
     const out = (await getSnapshot(app)).pipelines["1"].outputs["1"];
     assert.equal(out.warningSinceMs, 1234);
@@ -2293,7 +2301,7 @@ describe("createHealthService diagnostics and bonded-leg alerts", () => {
 
     t.mock.timers.enable({ apis: ["setInterval"] });
     service.start();
-    await sleep(20);
+    await settle();
 
     relay.setStatus(
       makeBondingStatus({
@@ -2358,7 +2366,7 @@ describe("createHealthService diagnostics and bonded-leg alerts", () => {
 
     t.mock.timers.enable({ apis: ["setInterval"] });
     service.start();
-    await sleep(20);
+    await settle();
 
     relay.setStatus(
       makeBondingStatus({
@@ -2451,7 +2459,7 @@ describe("createHealthService diagnostics and bonded-leg alerts", () => {
 
     t.mock.timers.enable({ apis: ["setInterval", "Date"], now: Date.now() });
     service.start();
-    await sleep(20);
+    await settle();
     assert.deepEqual(await legDownAlert(), {
       alert: undefined,
       legs: 2,
@@ -2543,7 +2551,7 @@ describe("createHealthService diagnostics and bonded-leg alerts", () => {
 
     t.mock.timers.enable({ apis: ["setInterval"] });
     service.start();
-    await sleep(20);
+    await settle();
 
     relay.setStatus(
       makeBondingStatus({ inputActive: false, input: { legs: [] } }),
@@ -2587,7 +2595,7 @@ describe("createHealthService diagnostics and bonded-leg alerts", () => {
     service.registerRoutes(app);
     t.mock.timers.enable({ apis: ["setInterval"] });
     service.start();
-    await sleep(20);
+    await settle();
     await tickPoll(t);
     const { pipelines } = await getSnapshot(app);
     service.shutdown();
@@ -2640,7 +2648,7 @@ describe("createHealthService diagnostics and bonded-leg alerts", () => {
       service.registerRoutes(app);
       t.mock.timers.enable({ apis: ["setInterval"] });
       service.start();
-      await sleep(20);
+      await settle();
       const snapshot = await getSnapshot(app);
       service.shutdown();
       return snapshot.pipelines["1"].srtBonding.input.legs.map(
@@ -2718,7 +2726,7 @@ describe("createHealthService diagnostics and bonded-leg alerts", () => {
         ...(now === undefined ? {} : { now }),
       });
       service.start();
-      await sleep(20);
+      await settle();
       return { relay, diagnostics, db: fakeDb, service };
     }
 
@@ -3047,7 +3055,7 @@ describe("createHealthService diagnostics and bonded-leg alerts", () => {
 
     t.mock.timers.enable({ apis: ["setInterval"] });
     service.start();
-    await sleep(20);
+    await settle();
 
     relay.setStatus(
       plainStatus({ recvUniquePacketsTotal: 1100, recvDropTotal: 50 }),
@@ -3102,7 +3110,7 @@ describe("createHealthService diagnostics and bonded-leg alerts", () => {
 
     t.mock.timers.enable({ apis: ["setInterval"] });
     service.start();
-    await sleep(20);
+    await settle();
 
     stream = streamFixture({ publish: { active: true, cid: "cid-2" } });
     await tickPoll(t);
@@ -3157,7 +3165,7 @@ describe("createHealthService diagnostics and bonded-leg alerts", () => {
       service.registerRoutes(app);
       t.mock.timers.enable({ apis: ["setInterval", "Date"], now: Date.now() });
       service.start();
-      await sleep(20);
+      await settle();
       for (const next of pattern.slice(1)) {
         present = next;
         await tickPoll(t);
@@ -3223,7 +3231,7 @@ describe("createHealthService diagnostics and bonded-leg alerts", () => {
       service.registerRoutes(app);
       t.mock.timers.enable({ apis: ["setInterval", "Date"], now: Date.now() });
       service.start();
-      await sleep(20);
+      await settle();
       for (const next of [false, true, false, true, false, true]) {
         present = next;
         await tickPoll(t);
@@ -3271,7 +3279,7 @@ describe("createHealthService diagnostics and bonded-leg alerts", () => {
 
     t.mock.timers.enable({ apis: ["setInterval"] });
     service.start();
-    await sleep(20);
+    await settle();
 
     const inputTransition = diagnostics.events.find(
       (e) => e.event === "input-transition",
@@ -3404,7 +3412,7 @@ describe("createHealthService diagnostics and bonded-leg alerts", () => {
 
     t.mock.timers.enable({ apis: ["setInterval"] });
     service.start();
-    await sleep(20);
+    await settle();
     assert.deepEqual(memoryEvents(), [], "no event while memory is healthy");
 
     state.availableKb = 100_000; // ~90% used: an error
@@ -3485,7 +3493,7 @@ describe("createHealthService diagnostics and bonded-leg alerts", () => {
 
     t.mock.timers.enable({ apis: ["setInterval"] });
     service.start();
-    await sleep(20);
+    await settle();
     assert.deepEqual(cpuEvents(), []);
 
     // Five polls at 60 is 25 s of the 30 s needed (the first poll above was healthy).
@@ -3552,7 +3560,7 @@ describe("createHealthService diagnostics and bonded-leg alerts", () => {
 
     t.mock.timers.enable({ apis: ["setInterval"] });
     service.start();
-    await sleep(20);
+    await settle();
     assert.deepEqual(diskEvents(), []);
 
     const hostAlerts = async () =>
@@ -3646,7 +3654,7 @@ describe("createHealthService diagnostics and bonded-leg alerts", () => {
 
     t.mock.timers.enable({ apis: ["setInterval"] });
     service.start();
-    await sleep(20);
+    await settle();
 
     const snapshot = diagnostics.events.find(
       (e) => e.event === "health-snapshot",
@@ -3709,7 +3717,7 @@ describe("createHealthService diagnostics and bonded-leg alerts", () => {
 
     t.mock.timers.enable({ apis: ["setInterval", "Date"], now: Date.now() });
     service.start();
-    await sleep(20);
+    await settle();
     state.rcvbufErrors = 12;
     for (let i = 0; i < 12; i++) await tickPoll(t); // one minute: the next snapshot
     state.rcvbufErrors = 3; // a counter that went backwards (reset) is not a negative drop
@@ -3742,7 +3750,7 @@ describe("createHealthService diagnostics and bonded-leg alerts", () => {
 
     t.mock.timers.enable({ apis: ["setInterval"] });
     service.start();
-    await sleep(20);
+    await settle();
 
     const snapshot = diagnostics.events.find(
       (e) => e.event === "health-snapshot",
@@ -3957,7 +3965,7 @@ describe("shared encodes in the health snapshot", () => {
     t.mock.timers.reset(); // pollOnce may run twice in one test
     t.mock.timers.enable({ apis: ["setInterval"] });
     service.start();
-    await sleep(20);
+    await settle();
     const snapshot = await getSnapshot(app);
     service.shutdown();
     return snapshot;
@@ -4222,7 +4230,7 @@ describe("pipelines with a backup input: the Switcher stream carries the on-air 
     service.registerRoutes(app);
     t.mock.timers.enable({ apis: ["setInterval"] });
     service.start();
-    await sleep(20);
+    await settle();
     return { service, app, db, diagnostics, switcher };
   }
 
@@ -4311,7 +4319,7 @@ describe("pipelines with a backup input: the Switcher stream carries the on-air 
     service.registerRoutes(app);
     t.mock.timers.enable({ apis: ["setInterval", "Date"], now: 1_000_000 });
     service.start();
-    await sleep(20);
+    await settle();
     assert.deepEqual(switcher.autoSwitches, [], "the first poll only sees it");
     await tickPoll(t);
     assert.deepEqual(switcher.autoSwitches, [
@@ -4353,7 +4361,7 @@ describe("pipelines with a backup input: the Switcher stream carries the on-air 
     );
     t.mock.timers.enable({ apis: ["setInterval", "Date"], now: 1_000_000 });
     service.start();
-    await sleep(20);
+    await settle();
     await tickPoll(t);
     await tickPoll(t);
     assert.deepEqual(switcher.autoSwitches, []);
@@ -4410,7 +4418,7 @@ describe("pipelines with a backup input: the Switcher stream carries the on-air 
     service.registerRoutes(app);
     t.mock.timers.enable({ apis: ["setInterval"] });
     service.start();
-    await sleep(20);
+    await settle();
 
     const first = (await getSnapshot(app)).pipelines["1"];
     let bonding = first.srtBonding;
@@ -4482,7 +4490,7 @@ describe("pipelines with a backup input: the Switcher stream carries the on-air 
     };
     t.mock.timers.enable({ apis: ["setInterval", "Date"], now: 1_000_000 });
     service.start();
-    await sleep(20);
+    await settle();
     // The size of a group is trusted once it has held for 15 s.
     for (let i = 0; i < 3; i++) await tickPoll(t);
     assert.deepEqual(await seen(), { expectedLegs: 2, alerts: [] });
@@ -4682,7 +4690,7 @@ describe("SRS and Goryu are read each for itself", () => {
     service.registerRoutes(app);
     t.mock.timers.enable({ apis: ["setInterval", "Date"], now: 1_000_000 });
     service.start();
-    await sleep(20);
+    await settle();
     return {
       db,
       service,
@@ -4872,7 +4880,7 @@ describe("SRS and Goryu are read each for itself", () => {
 
   test("a Goryu restart between two polls is a new publisher: probed again, no output touched", async (t) => {
     const h = await start(t);
-    await sleep(20);
+    await settle();
     h.took();
     h.srtPublishers.set("skey", "srt-new");
     await tickPoll(t);
@@ -5126,7 +5134,7 @@ describe("SRS and Goryu are read each for itself", () => {
         .map((i) => i.severity);
     // Until the on-air input is probed its verdict says only that.
     for (let i = 0; i < 20 && (await h.input(1)).mediaOk === null; i++) {
-      await sleep(20);
+      await settle();
       await tickPoll(t);
     }
     assert.deepEqual(await dropped(), []);

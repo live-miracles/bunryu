@@ -15,6 +15,7 @@ import {
   type KeyVaultPayload,
 } from "../src/utils/keyVaultPayload.ts";
 import type { KeyVaultStatus } from "../src/utils/keyVaultStatus.ts";
+import { waitFor } from "./helpers/waitFor.ts";
 
 const CONFIG = {
   url: "https://kv.example.invalid/functions/v1/ingest?project=fake",
@@ -31,13 +32,6 @@ const FAST = {
 };
 
 const wait = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
-async function waitFor(condition: () => boolean, ms = 3000) {
-  const end = Date.now() + ms;
-  while (!condition()) {
-    if (Date.now() > end) assert.fail("timed out waiting for the condition");
-    await wait(5);
-  }
-}
 
 const reporters: ReturnType<typeof createKeyVaultReporter>[] = [];
 afterEach(() => {
