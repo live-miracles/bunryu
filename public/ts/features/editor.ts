@@ -32,7 +32,6 @@ import { eventsForDisplay, summarizeEventMessage } from "../core/events.ts";
 import {
   addOutputForm,
   submitOutputForm as buildOutputSubmission,
-  destinationOf,
   editOutputForm,
   type OutputFormInit,
   type OutputFormValues,
@@ -841,6 +840,27 @@ function readAudioEncoding(): string {
     : "copy";
 }
 
+// The ids the open output form is for; outId is "" for a new output.
+function formIds(): { pipelineId: string; outId: string } {
+  const value = (id: string) =>
+    (document.getElementById(id) as HTMLInputElement).value.trim();
+  return {
+    pipelineId: value("out-pipe-id-input"),
+    outId: value("out-id-input"),
+  };
+}
+
+// The destination row and its value field, when the form has them.
+function destinationFields() {
+  const row = document.querySelector("#out-sinks-container .js-sink-row");
+  const keyEl = row?.querySelector(".js-sink-key") as
+    | HTMLInputElement
+    | HTMLSelectElement
+    | null
+    | undefined;
+  return { row, keyEl };
+}
+
 // The destination the form's audio was last set for.
 let formServer: ServerId = "custom-rtmp";
 
@@ -868,25 +888,19 @@ function adjustAudio(pipelineId: string, switchedToSrt: boolean): void {
 function chooseServer(server: ServerId, key: string): void {
   const switchedToSrt = !isSrtServer(formServer) && isSrtServer(server);
   showDestinationRow(server, key);
-  adjustAudio(
-    (document.getElementById("out-pipe-id-input") as HTMLInputElement).value,
-    switchedToSrt,
-  );
+  adjustAudio(formIds().pipelineId, switchedToSrt);
   refreshSaveLabel();
 }
 
 export function onOutAudioChange(): void {
-  fillChannelSelect(
-    (document.getElementById("out-pipe-id-input") as HTMLInputElement).value,
-    audioFields().channel.value,
-  );
+  fillChannelSelect(formIds().pipelineId, audioFields().channel.value);
 }
 
 export function onOutAudioReencodeToggle(): void {
   showAudioFields();
 }
 
-function populateDestinationDetected(
+function populateDestination(
   pipelineId: string,
   server: ServerId,
   key: string,
@@ -894,19 +908,6 @@ function populateDestinationDetected(
 ): void {
   showDestinationRow(server, key);
   fillAudioFields(pipelineId, audioEncoding);
-}
-
-function populateDestination(
-  pipelineId: string,
-  destination: { url: string; audioEncoding: string } | null,
-): void {
-  const { server, key } = destinationOf(destination?.url, restreamTargets());
-  populateDestinationDetected(
-    pipelineId,
-    server,
-    key,
-    destination?.audioEncoding ?? "copy",
-  );
 }
 
 export function onOutServerChange(select: HTMLSelectElement): void {
@@ -948,7 +949,7 @@ function showOutputForm(
   (
     document.getElementById("out-video-encoding-input") as HTMLSelectElement
   ).innerHTML = outVideoEncodingOptions(init.videoEncoding);
-  populateDestinationDetected(
+  populateDestination(
     pipelineId,
     init.destination.server,
     init.destination.key,
@@ -1036,12 +1037,7 @@ function readOutputFormValues(): OutputFormValues {
   const server = (
     document.getElementById("out-server-input") as HTMLSelectElement | null
   )?.value as ServerId;
-  const row = document.querySelector("#out-sinks-container .js-sink-row");
-  const keyEl = row?.querySelector(".js-sink-key") as
-    | HTMLInputElement
-    | HTMLSelectElement
-    | null
-    | undefined;
+  const { row, keyEl } = destinationFields();
   return {
     name: (document.getElementById("out-name-input") as HTMLInputElement).value,
     watchUrl: (
@@ -1064,37 +1060,19 @@ function readOutputFormValues(): OutputFormValues {
 // The Save button reads "Save & restart" while the edit changes what the running output
 // sends or how it is encoded.
 function refreshSaveLabel(): void {
-  const pipelineId = (
-    document.getElementById("out-pipe-id-input") as HTMLInputElement
-  ).value.trim();
-  const outId = (
-    document.getElementById("out-id-input") as HTMLInputElement
-  ).value.trim();
+  const { pipelineId, outId } = formIds();
   const saved = outId ? savedOutput(pipelineId, outId) : undefined;
   (document.getElementById("out-save-btn") as HTMLButtonElement).textContent =
     saveLabel(readOutputFormValues(), saved, restreamTargets());
 }
 
 export async function submitOutputForm(btn?: HTMLButtonElement): Promise<void> {
-  const pipelineId = (
-    document.getElementById("out-pipe-id-input") as HTMLInputElement
-  ).value.trim();
-  const outId = (
-    document.getElementById("out-id-input") as HTMLInputElement
-  ).value.trim();
+  const { pipelineId, outId } = formIds();
   const nameEl = document.getElementById("out-name-input") as HTMLInputElement;
-  const server = (
-    document.getElementById("out-server-input") as HTMLSelectElement | null
-  )?.value as ServerId;
-  const row = document.querySelector("#out-sinks-container .js-sink-row");
-  const keyEl = row?.querySelector(".js-sink-key") as
-    | HTMLInputElement
-    | HTMLSelectElement
-    | null
-    | undefined;
   const watchEl = document.getElementById(
     "out-watch-url-input",
   ) as HTMLInputElement;
+  const { row, keyEl } = destinationFields();
   const values = readOutputFormValues();
   const saved = outId ? savedOutput(pipelineId, outId) : undefined;
 
@@ -1103,7 +1081,7 @@ export async function submitOutputForm(btn?: HTMLButtonElement): Promise<void> {
   nameEl.classList.toggle("input-error", invalid?.name ?? false);
   watchEl.classList.toggle("input-error", invalid?.watchUrl ?? false);
   keyEl?.classList.toggle(
-    isRestreamServer(server) ? "select-error" : "input-error",
+    isRestreamServer(values.server) ? "select-error" : "input-error",
     invalid?.key ?? false,
   );
   for (const [name, cls] of Object.entries(SRT_FIELD_CLASS)) {
@@ -1650,12 +1628,7 @@ export async function showSrsLogs(): Promise<void> {
 // ── Output copy / paste ───────────────────────────────
 
 export async function copyOutput(): Promise<void> {
-  const pipelineId = (
-    document.getElementById("out-pipe-id-input") as HTMLInputElement
-  ).value.trim();
-  const outId = (
-    document.getElementById("out-id-input") as HTMLInputElement
-  ).value.trim();
+  const { pipelineId, outId } = formIds();
   const output = state.config.outputs?.find(
     (o) => String(o.id) === outId && String(o.pipelineId) === pipelineId,
   );
@@ -1663,20 +1636,11 @@ export async function copyOutput(): Promise<void> {
     api.showError("Save the output before copying it.");
     return;
   }
-  const { name, videoEncoding, url, audioEncoding, watchUrl } = output;
-  await copyText(
-    JSON.stringify(
-      { name, videoEncoding, url, audioEncoding, watchUrl },
-      null,
-      2,
-    ),
-  );
+  await copyText(JSON.stringify(outputsToCopy([output])[0], null, 2));
 }
 
 export async function pasteOutputIntoForm(): Promise<void> {
-  const pipelineId = (
-    document.getElementById("out-pipe-id-input") as HTMLInputElement
-  ).value.trim();
+  const { pipelineId } = formIds();
 
   const text = await readClipboard();
   if (text === null) return;
@@ -1722,10 +1686,8 @@ export async function pasteOutputIntoForm(): Promise<void> {
     pipeline ? inputTypesOf(pipeline) : [],
     payload.audioEncoding === undefined && !isSrtServer(formServer) && !toRtmp,
   );
-  populateDestination(pipelineId, {
-    url: payload.url,
-    audioEncoding,
-  });
+  const { server, key } = detectServer(payload.url, restreamTargets());
+  populateDestination(pipelineId, server, key, audioEncoding);
   refreshSaveLabel();
 }
 
