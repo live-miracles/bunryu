@@ -97,6 +97,7 @@ import {
 } from "./output-badges.ts";
 import { formatOutputName, renderOutputCard } from "./output-card.ts";
 import { renderPreview } from "./preview.ts";
+import { restartLocked, switcherRestartKey } from "./restart-lock.ts";
 import { renderSharedEncodes } from "./shared-encodes.ts";
 import {
   hasCurrentRelayError,
@@ -864,7 +865,7 @@ function renderOverview(): void {
       const historyBtn = r.hasErrorHistory
         ? `<button class="btn btn-xs btn-square btn-ghost ${r.lastError !== null ? "text-error" : ""}" data-process-action="history" data-process-kind="${kind}" data-pipeline-id="${p.id}" data-process-id="${id}" title="History" aria-label="History">${ICON_HISTORY}</button>`
         : "";
-      const restartBtn = `<button class="btn btn-xs btn-square btn-warning btn-outline" data-process-action="restart" data-process-kind="${kind}" data-pipeline-id="${p.id}" data-process-id="${id}" title="Restart this process; its outputs reconnect" aria-label="Restart"${canRestart ? "" : " disabled"}>${ICON_RESTART}</button>`;
+      const restartBtn = `<button class="btn btn-xs btn-square btn-warning btn-outline" data-process-action="restart" data-process-kind="${kind}" data-pipeline-id="${p.id}" data-process-id="${id}" title="Restart this process; its outputs reconnect" aria-label="Restart"${canRestart && !restartLocked(kind === "switcher" ? switcherRestartKey(p.id) : r.id) ? "" : " disabled"}>${ICON_RESTART}</button>`;
       return `<tr class="hover" ${statusBg(st === "error", st === "warn")}>
             <td class="overview-name-col cursor-pointer hover:underline js-select-pipeline" data-id="${p.id}"><span class="text-muted text-xs">${escapeHtml(p.name)} ·</span> ${escapeHtml(label)} ${errorBadge}</td>
             <td>${overviewStatusBadge(st)}</td>

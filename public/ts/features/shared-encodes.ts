@@ -15,14 +15,13 @@ import {
   ICON_RESTART,
   outputMetricsBadge,
 } from "./output-badges.ts";
+import { restartLocked } from "./restart-lock.ts";
 import { issueLinesHtml, splitDotGradient } from "./status-tooltip.ts";
 
 // Shared encodes (renditions): outputs of one pipeline that need the same encode
 // share one upstream FFmpeg, a server-managed output row. See
 // src/utils/renditions.ts; parsePipelines (core/pipeline.ts) links each output to
 // its rendition (`sharedEncode`) and keeps the rows apart in `renditions`.
-
-export const SHARED_ENCODE_RESTART_LOCKOUT_MS = 5000;
 
 export type SharedEncodeStatus = "good" | "warn" | "error" | "off";
 
@@ -194,24 +193,6 @@ export function renderSharedEncodeRows(
   return pipeline.renditions
     .map((r) => renderRow(r, pipeline.input, deps))
     .join("");
-}
-
-// When each shared encode was last restarted from this page, so the button stays
-// disabled for the same 5 s the server refuses a second restart.
-const restartedAt = new Map<string, number>();
-
-export function noteSharedEncodeRestart(outputId: string): void {
-  restartedAt.set(outputId, Date.now());
-}
-
-function restartLocked(outputId: string): boolean {
-  const at = restartedAt.get(outputId);
-  if (at === undefined) return false;
-  if (Date.now() - at >= SHARED_ENCODE_RESTART_LOCKOUT_MS) {
-    restartedAt.delete(outputId);
-    return false;
-  }
-  return true;
 }
 
 // Fills the card in the pipeline info column and wires its buttons. The card is

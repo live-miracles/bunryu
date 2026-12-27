@@ -76,6 +76,8 @@ wired in `features/dashboard-entry.ts`.
 - `core/overview-model.ts` (drawn by `features/render.ts`) and `core/status-grid.ts` (drawn by
   `features/status-view.ts`) build the Overview and the Status view.
 - `core/backup-input.ts` and `features/backup-tabs.ts` - the Main and Backup tabs and the Switcher card.
+- `features/restart-lock.ts` - the pause after a restart, for every Restart button of a shared encode
+  or Switcher.
 - `core/output-form.ts`, `core/destination.ts` and `core/srt.ts` - the output form, filled by
   `features/editor.ts`, which also draws the Log and History windows.
 - `core/config-payload.ts` is Settings' Copy / Paste configuration and a group's Copy / Paste,

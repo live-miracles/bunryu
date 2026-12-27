@@ -7,9 +7,9 @@ import {
 import { sharedEncodeLabel } from "../public/ts/core/renditions.ts";
 import { state } from "../public/ts/core/state.ts";
 import type { StatusIssue } from "../public/ts/core/status.ts";
+import { RESTART_LOCKOUT_MS } from "../public/ts/features/restart-lock.ts";
 import {
   renderSharedEncodeRows,
-  SHARED_ENCODE_RESTART_LOCKOUT_MS,
   type SharedEncodeCardDeps,
   type SharedEncodeSide,
   type SharedEncodeStatus,
@@ -834,7 +834,7 @@ describe("Shared encodes card", () => {
       deps(),
     );
     assert.match(stopped, /data-action="restart-shared"[^>]*disabled/);
-    assert.equal(SHARED_ENCODE_RESTART_LOCKOUT_MS, 5000);
+    assert.equal(RESTART_LOCKOUT_MS, 5000);
   });
 
   test("History is red only while the latest record is a crash", () => {

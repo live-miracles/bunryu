@@ -74,12 +74,11 @@ import type {
   ServerLogTail,
   SrsLogsData,
 } from "../types.ts";
-import { noteSwitcherRestart } from "./backup-tabs.ts";
 import { refreshAfterMutation } from "./dashboard.ts";
 import { refreshKeyVaultStatus } from "./key-vault-status.ts";
 import { ICON_COPY } from "./output-badges.ts";
 import { renderPipelines, renderSrtPassphraseReset } from "./render.ts";
-import { noteSharedEncodeRestart } from "./shared-encodes.ts";
+import { noteRestart, switcherRestartKey } from "./restart-lock.ts";
 
 export { showSrtBondingDetails } from "./srt-bonding-details.ts";
 
@@ -1138,7 +1137,7 @@ export async function confirmRestartSharedEncode(
     danger: true,
   });
   if (!confirmed) return;
-  noteSharedEncodeRestart(outId);
+  noteRestart(outId);
   const result = await api.restartOutput(pipelineId, outId);
   if (result) await refreshAfterMutation();
 }
@@ -1182,7 +1181,7 @@ export async function confirmRestartSwitcher(
     confirmLabel: "Restart",
   });
   if (!confirmed) return;
-  noteSwitcherRestart(pipelineId);
+  noteRestart(switcherRestartKey(pipelineId));
   if (await api.restartSwitcher(pipelineId)) await refreshAfterMutation();
 }
 

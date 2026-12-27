@@ -13,6 +13,7 @@ import { statusColor } from "../core/status.ts";
 import { escapeHtml, formatUptime } from "../core/utils.ts";
 import type { PipelineInput, PipelineView } from "../types.ts";
 import { ICON_HISTORY, ICON_RESTART } from "./output-badges.ts";
+import { restartLocked, switcherRestartKey } from "./restart-lock.ts";
 import { issueLinesHtml, splitDotGradient } from "./status-tooltip.ts";
 
 // The drawing for a pipeline with a backup input: the Main and Backup tabs, the notices under
@@ -114,31 +115,14 @@ function renderNotices(
   notices.classList.toggle("hidden", lines.length === 0 && silent === "");
 }
 
-// Restarting the Switcher cannot be repeated for this long, like a shared encode's Restart.
-const RESTART_LOCKOUT_MS = 5000;
-const restartedAt = new Map<string, number>();
-
-export function noteSwitcherRestart(pipelineId: string): void {
-  restartedAt.set(pipelineId, Date.now());
-}
-
-function restartLocked(pipelineId: string): boolean {
-  const at = restartedAt.get(pipelineId);
-  if (at === undefined) return false;
-  if (Date.now() - at >= RESTART_LOCKOUT_MS) {
-    restartedAt.delete(pipelineId);
-    return false;
-  }
-  return true;
-}
-
 function rowHtml(pipeline: PipelineView, row: SwitcherRow): string {
   const gradient = splitDotGradient(
     statusColor(row.switcher.status),
     statusColor(row.input.status),
   );
   const dot = `<div aria-label="status" title="Left half: the Switcher's FFmpeg. Right half: the on-air input it copies." class="split-dot mx-1" style="background-image: ${gradient}"></div>`;
-  const canRestart = row.canRestart && !restartLocked(pipeline.id);
+  const canRestart =
+    row.canRestart && !restartLocked(switcherRestartKey(pipeline.id));
   const restartBtn = `<button class="btn btn-xs btn-square btn-warning btn-outline" data-action="restart-switcher" title="Restart the Switcher. Nothing downstream restarts; viewers see a short freeze." aria-label="Restart"${canRestart ? "" : " disabled"}>${ICON_RESTART}</button>`;
   const badge = (text: string, title: string) =>
     `<span class="badge badge-sm badge-soft whitespace-nowrap" title="${escapeHtml(title)}">${escapeHtml(text)}</span>`;
