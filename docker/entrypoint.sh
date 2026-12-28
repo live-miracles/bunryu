@@ -9,10 +9,9 @@
 # every start/exit is logged with its status. On SIGTERM Goryu and SRS are
 # stopped before the control plane, which stops its FFmpeg outputs.
 #
-# Exit status 78 from the control plane means a failure only an operator can fix
-# (a database of another schema version), as in bunryu.service's
-# RestartPreventExitStatus=78: it is not restarted, SRS and Goryu are not
-# started, and the container stays up (unhealthy) with the message in its log.
+# Unlike bunryu.service, exit status 78 (a failure only an operator can fix) is
+# restarted like any other exit: the image is for trying Bunryu, and the error
+# repeats in the container log until the cause is fixed.
 set -uo pipefail
 # Files the app creates (database, HLS previews, diagnostics) are private, as
 # with UMask=0077 in the systemd units.
@@ -26,8 +25,6 @@ APP_DIR=/app
 PORT=8080
 RESTART_DELAY_S=2
 READY_TIMEOUT_S=60
-# Created by the bunryu supervisor when the control plane exits with status 78.
-REFUSED_FLAG=/tmp/bunryu-refused
 
 log() {
   echo "$(date -u +%Y-%m-%dT%H:%M:%SZ) [entrypoint] $*"
@@ -80,7 +77,7 @@ prepare_data() {
   if [[ -f goryu.json ]]; then
     srt_pass="$(node -e 'const c=JSON.parse(require("fs").readFileSync(process.argv[1],"utf8"));process.stdout.write(c.passphrase||"");' goryu.json)"
   fi
-  if [[ ! -f goryu.json || "$srt_pass" == bunryu-default-srt-passphrase ]]; then
+  if [[ -z "$srt_pass" ]]; then
     srt_pass="$(random_secret)"
   fi
   sed -E "s/^listen[[:space:]].*/listen              $rtmp_port;/" "$APP_DIR/srs.conf" > srs.conf
@@ -89,8 +86,7 @@ prepare_data() {
     goryu.json "$srt_pass"
 
   # The entrypoint owns only the port and the paths; any other key already in the
-  # volume's bunryu.json stays. A dashboard_password left by an older image is
-  # removed: the app no longer reads it, and it would keep the password in plain text.
+  # volume's bunryu.json stays.
   node -e '
 const fs = require("fs");
 const [p] = process.argv.slice(1);
@@ -110,18 +106,15 @@ Object.assign(c, {
     ffmpeg_path: "/usr/local/bin/ffmpeg",
     ffprobe_path: "/usr/local/bin/ffprobe",
 });
-delete c.dashboard_password;
 fs.writeFileSync(p, JSON.stringify(c, null, 4) + "\n", { mode: 0o600 });
 ' bunryu.json
   chmod 600 bunryu.json
   chmod 640 srs.conf goryu.json
 }
 
-# Returns 2 (stop supervising) once the control plane has refused to start.
 wait_ready() {
   local i
   for ((i = 0; i < READY_TIMEOUT_S; i++)); do
-    [[ -e "$REFUSED_FLAG" ]] && return 2
     # `stopping` is the calling supervise()'s local (bash dynamic scope).
     ((stopping)) && return 1
     curl -fsS "http://127.0.0.1:$PORT/api/ready" > /dev/null 2>&1 && return 0
@@ -138,15 +131,10 @@ no_gate() {
 supervise() {
   local name="$1" gate="$2"
   shift 2
-  local child="" stopping=0 status again gate_status
+  local child="" stopping=0 status again
   trap 'stopping=1; [[ -n "$child" ]] && kill -TERM "$child" 2> /dev/null' TERM INT
   while ((! stopping)); do
-    "$gate"
-    gate_status=$?
-    if ((gate_status == 2)); then
-      log "$name: not starting, the control plane refused to start (see its error above)"
-      break
-    elif ((gate_status != 0)); then
+    if ! "$gate"; then
       ((stopping)) && break
       log "$name: control plane not ready after ${READY_TIMEOUT_S}s; retrying"
       continue
@@ -166,11 +154,6 @@ supervise() {
       log "$name: stopped (status $status)"
       break
     fi
-    if [[ "$name" == bunryu ]] && ((status == 78)); then
-      log "ERROR: $name: exited with status 78: it cannot start until an operator acts (see its error above); not restarting"
-      touch "$REFUSED_FLAG"
-      break
-    fi
     log "$name: exited with status $status; restarting in ${RESTART_DELAY_S}s"
     child=""
     sleep "$RESTART_DELAY_S" &
@@ -179,7 +162,6 @@ supervise() {
   exit 0
 }
 
-rm -f "$REFUSED_FLAG"
 prepare_data
 
 supervise bunryu no_gate node "$APP_DIR/dist/index.js" &
@@ -203,10 +185,3 @@ shutdown() {
 trap shutdown TERM INT
 
 wait
-# Every supervisor has returned only when the control plane refused to start.
-# Stay up, unhealthy, until stopped, instead of exiting into the restart policy.
-if [[ -e "$REFUSED_FLAG" ]]; then
-  log "control plane refused to start; waiting to be stopped (fix the cause, then restart the container)"
-  sleep infinity &
-  wait $!
-fi

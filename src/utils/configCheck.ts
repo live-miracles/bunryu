@@ -2,9 +2,9 @@ import { readAppConfig } from "./appConfig.ts";
 import { readRelayConfig } from "./relayConfig.ts";
 import { readSrsConfigValues } from "./srsConfig.ts";
 
-// EX_CONFIG: bunryu.service has RestartPreventExitStatus=78 (and the Docker
-// entrypoint stops restarting), so a failure that needs an operator leaves the
-// unit failed with its message instead of restarting every 2 s forever.
+// EX_CONFIG: bunryu.service has RestartPreventExitStatus=78, so a failure that
+// needs an operator leaves the unit failed with its message instead of
+// restarting every 2 s forever.
 export const EXIT_NEEDS_OPERATOR = 78;
 
 // A read that fails the same way on every attempt: the file is missing or does

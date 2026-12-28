@@ -143,9 +143,9 @@ build with another schema version (`PRAGMA user_version`; see
 why and exits with status 78, and `RestartPreventExitStatus=78` leaves it failed
 instead of restarting it every 2 s. SRS and Goryu wait for its readiness check, so they do not
 start either, which keeps the server from accepting publishes it cannot authorize. The
-installer catches this before it restarts anything. The Docker supervisor stops the same
-way: it logs the error once, starts neither SRS nor Goryu, and leaves the container
-running but unhealthy until it is stopped; remove `/data/db.sqlite` and start it again.
+installer catches this before it restarts anything. The Docker image, which is for trying
+Bunryu, does not make this exception: its supervisor restarts the app every 2 s with the
+error in the container log, and SRS and Goryu wait; start over with an empty `/data` volume.
 
 The same applies to the three config files. At startup, before anything else, the app
 reads `bunryu.json`, `srs.conf` and `goryu.json`; one that is missing or is not valid

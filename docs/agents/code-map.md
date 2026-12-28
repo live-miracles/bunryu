@@ -98,7 +98,7 @@ Dashboard code cannot import backend code: a rule both need is worked out on the
 - `scripts/dev-ready.ts` - the readiness gate of `npm run dev`.
 - `scripts/rtmp-port.sh` - which RTMP port the installer and the Docker entrypoint write into `srs.conf`.
 - `docker/entrypoint.sh` keeps the readiness ordering of the systemd units. The media binary pins are
-  in the `Dockerfile` **and** `scripts/server-install.sh`: bump both. FFmpeg is our own build:
+  in the `Dockerfile`, `scripts/server-install.sh` **and** `scripts/dev-server-install.sh`: bump all three. FFmpeg is our own build:
   `scripts/build-ffmpeg.sh` applies `scripts/ffmpeg/*.patch`, and `.github/workflows/ffmpeg.yml` releases it.
 - `docker/README.dockerhub.md` is the Docker Hub description. The org site
   (`live-miracles.github.io`) renders `README.md` and `docs/`; link between pages with relative

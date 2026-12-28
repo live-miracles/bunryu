@@ -2278,9 +2278,10 @@ neither `sqlite3` nor the node modules an update has not rebuilt yet, see
 `scripts/db-schema-version.sh`) after pulling the new code and refuses to continue on a
 mismatch unless `WIPE_DB=y` (or Enter at its default-yes prompt) agrees to the wipe, so the failure
 shows up at deploy time with the running service untouched. The Docker supervisor
-treats 78 the same way: it does not restart the app, does not start SRS or Goryu,
-and keeps the container up (unhealthy, with the message in `docker logs`) rather than
-exiting into the restart policy, which would repeat the message.
+restarts on 78 like on any exit (December 2026; it used to stop and keep the container up,
+unhealthy): the image is for trying Bunryu, an old volume is started over rather than
+repaired, and SRS and Goryu still wait for the app, so the only cost is the message
+repeating in the rotated container log.
 
 **Config files.** The three files are read once at startup and kept until the next
 restart, so a wrong one has to be found at that moment, before any module uses it.

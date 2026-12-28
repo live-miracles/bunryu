@@ -48,11 +48,10 @@ One container runs
 all three processes under a small supervisor (`docker/entrypoint.sh`) that
 keeps the native startup order: SRS starts only after `/api/ready` answers,
 each process is restarted 2 s after it exits, and every start and exit is
-logged with its status. The exception is a failure only an operator can fix, a
-database of another schema version or a missing or invalid `bunryu.json`, `srs.conf` or
-`goryu.json`: the control plane exits with status 78, the supervisor logs it and starts
-nothing else, and the container stays up but unhealthy until the cause is fixed (remove
-`/data/db.sqlite` for the database) and it is restarted.
+logged with its status. That includes a failure only an operator can fix, such as a
+database of another schema version: the control plane logs why on every restart and SRS
+and Goryu wait. After an upgrade that changes the schema, start over with an empty volume
+(`docker compose down -v`).
 
 ```bash
 docker compose up -d                       # build and start (compose.yaml)
@@ -92,8 +91,7 @@ Add `-e BUNRYU_DASHBOARD_PASSWORD='choose-a-long-password'` to choose the passwo
   (or put the variable in `.env`, so later starts keep it), or with
   `docker run -e BUNRYU_RTMP_PORT=<port> -p <port>:<port> …`. The published port and the
   variable must be the same, or the dashboard's publish URLs are wrong. Editing
-  `/data/srs.conf` has no effect: it is written again on every start. A container made for the
-  earlier default needs `21935` here, or its encoders moved to 1935.
+  `/data/srs.conf` has no effect: it is written again on every start.
 - **Limitations**: the dashboard's SRS/Goryu/app log viewers read journald, so
   they are empty in Docker; use `docker compose logs`. A support bundle
   lacks those logs too, and the system parts whose command the image does not have; its
