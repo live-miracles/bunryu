@@ -409,8 +409,6 @@ as_service node -e 'const fs=require("fs");const [p,pass]=process.argv.slice(1);
 # The installer owns only what it must: the port (the units check it) and the file
 # paths. Every other key an operator added (trust_proxy behind a tunnel, watchdog
 # tuning, ...) stays; a missing or unreadable file starts empty: the app has the defaults.
-# A dashboard_password left by an older install is removed: the app no longer reads
-# it, and it would keep the password in plain text.
 as_service node -e '
 const fs = require("fs");
 const [p, dataDir, confDir] = process.argv.slice(1);
@@ -430,7 +428,6 @@ Object.assign(c, {
     ffmpeg_path: "/usr/local/bin/ffmpeg",
     ffprobe_path: "/usr/local/bin/ffprobe",
 });
-delete c.dashboard_password;
 fs.writeFileSync(p, JSON.stringify(c, null, 4) + "\n");
 ' "$APP_CONFIG" "$DATA_DIR" "$CONF_DIR"
 echo "Config: refreshed $APP_CONFIG"
