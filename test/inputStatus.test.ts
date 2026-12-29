@@ -352,6 +352,8 @@ describe("INPUT_ALERT_CODES", () => {
       "input-keyframe-interval",
       "input-low-framerate",
       "publisher-reconnected",
+      "recording-disk-full",
+      "recording-failing",
       "standby-input-dropped",
       "standby-input-failing",
       "switcher-failing",

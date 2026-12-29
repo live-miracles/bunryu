@@ -13,6 +13,7 @@
 - [Publishing to a pipeline](2-usage/1-publishing.md): publish URLs and encoder settings
 - [Outputs](2-usage/2-outputs.md): destinations, video encodings, audio tracks and shared encodes
 - [Media](2-usage/3-media.md): the videos on the server: upload, preview, and copying over SSH
+- [Recording](2-usage/4-recording.md): save what a pipeline sends as files on the server
 
 ## Operations
 

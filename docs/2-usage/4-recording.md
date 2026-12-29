@@ -1,0 +1,40 @@
+# Recording
+
+A pipeline can record what its outputs read, into files in the server's media folder. Turn
+**Record** on in the pipeline's Edit dialog. Like a started output it stays on, across a
+restart of the server too, until you turn it off. It can be turned on or off while outputs
+run, and it never touches them: a failing recording is the recording's own error.
+
+## What is recorded
+
+- The stream the outputs read: the input, or with [backup on](1-publishing.md#backup-input)
+  whichever input is on air, switches included.
+- Video and every audio track as they arrive, without re-encoding, so it costs almost no CPU.
+- MPEG-TS, which stays playable up to its last moment even if the server loses power.
+
+A new file starts every hour, and every time the recording starts again: the encoder
+reconnects, the input format changes, or the server restarts. Recording waits while the
+input is not publishing. Files are named `<pipeline name>_<YYYY-MM-DD_HH-MM-SS>.ts`, the time
+being the server's local time when the file starts. A `/` in the name becomes `_`, and so
+does a leading dot. Renaming a pipeline changes the names of later files only.
+
+The files are in `media/` beside the database (`/var/lib/bunryu/media` on a
+[native install](../1-getting-started/3-install.md)).
+
+## What you see
+
+- The pipeline's header shows a red dot and the running time, `REC 01:23:45`, or why it is
+  not recording: waiting for the input, retrying after a failure, or a full disk.
+- The Overview's **Pipeline processes** table has a **Recording** row with its History, like
+  an output's. The pipeline's log has a line when a recording starts, stops or fails.
+
+## Disk space
+
+Recordings take about 0.45 GB per hour for every 1 Mbit/s of the input. Nothing is deleted by
+itself. When the disk holding the media folder is 95% full, every recording stops and its
+pipeline shows an error; recording resumes by itself once the disk is below 90%. The
+[host disk alert](../3-operations/4-reliability.md#host-resource-alerts) warns well before
+that.
+
+Turning Record on is not part of **Copy configuration**: a pasted pipeline starts with it off,
+as pasted outputs start stopped.

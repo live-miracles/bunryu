@@ -23,6 +23,7 @@ import type { InputState } from "../src/services/inputState.ts";
 import { createInputState } from "../src/services/inputState.ts";
 import type { OutputService } from "../src/services/outputs.ts";
 import { createPipelineSource } from "../src/services/pipelineSource.ts";
+import type { RecordingStatus } from "../src/services/recordings.ts";
 import type {
   SrtRelayInputStatus,
   SrtRelayLegStatus,
@@ -422,6 +423,12 @@ const NO_SHARED_ENCODES: HealthServiceDeps["sharedEncodes"] = {
   },
 };
 
+const NO_RECORDINGS: HealthServiceDeps["recordings"] = {
+  status: () => null,
+  checkDisk: () => {},
+  restartIfOlder: () => {},
+};
+
 // A test names the dependencies it cares about; the rest are fakes that do nothing.
 function healthDeps(
   given: Pick<HealthServiceDeps, "db"> & Partial<HealthServiceDeps>,
@@ -432,6 +439,7 @@ function healthDeps(
     inputState: makeFakeInputState(),
     switcher: NO_SWITCHER,
     sharedEncodes: NO_SHARED_ENCODES,
+    recordings: NO_RECORDINGS,
     ...given,
   };
 }
@@ -4044,6 +4052,64 @@ describe("pipelines with a backup input: the Switcher stream carries the on-air 
     assert.match((await failing())?.message ?? "", /passes on no data/);
     switcher.report.startedAtMs = Date.now();
     assert.equal(await failing(), undefined, "one that has just started");
+    service.shutdown();
+  });
+
+  test("a recording that fails or is stopped for the disk raises a pipeline alert", async (t) => {
+    const srs = fakeSrs({
+      streams: [plainStream()],
+      clients: [publisherClient()],
+    });
+    t.mock.method(console, "warn", () => {});
+    t.mock.method(console, "log", () => {});
+    const createHealthService = await loadHealthService(t);
+    const report: RecordingStatus = {
+      state: "recording",
+      startedAtMs: 1,
+      failures: 0,
+      nextRetryAtMs: null,
+      lastError: null,
+      pid: 1,
+      cpuPercent: null,
+      memoryUsageBytes: null,
+      memoryLimitBytes: null,
+      warningReason: null,
+      warningSinceMs: null,
+      hasHistory: false,
+    };
+    const service = createHealthService(
+      healthDeps({
+        db: makeFakeDb([pipeline]),
+        srs,
+        recordings: { ...NO_RECORDINGS, status: () => report },
+      }),
+    );
+    const app = express();
+    service.registerRoutes(app);
+    t.mock.timers.enable({ apis: ["setInterval"] });
+    service.start();
+    await settlePoll();
+    const read = async () => {
+      await tickPoll(t);
+      const { alerts, recording } = (await getSnapshot(app)).pipelines["1"];
+      return {
+        codes: alerts
+          .map((a) => a.code)
+          .filter((c) => c.startsWith("recording-")),
+        verdict: recording?.verdict.status,
+      };
+    };
+    assert.deepEqual(await read(), { codes: [], verdict: "good" });
+    Object.assign(report, { state: "retrying", lastError: "exit=1" });
+    assert.deepEqual(await read(), {
+      codes: ["recording-failing"],
+      verdict: "error",
+    });
+    Object.assign(report, { state: "disk-full", lastError: null });
+    assert.deepEqual(await read(), {
+      codes: ["recording-disk-full"],
+      verdict: "error",
+    });
     service.shutdown();
   });
 

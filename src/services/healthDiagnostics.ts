@@ -99,6 +99,13 @@ export function pipelineDiagnosticsOf(
             },
           ]),
       ),
+      recording: pipelineHealth.recording && {
+        state: pipelineHealth.recording.state,
+        pid: pipelineHealth.recording.pid,
+        startedAtMs: pipelineHealth.recording.startedAtMs,
+        failures: pipelineHealth.recording.failures,
+        warningReason: pipelineHealth.recording.warningReason,
+      },
       alerts: pipelineHealth.alerts,
     };
   }

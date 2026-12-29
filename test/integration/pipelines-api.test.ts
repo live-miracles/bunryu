@@ -9,6 +9,7 @@ import type { SrtRelayService } from "../../src/services/srtRelay.ts";
 import type { Switcher, SwitchResult } from "../../src/services/switcher.ts";
 import type { OutputErrorRecord, Pipeline } from "../../src/types.ts";
 import type { DiagnosticsLogger } from "../../src/utils/diagnostics.ts";
+import { recordingJobId } from "../../src/utils/jobId.ts";
 import { dispatch } from "../helpers/http.ts";
 
 function makeFakePreviewService() {
@@ -105,6 +106,7 @@ function createHarness() {
   const events: { event: string; fields?: Record<string, unknown> }[] = [];
   // The input types before and after each change the health poll was told of.
   const inputChanges: string[][] = [];
+  const recordingCalls: string[] = [];
   const types = (p: Pipeline) => `${p.mainType}/${p.backupType}`;
   const diagnostics: DiagnosticsLogger = {
     event: (event, fields) => events.push({ event, fields }),
@@ -124,12 +126,21 @@ function createHarness() {
       inputsChanged: (before, after) =>
         inputChanges.push([types(before), types(after)]),
     },
+    {
+      history: (id) => db.getJobHistory(recordingJobId(id)),
+      changed: () => recordingCalls.push("changed"),
+      retire: async (id) => {
+        recordingCalls.push(`retire ${id}`);
+      },
+      resume: (id) => recordingCalls.push(`resume ${id}`),
+    },
   );
   return {
     db,
     stoppingEncodes,
     switcher: fakeSwitcher,
     inputChanges,
+    recordingCalls,
     events,
     previewService,
     outputService,
@@ -1135,6 +1146,59 @@ describe("Pipelines API integration", () => {
         "/api/pipelines/99/switcher/history",
       );
       assert.equal(missing.status, 404);
+    });
+  });
+
+  describe("recording", () => {
+    test("saves Record with outputs in use, and tells the recordings only of a change", async () => {
+      const harness = createHarness();
+      const pipeline = harness.db.createPipeline({ name: "Stage" });
+      harness.stoppingEncodes.add(pipeline.id);
+      const save = (body: Record<string, unknown>) =>
+        harness.request("POST", `/api/pipelines/${pipeline.id}`, {
+          name: "Stage",
+          ...body,
+        });
+
+      const on = await save({ record: true });
+      assert.equal(on.status, 200);
+      assert.equal(on.body.record, true);
+      assert.deepEqual(harness.recordingCalls, ["changed"]);
+
+      // A save that leaves it out, or repeats it, keeps it.
+      assert.equal((await save({})).body.record, true);
+      await save({ record: true });
+      assert.deepEqual(harness.recordingCalls, ["changed"]);
+
+      assert.equal((await save({ record: "yes" })).status, 400);
+      assert.equal(harness.db.getPipeline(pipeline.id)?.record, true);
+    });
+
+    test("answers with the recording's History", async () => {
+      const harness = createHarness();
+      const pipeline = harness.db.createPipeline();
+      harness.db.addJobHistory(recordingJobId(pipeline.id), "exit=1", "crash");
+      const route = `/api/pipelines/${pipeline.id}/recording/history`;
+      const res = await harness.request("GET", route);
+      assert.equal(res.status, 200);
+      assert.equal(res.body.history[0].message, "exit=1");
+      assert.equal(
+        (await harness.request("GET", "/api/pipelines/999/recording/history"))
+          .status,
+        404,
+      );
+    });
+
+    test("deleting a pipeline stops its recording and forgets its History", async () => {
+      const harness = createHarness();
+      const pipeline = harness.db.createPipeline();
+      harness.db.addJobHistory(recordingJobId(pipeline.id), "", "stopped");
+      await harness.request("DELETE", `/api/pipelines/${pipeline.id}`);
+      assert.deepEqual(harness.recordingCalls, [`retire ${pipeline.id}`]);
+      assert.deepEqual(
+        harness.db.getJobHistory(recordingJobId(pipeline.id)),
+        [],
+      );
     });
   });
 });

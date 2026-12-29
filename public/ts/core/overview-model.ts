@@ -87,11 +87,33 @@ export interface UsageRow {
 // it after the pipeline ("Shared encode 720p"). A new kind of process is a new `kind`
 // here and a branch where the rows are made (below) and drawn (features/render.ts).
 export interface ProcessRow extends OutputRow {
-  kind: "shared-encode" | "switcher";
+  kind: "shared-encode" | "switcher" | "recording";
   label: string;
   // Whether the Restart button is offered.
   canRestart: boolean;
 }
+
+// What the Switcher's or the recording's process is doing, for its row.
+type JobFigures = Pick<
+  OutputView,
+  | "status"
+  | "lastError"
+  | "pid"
+  | "bitrateKbps"
+  | "startedAtMs"
+  | "failures"
+  | "nextRetryAtMs"
+  | "warningReason"
+  | "warningSinceMs"
+  | "memoryUsageBytes"
+  | "memoryLimitBytes"
+  | "cpuPercent"
+> & {
+  verdict: OutputStatusVerdict;
+  hasHistory: boolean;
+  active: boolean;
+  canRestart: boolean;
+};
 
 export interface OverviewModel {
   relay: OverviewTable<RelayRow> & { legIpHeader: string };
@@ -310,17 +332,16 @@ export function buildOverviewModel(input: OverviewModelInput): OverviewModel {
     active,
     matches: matchesName(input.outputSearch, pipeline.name, ...names),
   });
-  // The Switcher of a pipeline with backup on, as a row of the process table: its status
-  // dressed as an output's, so the row draws like the others.
-  const switcherCandidate = (pipeline: PipelineView): Candidate<ProcessRow> => {
-    const sw = pipeline.switcher;
-    const label = `Switcher (${inputLabel(pipeline.onAir)})`;
-    const verdict: OutputStatusVerdict = sw?.verdict ?? {
-      status: "off",
-      issues: [],
-    };
+  const jobCandidate = (
+    pipeline: PipelineView,
+    kind: "switcher" | "recording",
+    label: string,
+    job: JobFigures,
+  ): Candidate<ProcessRow> => {
+    const { verdict, hasHistory, active, canRestart, ...figures } = job;
     const output = {
-      id: "switcher",
+      ...figures,
+      id: kind,
       pipelineId: pipeline.id,
       name: label,
       desiredState: "running",
@@ -328,25 +349,8 @@ export function buildOverviewModel(input: OverviewModelInput): OverviewModel {
       url: "",
       audioEncoding: "copy",
       watchUrl: "",
-      lastError: sw?.lastError ?? null,
-      hasErrorHistory: sw?.hasHistory ?? false,
-      status:
-        sw?.state === "running"
-          ? "running"
-          : sw?.state === "retrying"
-            ? "failed"
-            : "stopped",
-      pid: sw?.pid ?? null,
-      bitrateKbps: sw?.bitrateKbps ?? null,
-      startedAtMs: sw?.startedAtMs ?? null,
-      failures: sw?.failures ?? 0,
-      nextRetryAtMs: sw?.nextRetryAtMs ?? null,
-      warningReason: sw?.warningReason ?? null,
-      warningSinceMs: sw?.warningSinceMs ?? null,
+      hasErrorHistory: hasHistory,
       lastErrorAt: null,
-      memoryUsageBytes: sw?.memoryUsageBytes ?? null,
-      memoryLimitBytes: sw?.memoryLimitBytes ?? null,
-      cpuPercent: sw?.cpuPercent ?? null,
       speed: null,
       renditionId: null,
       sharedEncodeId: null,
@@ -370,21 +374,72 @@ export function buildOverviewModel(input: OverviewModelInput): OverviewModel {
       issues: verdict.issues,
       notices: [],
     };
-    const candidate = outputCandidate(
-      pipeline,
-      found,
-      [label],
-      !!sw && sw.state !== "idle",
-    );
+    const candidate = outputCandidate(pipeline, found, [label], active);
     return {
       ...candidate,
-      row: {
-        ...candidate.row,
-        kind: "switcher",
-        label,
+      row: { ...candidate.row, kind, label, canRestart },
+    };
+  };
+  // The Switcher and the recording of a pipeline, as rows of the process table: their
+  // status dressed as an output's, so the rows draw like the others.
+  const recordingCandidate = (
+    pipeline: PipelineView,
+  ): Candidate<ProcessRow> => {
+    const rec = pipeline.recording;
+    return jobCandidate(pipeline, "recording", "Recording", {
+      verdict: rec?.verdict ?? { status: "off", issues: [] },
+      status:
+        rec?.state === "recording"
+          ? "running"
+          : rec?.state === "retrying"
+            ? "failed"
+            : "stopped",
+      lastError: rec?.lastError ?? null,
+      hasHistory: rec?.hasHistory ?? false,
+      pid: rec?.pid ?? null,
+      bitrateKbps: null,
+      startedAtMs: rec?.startedAtMs ?? null,
+      failures: rec?.failures ?? 0,
+      nextRetryAtMs: rec?.nextRetryAtMs ?? null,
+      warningReason: rec?.warningReason ?? null,
+      warningSinceMs: rec?.warningSinceMs ?? null,
+      memoryUsageBytes: rec?.memoryUsageBytes ?? null,
+      memoryLimitBytes: rec?.memoryLimitBytes ?? null,
+      cpuPercent: rec?.cpuPercent ?? null,
+      active: rec?.state !== "waiting",
+      canRestart: false,
+    });
+  };
+  const switcherCandidate = (pipeline: PipelineView): Candidate<ProcessRow> => {
+    const sw = pipeline.switcher;
+    return jobCandidate(
+      pipeline,
+      "switcher",
+      `Switcher (${inputLabel(pipeline.onAir)})`,
+      {
+        verdict: sw?.verdict ?? { status: "off", issues: [] },
+        status:
+          sw?.state === "running"
+            ? "running"
+            : sw?.state === "retrying"
+              ? "failed"
+              : "stopped",
+        lastError: sw?.lastError ?? null,
+        hasHistory: sw?.hasHistory ?? false,
+        pid: sw?.pid ?? null,
+        bitrateKbps: sw?.bitrateKbps ?? null,
+        startedAtMs: sw?.startedAtMs ?? null,
+        failures: sw?.failures ?? 0,
+        nextRetryAtMs: sw?.nextRetryAtMs ?? null,
+        warningReason: sw?.warningReason ?? null,
+        warningSinceMs: sw?.warningSinceMs ?? null,
+        memoryUsageBytes: sw?.memoryUsageBytes ?? null,
+        memoryLimitBytes: sw?.memoryLimitBytes ?? null,
+        cpuPercent: sw?.cpuPercent ?? null,
+        active: !!sw && sw.state !== "idle",
         canRestart: sw?.state === "running" || sw?.state === "retrying",
       },
-    };
+    );
   };
   const outputs = buildTable(
     rolled.flatMap((r) =>
@@ -430,6 +485,7 @@ export function buildOverviewModel(input: OverviewModelInput): OverviewModel {
         };
       }),
       ...(r.pipeline.backup ? [switcherCandidate(r.pipeline)] : []),
+      ...(r.pipeline.recording ? [recordingCandidate(r.pipeline)] : []),
     ]),
     filter,
     input.outputSearch,
@@ -451,7 +507,10 @@ export function buildOverviewModel(input: OverviewModelInput): OverviewModel {
   const switchers = pipelines.flatMap((p) =>
     p.backup && p.switcher ? [p.switcher] : [],
   );
-  const everyProcess = [...everyOutput, ...switchers];
+  const recordings = pipelines.flatMap((p) =>
+    p.recording ? [p.recording] : [],
+  );
+  const everyProcess = [...everyOutput, ...switchers, ...recordings];
   const outsCpu = sumKnown(everyProcess.map((o) => o.cpuPercent));
   const outsRam = sumKnown(everyProcess.map((o) => o.memoryUsageBytes));
   const perProcess = (pick: (usage: ProcUsage) => number | null) =>

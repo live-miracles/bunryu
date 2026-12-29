@@ -482,6 +482,18 @@
                 <span class="text-sm font-medium">Automatic switching</span>
               </label>
             </div>
+            <label
+              class="flex h-8 cursor-pointer items-center gap-2.5"
+              id="pipe-record-box"
+              title="Record what the outputs read into hourly files in the media folder. Stays on across restarts until turned off."
+            >
+              <input
+                type="checkbox"
+                id="pipe-record-input"
+                class="toggle toggle-sm toggle-accent"
+              >
+              <span class="text-sm font-medium">Record</span>
+            </label>
             <p
               id="pipe-input-types-note"
               class="text-warning hidden text-xs"
@@ -1023,6 +1035,15 @@
                 class="badge badge-sm badge-outline hidden shrink-0"
                 id="pipe-readers-badge"
               ></span>
+              <span
+                class="badge badge-sm badge-soft hidden shrink-0 gap-1.5 tabular-nums"
+                id="pipe-recording-badge"
+                ><span
+                  class="status"
+                  id="pipe-recording-dot"
+                  aria-hidden="true"
+                ></span><span id="pipe-recording-text"></span></span
+              >
               <span
                 class="badge badge-sm badge-warning hidden shrink-0"
                 id="pipe-on-backup-badge"

@@ -1,3 +1,4 @@
+import type { RecordingState } from "../services/recordings.ts";
 import type { SwitcherState } from "../services/switcher.ts";
 import type { Output, Pipeline, PipelineInput } from "../types.ts";
 import {
@@ -109,6 +110,34 @@ export function switcherVerdict(status: {
       issues: [{ severity: "warning", message: status.warningReason }],
     };
   return SWITCHER_VERDICTS[status.state](status.lastError);
+}
+
+// The verdict on a pipeline's recording, which the Overview's row and the pipeline's badge
+// show. Waiting (nothing to record yet) is off: the input's own verdict says why.
+const RECORDING_VERDICTS: Record<
+  RecordingState,
+  (lastError: string | null) => InputVerdict
+> = {
+  recording: () => ({ status: "good", issues: [] }),
+  waiting: () => ({ status: "off", issues: [] }),
+  retrying: (lastError) => SWITCHER_VERDICTS.retrying(lastError),
+  "disk-full": () => ({
+    status: "error",
+    issues: [{ severity: "error", message: "Stopped: the disk is full" }],
+  }),
+};
+
+export function recordingVerdict(status: {
+  state: RecordingState;
+  lastError: string | null;
+  warningReason?: string | null;
+}): InputVerdict {
+  if (status.state === "recording" && status.warningReason)
+    return {
+      status: "warn",
+      issues: [{ severity: "warning", message: status.warningReason }],
+    };
+  return RECORDING_VERDICTS[status.state](status.lastError);
 }
 
 // What a verdict is when it could not be worked out: neither fine nor failed, and it

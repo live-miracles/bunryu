@@ -33,6 +33,8 @@ export interface Pipeline extends InputSettings {
   groupId: number | null;
   // Always "main" while backup is off.
   onAir: PipelineInput;
+  // The saved Record setting.
+  record: boolean;
   rtmpPublishUrl: string;
   srtPublishUrl: string;
   rtmpPublishUrlLocal: string;
@@ -355,6 +357,30 @@ export type SwitcherView = Omit<SwitcherStatus, "verdict"> & {
   verdict: StatusVerdict;
 };
 
+// The recording of a pipeline with Record on (src/services/recordings.ts RecordingStatus).
+export interface RecordingStatus {
+  // waiting: nothing to record yet. retrying: failed, waiting out the back-off.
+  state: "recording" | "waiting" | "retrying" | "disk-full";
+  // When the running process started; null unless recording.
+  startedAtMs: number | null;
+  failures: number;
+  nextRetryAtMs: number | null;
+  lastError: string | null;
+  pid: number | null;
+  cpuPercent: number | null;
+  memoryUsageBytes: number | null;
+  memoryLimitBytes: number | null;
+  warningReason: string | null;
+  warningSinceMs: number | null;
+  hasHistory: boolean;
+  // The server's verdict (src/utils/healthVerdicts.ts recordingVerdict).
+  verdict: Verdict;
+}
+
+export type RecordingView = Omit<RecordingStatus, "verdict"> & {
+  verdict: StatusVerdict;
+};
+
 // One input of a pipeline with backup on, as its tab shows it: the same blocks as the
 // pipeline's own `input` and `srtBonding`, for that input's own stream.
 export interface PipelineInputHealth {
@@ -370,6 +396,8 @@ export interface PipelineHealth {
   srtBonding: SrtBondingStatus;
   // The pipeline's Switcher; null with backup off.
   switcher: SwitcherStatus | null;
+  // The pipeline's recording; null with Record off.
+  recording: RecordingStatus | null;
   // Advice from the server: Main and Backup both publish and differ, so switching restarts
   // the outputs. Never a Problem.
   inputMismatch: string | null;
@@ -560,6 +588,8 @@ export interface PipelineView extends InputSettings {
   // otherwise (and before the first poll that sees the pipeline).
   inputTabs: Record<PipelineInput, InputTab> | null;
   switcher: SwitcherView | null;
+  record: boolean;
+  recording: RecordingView | null;
   inputMismatch: string | null;
   switchHint: string | null;
   // Your outputs. The shared encodes the server runs for them are kept apart in

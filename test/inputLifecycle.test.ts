@@ -110,6 +110,7 @@ function setup(t: TestContext) {
   const launches = { next: true };
   // Pipelines whose outputs' watchdogs found their input stuck since the last poll.
   const inputFaults = new Set<number>();
+  const recordingRestarts: FormatRestart[] = [];
   const inputState = createInputState();
   // What the pipeline's Switcher carries, for a test with backup on.
   const switcher: { stream: SwitcherStream | null; restarts: string[] } = {
@@ -131,6 +132,11 @@ function setup(t: TestContext) {
         return 3;
       },
       takeInputFault: (id) => inputFaults.delete(id),
+    },
+    recordings: {
+      restartIfOlder: (id, why, since) => {
+        recordingRestarts.push({ id, why, since });
+      },
     },
     inputState,
     switcher: {
@@ -202,6 +208,7 @@ function setup(t: TestContext) {
     probeCalls,
     restarts,
     formatRestarts,
+    recordingRestarts,
     staggers,
     launches,
     inputFaults,
@@ -316,6 +323,18 @@ describe("input lifecycle: transitions", () => {
     );
     tick(31 * SEC);
     assert.deepEqual(alerts(), []);
+  });
+
+  test("a new publisher starts a new recording file, a first one does not", (t) => {
+    const { observe, tick, recordingRestarts, formatRestarts } = setup(t);
+    observe(stream());
+    assert.deepEqual(recordingRestarts, []);
+    tick(5 * SEC);
+    observe(stream({ publisherId: "cid-2" }));
+    assert.deepEqual(recordingRestarts, [
+      { id: 1, why: "the encoder reconnected", since: Date.now() },
+    ]);
+    assert.deepEqual(formatRestarts, [], "the outputs stay connected");
   });
 
   test("keepOnly forgets a deleted pipeline, so a reused id is not a publisher change", (t) => {

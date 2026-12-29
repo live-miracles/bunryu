@@ -446,6 +446,19 @@ function readInputSettings(): InputSettings {
   });
 }
 
+const recordInput = (): HTMLInputElement =>
+  document.getElementById("pipe-record-input") as HTMLInputElement;
+
+// Record is a setting of a saved pipeline: the Add form has none. `defaultChecked` keeps
+// what the form opened with, to send only a change.
+function showRecordSetting(record: boolean | null): void {
+  document
+    .getElementById("pipe-record-box")
+    ?.classList.toggle("hidden", record === null);
+  const input = recordInput();
+  input.checked = input.defaultChecked = record ?? false;
+}
+
 // The "+" opens the same dialog as Edit, empty.
 export function openAddPipeline(): void {
   const nameEl = document.getElementById("pipe-name-input") as HTMLInputElement;
@@ -459,6 +472,7 @@ export function openAddPipeline(): void {
     { mainType: "srt", backup: false, backupType: "srt", autoSwitch: false },
     null,
   );
+  showRecordSetting(null);
   // No type is chosen for the operator, who would miss that it can be RTMP.
   const { mainType, backupType } = inputFields();
   mainType.value = backupType.value = "";
@@ -478,6 +492,7 @@ export function openEditPipeline(id: string): void {
     "Edit Pipeline";
   populateGroupSelect(pipeline.groupId);
   showInputSettings(pipeline, inputsBusyReason(pipeline));
+  showRecordSetting(pipeline.record);
   modal.showModal();
 }
 
@@ -505,7 +520,14 @@ export async function submitPipelineForm(
       if (!created) return;
       setUrlParam("p", String(created.id));
     } else {
-      const saved = await api.updatePipeline(id, name, groupId, inputs);
+      const { checked, defaultChecked } = recordInput();
+      const saved = await api.updatePipeline(
+        id,
+        name,
+        groupId,
+        inputs,
+        checked === defaultChecked ? undefined : checked,
+      );
       if (!saved) return;
       const count = saved.audioUpdatedOutputs ?? 0;
       if (count > 0)
@@ -1218,6 +1240,16 @@ async function loadIntoLogsModal<T>(
     return;
   }
   draw(contentEl, data);
+}
+
+export async function showRecordingHistory(pipelineId: string): Promise<void> {
+  const pipeline = state.pipelines.find((p) => p.id === pipelineId);
+  await loadIntoLogsModal(
+    `History — ${pipeline?.name ?? pipelineId} Recording`,
+    "history",
+    () => api.getRecordingHistory(pipelineId),
+    (contentEl, { history }) => renderOutputErrorHistory(contentEl, history),
+  );
 }
 
 // The Switcher's History, stored and drawn like an output's.

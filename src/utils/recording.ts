@@ -1,0 +1,58 @@
+import path from "node:path";
+import {
+  MEDIA_DISK_FULL_PERCENT,
+  MEDIA_DISK_RESUME_PERCENT,
+} from "./mediaFolder.ts";
+
+// The pure rules of recordings (services/recordings.ts).
+
+// Room is left under the 255-byte limit of a file name for the date, the extension and the
+// pipeline id a clashing name gets.
+const MAX_NAME_BYTES = 200;
+
+// A pipeline's name as the start of a file name: no path separator, and no leading dot,
+// which would hide the file from the media folder's list.
+export function recordingFileStem(pipelineName: string): string {
+  let stem = "";
+  for (const char of pipelineName.replaceAll("\0", "").replaceAll("/", "_")) {
+    if (Buffer.byteLength(stem + char) > MAX_NAME_BYTES) break;
+    stem += char;
+  }
+  return stem.replace(/^\./, "_") || "recording";
+}
+
+// The stem of one pipeline's files. Two different names can make the same stem ("a/b" and
+// "a_b"), and two recordings must never write one file: then the pipeline id is added.
+export function uniqueRecordingStem(
+  pipeline: { id: number; name: string },
+  all: readonly { id: number; name: string }[],
+): string {
+  const stem = recordingFileStem(pipeline.name);
+  const clash = all.some(
+    (other) =>
+      other.id !== pipeline.id &&
+      recordingFileStem(other.name).toLowerCase() === stem.toLowerCase(),
+  );
+  return clash ? `${stem}_${pipeline.id}` : stem;
+}
+
+// Literal text inside a strftime pattern.
+const literal = (text: string): string => text.replaceAll("%", "%%");
+
+// The segment muxer's file pattern, `<dir>/<stem>_<YYYY-MM-DD_HH-MM-SS>.ts`, the time being
+// the server's local time when the file starts.
+export function recordingPattern(dir: string, stem: string): string {
+  return path.join(literal(dir), `${literal(stem)}_%Y-%m-%d_%H-%M-%S.ts`);
+}
+
+// Whether recording is stopped for the disk, after reading `usedPercent`: it stops at the
+// full threshold and resumes only below the lower one. An unreadable disk changes nothing.
+export function nextDiskStop(
+  stopped: boolean,
+  usedPercent: number | null,
+): boolean {
+  if (usedPercent === null) return stopped;
+  return stopped
+    ? usedPercent >= MEDIA_DISK_RESUME_PERCENT
+    : usedPercent >= MEDIA_DISK_FULL_PERCENT;
+}

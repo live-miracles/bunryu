@@ -64,6 +64,7 @@ function setup(t: TestContext, over: Partial<Pipeline> = {}) {
     backup: true,
     autoSwitch: true,
     onAir: "main",
+    record: false,
     mainType: "rtmp",
     backupType: "rtmp",
     ...over,

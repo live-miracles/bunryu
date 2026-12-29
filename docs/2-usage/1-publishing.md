@@ -291,7 +291,7 @@ next line, and every change is in the diagnostics.
 ## Pipeline buttons
 
 Hover a pipeline in the sidebar to show its **Log** (clock icon: input online and offline,
-probe results, legs joining or leaving), **Edit** (name, group, [input type](#input-type), [backup input](#backup-input))
+probe results, legs joining or leaving), **Edit** (name, group, [input type](#input-type), [backup input](#backup-input), [Record](4-recording.md))
 and **Delete** buttons. Delete is greyed out while any of its outputs is running. A touch
 screen does not show them.
 
@@ -337,7 +337,7 @@ this server and add them to another one, to set up a second Bunryu without retyp
 
 - **Copy configuration** puts the groups, each pipeline with its group, its input
   settings (`mainType`, `backup`, `backupType`, `autoSwitch`; not which input is on air) and its
-  outputs on the clipboard. Stream keys are not copied: every pipeline gets its own where it is created.
+  outputs on the clipboard. Stream keys and the [Record](4-recording.md) setting are not copied: every pipeline gets its own where it is created.
 - **Paste configuration** adds what the clipboard has and this server lacks. Groups and
   pipelines are matched by name, ignoring case. A pipeline that exists gets the pasted
   outputs it does not have yet (an output whose destination it already uses is skipped, as

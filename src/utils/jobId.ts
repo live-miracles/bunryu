@@ -4,6 +4,7 @@
 export const OUTPUT_JOB_PREFIX = "output:";
 export const ENCODE_JOB_PREFIX = "encode:";
 export const SWITCHER_JOB_PREFIX = "switcher:";
+export const RECORDING_JOB_PREFIX = "recording:";
 
 export function outputJobId(outputId: number): string {
   return `${OUTPUT_JOB_PREFIX}${outputId}`;
@@ -37,4 +38,13 @@ export function switcherJobId(pipelineId: number): string {
 
 export function switcherPipelineIdOf(jobId: string): number {
   return Number(jobId.slice(SWITCHER_JOB_PREFIX.length));
+}
+
+// A pipeline's recording Job: `recording:<pipelineId>`. One per pipeline, like the Switcher's.
+export function recordingJobId(pipelineId: number): string {
+  return `${RECORDING_JOB_PREFIX}${pipelineId}`;
+}
+
+export function recordingPipelineIdOf(jobId: string): number {
+  return Number(jobId.slice(RECORDING_JOB_PREFIX.length));
 }

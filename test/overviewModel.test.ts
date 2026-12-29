@@ -523,6 +523,43 @@ describe("the Shared encodes table", () => {
   });
 });
 
+describe("the recording in the Pipeline processes table", () => {
+  const recording = (over: Record<string, unknown> = {}) => [
+    pipeline(1, liveInput(), [output("a")], {
+      recording: {
+        state: "recording",
+        startedAtMs: 1000,
+        failures: 0,
+        hasHistory: true,
+        lastError: null,
+        verdict: { status: "good", issues: [] },
+        ...over,
+      },
+    }),
+  ];
+
+  test("is a row with its History and no Restart, and not an output", () => {
+    const m = build(recording());
+    const [row] = m.processes.rows;
+    assert.equal(row.kind, "recording");
+    assert.equal(row.label, "Recording");
+    assert.equal(row.output.hasErrorHistory, true);
+    assert.equal(row.canRestart, false);
+    assert.equal(m.outputs.total, 1);
+  });
+
+  test("a waiting one is not active; none with Record off", () => {
+    const waiting = build(recording({ state: "waiting" }), {
+      filter: "active",
+    });
+    assert.deepEqual(waiting.processes.rows, []);
+    assert.equal(
+      build([pipeline(1, liveInput(), [output("a")])]).processes.rows.length,
+      0,
+    );
+  });
+});
+
 describe("the Switcher in the Pipeline processes table", () => {
   const switcherStatus = (over: Record<string, unknown> = {}) => ({
     state: "running",

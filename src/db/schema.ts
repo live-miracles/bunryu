@@ -4,7 +4,7 @@ import type Database from "better-sqlite3";
 // migrations: a database stamped with another version, or one that has tables but
 // no stamp, is refused at startup (see DatabaseSchemaError) and has to be
 // recreated. Only an empty database is stamped.
-export const SCHEMA_VERSION = 11;
+export const SCHEMA_VERSION = 12;
 
 export class DatabaseSchemaError extends Error {}
 
@@ -48,7 +48,8 @@ export function setupDatabaseSchema(db: Database.Database): void {
             auto_switch INTEGER NOT NULL DEFAULT 0,
             main_type   TEXT NOT NULL DEFAULT 'srt' CHECK (main_type IN ('srt', 'rtmp')),
             backup_type TEXT NOT NULL DEFAULT 'srt' CHECK (backup_type IN ('srt', 'rtmp')),
-            on_air      TEXT NOT NULL DEFAULT 'main' CHECK (on_air IN ('main', 'backup'))
+            on_air      TEXT NOT NULL DEFAULT 'main' CHECK (on_air IN ('main', 'backup')),
+            record      INTEGER NOT NULL DEFAULT 0
         )`,
     ).run();
 

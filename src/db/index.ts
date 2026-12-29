@@ -18,13 +18,14 @@ import { inputSettingsOver } from "../utils/inputSettings.ts";
 import {
   outputJobId,
   pipelineEncodeJobIdPrefix,
+  recordingJobId,
   switcherJobId,
 } from "../utils/jobId.ts";
 import { currentCrashRecord, toLastErrorString } from "../utils/lastError.ts";
 import { setupDatabaseSchema } from "./schema.ts";
 
 const PIPELINE_SELECT =
-  "SELECT id, name, stream_key, group_id, backup, main_type, backup_type, auto_switch, on_air FROM pipelines";
+  "SELECT id, name, stream_key, group_id, backup, main_type, backup_type, auto_switch, on_air, record FROM pipelines";
 
 // A stream key is only a secret: 32 random hex characters, with no label (ADR 0008).
 function newStreamKey(): string {
@@ -121,6 +122,7 @@ function rowToPipeline(row: Record<string, unknown>): Pipeline {
     backupType: row.backup_type === "rtmp" ? "rtmp" : "srt",
     autoSwitch: row.auto_switch === 1,
     onAir: row.on_air === "backup" ? "backup" : "main",
+    record: row.record === 1,
   };
 }
 
@@ -571,6 +573,15 @@ export function createDb(dbPath?: string): Db {
       return rowToPipeline(stmtGetPipeline.get(id) as Record<string, unknown>);
     },
 
+    setPipelineRecord(id: number, record: boolean): Pipeline | null {
+      const result = sqlite
+        .prepare("UPDATE pipelines SET record = ? WHERE id = ?")
+        .run(record ? 1 : 0, id);
+      if (result.changes === 0) return null;
+      bumpConfigRev();
+      return rowToPipeline(stmtGetPipeline.get(id) as Record<string, unknown>);
+    },
+
     setPipelineOnAir(id: number, onAir: PipelineInput): Pipeline | null {
       const result = sqlite
         .prepare("UPDATE pipelines SET on_air = ? WHERE id = ?")
@@ -589,6 +600,7 @@ export function createDb(dbPath?: string): Db {
           prefix: pipelineEncodeJobIdPrefix(id),
         });
         stmtDeleteJobHistory.run(switcherJobId(id));
+        stmtDeleteJobHistory.run(recordingJobId(id));
         return sqlite.prepare("DELETE FROM pipelines WHERE id = ?").run(id);
       })();
       if (result.changes > 0) bumpConfigRev();

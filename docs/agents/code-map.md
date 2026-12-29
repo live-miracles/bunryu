@@ -10,7 +10,10 @@ Correct an entry when a change makes it stale; add one only for a new module.
   declare with what runs; also back-off, the stall, socket and memory watchdogs, timestamp-warning
   episodes and History writes. `outputSockets.ts` and `jobSourceDescription.ts` serve its watchdogs.
 - Its owners: `outputs.ts` (one Job per output row; `restart()`, `retire()`), `renditions.ts` (shared
-  encodes, derived from the saved outputs, no rows) and `switcher.ts` (the backup input's Switcher).
+  encodes, derived from the saved outputs, no rows) and `switcher.ts` (the backup input's Switcher) and `recordings.ts`.
+- `recordings.ts` - a pipeline's recording Job, its disk stop, and which files are being written
+  (`isRecording`); `utils/recording.ts` has the file name and disk rules, `utils/mediaFolder.ts`
+  the media folder's. `public/ts/core/recording.ts` is the header badge.
 - `outputDesiredState.ts` - the one place that changes whether an output should run, and the one "in
   use" rule behind every route that refuses a change (its dashboard twin is `outputInUse` in
   `public/ts/core/pipeline.ts`).

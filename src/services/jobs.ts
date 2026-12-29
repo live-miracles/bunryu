@@ -1645,7 +1645,9 @@ export function createJobRunner(
   ): void {
     if (decl.currentErrorAtMs === null || now - startedAtMs < STABLE_RUN_MS)
       return;
-    if ((p.lastTotalSize ?? 0) <= 0) return;
+    // The segment muxer (a recording) reports no total_size: its media time says it
+    // writes.
+    if ((p.lastTotalSize ?? p.lastOutTimeMs ?? 0) <= 0) return;
     // A crash recorded during this run is not one it has recovered from.
     if (!(decl.currentErrorAtMs < startedAtMs)) return;
     const id = decl.id;
