@@ -8,7 +8,8 @@ other means shows the next time the page is read
 
 Videos are `.ts`, `.mp4`, `.mov` and `.mkv` files. Any other file is listed as **not a video**,
 and a video that cannot be read as one as **unreadable** (hover for the reason). Files whose
-name starts with a dot are not listed.
+name starts with a dot are not listed, and neither are symlinks and folders: a symlink could
+point anywhere on the server, so copy the file itself into the folder.
 
 The table shows each file's size, length, format, date and the pipelines that use it. A file
 being recorded has a **Recording** badge.
@@ -20,7 +21,9 @@ or played once: choose it in the pipeline's **Video** tab, see
 [Video input](1-publishing.md#video-input). A pipeline that has chosen a video is listed in its
 row. For the outputs to keep running through the switch, export the video in the format of the
 pipeline's encoder (codec, profile, resolution, frame rate, audio sample rate and channels); the
-Video tab says when it differs.
+Video tab says when it differs. A video on air that leaves the folder by other means (over SSH)
+is taken off air within about 10 s and a live input goes back on air
+([details](1-publishing.md#video-input)).
 
 ## Actions
 
