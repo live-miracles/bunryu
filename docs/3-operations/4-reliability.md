@@ -693,10 +693,14 @@ touches no output; it raises [an alert](../2-usage/1-publishing.md#a-standby-inp
   `stopped` History entry "Video slate.mp4 played to its end; switched to main" instead of a crash,
   with no retry and no back-off. Any other exit, a looping video's included, is a crash like a
   live input's. A video whose file is no longer in the media folder is found by the health poll
-  (a `stat` of the chosen file each poll, the probe read again only when it changed): on air, a
+  (a `stat` of the chosen file each poll and never a probe: a probe is taken only by a media
+  listing, a choice of the video or a switch to it): on air, a
   live input goes back on air (`video_missing` pipeline log line, `switcher-video-left`
   diagnostics event, about 10 s after the delete on the test stack); off air, the pipeline shows
-  "Video missing" and a switch to it is refused. Neither needs a person. While the video is on
+  "Video missing" and a switch to it is refused. Neither needs a person. Only a missing file
+  (`ENOENT`, `ENOTDIR`) counts: a `stat` that fails for another reason (`EACCES`, `EIO`) leaves
+  the video as it was, with a `media-stat-failed` diagnostics event and log line once per error
+  until a `stat` works again. While the video is on
   air the [automatic switch](#automatic-switch) is paused and the two live inputs raise no
   standby alert, so an encoder stopped during a break is not an error; their own state is still
   shown in their tabs. The video's probe stands in for the input's when the Switcher's readiness

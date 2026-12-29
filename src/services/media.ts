@@ -2,6 +2,7 @@ import fs from "node:fs";
 import path from "node:path";
 import type { MediaErrorCode } from "../types.ts";
 import type { DiagnosticsLogger } from "../utils/diagnostics.ts";
+import { errnoCode } from "../utils/errors.ts";
 import {
   isHiddenName,
   isPlainFileName,
@@ -87,9 +88,11 @@ export interface MediaService {
   // Reads the file again and returns its probe, a new one when its size or modification
   // time changed: the check before a switch to the video. Null when there is no such video.
   probe(name: string): Promise<VideoProbe | null>;
-  // Whether the video is in the folder, and its probe once one has finished (it starts one
-  // when the file is new or changed): what the health poll shows of each video input, with no
-  // wait. False for a name that is not a video's.
+  // Whether the video is in the folder, by a stat only, and the probe of the file as it is now
+  // when a listing, a choice or a switch already took one (a peek never starts a probe): what
+  // the health poll shows of each video input, with no wait. False for a name that is not a
+  // video's. A stat that fails for another reason than a missing file (EACCES, EIO) counts as
+  // there: a passing error never takes a video off air.
   peek(name: string): { exists: boolean; probe: VideoProbe | null };
   // The file's full path; throws when there is no such file.
   pathOf(name: string): string;
@@ -124,6 +127,9 @@ interface FileStat {
   mtimeMs: number;
 }
 
+// A probe stays good while the file keeps its size and modification time.
+const probeKey = (stat: FileStat): string => `${stat.size}:${stat.mtimeMs}`;
+
 export function createMediaService({
   dir: configuredDir,
   diagnostics,
@@ -143,6 +149,8 @@ export function createMediaService({
   const uploadSizes = new Map<string, number>();
   // One write at a time for each part file.
   const writes = new Map<string, Promise<unknown>>();
+  // The last stat error of each name a peek met, so a lasting one is logged once.
+  const statFailures = new Map<string, string>();
   let probing = 0;
   const probeQueue: (() => void)[] = [];
 
@@ -175,8 +183,10 @@ export function createMediaService({
       const stat = fs.lstatSync(file);
       return stat.isFile() ? stat : null;
     } catch (err) {
-      const code = (err as NodeJS.ErrnoException).code;
-      if (code === "ENOENT" || code === "ENAMETOOLONG") return null;
+      const code = errnoCode(err);
+      if (code === "ENOENT" || code === "ENOTDIR" || code === "ENAMETOOLONG") {
+        return null;
+      }
       throw err;
     }
   }
@@ -233,7 +243,7 @@ export function createMediaService({
   }
 
   function probeEntry(name: string, stat: FileStat) {
-    const key = `${stat.size}:${stat.mtimeMs}`;
+    const key = probeKey(stat);
     const cached = probes.get(name);
     if (cached?.key === key) return cached;
     const entry = {
@@ -425,14 +435,27 @@ export function createMediaService({
       return stat ? cachedProbe(name, stat) : null;
     },
     peek(name) {
-      let stat: FileStat | null = null;
+      let stat: FileStat | null;
       try {
         stat = isVideoName(name) ? statFile(inside(name)) : null;
-      } catch {
-        // An invalid name, or a folder that cannot be read: not there.
+        statFailures.delete(name);
+      } catch (err) {
+        if (err instanceof MediaError) return { exists: false, probe: null };
+        // Unknown, so left as it was: logged once per error until a stat works again.
+        const error = String(err);
+        if (statFailures.get(name) !== error) {
+          statFailures.set(name, error);
+          console.error(`[media] cannot stat ${name}:`, err);
+          diagnostics.event("media-stat-failed", { name, error });
+        }
+        return { exists: true, probe: probes.get(name)?.settled ?? null };
       }
       if (!stat) return { exists: false, probe: null };
-      return { exists: true, probe: probeEntry(name, stat).settled };
+      const cached = probes.get(name);
+      return {
+        exists: true,
+        probe: cached?.key === probeKey(stat) ? cached.settled : null,
+      };
     },
     pathOf: (name) => existing(name).file,
     downloadPath(name) {

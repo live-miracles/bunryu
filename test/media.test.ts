@@ -138,14 +138,22 @@ describe("listing", () => {
 });
 
 describe("peek", () => {
-  test("says whether the video is there with no wait, and gives its probe once one finished", async () => {
+  test("says whether the video is there with a stat only, and gives a probe already taken", async () => {
     const service = media();
     assert.deepEqual(service.peek("a.mp4"), { exists: false, probe: null });
     write("a.mp4");
     assert.deepEqual(service.peek("a.mp4"), { exists: true, probe: null });
-    await waitFor(() => service.peek("a.mp4").probe !== null);
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    assert.deepEqual(probed, [], "a peek never starts a probe");
+    await service.probe("a.mp4");
     assert.equal(service.peek("a.mp4").probe?.probe?.video?.width, 1920);
-    assert.deepEqual(probed, ["a.mp4"], "probed once");
+    write("a.mp4", "changed");
+    assert.deepEqual(
+      service.peek("a.mp4"),
+      { exists: true, probe: null },
+      "the probe of the file before it changed is not given",
+    );
+    assert.deepEqual(probed, ["a.mp4"]);
   });
 
   test("a name that is not a video's, or leaves the folder, is not there", () => {
@@ -154,6 +162,29 @@ describe("peek", () => {
     for (const name of ["notes.txt", "../a.mp4", ""]) {
       assert.deepEqual(service.peek(name), { exists: false, probe: null });
     }
+  });
+
+  test("a stat that fails for another reason than a missing file leaves the video there, and says so once", {
+    skip: process.getuid?.() === 0 && "root reads any folder",
+  }, async () => {
+    const service = media();
+    write("a.mp4");
+    await service.probe("a.mp4");
+    fs.chmodSync(dir, 0o600);
+    try {
+      for (let poll = 0; poll < 3; poll++) {
+        const seen = service.peek("a.mp4");
+        assert.equal(seen.exists, true);
+        assert.equal(seen.probe?.probe?.video?.width, 1920);
+      }
+    } finally {
+      fs.chmodSync(dir, 0o700);
+    }
+    assert.deepEqual(
+      events.filter((name) => name === "media-stat-failed"),
+      ["media-stat-failed"],
+    );
+    assert.equal(service.peek("a.mp4").exists, true);
   });
 });
 
