@@ -15,8 +15,10 @@ run, and it never touches them: a failing recording is the recording's own error
 - MPEG-TS, which stays playable up to its last moment even if the server loses power.
 
 A new file starts every hour, and every time the recording starts again: the encoder
-reconnects, the input format changes, or the server restarts. Recording waits while the
-input is not publishing. Files are named `<pipeline name>_<YYYY-MM-DD_HH-MM-SS>.ts`, the time
+reconnects, the input format changes, or the server restarts. A switch keeps the file when
+both inputs have the same format and protocol; a switch that restarts the outputs starts a
+new file too, so each file has one format and can be played as a video input. Recording
+waits while the input is not publishing. Files are named `<pipeline name>_<YYYY-MM-DD_HH-MM-SS>.ts`, the time
 being the server's local time when the file starts. A `/` in the name becomes `_`, and so
 does a leading dot. A recording that starts again within the second its last file started
 never reuses that name: its files end in `-2` (`-3`...) instead, so no file is overwritten.
