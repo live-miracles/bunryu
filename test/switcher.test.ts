@@ -169,6 +169,9 @@ async function setup(
   let mismatch: string | null = null;
   // The media folder: the videos in it by name, with their probes.
   const videos = new Map<string, VideoProbe>();
+  // Errors a probe of a name throws, and what runs as each probe starts.
+  const probeErrors = new Map<string, Error>();
+  let onProbe: ((name: string) => void) | null = null;
   // What the health poll's probe of each live input found.
   const liveProbes: Record<PipelineInput, ProbeResult | null> = {
     main: null,
@@ -218,7 +221,12 @@ async function setup(
           throw new MediaError("not-found", "There is no such file");
         return `/media/${name}`;
       },
-      probe: async (name) => videos.get(name) ?? null,
+      probe: async (name) => {
+        onProbe?.(name);
+        const error = probeErrors.get(name);
+        if (error) throw error;
+        return videos.get(name) ?? null;
+      },
     },
     urls: {
       pull: (name, protocol) => `${protocol}://pull/${name}`,
@@ -277,6 +285,10 @@ async function setup(
     outputs,
     inputState,
     videos,
+    probeErrors,
+    onProbe: (hook: ((name: string) => void) | null) => {
+      onProbe = hook;
+    },
     liveProbes,
     // Chooses the video input as the update route saves it.
     setVideo: (
@@ -1291,6 +1303,63 @@ describe("Switcher: the video input", () => {
       /^Main differs from the video in frame rate \(25 vs 50 fps\)/,
     );
     assert.equal((await h.switcher.requestSwitch(1, "main", true)).ok, true);
+  });
+
+  test("a video changed while it was probed is probed again, so the switch is checked against the new file", async (t) => {
+    const h = await setup(t);
+    const o = h.db.createOutput({ pipelineId: 1, name: "O", url: "rtmp://x" });
+    h.db.setOutputDesiredState(o.id, "running");
+    h.liveProbes.main = probeOf();
+    h.videos.set("slate.mp4", readable());
+    h.videos.set("big.mp4", readable(probeOf({ fps: 50 })));
+    h.setVideo("slate.mp4");
+    await h.settle();
+    const probed: string[] = [];
+    h.onProbe((name) => {
+      probed.push(name);
+      if (probed.length === 1) h.setVideo("big.mp4");
+    });
+    const result = await h.switcher.requestSwitch(1, "video", false);
+    assert.deepEqual(probed, ["slate.mp4", "big.mp4"]);
+    assert.equal(!result.ok && result.reason, "needs-confirmation");
+    assert.match(!result.ok ? result.error : "", /frame rate \(25 vs 50 fps\)/);
+    assert.equal(h.onAir(), "main");
+  });
+
+  test("a video that keeps changing while it is probed is refused", async (t) => {
+    const h = await setup(t);
+    h.liveProbes.main = probeOf();
+    h.videos.set("a.mp4", readable());
+    h.videos.set("b.mp4", readable());
+    h.setVideo("a.mp4");
+    await h.settle();
+    let probes = 0;
+    h.onProbe((name) => {
+      probes++;
+      h.setVideo(name === "a.mp4" ? "b.mp4" : "a.mp4");
+    });
+    const result = await h.switcher.requestSwitch(1, "video", false);
+    assert.equal(!result.ok && result.reason, "video-changed");
+    assert.equal(probes, 3, "bounded");
+    assert.equal(h.onAir(), "main");
+  });
+
+  test("a video whose file cannot be looked at is unreadable, not missing, and the error is logged", async (t) => {
+    const h = await setup(t);
+    h.setVideo("slate.mp4");
+    h.videos.set("slate.mp4", readable());
+    h.probeErrors.set(
+      "slate.mp4",
+      new Error("EACCES: permission denied, lstat '/media/slate.mp4'"),
+    );
+    await h.settle();
+    const result = await h.switcher.requestSwitch(1, "video", false);
+    assert.equal(!result.ok && result.reason, "video-unreadable");
+    assert.match(!result.ok ? result.error : "", /EACCES/);
+    assert.equal(
+      h.events.find((e) => e.event === "switcher-video-check-failed")?.video,
+      "slate.mp4",
+    );
   });
 
   test("a video of the same format needs no confirmation", async (t) => {

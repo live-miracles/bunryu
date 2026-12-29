@@ -77,6 +77,8 @@ const MAX_AHEAD_SEC = 60;
 const SHORT_ERROR_CHARS = 200;
 // The start on a live input after the video on air was found gone as its process started.
 const MISSING_VIDEO_RETRY_MS = 1000;
+// Probes before a switch when the chosen video changes during each one.
+const VIDEO_CHECK_ATTEMPTS = 3;
 
 // running: a process on the on-air input. switching: a swap is under way (old one stopping,
 // new one starting). retrying: failed, waiting out the back-off. idle: nothing to run
@@ -112,11 +114,13 @@ export type SwitchRefusal =
   | "backup-off"
   | "not-publishing"
   | "needs-confirmation"
-  // The video input: none is chosen, its file is not in the media folder, or ffprobe cannot
-  // read it.
+  // The video input: none is chosen, its file is not in the media folder, it cannot be read
+  // (ffprobe fails, or the file cannot be looked at), or the choice kept changing while the
+  // file was probed.
   | "no-video"
   | "video-missing"
-  | "video-unreadable";
+  | "video-unreadable"
+  | "video-changed";
 
 export type SwitchResult =
   | {
@@ -236,6 +240,14 @@ type SwitcherSpec = Readonly<Record<string, string | number | boolean | null>>;
 const sameSpec = (a: SwitcherSpec, b: SwitcherSpec): boolean =>
   Object.keys(a).length === Object.keys(b).length &&
   Object.keys(a).every((key) => a[key] === b[key]);
+
+// The video file as a switch found it: `name` is the file probed; `probe` is null when it is not
+// in the media folder, and `error` says why it could not be looked at.
+interface VideoCheck {
+  name: string;
+  probe: VideoProbe | null;
+  error: string | null;
+}
 
 // Why a live input went back on air in place of the video.
 type VideoLeft = "ended" | "missing";
@@ -575,8 +587,8 @@ export function createSwitcher({
     to: OnAirInput,
     confirmRestart: boolean,
     automaticReason: string | null,
-    // The video's probe, for a switch to or from it.
-    video: VideoProbe | null = null,
+    // The video's file as it is now, for a switch to or from it.
+    check: VideoCheck | null = null,
   ): SwitchResult {
     const pipeline = db.getPipeline(pipelineId);
     const refuse = (
@@ -597,9 +609,23 @@ export function createSwitcher({
         outputsRestart: false,
       };
     }
+    const videoInvolved = to === "video" || from === "video";
+    if (videoInvolved && check !== null && check.name !== pipeline.video) {
+      return refuse(
+        "video-changed",
+        "The video was changed while its file was checked: try again",
+      );
+    }
+    const video = check?.probe ?? null;
     if (to === "video") {
       if (pipeline.video === null)
         return refuse("no-video", "No video is chosen for this pipeline");
+      if (check?.error) {
+        return refuse(
+          "video-unreadable",
+          `The video ${pipeline.video} cannot be read: ${check.error}`,
+        );
+      }
       if (video === null) {
         return refuse(
           "video-missing",
@@ -624,10 +650,9 @@ export function createSwitcher({
         );
       }
     }
-    const differ =
-      to === "video" || from === "video"
-        ? videoDifferences(pipeline, to, video)
-        : inputs.mismatch(pipeline);
+    const differ = videoInvolved
+      ? videoDifferences(pipeline, to, video)
+      : inputs.mismatch(pipeline);
     const running = db
       .listOutputsForPipeline(pipelineId)
       .some((o) => o.desiredState === "running");
@@ -669,26 +694,47 @@ export function createSwitcher({
     return { ok: true, switched: true, from, to, outputsRestart };
   }
 
-  // The video's probe as it is now, for a switch to or from it; null when it is not in the media
-  // folder (or its name is not one).
-  async function freshVideoProbe(name: string): Promise<VideoProbe | null> {
+  // The video's file as it is now, for a switch to or from it.
+  async function checkVideo(
+    pipelineId: number,
+    name: string,
+  ): Promise<VideoCheck> {
     try {
-      return await media.probe(name);
-    } catch {
-      return null;
+      return { name, probe: await media.probe(name), error: null };
+    } catch (err) {
+      // Not a missing file (that is a null probe): a bad name, or a stat that failed.
+      const error = err instanceof Error ? err.message : String(err);
+      console.error(`[switcher] cannot check video ${name}:`, err);
+      diagnostics?.event("switcher-video-check-failed", {
+        pipelineId,
+        video: name,
+        error,
+      });
+      return { name, probe: null, error };
     }
+  }
+
+  // The video a switch to `to` must check: the chosen one when it goes on or off air.
+  function videoToCheck(pipelineId: number, to: OnAirInput): string | null {
+    const pipeline = db.getPipeline(pipelineId);
+    if (!pipeline?.backup || pipeline.video === null) return null;
+    return to === "video" || pipeline.onAir === "video" ? pipeline.video : null;
   }
 
   return {
     async requestSwitch(pipelineId, to, confirmRestart) {
-      const pipeline = db.getPipeline(pipelineId);
-      const name = pipeline?.backup ? pipeline.video : null;
-      const video =
-        name !== null && (to === "video" || pipeline?.onAir === "video")
-          ? await freshVideoProbe(name)
-          : null;
-      // Read again in switchTo: the pipeline may have changed while the file was probed.
-      return switchTo(pipelineId, to, confirmRestart, null, video);
+      // The pipeline may change while the file is probed: the switch is checked against the
+      // video chosen when it is made, probed again when it changed (switchTo refuses when it
+      // kept changing).
+      let name = videoToCheck(pipelineId, to);
+      let check: VideoCheck | null = null;
+      for (let attempt = 0; attempt < VIDEO_CHECK_ATTEMPTS; attempt++) {
+        check = name === null ? null : await checkVideo(pipelineId, name);
+        const now = videoToCheck(pipelineId, to);
+        if (now === name) break;
+        name = now;
+      }
+      return switchTo(pipelineId, to, confirmRestart, null, check);
     },
 
     requestAutoSwitch: (pipelineId, to, reason) =>
