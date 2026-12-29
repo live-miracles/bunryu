@@ -2196,6 +2196,25 @@ warning text carries the number).
 **Revisit when:** the warning fires on healthy outputs (then widen the window or
 lower the threshold), or operators want to see the speed continuously.
 
+### Warn when an output's position stands still while it still writes data
+
+**Decision (December 2026):** a Job whose `out_time` has not advanced for 30 s, while its
+`total_size` still grows, gets a card warning. Nothing is restarted.
+
+**Why:**
+
+- **Nothing else saw it.** On 2026-12-29 an encoder stopped sending video for about 8 minutes.
+  The copy outputs sent no picture, wrote about 1 KB/s of audio and showed as healthy: the growth
+  kept the progress watchdog quiet, and the falling-behind warning only measures while the
+  position moves.
+- **30 s** is the falling-behind window, far longer than the gap a publisher reconnect leaves.
+- **Warn, never restart.** The fault is in the input, so a restart would not help.
+
+**Not adopted:** counting only `out_time` as progress for the watchdog, which would restart
+every output of a pipeline whose video stopped.
+
+**Revisit when:** the warning fires on healthy outputs.
+
 ### Host resource alerts: CPU, memory and disk
 
 **Decision (October 2026, revised November 2026):** the health poll raises an alert with

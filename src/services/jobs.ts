@@ -164,6 +164,7 @@ const WARNING_KINDS = [
   "socket",
   "media-clock",
   "falling-behind",
+  "position",
 ] as const;
 type WarningKind = (typeof WARNING_KINDS)[number];
 
@@ -371,6 +372,14 @@ const SPEED_WINDOW_MS = 30_000;
 const SPEED_WARN_BELOW = 0.9;
 const SPEED_WARN_WINDOWS = 2;
 const SPEED_GAP_RESET_MS = 10_000;
+
+// An output whose position has not moved for this long, while data is still written, warns:
+// video that stopped leaves a trickle of audio, which keeps the stall watchdog quiet.
+const POSITION_STALL_WARN_MS = 30_000;
+// Data counts as still written within this long of the last growth.
+const POSITION_STALL_DATA_MS = 10_000;
+const POSITION_STALL_WARNING =
+  "Stopped moving forward while still sending data. Check the input's video and audio.";
 
 interface JobProgress {
   lastProgressAtMs: number;
@@ -1090,6 +1099,9 @@ export function createJobRunner(
     const memory = memoryWarnings.get(id);
     if (memory) return { reason: memory, sinceMs: startedAt("memory") };
     if (!p) return null;
+    if (warningEpisodes.has(`${id}:position`)) {
+      return { reason: POSITION_STALL_WARNING, sinceMs: p.lastOutTimeWallMs };
+    }
     const timing = timingWarningFor(id, p, Date.now());
     if (timing) return timing;
     if (p.fallingBehindWarning) {
@@ -1217,6 +1229,19 @@ export function createJobRunner(
 
   function endWarningEpisodes(id: string, reason: string): void {
     for (const kind of WARNING_KINDS) warningEnded(id, kind, reason);
+  }
+
+  function updatePositionWarning(
+    id: string,
+    p: JobProgress,
+    now: number,
+  ): void {
+    if (p.lastOutTimeWallMs === null) return;
+    if (now - p.lastOutTimeWallMs < POSITION_STALL_WARN_MS) {
+      warningEnded(id, "position", "cleared");
+    } else if (now - p.lastOutputProgressAtMs < POSITION_STALL_DATA_MS) {
+      warningStarted(id, "position", POSITION_STALL_WARNING);
+    }
   }
 
   function updateMemoryWarning(
@@ -1728,6 +1753,7 @@ export function createJobRunner(
       const startedAtMs = startTimes.get(id);
       const p = progress.get(id);
       if (!startedAtMs || !p || !plan) continue;
+      updatePositionWarning(id, p, now);
       if (inputDown(decl)) {
         // A Switcher that was away for a while is not this Job's stall: it is given the
         // whole stall time to get data again once the Switcher is back.

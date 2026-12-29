@@ -45,6 +45,10 @@
 //              answers, an SRT listener that freezes mid-stream, and a receiver that
 //              stays connected but stops reading (libsrt ends the first two within
 //              seconds on its own; the third is undetectable and harmless)
+//   video-stops
+//              10 healthy outputs next to an RTMP and an SRT input whose video stops for
+//              60 s while the audio goes on: their outputs warn that they stopped moving
+//              forward, are not restarted, and the warning clears when the video is back
 //   contention 50 healthy outputs while CPU burners saturate the host for
 //              --burn-seconds N (default 90): the watchdogs must not fire on a
 //              slow but healthy host
@@ -1047,7 +1051,12 @@ function bondedCallerProblem() {
 
 // One connection of a test encoder, "rtmp", "srt" or "bonded" (two legs). `ended` turns true
 // when the server refuses or drops it.
-function startEncoder(kind, key, passphrase = srtPassphrase()) {
+function startEncoder(
+  kind,
+  key,
+  passphrase = srtPassphrase(),
+  input = ENCODE_ARGS,
+) {
   const log = fs.openSync(path.join(WORK, `enc-${kind}.log`), "a");
   const ffmpeg = path.join(REPO, "objs/ffmpeg");
   const encoder = {
@@ -1086,7 +1095,7 @@ function startEncoder(kind, key, passphrase = srtPassphrase()) {
             `srt://127.0.0.1:${SRT_PORT}?streamid=${key}&passphrase=${passphrase}&pbkeylen=16`,
           ];
     procs = [
-      spawn(ffmpeg, [...ENCODE_ARGS, ...target], {
+      spawn(ffmpeg, [...input, ...target], {
         stdio: ["ignore", log, log],
       }),
     ];
@@ -1818,6 +1827,110 @@ async function srtFaults(ctx) {
   );
 }
 
+// A clip whose video stops between these seconds while its audio goes on.
+const GAP_CLIP = { seconds: 180, from: 45, to: 105 };
+
+function makeGapClip() {
+  const clip = path.join(WORK, "video-stops.mkv");
+  const { seconds, from, to } = GAP_CLIP;
+  execFileSync(path.join(REPO, "objs/ffmpeg"), [
+    ...["-nostdin", "-loglevel", "error", "-y"],
+    ...["-f", "lavfi", "-i"],
+    `testsrc=size=640x360:rate=25:duration=${seconds}`,
+    ...["-f", "lavfi", "-i", `sine=frequency=440:duration=${seconds}`],
+    "-filter_complex",
+    `[0:v]select='not(between(t,${from},${to}))'[v]`,
+    ...["-map", "[v]", "-map", "1:a", "-fps_mode", "passthrough"],
+    ...["-c:v", "libx264", "-preset", "ultrafast", "-tune", "zerolatency"],
+    ...["-b:v", "800k", "-g", "50", "-c:a", "aac", "-b:a", "64k", clip],
+  ]);
+  return clip;
+}
+
+async function videoStops({ healthyIds }) {
+  const clip = makeGapClip();
+  // The muxer of the replay must not hold the audio back while it waits for video.
+  const replay = [
+    ...["-nostdin", "-nostats", "-loglevel", "warning", "-re", "-i", clip],
+    ...["-map", "0", "-c", "copy"],
+    ...["-max_interleave_delta", "500000", "-flush_packets", "1"],
+  ];
+  const baseline = await baselineOf(healthyIds);
+  const since = Date.now();
+  const pipelines = [];
+  for (const kind of ["rtmp", "srt"]) {
+    const { id, streamKey } = await api("POST", "/api/pipelines", {
+      name: `${FAULT_PIPELINE}gap-${kind}`,
+      mainType: kind,
+    });
+    const [output] = await api("POST", `/api/pipelines/${id}/outputs/bulk`, {
+      outputs: [
+        {
+          name: `gap-${kind}`,
+          url: `rtmp://192.0.2.${DEST_HEALTHY}/live/gap-${kind}`,
+          audioEncoding: "0",
+        },
+      ],
+    });
+    startEncoder(kind, streamKey, undefined, replay);
+    pipelines.push({ id, kind, outputId: output.id });
+  }
+  for (const { id } of pipelines)
+    await api("POST", `/api/pipelines/${id}/outputs/start-all`);
+  const flowing = await waitForData(pipelines, 30_000);
+  check("the outputs carry data before the video stops", flowing.ok);
+  if (!flowing.ok) throw new Error(`no data to begin with: ${flowing.detail}`);
+
+  const healthOf = async ({ id, outputId }) =>
+    (await api("GET", "/api/health")).pipelines[id]?.outputs[outputId];
+  const warned = (o) => /Stopped moving forward/.test(o?.warningReason ?? "");
+  await Promise.all(
+    pipelines.map(async (pipeline) => {
+      const { kind, outputId } = pipeline;
+      const startedAtMs = (await healthOf(pipeline))?.startedAtMs;
+      const warning = await waitFor(
+        `${kind} warning`,
+        async () => {
+          const o = await healthOf(pipeline);
+          return warned(o) ? o : null;
+        },
+        100_000,
+      );
+      check(
+        `the ${kind} output warns while the video is gone, without a restart`,
+        !!warning && warning.startedAtMs === startedAtMs,
+        warning ? "" : "no warning",
+      );
+      const ended = await waitFor(
+        `${kind} warning ends`,
+        async () =>
+          diagnosticsEvents("ffmpeg-warning-ended", outputId, since).find(
+            (e) => e.kind === "position",
+          ) ?? null,
+        90_000,
+      );
+      check(
+        `the ${kind} warning clears when the video is back`,
+        ended?.reason === "cleared",
+        ended
+          ? `after ${Math.round(ended.durationMs / 1000)} s, ${ended.reason}`
+          : "still on",
+      );
+    }),
+  );
+  const healthyWarnings = diagnosticsEvents(
+    "ffmpeg-warning-started",
+    undefined,
+    since,
+  ).filter((e) => e.kind === "position" && healthyIds.includes(e.outputId));
+  check(
+    "no healthy output got the warning",
+    healthyWarnings.length === 0,
+    `${healthyWarnings.length}`,
+  );
+  await checkUntouched("by the other inputs' video stopping", baseline);
+}
+
 function slopePerHour(points) {
   // Least-squares slope of value over time, in units per hour.
   const n = points.length;
@@ -1924,6 +2037,7 @@ const SCENARIOS = [
   "passphrase-reset",
   "full-restart",
   "srt",
+  "video-stops",
   "contention",
 ];
 const FIFTY_OUTPUTS = ["freeze", "blackhole", "soak", "contention"];
@@ -1964,6 +2078,7 @@ try {
   else if (scenario === "passphrase-reset") await passphraseReset();
   else if (scenario === "full-restart") await fullRestart();
   else if (scenario === "srt") await srtFaults(ctx);
+  else if (scenario === "video-stops") await videoStops(ctx);
   else await contention(ctx, burnSeconds);
 } catch (err) {
   console.error(

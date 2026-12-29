@@ -358,6 +358,16 @@ FFmpeg reads its probe data faster than realtime and it would read high on every
   that pipeline reads slowly and each shows the warning; for an RTMP input the
   pipeline's `input-low-framerate` alert says which side it is.
 
+## Output stopped moving forward
+
+When an input's video stops and its audio goes on (or the other way round), FFmpeg's position
+(`out_time`) stands still while a little data is still written. When that lasts 30 s the card
+shows "Stopped moving forward while still sending data. Check the input's video and audio." It
+clears when the position moves again. It is a warning only: a restart cannot bring back what the
+input does not send. It is recorded like the other card warnings (`kind: position`).
+
+An input that stops altogether writes no data either; that is the output progress watchdog's case.
+
 ## Shared encodes
 
 Outputs on one pipeline that need the same encode share one FFmpeg, a _shared
@@ -484,7 +494,8 @@ being the current error, and a later crash of the same kind is a new record.
 
 The warnings that otherwise only show on the output card are recorded the same way,
 once per episode: high memory usage (70 % or more of the output's limit), an
-unhealthy destination socket, and the FFmpeg media clock running fast. An episode
+unhealthy destination socket, the FFmpeg media clock running fast, and an output that
+[stopped moving forward](#output-stopped-moving-forward). An episode
 logs an `ffmpeg-warning-started` diagnostics event, and when it clears (or the
 process exits) an `ffmpeg-warning-ended` event with the duration plus one `warning`
 record in the output's History. These share the 5 warning slots and the

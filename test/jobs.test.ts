@@ -616,3 +616,41 @@ describe("recovery of a Job that reports no total_size", () => {
     assert.deepEqual(recovered.slice(0, 1), ["test:a"]);
   });
 });
+
+describe("output position warning", () => {
+  test("warns while data is written but the position stands still, until it moves", async (t) => {
+    t.mock.timers.enable({ apis: ["Date"], now: 1_000_000 });
+    const { decls, procs, history, events, runner, flags } = await setup(t);
+    flags.direct = true;
+    decls.set("test:a", decl("test:a", "x"));
+    await runner.start("test:a");
+    const report = async (size: number, outTimeUs: number) => {
+      procs[0].stdout.write(`total_size=${size}\nout_time_ms=${outTimeUs}\n`);
+      await sleep(40);
+    };
+    const reason = () => runner.stats("test:a").warningReason;
+    await report(1000, 1_000_000);
+
+    // Nothing written at all: that is a stall, which the stall watchdog owns.
+    t.mock.timers.tick(31_000);
+    await sleep(40);
+    assert.equal(reason(), null);
+
+    // A trickle of data with the position where it was.
+    await report(1100, 1_000_000);
+    assert.match(String(reason()), /Stopped moving forward/);
+    assert.equal(runner.stats("test:a").warningSinceMs, 1_000_000);
+    assert.equal(procs.length, 1, "a warning only, no restart");
+
+    await report(2000, 2_000_000);
+    assert.equal(reason(), null);
+    const kinds = events
+      .filter((e) => e.event.startsWith("ffmpeg-warning-"))
+      .map((e) => `${e.event} ${String(e.kind)}`);
+    assert.deepEqual(kinds, [
+      "ffmpeg-warning-started position",
+      "ffmpeg-warning-ended position",
+    ]);
+    assert.match(String(history.at(-1)?.message), /Stopped moving forward/);
+  });
+});
