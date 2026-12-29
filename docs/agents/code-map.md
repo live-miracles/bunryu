@@ -100,6 +100,5 @@ Dashboard code cannot import backend code: a rule both need is worked out on the
 - `docker/entrypoint.sh` keeps the readiness ordering of the systemd units. The media binary pins are
   in the `Dockerfile`, `scripts/server-install.sh` **and** `scripts/dev-server-install.sh`: bump all three. FFmpeg is our own build:
   `scripts/build-ffmpeg.sh` applies `scripts/ffmpeg/*.patch`, and `.github/workflows/ffmpeg.yml` releases it.
-- `docker/README.dockerhub.md` is the Docker Hub description. The org site
-  (`live-miracles.github.io`) renders `README.md` and `docs/`; link between pages with relative
-  `.md` links.
+- The org site (`live-miracles.github.io`) renders `README.md` and `docs/`; link between pages
+  with relative `.md` links.
