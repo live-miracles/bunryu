@@ -79,7 +79,7 @@ The installer needs the initial dashboard password on a fresh install and never 
 ## Documentation
 
 - **Getting started:** [Introduction](docs/1-getting-started/1-introduction.md) · [Docker](docs/1-getting-started/2-docker.md) · [Native install](docs/1-getting-started/3-install.md) · [Comparison with alternatives](docs/1-getting-started/5-comparison.md)
-- **Usage:** [Publishing](docs/2-usage/1-publishing.md) · [Outputs](docs/2-usage/2-outputs.md)
+- **Usage:** [Publishing](docs/2-usage/1-publishing.md) · [Outputs](docs/2-usage/2-outputs.md) · [Media](docs/2-usage/3-media.md)
 - **Operations:** [Security](docs/3-operations/1-security.md) · [Remote access](docs/3-operations/2-remote-access.md) · [Configuration](docs/3-operations/3-configuration.md) · [Reliability](docs/3-operations/4-reliability.md) · [Known issues](docs/3-operations/5-known-issues.md)
 - **Reference:** [REST API](docs/4-reference/1-api.md) · [Development](docs/4-reference/2-development.md)
 

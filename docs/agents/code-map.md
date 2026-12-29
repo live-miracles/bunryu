@@ -48,6 +48,15 @@ Correct an entry when a change makes it stale; add one only for a new module.
   apart and says which type an input has.
 - `keyVaultReporter.ts` - the Key Vault heartbeat, with `utils/keyVault*.ts` (setting, payload, status).
 
+## The media folder
+
+- `utils/mediaFolder.ts` - the folder's place, its video types, hidden and upload part names, the
+  name rules and the disk limit ([ADR 0016](../adr/0016-the-media-folder-is-the-list-of-videos.md)).
+- `services/media.ts` - the listing, cached ffprobes, rename, delete and chunked uploads;
+  `MediaUsage` is how the rest of the server says a file is in use. Routes in `api/media.ts`.
+- `services/preview.ts` - also plays a video (`startFile`), keyed by `filePreviewKey`.
+- `public/ts/core/media.ts` and `features/media.ts` - the Media view.
+
 ## API, startup and data (`src/`)
 
 - `index.ts` - wiring, auth gate, graceful shutdown. `utils/startupGate.ts` is its first import:

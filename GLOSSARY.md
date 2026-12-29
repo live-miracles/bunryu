@@ -77,7 +77,7 @@ One network link of a bonded group. An SRT input that is not bonded is one link.
 _Avoid_: path, connection (for a single bonded link)
 
 **Preview**:
-A live view of a pipeline's input in the dashboard. It copies the video and encodes only the audio.
+A live view of a pipeline's input, or a playback of a video, in the dashboard. It copies the video and encodes only the audio.
 
 ## Outputs
 

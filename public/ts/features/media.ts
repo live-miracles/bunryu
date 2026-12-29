@@ -219,7 +219,7 @@ export async function uploadPickedFile(input: HTMLInputElement): Promise<void> {
   try {
     const error = await sendChunks(file, controller.signal);
     if (error || controller.signal.aborted) {
-      // A file the server refused at once has no copy of ours there to remove.
+      // Removes the server's partial copy, when there is one.
       await cancelMediaUpload(file.name);
     }
     if (error) showError(`Upload failed: ${error}`);

@@ -2826,7 +2826,8 @@ test stack with real FFmpeg.
 
 ## Videos, recordings and the media page
 
-Accepted in December 2026 and not yet implemented. A pipeline can record what its outputs read,
+Accepted in December 2026. The [media page](../2-usage/3-media.md) is implemented; recording and
+the video input are not yet. A pipeline can record what its outputs read,
 and a pipeline with backup on can switch to a video from the server. Both use one media folder,
 which [ADR 0016](../adr/0016-the-media-folder-is-the-list-of-videos.md) makes the list of videos.
 
@@ -2950,6 +2951,10 @@ downloads (finished files only), renames and deletes, in the dashboard's own des
   cannot play MPEG-TS in a `<video>` element, so serving the file directly would cover only some
   of the four types; the HLS path covers all of them with code that exists. There is no scrubbing,
   and a codec the browser cannot decode (HEVC) shows a message, as for a live preview.
+
+Each video preview's FFmpeg writes into a directory of its own: one that is stopping still
+writes its last playlist, which its replacement would otherwise take for its own. At the end of a
+video the playlist stays until the preview is closed, because the player is some seconds behind.
 
 **Considered and rejected:** a separate file preview player (a second path for one page); thumbnails
 (an ffmpeg per file for a list of tens).

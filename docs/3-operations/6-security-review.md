@@ -54,6 +54,7 @@ interrupt a live stream.
 | Outbound policy     | Destinations are not restricted; an unlikely address and a restream loop are marked on the output card. The Key Vault link refuses link-local and unspecified addresses, by what the host resolves to                                                                                                                                                              | [Security](1-security.md)                    |
 | Process isolation   | FFmpeg gets a minimal environment; the three services run as an unprivileged user; the application tree is root-owned                                                                                                                                                                                                                                              | [Security](1-security.md)                    |
 | Ingest              | Per-server random SRT passphrase, per-pipeline stream keys of 128 random bits, publish and play hooks; a valid key is accepted over both protocols, but only the [input type](../2-usage/1-publishing.md#input-type) is read, non-default RTMP port                                                                                                                | [Security](1-security.md)                    |
+| Media files         | Signed-in users only; a file name cannot leave the [media folder](../2-usage/3-media.md), symlinks and hidden files are not served, an upload is at most 32 MiB a request and refused at 95% disk use; ffprobe and the preview open a video with the `file` protocol only                                                                                          | `src/services/media.ts`                      |
 | Data access         | One embedded SQLite database; every query is parameterised and the only dynamic SQL is a column list built from constants                                                                                                                                                                                                                                          | `src/db/index.ts`                            |
 | Secrets at rest     | No secret has a default on a production install; the database is mode 600 and the configuration directory mode 750                                                                                                                                                                                                                                                 | [Install](../1-getting-started/3-install.md) |
 | Supply chain        | SRS, Goryu and FFmpeg pinned with SHA-256 checks; FFmpeg is [our own build](../4-reference/3-design-decisions.md#our-own-ffmpeg-build-sends-youtube-larger-rtmp-chunks) of the upstream source with one small patch; `npm ci` with integrity hashes; Dependabot for npm, GitHub Actions and the Docker base images; CodeQL; every GitHub Action pinned to a commit | `.github/`                                   |
@@ -299,6 +300,15 @@ A session is valid for seven days from login so an operator is not signed out du
 multi-day event. Sessions are stored only as hashes, are revoked by logout and by a
 password change, and the cookie is `HttpOnly` and `SameSite=Strict`.
 
+### A signed-in user can upload files and fill the disk
+
+An operator uploads videos of any size, and the server does not check their content before FFmpeg
+and ffprobe parse them, as the service user. The extension is checked, the folder is never served
+as web content (downloads are attachments), and a file is opened with the `file` protocol only,
+so a playlist saved as a video cannot make the server fetch a network address. Uploads stop at
+95% disk use so the database and outputs keep their space; files copied over SSH and an
+unfinished upload also count. There is no per-file or folder quota.
+
 ### The database is not encrypted
 
 The SQLite database holds the stream keys, destination URLs and the password hash. It
@@ -342,7 +352,7 @@ The other unauthenticated surfaces are bounded. A flood of refused publishes is 
 in a fixed-size structure and logged once a minute per key, with the stream name cut to
 128 characters; allowed publishes are logged once every 10 seconds per pipeline, so a
 publisher that reconnects in a loop cannot flood the logs either. Login attempts are rate limited and their hashing does not block the
-event loop. Request bodies are capped at 1 MB. The dashboard is sized for about ten
+event loop. Request bodies are capped at 1 MB, an upload chunk at 32 MiB. The dashboard is sized for about ten
 clients; authenticated API calls are not rate limited because the users are the operators.
 The heaviest one, the support bundle, runs one at a time and at the lowest CPU priority.
 

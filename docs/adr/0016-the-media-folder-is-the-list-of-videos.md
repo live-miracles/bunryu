@@ -1,6 +1,6 @@
 # The media folder is the list of videos
 
-Status: accepted, 2026-12-29, not yet implemented.
+Status: accepted, 2026-12-29. The folder and the media page are implemented; recording and the video input are not yet.
 
 Videos are files in one fixed folder, `media/` next to the database (the volume in Docker), and the folder alone is the list. There is no database table of videos: the media page lists the folder when it is asked, a video's format comes from an ffprobe cached in memory under its name, size and modification time, and a pipeline's video input refers to its video by file name. Recordings are written into the same folder, so a recording can be played as a video input like an upload.
 
