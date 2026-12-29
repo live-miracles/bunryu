@@ -9,10 +9,10 @@ import {
   isSwitcherFfmpegArgs,
 } from "../src/utils/ffmpeg.ts";
 import {
-  nextDiskStop,
   recordingFileStem,
   recordingPattern,
   recordingTime,
+  stoppedForDisk,
   uniqueRecordingStem,
 } from "../src/utils/recording.ts";
 
@@ -92,17 +92,17 @@ describe("recording FFmpeg arguments", () => {
 
 describe("the disk rule", () => {
   test("stops at 95% and resumes only below 90%", () => {
-    assert.equal(nextDiskStop(false, 94.9), false);
-    assert.equal(nextDiskStop(false, 95), true);
-    assert.equal(nextDiskStop(true, 92), true);
-    assert.equal(nextDiskStop(true, 90), true);
-    assert.equal(nextDiskStop(true, 89.9), false);
-    assert.equal(nextDiskStop(false, 92), false);
+    assert.equal(stoppedForDisk(false, 94.9), false);
+    assert.equal(stoppedForDisk(false, 95), true);
+    assert.equal(stoppedForDisk(true, 92), true);
+    assert.equal(stoppedForDisk(true, 90), true);
+    assert.equal(stoppedForDisk(true, 89.9), false);
+    assert.equal(stoppedForDisk(false, 92), false);
   });
 
   test("an unreadable disk changes nothing", () => {
-    assert.equal(nextDiskStop(true, null), true);
-    assert.equal(nextDiskStop(false, null), false);
+    assert.equal(stoppedForDisk(true, null), true);
+    assert.equal(stoppedForDisk(false, null), false);
   });
 });
 

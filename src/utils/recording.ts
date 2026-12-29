@@ -68,14 +68,15 @@ export function recordingPattern(
   );
 }
 
-// Whether recording is stopped for the disk, after reading `usedPercent`: it stops at the
-// full threshold and resumes only below the lower one. An unreadable disk changes nothing.
-export function nextDiskStop(
-  stopped: boolean,
+// Whether recording is stopped for the disk once `usedPercent` is read, given whether it was
+// before: it stops at the full threshold and resumes only below the lower one. An unreadable
+// disk changes nothing.
+export function stoppedForDisk(
+  wasStopped: boolean,
   usedPercent: number | null,
 ): boolean {
-  if (usedPercent === null) return stopped;
-  return stopped
+  if (usedPercent === null) return wasStopped;
+  return wasStopped
     ? usedPercent >= MEDIA_DISK_RESUME_PERCENT
     : usedPercent >= MEDIA_DISK_FULL_PERCENT;
 }

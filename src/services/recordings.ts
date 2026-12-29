@@ -24,8 +24,8 @@ import {
 import { appendPipelineLogSafe } from "../utils/pipelineLog.ts";
 import { findPidsByExecutable } from "../utils/procStats.ts";
 import {
-  nextDiskStop,
   recordingPattern,
+  stoppedForDisk,
   uniqueRecordingStem,
 } from "../utils/recording.ts";
 import {
@@ -281,7 +281,7 @@ export function createRecordings({
 
   function readDisk(): number | null {
     const used = diskUsedPercent(dir);
-    diskStopped = nextDiskStop(diskStopped, used);
+    diskStopped = stoppedForDisk(diskStopped, used);
     return used;
   }
 
