@@ -300,17 +300,65 @@ export function buildSwitcherArgs(
   offsetSec: number,
 ): string[] {
   const isSrt = inputUrl.startsWith("srt://");
+  return switcherArgs(
+    [
+      "-rw_timeout",
+      String(SWITCHER_INPUT_TIMEOUT_US),
+      ...(isSrt ? ["-analyzeduration", "1000000", "-probesize", "500000"] : []),
+      "-i",
+      inputUrl,
+    ],
+    publishUrl,
+    offsetSec,
+  );
+}
+
+// How a Switcher plays a pipeline's video input: over and over, or once from `startSec`.
+export interface SwitcherVideo {
+  file: string;
+  loop: boolean;
+  startSec: number;
+}
+
+// The command of a Switcher on the pipeline's video input: the file at its own pace (`-re`),
+// copied like a live input onto the Switcher stream. A start time is for a video played once
+// only: with `-stream_loop` every loop would start at 0 again, and timestamps go backwards
+// (design decisions, the video input). Only `file:` is read, whatever the name looks like. No
+// read timeout: a local file does not stall, and the end of one played once is a clean exit.
+export function buildSwitcherFileArgs(
+  video: SwitcherVideo,
+  publishUrl: string,
+  offsetSec: number,
+): string[] {
+  return switcherArgs(
+    [
+      "-re",
+      ...(video.loop ? ["-stream_loop", "-1"] : []),
+      ...(!video.loop && video.startSec > 0
+        ? ["-ss", String(video.startSec)]
+        : []),
+      "-protocol_whitelist",
+      "file",
+      "-i",
+      `file:${video.file}`,
+    ],
+    publishUrl,
+    offsetSec,
+  );
+}
+
+function switcherArgs(
+  inputArgs: string[],
+  publishUrl: string,
+  offsetSec: number,
+): string[] {
   return [
     "-nostats",
     "-loglevel",
     "warning",
     "-stats_period",
     "3",
-    "-rw_timeout",
-    String(SWITCHER_INPUT_TIMEOUT_US),
-    ...(isSrt ? ["-analyzeduration", "1000000", "-probesize", "500000"] : []),
-    "-i",
-    inputUrl,
+    ...inputArgs,
     "-progress",
     "pipe:1",
     "-map",
@@ -320,7 +368,7 @@ export function buildSwitcherArgs(
     "-output_ts_offset",
     offsetSec.toFixed(3),
     "-f",
-    isSrt ? "mpegts" : "flv",
+    publishUrl.startsWith("srt://") ? "mpegts" : "flv",
     publishUrl,
   ];
 }

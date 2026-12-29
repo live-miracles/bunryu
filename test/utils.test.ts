@@ -38,6 +38,7 @@ const {
   validateAudioEncoding,
   isOutputFfmpegArgs,
   buildSwitcherArgs,
+  buildSwitcherFileArgs,
   isSwitcherFfmpegArgs,
   ENCODINGS,
   INPUT_TIMEOUT_US,
@@ -506,6 +507,92 @@ describe("buildSwitcherArgs", () => {
     );
     assert.deepEqual(args.slice(-3), ["-f", "mpegts", srtOut]);
     assert.equal(args[args.indexOf("-output_ts_offset") + 1], "0.000");
+  });
+});
+
+describe("buildSwitcherFileArgs", () => {
+  const file = "/var/lib/bunryu/media/break.mp4";
+  const rtmpOut = "rtmp://127.0.0.1:21935/live/swch_k";
+  const srtOut = "srt://127.0.0.1:10081?streamid=swch_k";
+  const inputPart = (args: string[]) =>
+    args.slice(args.indexOf("-stats_period") + 2, args.indexOf("-i") + 2);
+
+  test("loop: at its own pace, over and over, files only", () => {
+    const args = buildSwitcherFileArgs(
+      { file, loop: true, startSec: 0 },
+      rtmpOut,
+      7,
+    );
+    assert.deepEqual(inputPart(args), [
+      "-re",
+      "-stream_loop",
+      "-1",
+      "-protocol_whitelist",
+      "file",
+      "-i",
+      `file:${file}`,
+    ]);
+    assert.deepEqual(args.slice(args.indexOf("-progress")), [
+      "-progress",
+      "pipe:1",
+      "-map",
+      "0",
+      "-c",
+      "copy",
+      "-output_ts_offset",
+      "7.000",
+      "-f",
+      "flv",
+      rtmpOut,
+    ]);
+    assert.ok(!args.includes("-rw_timeout"));
+    assert.ok(!args.includes("-analyzeduration"));
+  });
+
+  test("play once from a start time: -ss before the input, no loop", () => {
+    const args = buildSwitcherFileArgs(
+      { file, loop: false, startSec: 95 },
+      srtOut,
+      0,
+    );
+    assert.deepEqual(inputPart(args), [
+      "-re",
+      "-ss",
+      "95",
+      "-protocol_whitelist",
+      "file",
+      "-i",
+      `file:${file}`,
+    ]);
+    assert.deepEqual(args.slice(-3), ["-f", "mpegts", srtOut]);
+    assert.ok(!args.includes("-analyzeduration"));
+  });
+
+  test("play once from the start: no -ss; a start time never goes with a loop", () => {
+    assert.ok(
+      !buildSwitcherFileArgs(
+        { file, loop: false, startSec: 0 },
+        rtmpOut,
+        0,
+      ).includes("-ss"),
+    );
+    assert.ok(
+      !buildSwitcherFileArgs(
+        { file, loop: true, startSec: 30 },
+        rtmpOut,
+        0,
+      ).includes("-ss"),
+    );
+  });
+
+  test("is found as a Switcher by the orphan sweep", () => {
+    const args = buildSwitcherFileArgs(
+      { file, loop: true, startSec: 0 },
+      rtmpOut,
+      0,
+    );
+    assert.equal(isSwitcherFfmpegArgs(args), true);
+    assert.equal(isOutputFfmpegArgs(args), false);
   });
 });
 
