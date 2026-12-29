@@ -114,6 +114,7 @@ async function setup(t: TestContext) {
     historyError: string | null;
   } = { onFailed: null, planError: null, historyError: null };
   const history: Array<{ id: string; kind: string; message: string }> = [];
+  const recovered: string[] = [];
   const events: Array<{ event: string } & Record<string, unknown>> = [];
   const owner: JobOwner = {
     prefix: "test:",
@@ -150,7 +151,10 @@ async function setup(t: TestContext) {
         if (hooks.historyError) throw new Error(hooks.historyError);
         history.push({ id, kind, message });
       },
-      markJobRecovered: () => null,
+      markJobRecovered: (id) => {
+        recovered.push(id);
+        return 1;
+      },
     },
     pipelineSource: {
       isReady: () => flags.inputReady && flags.switcherReady,
@@ -172,6 +176,7 @@ async function setup(t: TestContext) {
   const liveOn = (url: string) =>
     procs.filter((p) => !p.exited && p.args.at(-1) === url).length;
   return {
+    recovered,
     runner,
     decls,
     procs,
@@ -456,5 +461,27 @@ describe("reconcile", () => {
     await sleep(20);
     const failed = events.filter((e) => e.event === "job-start-failed");
     assert.equal(failed.length, 1);
+  });
+});
+
+describe("recovery of a Job that reports no total_size", () => {
+  test("a segment-writing Job that runs steadily recovers by its media time", async (t) => {
+    t.mock.timers.enable({ apis: ["Date"], now: 1_000_000 });
+    const { decls, procs, recovered, runner, flags } = await setup(t);
+    flags.direct = true;
+    const d = decl("test:a", "file:/media/a.ts");
+    d.currentErrorAtMs = 500_000;
+    decls.set("test:a", d);
+    await runner.start("test:a");
+    procs[0].stdout.write("total_size=N/A\nout_time_ms=N/A\n");
+    // Under the stall limit, then past the stable run.
+    t.mock.timers.tick(40_000);
+    await sleep(40);
+    procs[0].stdout.write("total_size=N/A\nout_time_ms=1000000\n");
+    await sleep(40);
+    assert.deepEqual(recovered, [], "not yet a stable run");
+    t.mock.timers.tick(30_000);
+    await sleep(40);
+    assert.deepEqual(recovered.slice(0, 1), ["test:a"]);
   });
 });
