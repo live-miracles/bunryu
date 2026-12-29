@@ -453,6 +453,12 @@ export function registerPipelineApi(
       videoStartSec: after.videoStartSec,
     });
     appendPipelineLogSafe(db, after.id, "video_changed", `Video input: ${how}`);
+    // Choosing a video is one of the moments it is probed (ADR 0016), so the health poll can
+    // show a mismatch before the switch. The media service logs a failed probe; this only
+    // catches a file that went away meanwhile, which health shows as missing.
+    if (after.video !== null && after.video !== before.video) {
+      media.probe(after.video).catch(() => {});
+    }
     if (onAir) switcher.restart(after.id, "the video settings changed");
     return after;
   }

@@ -95,13 +95,18 @@ function makeFakeSwitcher() {
   return { calls, answers, switcher };
 }
 
-// The media folder as the routes see it: the videos in it, by name, with their probes.
+// The media folder as the routes see it: the videos in it, by name, with their probes, and the
+// names probed.
 function makeFakeMedia() {
   const videos = new Map<string, VideoProbe>();
+  const probed: string[] = [];
   const media: Pick<MediaService, "probe"> = {
-    probe: async (name) => videos.get(name) ?? null,
+    probe: async (name) => {
+      probed.push(name);
+      return videos.get(name) ?? null;
+    },
   };
-  return { videos, media };
+  return { videos, probed, media };
 }
 
 const videoProbe = (fps: number): VideoProbe => ({
@@ -171,6 +176,7 @@ function createHarness() {
     stoppingEncodes,
     switcher: fakeSwitcher,
     videos: fakeMedia.videos,
+    probed: fakeMedia.probed,
     inputChanges,
     recordingCalls,
     events,
@@ -511,12 +517,18 @@ describe("Pipelines API integration", () => {
         harness.events.some((e) => e.event === "pipeline-video-changed"),
       );
       assert.deepEqual(harness.switcher.calls, [], "not on air: no restart");
+      assert.deepEqual(
+        harness.probed,
+        ["slate.mp4"],
+        "a choice probes the video, so health can show a mismatch",
+      );
 
       const loop = await update(harness, p.id, {
         name: p.name,
         videoMode: "loop",
       });
       assert.equal(loop.body.videoMode, "loop");
+      assert.deepEqual(harness.probed, ["slate.mp4"], "same video: no probe");
       assert.equal(loop.body.videoStartSec, 0, "loop drops the start time");
       const none = await update(harness, p.id, { name: p.name, video: null });
       assert.equal(none.body.video, null);
