@@ -15,6 +15,7 @@ import {
   onSinkKeyPaste,
   openAddOutput,
   openAddPipeline,
+  openEditPipeline,
   openSettings,
   pasteOutputIntoForm,
   pasteOutputs,
@@ -183,6 +184,10 @@ const CLICK: Record<string, Handler> = {
   "pipeline-form": (el) => submitPipelineForm(button(el)),
   "add-pipeline-group": () => addPipelineGroup(),
   "pipeline-group-form": (el) => submitPipelineGroupForm(button(el)),
+  "video-edit": () => {
+    const id = getUrlParam("p");
+    if (id) openEditPipeline(id);
+  },
   "add-output": () => {
     const id = getUrlParam("p");
     if (id) openAddOutput(id);
@@ -254,9 +259,9 @@ const CHANGE: Record<string, Handler> = {
   "pipeline-input-type": () => onInputTypeChange(),
   "settings-backup-input-option": (el) =>
     saveBackupInputOption(el as HTMLInputElement),
-  "video-settings": () =>
-    import("./video-input.ts").then(({ saveVideoSettings }) =>
-      saveVideoSettings(),
+  "pipeline-video-mode": () =>
+    import("./video-input.ts").then(({ onVideoModeChange }) =>
+      onVideoModeChange(),
     ),
   "out-audio": () => onOutAudioChange(),
   "out-audio-reencode": () => onOutAudioReencodeToggle(),

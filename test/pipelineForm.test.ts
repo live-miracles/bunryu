@@ -83,6 +83,11 @@ describe("the Add Pipeline form", () => {
       "pipe-record-input": fakeElement(),
       "pipe-backup-hint": fakeElement(),
       "pipe-backup-box": fakeElement(),
+      "pipe-video-fields": fakeElement(),
+      "pipe-video-file": fakeElement(),
+      "pipe-video-mode": fakeElement("loop"),
+      "pipe-video-start": fakeElement(),
+      "pipe-video-start-wrap": fakeElement(),
       "error-msg": fakeElement(),
       "error-alert": fakeElement(),
     };
@@ -117,6 +122,17 @@ describe("the Add Pipeline form", () => {
       opts: { method?: string; body?: string },
     ) => {
       const path = String(url);
+      if (path === "/api/media") {
+        return Promise.resolve({
+          ok: true,
+          status: 200,
+          json: async () => ({
+            files: [],
+            diskUsedPercent: null,
+            uploadsRefused: false,
+          }),
+        });
+      }
       if (opts.method !== "POST" || !/^\/api\/pipelines(\/\d+)?$/.test(path)) {
         return new Promise(() => {});
       }
@@ -377,6 +393,75 @@ describe("the Add Pipeline form", () => {
         elements["pipe-backup-hint"].textContent,
         /Stop all outputs/,
       );
+    });
+
+    test("the video fields show with backup and stay enabled while outputs run", () => {
+      hall(
+        {
+          backup: true,
+          autoSwitch: false,
+          video: null,
+          videoMode: "loop",
+          videoStartSec: 0,
+        },
+        [{ desiredState: "running", status: "running" }],
+      );
+      editor().openEditPipeline("7");
+      assert.ok(!elements["pipe-video-fields"].classList.contains("hidden"));
+      assert.equal(elements["pipe-video-file"].disabled, false);
+
+      elements["pipe-backup-input"].checked = false;
+      editor().onBackupToggle();
+      assert.ok(elements["pipe-video-fields"].classList.contains("hidden"));
+    });
+
+    test("Save sends a changed video after the pipeline, and only a change", async () => {
+      const video = { video: null, videoMode: "loop", videoStartSec: 0 };
+      hall({ ...PLAIN, backup: true, ...video });
+      editor().openEditPipeline("7");
+      await settle();
+      elements["pipe-video-file"].value = "slate.mp4";
+      elements["pipe-video-mode"].value = "once";
+      elements["pipe-video-start"].value = "1:05";
+
+      void editor().submitPipelineForm();
+      await settle();
+      await settle();
+
+      assert.equal(requests.length, 2);
+      assert.deepEqual(requests[1].body, {
+        name: "Hall",
+        video: "slate.mp4",
+        videoMode: "once",
+        videoStartSec: 65,
+        confirmRestart: false,
+      });
+      assert.equal(modalClosed, 1);
+
+      requests = [];
+      editor().openEditPipeline("7");
+      void editor().submitPipelineForm();
+      await settle();
+      assert.equal(requests.length, 1);
+    });
+
+    test("a start time that is not one is marked and nothing is saved", async () => {
+      hall({
+        ...PLAIN,
+        backup: true,
+        video: "slate.mp4",
+        videoMode: "once",
+        videoStartSec: 0,
+      });
+      editor().openEditPipeline("7");
+      elements["pipe-video-start"].value = "soon";
+
+      void editor().submitPipelineForm();
+      await settle();
+
+      assert.equal(requests.length, 0);
+      assert.ok(elements["pipe-video-start"].classList.contains("input-error"));
+      assert.match(toast(), /start time/);
     });
   });
 

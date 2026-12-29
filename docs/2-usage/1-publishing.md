@@ -66,12 +66,13 @@ input of the other type; switching between the two restarts the outputs (see
 
 ## Backup input
 
-A pipeline can have a **main input** and a **backup input**. Turn on **Backup input** in the
-pipeline's **Add** or **Edit** dialog (the API's `backup` setting, `POST /api/pipelines/:id`).
+A pipeline can have a **main input** and a **backup input**. Turn on **Backup and video input** in
+the pipeline's **Add** or **Edit** dialog (the API's `backup` setting, `POST /api/pipelines/:id`).
 With it on, **Backup input type** is the [input type](#input-type) of its own that the backup
 input has, which starts as the main input's; the dialog says so when the two differ, because a
 switch then restarts the outputs. Beside it, **Automatic switching** is the `autoSwitch` setting,
 off by default and only for a pipeline with backup on: see [Automatic switch](#automatic-switch).
+The same switch shows the [video input](#video-input) fields.
 These settings change only while no output of the pipeline is in use, as for a key, and the dialog
 disables them with that reason while one is; turning backup off puts the main input on air.
 The main encoder keeps publishing to the pipeline's stream key; backup only adds a second name for
@@ -216,9 +217,12 @@ third input of the Switcher: a slate before the show, a break, a replay
 The Switcher reads the file in real time and publishes it onto the Switcher stream, so the
 outputs keep running as for a switch between Main and Backup.
 
-The **Video** tab chooses it: a video of the media folder (with its length and format), and
-**Loop** or **Play once**. Play once has a start time (`hh:mm:ss`); Loop always starts at the
-beginning. A change is saved at once. **Switch to Video** puts it on air, under the same
+The pipeline's **Add** or **Edit** dialog chooses it, under **Backup and video input**: a video
+of the media folder (with its length and format), and **Loop** or **Play once**. Play once has a
+start time (`hh:mm:ss`); Loop always starts at the beginning. Unlike the input settings, the video
+can change while outputs run; a change while the video is on air restarts it, and asks first when
+the new video has another format. The **Video** tab shows the choice, with **Edit** to change it.
+**Switch to Video** puts it on air, under the same
 confirmation as a switch between inputs; **Switch to Main** or **Backup** on their tabs takes it
 off. In the API these are the pipeline's `video` (a file name, or `null`), `videoMode`
 (`"loop"` or `"once"`) and `videoStartSec` (whole seconds, `0` with `"loop"`), set with

@@ -79,6 +79,12 @@ import { refreshKeyVaultStatus } from "./key-vault-status.ts";
 import { ICON_COPY } from "./output-badges.ts";
 import { renderPipelines, renderSrtPassphraseReset } from "./render.ts";
 import { noteRestart, switcherRestartKey } from "./restart-lock.ts";
+import {
+  fillVideoFields,
+  readVideoFields,
+  saveVideoSettings,
+  showVideoFields,
+} from "./video-input.ts";
 
 export { showSrtBondingDetails } from "./srt-bonding-details.ts";
 
@@ -340,7 +346,8 @@ function populateGroupSelect(currentGroupId: number | null): void {
   select.innerHTML = options.join("");
 }
 
-const BACKUP_HINT = "A second encoder, on a back_ key.";
+const BACKUP_HINT =
+  "A second encoder on a back_ key, and a video from the media folder.";
 
 function inputFields(): {
   mainType: HTMLSelectElement;
@@ -389,6 +396,8 @@ function syncInputFields(busyReason: string | null): void {
   const row = document.getElementById("pipe-backup-fields");
   row?.classList.toggle("hidden", !fields.backup.checked);
   row?.classList.toggle("flex", fields.backup.checked);
+  // The video can change while outputs run: a change on air asks first when it restarts them.
+  showVideoFields(fields.backup.checked);
   const hint = document.getElementById("pipe-backup-hint");
   if (hint) {
     hint.textContent = form.reason ?? BACKUP_HINT;
@@ -432,7 +441,7 @@ export function onInputTypeChange(): void {
 function inputsBusyReason(pipeline: PipelineView): string | null {
   return pipelineBusyHint(
     pipeline,
-    "Stop all outputs before changing the input settings",
+    "Stop all outputs before changing the input types or backup",
   );
 }
 
@@ -473,6 +482,7 @@ export function openAddPipeline(): void {
     null,
   );
   showRecordSetting(null);
+  fillVideoFields(null);
   // No type is chosen for the operator, who would miss that it can be RTMP.
   const { mainType, backupType } = inputFields();
   mainType.value = backupType.value = "";
@@ -493,6 +503,7 @@ export function openEditPipeline(id: string): void {
   populateGroupSelect(pipeline.groupId);
   showInputSettings(pipeline, inputsBusyReason(pipeline));
   showRecordSetting(pipeline.record);
+  fillVideoFields(pipeline);
   modal.showModal();
 }
 
@@ -514,11 +525,16 @@ export async function submitPipelineForm(
   ).value;
   const groupId = groupRaw === "" ? null : parseInt(groupRaw, 10);
   const inputs = readInputSettings();
+  // The video input needs backup on; turning backup off clears it on the server.
+  const video = inputs.backup ? readVideoFields() : undefined;
+  if (video === null) return;
   await withBusy(btn, async () => {
     if (id === "") {
       const created = await api.createPipeline({ name, groupId, inputs });
       if (!created) return;
       setUrlParam("p", String(created.id));
+      // The pipeline is saved: a refused video leaves it without one, and the dialog closes.
+      if (video) await saveVideoSettings(String(created.id), name, video);
     } else {
       const { checked, defaultChecked } = recordInput();
       const saved = await api.updatePipeline(
@@ -535,6 +551,10 @@ export async function submitPipelineForm(
           `Audio updated on ${count} output${count === 1 ? "" : "s"} to suit the input type.`,
           "success",
         );
+      if (video && !(await saveVideoSettings(id, name, video))) {
+        await refreshAfterMutation();
+        return;
+      }
     }
     pipeModal().close();
     await refreshAfterMutation();

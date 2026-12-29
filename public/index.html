@@ -444,13 +444,14 @@
                   class="toggle toggle-sm toggle-accent"
                   data-change="pipeline-backup"
                 >
-                <span class="text-sm font-medium">Backup input</span>
+                <span class="text-sm font-medium">Backup and video input</span>
               </label>
               <p
                 id="pipe-backup-hint"
                 class="text-muted min-w-48 flex-1 text-sm"
               >
-                A second encoder, on a back_ key.
+                A second encoder on a back_ key, and a video from the media
+                folder.
               </p>
             </div>
             <div
@@ -481,6 +482,45 @@
                 >
                 <span class="text-sm font-medium">Automatic switching</span>
               </label>
+            </div>
+            <!-- The video input: changes also while outputs run -->
+            <div id="pipe-video-fields" class="hidden flex-col gap-1">
+              <div class="flex flex-wrap items-end gap-x-6 gap-y-2">
+                <fieldset class="fieldset min-w-56 flex-1">
+                  <legend class="fieldset-legend">Video input</legend>
+                  <select
+                    id="pipe-video-file"
+                    class="select w-full text-sm"
+                  ></select>
+                </fieldset>
+                <fieldset class="fieldset">
+                  <legend class="fieldset-legend">Play</legend>
+                  <select
+                    id="pipe-video-mode"
+                    class="select w-36 text-sm"
+                    data-change="pipeline-video-mode"
+                  >
+                    <option value="loop">Loop</option>
+                    <option value="once">Play once</option>
+                  </select>
+                </fieldset>
+                <fieldset id="pipe-video-start-wrap" class="fieldset hidden">
+                  <legend class="fieldset-legend">From</legend>
+                  <input
+                    id="pipe-video-start"
+                    class="input w-28 text-sm tabular-nums"
+                    placeholder="00:00:00"
+                    inputmode="numeric"
+                    aria-label="Start time (hh:mm:ss)"
+                    data-clear-error="input-error"
+                  >
+                </fieldset>
+              </div>
+              <p class="text-muted text-xs leading-snug">
+                Loop plays the video until you switch away. Play once plays it
+                to its end, then switches back to Main, or to Backup when only
+                Backup is live.
+              </p>
             </div>
             <label
               class="flex h-8 cursor-pointer items-center gap-2.5"
@@ -1083,45 +1123,19 @@
             id="video-card"
             class="border-base-content/10 bg-base-100/50 hidden rounded-lg border p-2.5"
           >
-            <div class="text-muted mb-2 text-xs font-semibold">Video</div>
-            <div class="flex flex-col gap-2">
-              <select
-                id="video-file"
-                class="select select-sm w-full"
-                aria-label="Video"
-                data-change="video-settings"
-              ></select>
-              <div class="flex flex-wrap items-center gap-2">
-                <select
-                  id="video-mode"
-                  class="select select-sm w-32"
-                  aria-label="Play"
-                  data-change="video-settings"
-                >
-                  <option value="loop">Loop</option>
-                  <option value="once">Play once</option>
-                </select>
-                <label
-                  id="video-start-wrap"
-                  class="hidden items-center gap-2 text-xs"
-                >
-                  <span class="text-muted">from</span>
-                  <input
-                    id="video-start"
-                    class="input input-sm w-28 tabular-nums"
-                    placeholder="00:00:00"
-                    inputmode="numeric"
-                    aria-label="Start time (hh:mm:ss)"
-                    data-change="video-settings"
-                    data-clear-error="input-error"
-                  >
-                </label>
+            <div class="flex items-center gap-2">
+              <div class="min-w-0 flex-1">
+                <div class="text-muted text-xs font-semibold">Video</div>
+                <div id="video-summary" class="text-sm break-all"></div>
               </div>
-              <div class="text-muted text-xs leading-snug">
-                Loop plays the video until you switch away. Play once plays it
-                to its end, then switches back to Main, or to Backup when only
-                Backup is live.
-              </div>
+              <button
+                type="button"
+                class="btn btn-xs btn-ghost shrink-0"
+                data-click="video-edit"
+                title="Choose the video in Edit Pipeline"
+              >
+                Edit
+              </button>
             </div>
           </div>
 

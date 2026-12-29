@@ -17,7 +17,7 @@ being recorded has a **Recording** badge.
 ## Video input
 
 A pipeline with backup on can put one of these videos on air in place of its live input, looped
-or played once: choose it in the pipeline's **Video** tab, see
+or played once: choose it in the pipeline's **Edit** dialog, see
 [Video input](1-publishing.md#video-input). A pipeline that has chosen a video is listed in its
 row. For the outputs to keep running through the switch, export the video in the format of the
 pipeline's encoder (codec, profile, resolution, frame rate, audio sample rate and channels); the

@@ -20,6 +20,12 @@ import {
   setHtmlKeepScroll,
 } from "../core/utils.ts";
 import type { MediaData, MediaFile } from "../types.ts";
+import {
+  ICON_DOWNLOAD,
+  ICON_PENCIL,
+  ICON_PLAY,
+  ICON_TRASH,
+} from "./output-badges.ts";
 import { setPreviewFile } from "./preview.ts";
 
 // The server's largest chunk (src/utils/mediaFolder.ts).
@@ -77,32 +83,76 @@ function summaryCell(file: MediaFile): string {
   return escapeHtml(formatSummary(file.probe));
 }
 
-function actionButton(action: string, label: string, name: string): string {
-  return `<button type="button" class="btn btn-xs btn-ghost" data-click="${action}" data-name="${escapeHtml(name)}">${label}</button>`;
+// Square icon buttons, as on the Overview and the output cards; the name goes in the label.
+function iconButton(
+  action: string,
+  icon: string,
+  label: string,
+  name: string,
+  extra = "",
+): string {
+  return `<button type="button" class="btn btn-xs btn-square btn-ghost ${extra}" data-click="${action}" data-name="${escapeHtml(name)}" title="${label}" aria-label="${label} ${escapeHtml(name)}">${icon}</button>`;
+}
+
+// Holds the place of an action a file does not have, so the icons line up from row to row.
+const NO_ACTION =
+  '<span class="btn btn-xs btn-square btn-ghost invisible" aria-hidden="true"></span>';
+
+function actions(file: MediaFile): string {
+  const { name } = file;
+  return [
+    file.probe
+      ? iconButton("media-preview", ICON_PLAY, "Preview", name)
+      : NO_ACTION,
+    file.recording
+      ? NO_ACTION
+      : `<a class="btn btn-xs btn-square btn-ghost" href="${escapeHtml(mediaFilePath(name))}" download title="Download" aria-label="Download ${escapeHtml(name)}">${ICON_DOWNLOAD}</a>`,
+    iconButton("media-rename", ICON_PENCIL, "Rename", name),
+    iconButton("media-delete", ICON_TRASH, "Delete", name, "text-error"),
+  ].join("");
+}
+
+function recordingBadge(file: MediaFile): string {
+  return file.recording
+    ? ' <span class="badge badge-xs badge-error align-middle">Recording</span>'
+    : "";
+}
+
+function pipelineNames(file: MediaFile): string {
+  return file.pipelines.map((p) => escapeHtml(p.name)).join(", ");
 }
 
 function row(file: MediaFile): string {
-  const { name } = file;
-  const recording = file.recording
-    ? ' <span class="badge badge-xs badge-error align-middle">Recording</span>'
-    : "";
-  const actions = [
-    file.probe ? actionButton("media-preview", "Preview", name) : "",
-    file.recording
-      ? ""
-      : `<a class="btn btn-xs btn-ghost" href="${escapeHtml(mediaFilePath(name))}" download>Download</a>`,
-    actionButton("media-rename", "Rename", name),
-    actionButton("media-delete", "Delete", name),
-  ];
   return `<tr>
-    <td class="min-w-48 font-medium break-all">${escapeHtml(name)}${recording}</td>
+    <td class="min-w-48 font-medium break-all">${escapeHtml(file.name)}${recordingBadge(file)}</td>
     <td class="text-right whitespace-nowrap tabular-nums">${formatBytes(file.size)}</td>
     <td class="text-right tabular-nums">${file.video ? formatLength(file.durationSec) : "—"}</td>
     <td class="min-w-56">${summaryCell(file)}</td>
     <td class="text-muted whitespace-nowrap">${escapeHtml(formatLocalDateTime(file.modifiedAt))}</td>
-    <td>${file.pipelines.map((p) => escapeHtml(p.name)).join(", ")}</td>
-    <td class="text-right whitespace-nowrap">${actions.join("")}</td>
+    <td>${pipelineNames(file)}</td>
+    <td><div class="flex items-center justify-end gap-0.5">${actions(file)}</div></td>
   </tr>`;
+}
+
+// On a phone, where the table's columns do not fit: one card per file.
+function card(file: MediaFile): string {
+  const facts = [
+    formatBytes(file.size),
+    file.video ? formatLength(file.durationSec) : "",
+    escapeHtml(formatLocalDateTime(file.modifiedAt)),
+  ].filter(Boolean);
+  const used = file.pipelines.length
+    ? `<div class="text-muted text-xs">Used by ${pipelineNames(file)}</div>`
+    : "";
+  return `<li class="border-base-content/10 flex flex-col gap-0.5 border-b py-2 last:border-b-0">
+    <div class="flex items-start gap-2">
+      <div class="min-w-0 flex-1 text-sm font-medium break-all">${escapeHtml(file.name)}${recordingBadge(file)}</div>
+      <div class="-my-0.5 flex shrink-0 items-center gap-0.5">${actions(file)}</div>
+    </div>
+    <div class="text-muted text-xs tabular-nums">${facts.join(" · ")}</div>
+    <div class="text-xs">${summaryCell(file)}</div>
+    ${used}
+  </li>`;
 }
 
 function draw(): void {
@@ -117,10 +167,11 @@ function draw(): void {
     ? `${disk}: uploads are refused until space is freed`
     : disk;
   const html = data.files.length
-    ? `<table class="table table-sm">
+    ? `<table class="table table-sm max-lg:hidden">
         <thead><tr><th>Name</th><th class="text-right">Size</th><th class="text-right">Length</th><th>Format</th><th>Date</th><th>Pipelines</th><th><span class="sr-only">Actions</span></th></tr></thead>
         <tbody>${data.files.map(row).join("")}</tbody>
-      </table>`
+      </table>
+      <ul class="lg:hidden">${data.files.map(card).join("")}</ul>`
     : '<p class="text-muted text-sm">No videos yet. Upload a .ts, .mp4, .mov or .mkv file.</p>';
   // Only on a change, so a poll does not pull a button from under the pointer.
   if (html === tableHtml) return;
