@@ -8,6 +8,7 @@ import type {
 } from "../types.ts";
 import { readAppConfig } from "../utils/appConfig.ts";
 import type { DiagnosticsLogger } from "../utils/diagnostics.ts";
+import { shortError } from "../utils/errors.ts";
 import { buildRecordingArgs, isRecordingFfmpegArgs } from "../utils/ffmpeg.ts";
 import {
   RECORDING_JOB_PREFIX,
@@ -46,8 +47,6 @@ import type { PipelineSource } from "./pipelineSource.ts";
 //
 // The file being written is read from the process's open files (/proc), which is exact
 // across the hourly change of file and a rename of the pipeline.
-
-const SHORT_ERROR_CHARS = 200;
 
 export interface RecordingStatus {
   state: RecordingState;
@@ -121,13 +120,6 @@ function openFilesOf(pid: number): string[] {
       return []; // closed meanwhile
     }
   });
-}
-
-function shortError(message: string): string {
-  const line = message.trim().split("\n").pop() ?? "";
-  return line.length > SHORT_ERROR_CHARS
-    ? `${line.slice(0, SHORT_ERROR_CHARS - 3)}...`
-    : line;
 }
 
 export function createRecordings({

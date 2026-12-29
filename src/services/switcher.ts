@@ -11,6 +11,7 @@ import type {
 } from "../types.ts";
 import { readAppConfig } from "../utils/appConfig.ts";
 import type { DiagnosticsLogger } from "../utils/diagnostics.ts";
+import { shortError } from "../utils/errors.ts";
 import {
   buildSwitcherArgs,
   buildSwitcherFileArgs,
@@ -78,7 +79,6 @@ const EPOCH_IDLE_RESET_MS = 60_000;
 // end further ahead than this is an input's broken timestamps, which the next process must not
 // carry on: it returns to the clock.
 const MAX_AHEAD_SEC = 60;
-const SHORT_ERROR_CHARS = 200;
 // The start on a live input after the video on air was found gone as its process started.
 const MISSING_VIDEO_RETRY_MS = 1000;
 // Probes before a switch when the chosen video changes during each one.
@@ -208,13 +208,6 @@ export interface Switcher {
 
 function isNoSuchProcess(err: unknown): boolean {
   return err instanceof Error && "code" in err && err.code === "ESRCH";
-}
-
-function shortError(message: string): string {
-  const line = message.trim().split("\n").pop() ?? "";
-  return line.length > SHORT_ERROR_CHARS
-    ? `${line.slice(0, SHORT_ERROR_CHARS - 3)}...`
-    : line;
 }
 
 // What the latest process was planned on, for the status and `stream`: its spec.
