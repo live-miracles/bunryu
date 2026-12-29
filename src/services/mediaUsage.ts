@@ -8,7 +8,7 @@ import type { Recordings } from "./recordings.ts";
 // rename moves the pipelines with it.
 export function mediaUsage(
   db: Pick<Db, "listPipelines" | "renamePipelineVideos">,
-  recordings: Pick<Recordings, "isRecording">,
+  recordings: Pick<Recordings, "recordingFiles">,
 ): MediaUsage {
   const pipelinesUsing = (name: string) =>
     db
@@ -23,11 +23,11 @@ export function mediaUsage(
         .map((p) => p.name);
       const reasons = [
         ...(onAir.length > 0 ? [`on air in ${onAir.join(", ")}`] : []),
-        ...(recordings.isRecording(name) ? ["being recorded"] : []),
+        ...(recordings.recordingFiles().has(name) ? ["being recorded"] : []),
       ];
       return reasons.length > 0 ? reasons.join(" and ") : null;
     },
-    recording: (name) => recordings.isRecording(name),
+    recordingFiles: () => recordings.recordingFiles(),
     pipelinesUsing,
     renamed: (oldName, newName) => db.renamePipelineVideos(oldName, newName),
   };

@@ -93,7 +93,8 @@ export interface Recordings {
   checkDisk(): void;
   // A new file for a recording that started before `sinceMs`: the input it reads changed.
   restartIfOlder(pipelineId: number, why: string, sinceMs: number): void;
-  // The names of the files in the media folder that are being written now.
+  // The names of the files in the media folder that are being written now: one look at the
+  // processes' open files for each call.
   recordingFiles(): Set<string>;
   isRecording(name: string): boolean;
   // Stops the recording, waits for its process to exit and keeps it stopped until `resume`:
@@ -145,6 +146,8 @@ export function createRecordings({
   // Pipelines whose current streak of failures has its pipeline log line already.
   const failureLogged = new Set<number>();
   let diskStopped = false;
+  // The error the media folder's path last gave, so a lasting one is logged once.
+  let folderFailure: string | null = null;
 
   // Also creates the folder, which the disk reading needs; a failure shows when a
   // recording starts.
@@ -319,8 +322,20 @@ export function createRecordings({
       .active(RECORDING_JOB_PREFIX)
       .flatMap((id) => jobs.stats(id).pid ?? []);
     if (pids.length === 0) return files;
-    // /proc names files by their real paths.
-    const realDir = fs.realpathSync(dir);
+    // /proc names files by their real paths. With no folder there is no recording file: a
+    // recording that runs then fails, and says so in its History.
+    let realDir: string;
+    try {
+      realDir = fs.realpathSync(dir);
+      folderFailure = null;
+    } catch (err) {
+      const error = err instanceof Error ? err.message : String(err);
+      if (folderFailure !== error) {
+        folderFailure = error;
+        console.error(`[recording] cannot read the media folder ${dir}:`, err);
+      }
+      return files;
+    }
     for (const pid of pids) {
       for (const file of openFiles(pid)) {
         if (path.dirname(file) === realDir) files.add(path.basename(file));

@@ -36,7 +36,7 @@ describe("media API", () => {
       usage: {
         ...NO_MEDIA_USAGE,
         inUse: (name) => (name === "busy.ts" ? "being recorded" : null),
-        recording: (name) => name === "busy.ts",
+        recordingFiles: () => new Set(["busy.ts"]),
       },
       runProbe: async (file) =>
         file.endsWith("broken.mp4")

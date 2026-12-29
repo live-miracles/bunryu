@@ -34,7 +34,8 @@ export interface MediaUsage {
   // Why the file may not be renamed or deleted ("on air in pipeline X", "being recorded"),
   // or null.
   inUse(name: string): string | null;
-  recording(name: string): boolean;
+  // The files being recorded now: read once for a whole listing.
+  recordingFiles(): ReadonlySet<string>;
   pipelinesUsing(name: string): { id: number; name: string }[];
   // The dashboard renamed the file: moves the pipelines' references to the new name.
   renamed(oldName: string, newName: string): void;
@@ -42,7 +43,7 @@ export interface MediaUsage {
 
 export const NO_MEDIA_USAGE: MediaUsage = {
   inUse: () => null,
-  recording: () => false,
+  recordingFiles: () => new Set(),
   pipelinesUsing: () => [],
   renamed: () => {},
 };
@@ -262,14 +263,18 @@ export function createMediaService({
   const cachedProbe = (name: string, stat: FileStat): Promise<VideoProbe> =>
     probeEntry(name, stat).probe;
 
-  async function describe(name: string, stat: FileStat): Promise<MediaFile> {
+  async function describe(
+    name: string,
+    stat: FileStat,
+    recording: ReadonlySet<string> = usage.recordingFiles(),
+  ): Promise<MediaFile> {
     const video = isVideoName(name);
     return {
       name,
       size: stat.size,
       modifiedAt: Math.round(stat.mtimeMs),
       video,
-      recording: usage.recording(name),
+      recording: recording.has(name),
       pipelines: usage.pipelinesUsing(name),
       ...(video
         ? await cachedProbe(name, stat)
@@ -297,8 +302,9 @@ export function createMediaService({
       if (!names.has(name)) probes.delete(name);
     }
     found.sort(([a], [b]) => a.localeCompare(b));
+    const recording = usage.recordingFiles();
     const files = await Promise.all(
-      found.map(([name, stat]) => describe(name, stat)),
+      found.map(([name, stat]) => describe(name, stat, recording)),
     );
     const { percent, full } = refused();
     return { files, diskUsedPercent: percent, uploadsRefused: full };
@@ -460,7 +466,7 @@ export function createMediaService({
     pathOf: (name) => existing(name).file,
     downloadPath(name) {
       const { file } = existing(name);
-      if (usage.recording(name)) {
+      if (usage.recordingFiles().has(name)) {
         throw new MediaError("in-use", "The file is being recorded");
       }
       return file;

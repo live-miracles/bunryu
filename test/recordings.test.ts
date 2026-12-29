@@ -298,6 +298,15 @@ describe("recordings", () => {
     assert.equal(h.recordings.isRecording(file), false);
   });
 
+  test("with the media folder gone, no file is being recorded", async (t) => {
+    const h = await setup(t);
+    await h.record(true);
+    h.open.set(h.procs[0].pid, [path.join(h.dir, "Stage.ts")]);
+    fs.rmSync(h.dir, { recursive: true });
+    assert.deepEqual([...h.recordings.recordingFiles()], []);
+    assert.equal(h.recordings.isRecording("Stage.ts"), false);
+  });
+
   test("a retired recording stays stopped until resumed", async (t) => {
     const h = await setup(t);
     await h.record(true);

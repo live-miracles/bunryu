@@ -24,7 +24,7 @@ function usage(pipelines: Pipeline[], recording: string[] = []) {
           renames.push([from, to]);
         },
       },
-      { isRecording: (name) => recording.includes(name) },
+      { recordingFiles: () => new Set(recording) },
     ),
   };
 }
@@ -51,7 +51,7 @@ describe("media usage", () => {
     assert.equal(u.inUse("slate.mp4"), "on air in A, B and being recorded");
     assert.equal(u.inUse("rec.ts"), "being recorded");
     assert.equal(u.inUse("chosen.mp4"), null);
-    assert.equal(u.recording("rec.ts"), true);
+    assert.deepEqual([...u.recordingFiles()], ["slate.mp4", "rec.ts"]);
   });
 
   test("a rename moves the pipelines' references", () => {

@@ -66,6 +66,32 @@ describe("listing", () => {
     assert.deepEqual(fs.readdirSync(dir), [".copying.tmp"]);
   });
 
+  test("asks which files are being recorded once per listing", async () => {
+    let asked = 0;
+    const service = media({
+      usage: {
+        ...NO_MEDIA_USAGE,
+        recordingFiles: () => {
+          asked++;
+          return new Set(["b.ts"]);
+        },
+      },
+    });
+    write("a.ts");
+    write("b.ts");
+    write("c.ts");
+    const { files } = await service.list();
+    assert.deepEqual(
+      files.map((f) => [f.name, f.recording]),
+      [
+        ["a.ts", false],
+        ["b.ts", true],
+        ["c.ts", false],
+      ],
+    );
+    assert.equal(asked, 1);
+  });
+
   test("lists regular files that are not hidden, probing videos only", async () => {
     const service = media();
     write("show.MP4", "abc");
@@ -229,7 +255,7 @@ describe("rename, delete and download", () => {
     const usage: MediaUsage = {
       ...NO_MEDIA_USAGE,
       inUse: (name) => (name === "a.ts" ? "on air in pipeline Main" : null),
-      recording: (name) => name === "a.ts",
+      recordingFiles: () => new Set(["a.ts"]),
     };
     const service = media({ usage });
     write("a.ts");
