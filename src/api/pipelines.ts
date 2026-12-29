@@ -22,6 +22,7 @@ import { pipelineEventSeverity } from "../utils/activityFeed.ts";
 import type { DiagnosticsLogger } from "../utils/diagnostics.ts";
 import { audioEncodingForInputChange } from "../utils/ffmpeg.ts";
 import {
+  clockOf,
   INPUT_LABELS,
   inputTypeOf,
   isOnAirInput,
@@ -65,7 +66,7 @@ function parseInputSettings(
 }
 
 // The video settings a request asks for, over `current` (none when left out): the video's file
-// name or null, its mode and the start time of a video played once.
+// name or null, its mode and its start time.
 function parseVideoSettings(
   body: Record<string, unknown>,
   current: VideoSettings = NO_VIDEO,
@@ -102,15 +103,7 @@ function parseVideoSettings(
         error: `videoStartSec must be a whole number of seconds from 0 to ${MAX_VIDEO_START_SEC}`,
       };
     settings.videoStartSec = value;
-  } else if (
-    Object.hasOwn(body, "videoMode") &&
-    settings.videoMode === "loop"
-  ) {
-    // Choosing loop drops the start time of play once, which loop has no use for.
-    settings.videoStartSec = 0;
   }
-  if (settings.videoMode === "loop" && settings.videoStartSec !== 0)
-    return { error: "videoStartSec is only for a video played once" };
   return settings;
 }
 
@@ -128,12 +121,6 @@ const sameVideoSettings = (a: VideoSettings, b: VideoSettings): boolean =>
 // A request with backup off that still names a video.
 const namesVideo = (body: Record<string, unknown>): boolean =>
   body.video !== undefined && body.video !== null;
-
-// 3725 as "01:02:05".
-const clockOf = (sec: number): string =>
-  [Math.floor(sec / 3600), Math.floor(sec / 60) % 60, sec % 60]
-    .map((n) => String(n).padStart(2, "0"))
-    .join(":");
 
 const hasSrtInput = (settings: InputSettings): boolean =>
   inputTypeOf(settings, "main") === "srt" ||
@@ -439,12 +426,12 @@ export function registerPipelineApi(
   ): Pipeline | null {
     const after = db.setPipelineVideo(before.id, video);
     if (!after) return null;
+    const from =
+      after.videoStartSec > 0 ? ` from ${clockOf(after.videoStartSec)}` : "";
     const how =
       after.video === null
         ? "none"
-        : after.videoMode === "loop"
-          ? `${after.video}, looped`
-          : `${after.video}, played once from ${clockOf(after.videoStartSec)}`;
+        : `${after.video}, ${after.videoMode === "loop" ? "looped" : "played once"}${from}`;
     diagnostics.event("pipeline-video-changed", {
       pipelineId: after.id,
       from: before.video,

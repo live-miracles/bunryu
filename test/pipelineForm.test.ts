@@ -87,7 +87,6 @@ describe("the Add Pipeline form", () => {
       "pipe-video-file": fakeElement(),
       "pipe-video-mode": fakeElement("loop"),
       "pipe-video-start": fakeElement(),
-      "pipe-video-start-wrap": fakeElement(),
       "error-msg": fakeElement(),
       "error-alert": fakeElement(),
     };
@@ -443,6 +442,31 @@ describe("the Add Pipeline form", () => {
       void editor().submitPipelineForm();
       await settle();
       assert.equal(requests.length, 1);
+    });
+
+    test("a looping video keeps its start time, for its first pass", async () => {
+      hall({
+        ...PLAIN,
+        backup: true,
+        video: "slate.mp4",
+        videoMode: "loop",
+        videoStartSec: 0,
+      });
+      editor().openEditPipeline("7");
+      elements["pipe-video-start"].value = "0:30";
+
+      void editor().submitPipelineForm();
+      await settle();
+      await settle();
+
+      assert.equal(requests.length, 2);
+      assert.deepEqual(requests[1].body, {
+        name: "Hall",
+        video: "slate.mp4",
+        videoMode: "loop",
+        videoStartSec: 30,
+        confirmRestart: false,
+      });
     });
 
     test("a start time that is not one is marked and nothing is saved", async () => {

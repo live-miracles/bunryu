@@ -495,16 +495,12 @@
                 </fieldset>
                 <fieldset class="fieldset">
                   <legend class="fieldset-legend">Play</legend>
-                  <select
-                    id="pipe-video-mode"
-                    class="select w-36 text-sm"
-                    data-change="pipeline-video-mode"
-                  >
+                  <select id="pipe-video-mode" class="select w-36 text-sm">
                     <option value="loop">Loop</option>
                     <option value="once">Play once</option>
                   </select>
                 </fieldset>
-                <fieldset id="pipe-video-start-wrap" class="fieldset hidden">
+                <fieldset class="fieldset">
                   <legend class="fieldset-legend">From</legend>
                   <input
                     id="pipe-video-start"
@@ -517,9 +513,10 @@
                 </fieldset>
               </div>
               <p class="text-muted text-xs leading-snug">
-                Loop plays the video until you switch away. Play once plays it
-                to its end, then switches back to Main, or to Backup when only
-                Backup is live.
+                Both start from the start time. Loop plays the video until you
+                switch away, from the beginning after the first time. Play once
+                plays it to its end, then switches back to Main, or to Backup
+                when only Backup is live.
               </p>
             </div>
             <label

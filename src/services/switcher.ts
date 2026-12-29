@@ -19,6 +19,7 @@ import {
   switcherOffsetSec,
 } from "../utils/ffmpeg.ts";
 import {
+  clockOf,
   INPUT_LABELS,
   inputStreamName,
   inputTypeOf,
@@ -67,7 +68,9 @@ import type { PipelineInputs } from "./pipelineInputs.ts";
 // The Switcher's third source is the pipeline's video input, a file from the media folder
 // (ADR 0012, ADR 0016). It is published like a live input, over the protocol the Switcher stream
 // carries, and wanted whatever the live inputs do. A video played once ends with exit 0: the
-// Job module asks `onCleanExit`, which puts a live input back on air, so it is no crash.
+// Job module asks `onCleanExit`, which puts a live input back on air, so it is no crash. A
+// looping video with a start time plays its first pass from there as a run of its own (`-ss`
+// does not go with `-stream_loop`); its clean end restarts the Switcher looping from 0.
 
 // The timestamp offset counts from the pipeline's epoch, the start of its first process. The
 // timestamps after it follow the encoder's clock, not this server's: when the last process
@@ -299,6 +302,11 @@ export function createSwitcher({
   const retiring = new Set<number>();
   // Pipelines whose current streak of failures has its pipeline log line already.
   const failureLogged = new Set<number>();
+  // Pipelines whose looping video has played its first pass, from its start time: it loops
+  // from 0 now. Kept with the video and start time it was for, so another choice starts over.
+  const firstPassEnded = new Map<number, string>();
+  const passKeyOf = (pipeline: Pipeline) =>
+    `${pipeline.video}\n${pipeline.videoStartSec}`;
 
   const labelOf = (input: OnAirInput) => `Switcher (${INPUT_LABELS[input]})`;
 
@@ -308,19 +316,22 @@ export function createSwitcher({
     planned.get(pipeline.id)?.protocol ?? pipeline.mainType;
 
   function specOf(pipeline: Pipeline): SwitcherSpec {
+    const loop = pipeline.videoMode === "loop";
+    if (pipeline.onAir !== "video" || !loop) firstPassEnded.delete(pipeline.id);
     if (pipeline.onAir !== "video") {
       return {
         input: pipeline.onAir,
         protocol: inputTypeOf(pipeline, pipeline.onAir),
       };
     }
-    const loop = pipeline.videoMode === "loop";
+    const fromStart =
+      loop && firstPassEnded.get(pipeline.id) === passKeyOf(pipeline);
     return {
       input: "video",
       protocol: streamProtocol(pipeline),
       video: pipeline.video,
       loop,
-      startSec: loop ? 0 : pipeline.videoStartSec,
+      startSec: fromStart ? 0 : pipeline.videoStartSec,
     };
   }
 
@@ -532,8 +543,9 @@ export function createSwitcher({
       });
     },
     // A video played once ends with exit 0: a live input goes back on air, and the Job module
-    // starts the Switcher on it (or nothing, while neither publishes). A looping video, or a
-    // live input, that exits is a crash.
+    // starts the Switcher on it (or nothing, while neither publishes). The first pass of a
+    // looping video from its start time ends the same way, and the Switcher loops it from 0.
+    // A looping video, or a live input, that exits otherwise is a crash.
     onCleanExit(id: string): string | null {
       const pipelineId = switcherPipelineIdOf(id);
       const pipeline = db.getPipeline(pipelineId);
@@ -542,11 +554,18 @@ export function createSwitcher({
         !pipeline?.backup ||
         pipeline.onAir !== "video" ||
         plan?.spec.input !== "video" ||
-        plan.spec.loop ||
         !sameSpec(plan.spec, specOf(pipeline))
       )
         return null;
-      return leaveVideo(pipeline, "ended");
+      if (!plan.spec.loop) return leaveVideo(pipeline, "ended");
+      if (plan.spec.startSec === 0) return null;
+      firstPassEnded.set(pipelineId, passKeyOf(pipeline));
+      diagnostics?.event("switcher-video-looped", {
+        pipelineId,
+        video: pipeline.video,
+        fromSec: plan.spec.startSec,
+      });
+      return `Video ${pipeline.video} played from ${clockOf(plan.spec.startSec)} to its end; looping it from the beginning`;
     },
     onFailed(id: string, reason: string): void {
       const pipelineId = switcherPipelineIdOf(id);
@@ -686,6 +705,8 @@ export function createSwitcher({
         true,
       );
     }
+    // A looping video put on air plays its first pass from its start time again.
+    if (to === "video") firstPassEnded.delete(pipelineId);
     db.setPipelineOnAir(pipelineId, to);
     const how =
       automaticReason === null ? "" : ` automatically: ${automaticReason}`;

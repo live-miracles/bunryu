@@ -218,14 +218,17 @@ The Switcher reads the file in real time and publishes it onto the Switcher stre
 outputs keep running as for a switch between Main and Backup.
 
 The pipeline's **Add** or **Edit** dialog chooses it, under **Backup and video input**: a video
-of the media folder (with its length and format), and **Loop** or **Play once**. Play once has a
-start time (`hh:mm:ss`); Loop always starts at the beginning. Unlike the input settings, the video
+of the media folder (with its length and format), and **Loop** or **Play once**, and a start time
+(`hh:mm:ss`, blank for the beginning). Play once plays from there to the end. Loop plays its first
+pass from there, then loops the whole video from the beginning: the end of that first pass
+restarts the Switcher, a short cut like a switch (the History says "played from … to its end;
+looping it from the beginning"), with the outputs kept running. Unlike the input settings, the video
 can change while outputs run; a change while the video is on air restarts it, and asks first when
 the new video has another format. The **Video** tab shows the choice, with **Edit** to change it.
 **Switch to Video** puts it on air, under the same
 confirmation as a switch between inputs; **Switch to Main** or **Backup** on their tabs takes it
 off. In the API these are the pipeline's `video` (a file name, or `null`), `videoMode`
-(`"loop"` or `"once"`) and `videoStartSec` (whole seconds, `0` with `"loop"`), set with
+(`"loop"` or `"once"`) and `videoStartSec` (whole seconds), set with
 `POST /api/pipelines/:id`. Turning backup off clears them.
 
 - **Format.** The outputs follow the video without a restart only when it has the format of

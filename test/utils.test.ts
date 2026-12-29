@@ -568,7 +568,7 @@ describe("buildSwitcherFileArgs", () => {
     assert.ok(!args.includes("-analyzeduration"));
   });
 
-  test("play once from the start: no -ss; a start time never goes with a loop", () => {
+  test("play once from the start: no -ss; a start time never goes with -stream_loop", () => {
     assert.ok(
       !buildSwitcherFileArgs(
         { file, loop: false, startSec: 0 },
@@ -576,13 +576,14 @@ describe("buildSwitcherFileArgs", () => {
         0,
       ).includes("-ss"),
     );
-    assert.ok(
-      !buildSwitcherFileArgs(
-        { file, loop: true, startSec: 30 },
-        rtmpOut,
-        0,
-      ).includes("-ss"),
+    // A looping video's first pass from its start time plays once.
+    const firstPass = buildSwitcherFileArgs(
+      { file, loop: true, startSec: 30 },
+      rtmpOut,
+      0,
     );
+    assert.equal(firstPass[firstPass.indexOf("-ss") + 1], "30");
+    assert.ok(!firstPass.includes("-stream_loop"));
   });
 
   test("is found as a Switcher by the orphan sweep", () => {

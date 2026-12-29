@@ -529,12 +529,22 @@ describe("Pipelines API integration", () => {
       });
       assert.equal(loop.body.videoMode, "loop");
       assert.deepEqual(harness.probed, ["slate.mp4"], "same video: no probe");
-      assert.equal(loop.body.videoStartSec, 0, "loop drops the start time");
+      assert.equal(
+        loop.body.videoStartSec,
+        3725,
+        "loop keeps the start time, for its first pass",
+      );
+      assert.equal(
+        harness.db
+          .getPipelineLogs(p.id)
+          .find((l) => l.event === "video_changed")?.message,
+        "Video input: slate.mp4, looped from 01:02:05",
+      );
       const none = await update(harness, p.id, { name: p.name, video: null });
       assert.equal(none.body.video, null);
     });
 
-    test("refuses a video without backup, a start time with loop, and a name that is not a video's", async () => {
+    test("refuses a video without backup, a start time past 99:59:59, and a name that is not a video's", async () => {
       const harness = createHarness();
       const plain = harness.db.createPipeline();
       const off = await update(harness, plain.id, {
@@ -548,7 +558,6 @@ describe("Pipelines API integration", () => {
         { video: "a/slate.mp4" },
         { video: ".slate.mp4" },
         { video: 5 },
-        { videoStartSec: 10 },
         { videoMode: "once", videoStartSec: 360_000 },
       ]) {
         const res = await update(harness, p.id, { name: p.name, ...body });
@@ -912,13 +921,12 @@ describe("Pipelines API integration", () => {
       assert.equal(res.body.onAir, "main");
     });
 
-    test("creating a pipeline 400s for a video without backup or a start time with loop", async () => {
+    test("creating a pipeline 400s for a video without backup or with invalid settings", async () => {
       const harness = createHarness();
       for (const body of [
         { video: "slate.mp4" },
         { backup: true, video: "notes.txt" },
         { backup: true, video: "../slate.mp4" },
-        { backup: true, video: "slate.mp4", videoStartSec: 5 },
         { backup: true, video: "slate.mp4", videoMode: "shuffle" },
         { backup: true, videoMode: "once", videoStartSec: -1 },
         { backup: true, videoMode: "once", videoStartSec: 1.5 },

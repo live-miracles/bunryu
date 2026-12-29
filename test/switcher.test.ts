@@ -1261,6 +1261,39 @@ describe("Switcher: the video input", () => {
     assert.equal(none.status()?.failures, 0);
   });
 
+  test("a looping video with a start time plays its first pass from there, then loops from the beginning", async (t) => {
+    const h = await setup(t);
+    await h.settle();
+    h.setVideo("slate.mp4", "loop", 30);
+    h.videos.set("slate.mp4", readable());
+    await h.switcher.requestSwitch(1, "video", false);
+    await h.settle();
+    const first = h.alive()[0];
+    assert.equal(first.args[first.args.indexOf("-ss") + 1], "30");
+    assert.equal(first.args.includes("-stream_loop"), false);
+    await h.advance(3 * SEC);
+    first.exit(0);
+    await h.settle();
+    assert.equal(h.onAir(), "video");
+    assert.equal(h.status()?.failures, 0);
+    const looping = h.alive()[0];
+    assert.notEqual(looping, first);
+    assert.equal(looping.args.includes("-ss"), false);
+    assert.equal(looping.args[looping.args.indexOf("-stream_loop") + 1], "-1");
+    assert.equal(
+      h.history().at(-1)?.message,
+      "Video slate.mp4 played from 00:00:30 to its end; looping it from the beginning",
+    );
+
+    // Leaving the video and coming back starts at the start time again.
+    await h.switcher.requestSwitch(1, "main", false);
+    await h.settle();
+    await h.switcher.requestSwitch(1, "video", false);
+    await h.settle();
+    const again = h.alive()[0];
+    assert.equal(again.args[again.args.indexOf("-ss") + 1], "30");
+  });
+
   test("a looping video that exits has crashed: it is restarted after a back-off", async (t) => {
     const h = await setup(t);
     await h.settle();

@@ -2847,8 +2847,12 @@ the same republish as a switch between main and backup.
   switch the confirmation a mismatched backup input already asks for (`409 needs-confirmation`, the
   outputs restart). The warning names what differs, audio included (codec, profile, resolution,
   frame rate, sample rate, channels, tracks).
-- **Loop, or play once with a start time.** The start time (`hh:mm:ss`, `-ss` before the input)
-  is offered only for play once and starts on the keyframe at or before it. At the end of a video
+- **Loop or play once, both from a start time.** The start time (`hh:mm:ss`, `-ss` before the
+  input) starts on the keyframe at or before it. A loop plays its first pass from there as a run
+  of its own, without `-stream_loop` (the trial below); its clean end restarts the Switcher
+  looping from 0, a cut like a switch, and the History says so. A switch to the video, or another
+  video or start time, starts from the start time again (amended 2026-12-29: at first the start
+  time was for play once only). At the end of a video
   played once the Switcher switches to the main input, to the backup input when only that one is
   live, and to the main input anyway when neither is.
 - **While the video is on air** the main and backup inputs are on standby and the automatic switch
@@ -2886,8 +2890,8 @@ file in place of the backup input; publisher 640x360 at 25 fps with 44.1 kHz mon
   The end of a video played once has to be a switch of its own.
 - **A start time breaks looping.** `-ss` with `-stream_loop -1` and `-c copy`: a `.ts` stayed
   clean but every loop restarted at 0, not at the start time; an `.mp4` had 249 and an `.mkv` 198
-  timestamps going backwards. Without looping `-ss` started on a keyframe and was clean, so a start
-  time is for play once only.
+  timestamps going backwards. Without looping `-ss` started on a keyframe and was clean, so `-ss`
+  never goes with `-stream_loop`.
 
 **Implemented** (2026-12-29). The end of a video played once is an exit the Switcher calls the end of
 the work, through one hook added to the Job module (`onCleanExit`, an owner's say on an exit with
@@ -2916,8 +2920,8 @@ live stream.
 **Considered and rejected:** slides (the operator turns them into a video); converting an upload
 to the input's format (an encode per upload, and the rarely used encodes are not extended); a video
 input without backup (above); several videos per pipeline or a playlist (one is enough for a break
-or a holding loop, and the operator can join videos before upload); a start time for a loop (the
-trial above).
+or a holding loop, and the operator can join videos before upload); every pass of a loop from the
+start time (a restart, so a cut, at the end of each pass).
 
 **Known limits:** the trial used the test stack's small publisher, not a 1080p50 feed; a video
 with several audio tracks was not tried; the cut into and out of an SRT video is mid-GOP, as for

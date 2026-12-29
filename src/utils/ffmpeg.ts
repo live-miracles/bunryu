@@ -321,9 +321,10 @@ export interface SwitcherVideo {
 }
 
 // The command of a Switcher on the pipeline's video input: the file at its own pace (`-re`),
-// copied like a live input onto the Switcher stream. A start time is for a video played once
-// only: with `-stream_loop` every loop would start at 0 again, and timestamps go backwards
-// (design decisions, the video input). Only `file:` is read, whatever the name looks like. No
+// copied like a live input onto the Switcher stream. A start time plays the file once from
+// there, never with `-stream_loop`: every loop would start at 0 again, and timestamps go
+// backwards (design decisions, the video input); a looping video's first pass from a start time
+// is such a run, and the Switcher loops it from 0 after. Only `file:` is read, whatever the name looks like. No
 // read timeout: a local file does not stall, and the end of one played once is a clean exit.
 export function buildSwitcherFileArgs(
   video: SwitcherVideo,
@@ -333,10 +334,11 @@ export function buildSwitcherFileArgs(
   return switcherArgs(
     [
       "-re",
-      ...(video.loop ? ["-stream_loop", "-1"] : []),
-      ...(!video.loop && video.startSec > 0
+      ...(video.startSec > 0
         ? ["-ss", String(video.startSec)]
-        : []),
+        : video.loop
+          ? ["-stream_loop", "-1"]
+          : []),
       "-protocol_whitelist",
       "file",
       "-i",

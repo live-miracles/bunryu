@@ -18,13 +18,19 @@ export const ON_AIR_INPUTS: readonly OnAirInput[] = ["main", "backup", "video"];
 export const isOnAirInput = (value: unknown): value is OnAirInput =>
   value === "main" || value === "backup" || value === "video";
 
-// How the video input plays: over and over, or once from a start time and then back to a live
-// input.
+// How the video input plays: over and over, or once and then back to a live input. Either
+// starts at its start time; a loop goes on from the beginning after its first pass.
 export const isVideoMode = (value: unknown): value is VideoMode =>
   value === "loop" || value === "once";
 
-// The longest start time of a video played once: 99:59:59, what the dashboard's hh:mm:ss shows.
+// The longest start time of a video: 99:59:59, what the dashboard's hh:mm:ss shows.
 export const MAX_VIDEO_START_SEC = 359_999;
+
+// A start time as the dashboard writes it: 3725 as "01:02:05".
+export const clockOf = (sec: number): string =>
+  [Math.floor(sec / 3600), Math.floor(sec / 60) % 60, sec % 60]
+    .map((n) => String(n).padStart(2, "0"))
+    .join(":");
 
 // The input's name in the dashboard and in the sentences the server writes.
 export const INPUT_LABELS: Record<OnAirInput, string> = {

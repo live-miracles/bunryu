@@ -17,16 +17,16 @@ type VideoSettings = Pick<
 const field = <T extends HTMLElement>(id: string) =>
   document.getElementById(id) as T;
 
-// "slate.mp4, played once from 00:01:05": a pipeline's video settings in words.
+// "slate.mp4, played once from 00:01:05": a pipeline's video settings in words. A loop
+// starts there too, then goes on from the beginning.
 function describe(pipeline: PipelineView): string {
   if (pipeline.video === null) return "";
-  const how =
-    pipeline.videoMode === "loop"
-      ? "looped"
-      : pipeline.videoStartSec > 0
-        ? `played once from ${formatClock(pipeline.videoStartSec)}`
-        : "played once";
-  return `${pipeline.video}, ${how}`;
+  const how = pipeline.videoMode === "loop" ? "looped" : "played once";
+  const from =
+    pipeline.videoStartSec > 0
+      ? ` from ${formatClock(pipeline.videoStartSec)}`
+      : "";
+  return `${pipeline.video}, ${how}${from}`;
 }
 
 // Shows the card on the Video tab of `pipeline`, and hides it elsewhere.
@@ -42,11 +42,6 @@ export function renderVideoCard(pipeline: PipelineView, shown: boolean): void {
 }
 
 // ── The dialog's fields ───────────────────────────────
-
-function showStart(mode: string): void {
-  const wrap = field("pipe-video-start-wrap");
-  wrap.classList.toggle("hidden", mode !== "once");
-}
 
 function fillVideoOptions(
   files: Parameters<typeof videoChoices>[0] | null,
@@ -77,7 +72,6 @@ export function fillVideoFields(pipeline: PipelineView | null): void {
     pipeline && pipeline.videoStartSec > 0
       ? formatClock(pipeline.videoStartSec)
       : "";
-  showStart(mode);
   fillVideoOptions(null, chosen);
   const select = field<HTMLSelectElement>("pipe-video-file");
   void getMedia().then((data) => {
@@ -94,10 +88,6 @@ export function showVideoFields(shown: boolean): void {
   fields.classList.toggle("flex", shown);
 }
 
-export function onVideoModeChange(): void {
-  showStart(field<HTMLSelectElement>("pipe-video-mode").value);
-}
-
 // The fields' settings, or null (with the field marked) when the start time is not one.
 export function readVideoFields(): VideoSettings | null {
   const videoMode: VideoMode =
@@ -105,7 +95,7 @@ export function readVideoFields(): VideoSettings | null {
       ? "once"
       : "loop";
   const start = field<HTMLInputElement>("pipe-video-start");
-  const videoStartSec = videoMode === "once" ? parseStartTime(start.value) : 0;
+  const videoStartSec = parseStartTime(start.value);
   if (videoStartSec === null) {
     start.classList.add("input-error");
     showError("Write the start time as hh:mm:ss, mm:ss or seconds");
