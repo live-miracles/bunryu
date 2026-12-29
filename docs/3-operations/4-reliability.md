@@ -685,6 +685,23 @@ touches no output; it raises [an alert](../2-usage/1-publishing.md#a-standby-inp
   `switcher-failing` error alert while the Switcher waits for a retry, could not be started, has failed
   twice in a row (it can be running again each time a poll looks; one crash that is over is in its
   History only), or runs but passes on no data 20 s after it started (a start takes about 3 s).
+- **The video input ends or disappears by itself.** With the
+  [video](../2-usage/1-publishing.md#video-input) on air the Switcher reads a file of the media
+  folder in real time (`-re`) instead of an encoder. A video played once ends with FFmpeg's exit
+  code 0: the Job module asks the Switcher whether that is the end of the work (the Job owner's
+  `onCleanExit`), which puts Main back on air, or Backup when only Backup publishes, and records a
+  `stopped` History entry "Video slate.mp4 played to its end; switched to main" instead of a crash,
+  with no retry and no back-off. Any other exit, a looping video's included, is a crash like a
+  live input's. A video whose file is no longer in the media folder is found by the health poll
+  (a `stat` of the chosen file each poll, the probe read again only when it changed): on air, a
+  live input goes back on air (`video_missing` pipeline log line, `switcher-video-left`
+  diagnostics event, about 10 s after the delete on the test stack); off air, the pipeline shows
+  "Video missing" and a switch to it is refused. Neither needs a person. While the video is on
+  air the [automatic switch](#automatic-switch) is paused and the two live inputs raise no
+  standby alert, so an encoder stopped during a break is not an error; their own state is still
+  shown in their tabs. The video's probe stands in for the input's when the Switcher's readiness
+  is decided, and a video of another format than the live input restarts the outputs on the switch
+  to it and on the switch back, as a switch between inputs does.
 
 Recovery. The Switcher is a [Job](../adr/0010-one-job-module-runs-every-long-running-ffmpeg.md)
 like an output or a shared encode, owned by its pipeline (`switcher:<pipelineId>`), so it has the

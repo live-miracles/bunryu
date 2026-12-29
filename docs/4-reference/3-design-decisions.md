@@ -2826,8 +2826,8 @@ test stack with real FFmpeg.
 
 ## Videos, recordings and the media page
 
-Accepted in December 2026. The [media page](../2-usage/3-media.md) and [recording](../2-usage/4-recording.md) are
-implemented; the video input is not yet. A pipeline can record what its outputs read,
+Accepted and implemented in December 2026: the [media page](../2-usage/3-media.md),
+[recording](../2-usage/4-recording.md) and the [video input](../2-usage/1-publishing.md#video-input). A pipeline can record what its outputs read,
 and a pipeline with backup on can switch to a video from the server. Both use one media folder,
 which [ADR 0016](../adr/0016-the-media-folder-is-the-list-of-videos.md) makes the list of videos.
 
@@ -2888,6 +2888,30 @@ file in place of the backup input; publisher 640x360 at 25 fps with 44.1 kHz mon
   clean but every loop restarted at 0, not at the start time; an `.mp4` had 249 and an `.mkv` 198
   timestamps going backwards. Without looping `-ss` started on a keyframe and was clean, so a start
   time is for play once only.
+
+**Implemented** (2026-12-29). The end of a video played once is an exit the Switcher calls the end of
+the work, through one hook added to the Job module (`onCleanExit`, an owner's say on an exit with
+code 0): History gets a `stopped` entry, nothing is retried, and the live input goes back on air.
+Measured with `scripts/test-switch.mjs video` on the test stack (clips in the encoders' format:
+yuv420p H.264 and 48 kHz stereo AAC at 640x360, 25 fps; three copy outputs and a shared encode
+on the Switcher stream), 20 of 20 checks:
+
+- **Three round trips main, video, main** with the loop wrapping once: every FFmpeg kept its pid,
+  no output exited, the Switcher never failed. `swch_<key>` was absent 276 to 326 ms on a switch to
+  the video and 436 to 1148 ms on a switch back.
+- **Play once** from 00:00:02 of an 8 s clip: main was back on air by itself 8.8 s after the switch,
+  with "Video short.mp4 played to its end; switched to main" in History, no failure and every
+  FFmpeg kept.
+- **A 1280x720 video** was named in `videoMismatch`, the switch to it and the switch back were each
+  refused until confirmed, and every output restarted on each.
+- **The video deleted on air:** main was back 9.9 s after the delete, with the
+  `switcher-video-left` event; then the video showed as missing and a switch to it was refused.
+- The existing scenarios still pass: `switch` (8 switches, absent at most 1854 ms) and `srtswap`
+  (20 switches, at most 1944 ms), 11 of 11 each.
+
+The History entry of a video played once also carries FFmpeg's last stderr lines, as a stop does:
+the FLV muxer's "Failed to update header with correct duration" warnings, which are harmless on a
+live stream.
 
 **Considered and rejected:** slides (the operator turns them into a video); converting an upload
 to the input's format (an encode per upload, and the rarely used encodes are not extended); a video

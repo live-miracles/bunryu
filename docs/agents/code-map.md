@@ -10,7 +10,8 @@ Correct an entry when a change makes it stale; add one only for a new module.
   declare with what runs; also back-off, the stall, socket and memory watchdogs, timestamp-warning
   episodes and History writes. `outputSockets.ts` and `jobSourceDescription.ts` serve its watchdogs.
 - Its owners: `outputs.ts` (one Job per output row; `restart()`, `retire()`), `renditions.ts` (shared
-  encodes, derived from the saved outputs, no rows) and `switcher.ts` (the backup input's Switcher) and `recordings.ts`.
+  encodes, derived from the saved outputs, no rows) and `switcher.ts` (the backup input's Switcher,
+  with the video input as its third source; `onCleanExit` ends a video played once) and `recordings.ts`.
 - `recordings.ts` - a pipeline's recording Job, its disk stop, and which files are being written
   (`isRecording`); `utils/recording.ts` has the file name and disk rules, `utils/mediaFolder.ts`
   the media folder's. `public/ts/core/recording.ts` is the header badge.
@@ -56,9 +57,14 @@ Correct an entry when a change makes it stale; add one only for a new module.
 - `utils/mediaFolder.ts` - the folder's place, its video types, hidden and upload part names, the
   name rules and the disk limit ([ADR 0016](../adr/0016-the-media-folder-is-the-list-of-videos.md)).
 - `services/media.ts` - the listing, cached ffprobes, rename, delete and chunked uploads;
-  `MediaUsage` is how the rest of the server says a file is in use. Routes in `api/media.ts`.
+  `MediaUsage` is how the rest of the server says a file is in use, filled by `services/mediaUsage.ts`
+  (the pipelines' video inputs and the recordings). Routes in `api/media.ts`.
+- The video input: its settings are parsed and checked in `api/pipelines.ts`, run by `switcher.ts`
+  (`utils/ffmpeg.ts` `buildSwitcherFileArgs`), its missing file and `videoMismatch` found in
+  `health.ts`, and the format comparison is `formatDifferences` in `utils/inputShape.ts`.
 - `services/preview.ts` - also plays a video (`startFile`), keyed by `filePreviewKey`.
-- `public/ts/core/media.ts` and `features/media.ts` - the Media view.
+- `public/ts/core/media.ts` and `features/media.ts` - the Media view; `features/video-input.ts` is
+  the pipeline's Video tab settings card.
 
 ## API, startup and data (`src/`)
 
@@ -87,7 +93,8 @@ wired in `features/dashboard-entry.ts`.
 - `core/output-advice.ts` - advice on how outputs are configured: dashboard only, never a status.
 - `core/overview-model.ts` (drawn by `features/render.ts`) and `core/status-grid.ts` (drawn by
   `features/status-view.ts`) build the Overview and the Status view.
-- `core/backup-input.ts` and `features/backup-tabs.ts` - the Main and Backup tabs and the Switcher card.
+- `core/backup-input.ts` and `features/backup-tabs.ts` - the Main, Backup and Video tabs, the
+  On backup / On video badge and the Switcher card.
 - `features/restart-lock.ts` - the pause after a restart, for every Restart button of a shared encode
   or Switcher.
 - `core/output-form.ts`, `core/destination.ts` and `core/srt.ts` - the output form, filled by

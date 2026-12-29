@@ -13,6 +13,15 @@ name starts with a dot are not listed.
 The table shows each file's size, length, format, date and the pipelines that use it. A file
 being recorded has a **Recording** badge.
 
+## Video input
+
+A pipeline with backup on can put one of these videos on air in place of its live input, looped
+or played once: choose it in the pipeline's **Video** tab, see
+[Video input](1-publishing.md#video-input). A pipeline that has chosen a video is listed in its
+row. For the outputs to keep running through the switch, export the video in the format of the
+pipeline's encoder (codec, profile, resolution, frame rate, audio sample rate and channels); the
+Video tab says when it differs.
+
 ## Actions
 
 - **Upload** one video. The browser sends it in 32 MB pieces, so it passes through a
@@ -22,7 +31,9 @@ being recorded has a **Recording** badge.
   Uploads are also refused while the disk is 95% full or more.
 - **Download**, except while the file is being recorded.
 - **Rename**. A video keeps a video extension, and pipelines that use it follow the new name.
-- **Delete**. A file that is on air or being recorded can be neither renamed nor deleted.
+- **Delete**. A file that is on air or being recorded can be neither renamed nor deleted: the
+  refusal names the pipeline it is on air in, or says that it is being recorded. Deleting a video that a
+  pipeline has chosen but not on air leaves that pipeline with "Video missing".
 - **Preview** plays the video in real time from the start, or from the time in **Start at**
   (`hh:mm:ss`). It is the [pipeline preview](../4-reference/3-design-decisions.md#preview-copies-the-video-only-audio-is-encoded):
   there is no seek bar, and a video codec the browser cannot decode (such as HEVC in some

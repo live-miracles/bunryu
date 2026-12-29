@@ -80,8 +80,8 @@ input and republishes it onto the **Switcher stream**, `swch_<stream-key>`. Outp
 and the default preview read that stream, whichever input feeds it; the input's figures, probes and
 recovery follow the on-air encoder's own stream.
 
-In the dashboard a pipeline with backup on has a **Main** and a **Backup** tab above its input
-panel, each with a dot for that input (green live, yellow warning, red error, grey not publishing) and a blue **On air** mark on the one
+In the dashboard a pipeline with backup on has a **Main**, a **Backup** and a
+[**Video**](#video-input) tab above its input panel, each with a dot for that input (green live, yellow warning, red error, grey not publishing) and a blue **On air** mark on the one
 feeding the outputs (shown whether or not that input is publishing). A tab shows that input's own probe, bitrate and publish URLs; the Publish card names `<key>` (Main) or `back_<key>` (Backup).
 The **Switch to Main** / **Switch to Backup** button sits beside the tabs, on the tab that is
 not on air, next to an **Auto-switch** or **Manual switch** badge that says whether the pipeline switches by itself; it is disabled, and the panel says "Backup is not publishing" (or Main), while that input is not publishing.
@@ -94,7 +94,8 @@ Pipeline processes table has the same process as a row, "Switcher (Backup)", wit
 and bitrate and the History and Restart buttons. Restart asks first; it
 restarts no output, and viewers see a short freeze. A pipeline that is on its backup input shows
 an **On backup** badge in its header, in the sidebar, in the Status view and in the Overview's
-Inputs table. There a pipeline with backup on takes two rows, **Main** and **Backup**, under
+Inputs table, and one on its video an **On video** badge. There a pipeline with backup on takes
+two rows, **Main** and **Backup** (and a third, **Video**, while a video is chosen), under
 one name; the **Input** column marks the one that is **On air** (and says "—" for a pipeline
 without backup), and Status, Issues, Uptime, Bitrate, Type and Stream Specification are each
 input's own. **Type** is the input's type, shown before an encoder connects, and reads **Bonded**
@@ -140,13 +141,14 @@ automatic switching on it adds that an automatic switch will restart the outputs
 shows as a warning on the pipeline (see [Automatic switch](#automatic-switch)). The rest of this
 section is the API behind the button.
 
-`POST /api/pipelines/:id/switch` with `{ "to": "main" | "backup" }` puts that input on air (`onAir`
+`POST /api/pipelines/:id/switch` with `{ "to": "main" | "backup" | "video" }` puts that input on air (`onAir`
 in `GET /api/config`). The Switcher stops its FFmpeg, waits for it to exit (SRS takes one
 publisher per name), and starts one on the other input. Outputs and shared encodes keep running:
 to them a switch is an encoder reconnecting, about 0.8 to 1.2 s of no data on the Switcher stream in the
 measured RTMP runs (an output keeps its process; its History shows no restart). The other input's
 encoder has been publishing all along, so a switch is not reported as a disconnect.
 
+- `"video"` puts the pipeline's [video input](#video-input) on air.
 - A switch to the input already on air is a no-op and answers `200` with `switched: false`.
 - `409` with `reason: "not-publishing"` when the other input has no publisher, and
   `"backup-off"` when backup is off. A pipeline that does not exist is `404`.
@@ -204,6 +206,44 @@ from.
 
 Only a missing publisher counts. A black, frozen or silent picture from a connected encoder
 is not detected ([why](../4-reference/3-design-decisions.md#automatic-switch-from-the-health-poll-on-a-missing-publisher-only)).
+While the [video](#video-input) is on air it is paused: nothing switches away from the video.
+
+### Video input
+
+A pipeline with backup on can also put a video from the [media folder](3-media.md) on air, as a
+third input of the Switcher: a slate before the show, a break, a replay
+([why](../4-reference/3-design-decisions.md#a-video-from-the-server-as-the-switchers-third-input)).
+The Switcher reads the file in real time and publishes it onto the Switcher stream, so the
+outputs keep running as for a switch between Main and Backup.
+
+The **Video** tab chooses it: a video of the media folder (with its length and format), and
+**Loop** or **Play once**. Play once has a start time (`hh:mm:ss`); Loop always starts at the
+beginning. A change is saved at once. **Switch to Video** puts it on air, under the same
+confirmation as a switch between inputs; **Switch to Main** or **Backup** on their tabs takes it
+off. In the API these are the pipeline's `video` (a file name, or `null`), `videoMode`
+(`"loop"` or `"once"`) and `videoStartSec` (whole seconds, `0` with `"loop"`), set with
+`POST /api/pipelines/:id`. Turning backup off clears them.
+
+- **Format.** The outputs follow the video without a restart only when it has the format of
+  the live input it replaces: codec, profile, resolution, frame rate, interlacing and each
+  audio track's codec, sample rate and channels. Otherwise the Video tab warns beforehand
+  (`videoMismatch` in the pipeline's health), and a switch to the video and the switch back are
+  each refused until confirmed, then restart the running outputs once. Export the video in the
+  encoder's format.
+- **Play once** ends with the video: the Switcher puts Main back on air, or Backup when only
+  Backup is publishing, by itself. The pipeline log has a `video_ended` line and the Switcher's
+  History "Video slate.mp4 played to its end; switched to main". It is not a crash. A looping
+  video that stops is.
+- **While the video is on air** Main and Backup are both standby: their encoders may stop and
+  start without an alert, and automatic switching is paused. Changing the video settings then
+  restarts the Switcher on the new ones; a new video of another format asks to confirm that
+  the outputs restart, and removing the video is refused until you switch to a live input.
+- **A missing file.** A chosen video that is not in the media folder (deleted or renamed over
+  SSH) shows "Video missing" on the pipeline, and a switch to it is refused (`409`, reason
+  `video-missing`; `no-video` when none is chosen, `video-unreadable` when ffprobe cannot read
+  it). If it disappears while on air, the Switcher puts a live input back on air within about 10
+  s (the health poll finds it gone), with a `video_missing` pipeline log line and a `switcher-video-left` diagnostics
+  event. The media page refuses to rename or delete a video while it is on air.
 
 ## Publish URLs
 
