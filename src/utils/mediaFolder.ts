@@ -38,3 +38,42 @@ export function mediaDiskUsedPercent(
   if (!disk) return null;
   return ((disk.totalBytes - disk.availableBytes) / disk.totalBytes) * 100;
 }
+
+// The largest chunk of a dashboard upload. The Cloudflare tunnel refuses a request body over
+// 100 MB.
+export const MEDIA_CHUNK_MAX_BYTES = 32 * 1024 * 1024;
+
+// Room is left under the filesystem's 255 bytes for the `.` and `.part` of an upload.
+const NEW_NAME_MAX_BYTES = 240;
+
+// The part file a dashboard upload of this video is written into.
+export function uploadPartName(name: string): string {
+  return `.${name}.part`;
+}
+
+export function isUploadPartName(name: string): boolean {
+  return name.startsWith(".") && name.endsWith(".part");
+}
+
+// A name that stays inside the media folder and is listed there. A file put there over SSH
+// may be named anything that passes this.
+export function isPlainFileName(name: string): boolean {
+  return (
+    name !== "" &&
+    !isHiddenName(name) &&
+    !name.includes("/") &&
+    !name.includes("\0")
+  );
+}
+
+// Why the dashboard may not give a file this name, or null when it may.
+export function newNameProblem(name: string): string | null {
+  if (!isPlainFileName(name))
+    return "A file name has no / and does not start with a dot";
+  // Control characters would forge log lines and response headers.
+  if ([...name].some((c) => c < " " || c === "\x7f"))
+    return "A file name has no control characters";
+  if (Buffer.byteLength(name) > NEW_NAME_MAX_BYTES)
+    return `A file name is at most ${NEW_NAME_MAX_BYTES} bytes`;
+  return null;
+}

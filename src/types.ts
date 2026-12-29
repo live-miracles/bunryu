@@ -249,3 +249,12 @@ export interface Db {
   listSessions(): string[];
   pruneExpiredSessions(maxAgeMs: number): void;
 }
+
+// Why the media folder refuses a request; api/media.ts maps each to a status.
+export type MediaErrorCode =
+  | "invalid"
+  | "not-found"
+  | "in-use"
+  | "exists"
+  | "offset"
+  | "disk-full";

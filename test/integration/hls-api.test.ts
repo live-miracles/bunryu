@@ -34,7 +34,7 @@ describe("HLS preview route", () => {
   let server: Server;
   let base: string;
   let dir: string;
-  const touched: number[] = [];
+  const touched: string[] = [];
 
   before(async () => {
     dir = fs.mkdtempSync(path.join(os.tmpdir(), "bunryu-hls-"));
@@ -50,7 +50,7 @@ describe("HLS preview route", () => {
     // Only the base directory and the viewer count are read by the route.
     const previewService = {
       baseDir: path.join(dir, "hls-root"),
-      keepalive: (id: number) => {
+      keepalive: (id: string) => {
         touched.push(id);
         return true;
       },
@@ -101,7 +101,7 @@ describe("HLS preview route", () => {
     assert.equal(res.status, 200);
     assert.match(await res.text(), /#EXTM3U/);
     assert.match(res.headers.get("cache-control")!, /no-store/);
-    assert.ok(touched.includes(7));
+    assert.ok(touched.includes("7"));
   });
 
   test("does not serve files outside the preview directory", async () => {

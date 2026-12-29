@@ -345,6 +345,64 @@ describe("preview lifecycle", () => {
     service.shutdown();
   });
 
+  test("a video is read in real time from the start time, and its playlist outlives its ffmpeg", async (t) => {
+    const procs: FakeFfmpeg[] = [];
+    let args: string[] = [];
+    const createPreviewService = await loadPreviewService(
+      t,
+      (_cmd, spawned) => {
+        args = spawned;
+        const proc = new FakeFfmpeg();
+        procs.push(proc);
+        return proc;
+      },
+    );
+    const service = createPreviewService(makeDb(), makePipelineSource());
+    const request = {
+      name: "show.ts",
+      path: "/media/show.ts",
+      startSec: 90,
+      audioTrackCount: 1,
+    };
+    const start = async () => {
+      const count = procs.length;
+      const started = service.startFile(request);
+      await sleep(20);
+      // The directory of the preview just spawned, named by a hash of the file name.
+      if (procs.length > count) {
+        fs.writeFileSync(args.at(-1) ?? "", "#EXTM3U\nseg0.ts\n", "utf8");
+      }
+      return started;
+    };
+
+    const { hlsUrl } = await start();
+    assert.match(hlsUrl, /^\/hls\/file-[0-9a-f]+\/index\.m3u8$/);
+    const input = args.indexOf("-i");
+    assert.equal(args[input + 1], "/media/show.ts");
+    for (const flag of ["-re", "-ss"]) {
+      assert.ok(args.indexOf(flag) >= 0 && args.indexOf(flag) < input, flag);
+    }
+    assert.equal(args[args.indexOf("-ss") + 1], "90");
+    assert.equal(args[args.indexOf("-c:v") + 1], "copy");
+
+    const key = hlsUrl.split("/")[2];
+    const playlist = path.join(tempDir, "hls", key, "index.m3u8");
+    procs[0].emit("close", 0, null);
+    await sleep(30);
+    assert.equal(fs.existsSync(playlist), true);
+    assert.equal(service.keepalive(key), true);
+
+    // Started again after its end: a new ffmpeg, not the finished playlist.
+    await start();
+    assert.equal(procs.length, 2);
+    procs[1].emit("close", 0, null);
+    service.stop(key);
+    await sleep(30);
+    assert.equal(fs.existsSync(path.dirname(playlist)), false);
+
+    service.shutdown();
+  });
+
   test("a start replaced before it was ready fails without stopping its replacement", async (t) => {
     const procs: FakeFfmpeg[] = [];
     const createPreviewService = await loadPreviewService(t, () => {

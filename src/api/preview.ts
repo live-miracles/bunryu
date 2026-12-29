@@ -87,8 +87,11 @@ export function registerHlsRoute(
     "/hls",
     requireAuth,
     (req, res, next) => {
-      const pipelineId = parseId(req.path.split("/")[1]);
-      if (pipelineId !== null) previewService.keepalive(pipelineId);
+      // The directory is a pipeline's id or a video's preview key.
+      const key = req.path.split("/")[1];
+      if (parseId(key) !== null || key?.startsWith("file-")) {
+        previewService.keepalive(key);
+      }
       // Live HLS must never be cached by browsers or intermediaries; a stale
       // manifest is enough to make playback freeze on every refresh and then
       // fall out of the live window entirely.

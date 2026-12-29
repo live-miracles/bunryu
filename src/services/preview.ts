@@ -1,5 +1,6 @@
 import type { ChildProcess } from "node:child_process";
 import childProcess from "node:child_process";
+import crypto from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 import type { Db, InputProtocol, PipelineInput } from "../types.ts";
@@ -63,6 +64,20 @@ async function waitForPlaylist(
 // A request the pipeline's settings rule out (an input asked for while backup is off).
 export class PreviewRefusedError extends Error {}
 
+// Names a video's preview: its HLS directory and its place in the preview map. A hash, so no
+// file name reaches a path or a URL.
+export function filePreviewKey(name: string): string {
+  return `file-${crypto.createHash("sha256").update(name).digest("hex").slice(0, 32)}`;
+}
+
+export interface FilePreviewRequest {
+  // The video's name in the media folder, and its full path.
+  name: string;
+  path: string;
+  startSec: number;
+  audioTrackCount: number;
+}
+
 export interface PreviewService {
   // `input`: which input of a pipeline with backup on to show (its own stream,
   // over that input's type); null for what the pipeline's outputs
@@ -73,8 +88,12 @@ export interface PreviewService {
     audioTrackCount: number,
     input: PipelineInput | null,
   ): Promise<{ hlsUrl: string }>;
-  keepalive(pipelineId: number): boolean;
-  stop(pipelineId: number): void;
+  // A video from the media folder, played in real time from `startSec`. A video has one
+  // preview: asking for another start time replaces the running one.
+  startFile(request: FilePreviewRequest): Promise<{ hlsUrl: string }>;
+  // `key`: a pipeline's id, or filePreviewKey() for a video.
+  keepalive(key: number | string): boolean;
+  stop(key: number | string): void;
   shutdown(): void;
   baseDir: string;
 }
@@ -91,8 +110,10 @@ interface PreviewEntry {
   // second start on the same pipeline — recomputing it from the new request's
   // track count could name a playlist the running ffmpeg never writes.
   hlsUrl: string;
-  // The input it shows; null for the pipeline's own stream.
-  input: PipelineInput | null;
+  // What it shows of its key: a pipeline's input, or a video's start time.
+  variant: string;
+  // A video played to its end: its playlist stays until the preview is stopped or reaped.
+  ended: boolean;
   lastKeepaliveMs: number;
 }
 
@@ -102,7 +123,7 @@ export function createPreviewService(
   options: PreviewServiceOptions = {},
 ): PreviewService {
   const baseDir = resolveBaseDir();
-  const previews = new Map<number, PreviewEntry>();
+  const previews = new Map<string, PreviewEntry>();
   const ttlMs = options.ttlMs ?? KEEPALIVE_TTL_MS;
   const reapIntervalMs = options.reapIntervalMs ?? REAP_INTERVAL_MS;
   const killDelayMs = options.killDelayMs ?? KILL_DELAY_MS;
@@ -111,35 +132,44 @@ export function createPreviewService(
   // (closed tab, crashed browser) — otherwise the ffmpeg runs forever.
   const reapTimer = setInterval(() => {
     const now = Date.now();
-    for (const [pipelineId, entry] of previews) {
+    for (const [key, entry] of previews) {
       if (now - entry.lastKeepaliveMs > ttlMs) {
-        console.log(
-          `[preview] ${pipelineId} reaping: no keepalive for ${ttlMs}ms`,
-        );
-        doStop(pipelineId);
+        console.log(`[preview] ${key} reaping: no keepalive for ${ttlMs}ms`);
+        doStop(key);
       }
     }
   }, reapIntervalMs);
   reapTimer.unref?.();
 
-  function keepalive(pipelineId: number): boolean {
-    const entry = previews.get(pipelineId);
+  function keepalive(key: number | string): boolean {
+    const entry = previews.get(String(key));
     if (!entry) return false;
     entry.lastKeepaliveMs = Date.now();
     return true;
   }
 
-  function doStop(pipelineId: number): void {
-    const entry = previews.get(pipelineId);
+  function removeDir(key: string): void {
+    fs.rm(path.join(baseDir, key), { recursive: true, force: true }, () => {});
+  }
+
+  function doStop(id: number | string): void {
+    const key = String(id);
+    const entry = previews.get(key);
     if (!entry) return;
-    previews.delete(pipelineId);
+    previews.delete(key);
     const { proc } = entry;
+    // Its ffmpeg is gone already, so nothing else will remove the playlist.
+    if (entry.ended) {
+      // At once: a late removal would take the replacement's directory with it.
+      fs.rmSync(path.join(baseDir, key), { recursive: true, force: true });
+      return;
+    }
     proc.kill("SIGTERM");
-    console.log(`[preview] ${pipelineId} stopping`);
+    console.log(`[preview] ${key} stopping`);
     const killTimer = setTimeout(() => {
       if (proc.exitCode != null || proc.signalCode != null) return;
       console.warn(
-        `[preview] ${pipelineId} ffmpeg pid=${proc.pid} still running ${killDelayMs}ms after SIGTERM; sending SIGKILL`,
+        `[preview] ${key} ffmpeg pid=${proc.pid} still running ${killDelayMs}ms after SIGTERM; sending SIGKILL`,
       );
       try {
         proc.kill("SIGKILL");
@@ -175,15 +205,74 @@ export function createPreviewService(
     }
     const { protocol: inputProtocol, url: inputUrl } = source;
 
+    // -rw_timeout mirrors the output pull: SRS holds publisher-less RTMP pulls
+    // open indefinitely, so a preview whose input never returns would sit
+    // blocked on read forever instead of exiting.
+    return launch({
+      key: String(pipelineId),
+      variant: input ?? "",
+      inputArgs: [
+        "-fflags",
+        "+genpts",
+        "-rw_timeout",
+        String(INPUT_TIMEOUT_US),
+        "-i",
+        inputUrl,
+      ],
+      audioTrackCount,
+      endsByItself: false,
+      description: inputProtocol,
+    });
+  }
+
+  function startFile(request: FilePreviewRequest): Promise<{ hlsUrl: string }> {
+    // `-ss` before the input starts on the keyframe at or before the time, `-re` reads in
+    // real time as a live input arrives, and only the `file` protocol is allowed, as for
+    // the video's probe.
+    return launch({
+      key: filePreviewKey(request.name),
+      variant: String(request.startSec),
+      inputArgs: [
+        "-protocol_whitelist",
+        "file",
+        "-re",
+        "-ss",
+        String(request.startSec),
+        "-i",
+        request.path,
+      ],
+      audioTrackCount: request.audioTrackCount,
+      endsByItself: true,
+      description: `video from ${request.startSec}s`,
+    });
+  }
+
+  async function launch({
+    key,
+    variant,
+    inputArgs,
+    audioTrackCount,
+    endsByItself,
+    description,
+  }: {
+    key: string;
+    variant: string;
+    inputArgs: string[];
+    audioTrackCount: number;
+    // A video: ffmpeg exiting with 0 is its end, not a failure.
+    endsByItself: boolean;
+    description: string;
+  }): Promise<{ hlsUrl: string }> {
     // A preview is already running: refresh its keepalive and hand back the
     // URL it was started with (its playlist layout may differ from what this
-    // request's track count would produce). One of another input is stopped first.
-    const existing = previews.get(pipelineId);
-    if (existing && existing.input === input) {
+    // request's track count would produce). Another input or start time replaces it,
+    // and a video that played to its end starts again.
+    const existing = previews.get(key);
+    if (existing && existing.variant === variant && !existing.ended) {
       existing.lastKeepaliveMs = Date.now();
       return { hlsUrl: existing.hlsUrl };
     }
-    if (existing) doStop(pipelineId);
+    if (existing) doStop(key);
 
     // Multiple audio tracks (only possible on an SRT input) become switchable
     // HLS renditions via a master playlist; otherwise a single media playlist.
@@ -195,9 +284,9 @@ export function createPreviewService(
     );
     const multiTrack = audioTrackCount > 1;
     const playlistName = multiTrack ? "master.m3u8" : "index.m3u8";
-    const hlsUrl = `/hls/${pipelineId}/${playlistName}`;
+    const hlsUrl = `/hls/${key}/${playlistName}`;
 
-    const outDir = path.join(baseDir, String(pipelineId));
+    const outDir = path.join(baseDir, key);
     fs.rmSync(outDir, { recursive: true, force: true });
     fs.mkdirSync(outDir, { recursive: true });
 
@@ -291,34 +380,21 @@ export function createPreviewService(
       readyPlaylist = path.join(outDir, "index.m3u8");
     }
 
-    // -rw_timeout mirrors the output pull: SRS holds publisher-less RTMP pulls
-    // open indefinitely, so a preview whose input never returns would sit
-    // blocked on read forever instead of exiting.
-    const proc = childProcess.spawn(
-      FFMPEG_CMD,
-      [
-        "-fflags",
-        "+genpts",
-        "-rw_timeout",
-        String(INPUT_TIMEOUT_US),
-        "-i",
-        inputUrl,
-        ...outputArgs,
-      ],
-      {
-        stdio: ["ignore", "ignore", "pipe"],
-        env: ffmpegEnv(),
-      },
-    );
+    const proc = childProcess.spawn(FFMPEG_CMD, [...inputArgs, ...outputArgs], {
+      stdio: ["ignore", "ignore", "pipe"],
+      env: ffmpegEnv(),
+    });
 
-    previews.set(pipelineId, {
+    const entry: PreviewEntry = {
       proc,
       hlsUrl,
-      input,
+      variant,
+      ended: false,
       lastKeepaliveMs: Date.now(),
-    });
+    };
+    previews.set(key, entry);
     console.log(
-      `[preview] ${pipelineId} started pid=${proc.pid} ${inputProtocol} multiTrack=${multiTrack} tracks=${audioTrackCount}`,
+      `[preview] ${key} started pid=${proc.pid} ${description} multiTrack=${multiTrack} tracks=${audioTrackCount}`,
     );
 
     let stderrTail = "";
@@ -331,26 +407,29 @@ export function createPreviewService(
     let exitReason: string | null = null;
     proc.on("error", (err) => {
       exitReason = `Preview FFmpeg failed to start: ${err.message}`;
-      console.warn(
-        `[preview] ${pipelineId} ffmpeg failed to start: ${err.message}`,
-      );
+      console.warn(`[preview] ${key} ffmpeg failed to start: ${err.message}`);
     });
 
     proc.on("close", (code, signal) => {
+      // The end of a video: keep its playlist for the player, which is some seconds
+      // behind, until the preview is stopped or nobody watches it.
+      if (endsByItself && code === 0 && previews.get(key) === entry) {
+        entry.ended = true;
+        console.log(`[preview] ${key} reached the end of the video`);
+        return;
+      }
       exitReason ??=
         "Preview FFmpeg exited — no active input stream on this pipeline";
-      if (previews.get(pipelineId)?.proc === proc) previews.delete(pipelineId);
-      // Clean up this pipeline's HLS dir unless a newer preview now owns it
+      if (previews.get(key) === entry) previews.delete(key);
+      // Clean up the HLS dir unless a newer preview now owns it
       // (covers both a user stop, which clears the map entry first, and a crash).
-      if (!previews.has(pipelineId)) {
-        fs.rm(outDir, { recursive: true, force: true }, () => {});
-      }
+      if (!previews.has(key)) removeDir(key);
       if (code && code !== 0 && signal !== "SIGTERM" && signal !== "SIGKILL") {
         console.warn(
-          `[preview] ${pipelineId} ffmpeg exited code=${code}:\n${stderrTail.trim()}`,
+          `[preview] ${key} ffmpeg exited code=${code}:\n${stderrTail.trim()}`,
         );
       } else {
-        console.log(`[preview] ${pipelineId} exited`);
+        console.log(`[preview] ${key} exited`);
       }
     });
 
@@ -358,7 +437,7 @@ export function createPreviewService(
       await waitForPlaylist(readyPlaylist, 10_000, () => exitReason);
     } catch (err) {
       // Another start may have replaced this one while it waited.
-      if (previews.get(pipelineId)?.proc === proc) doStop(pipelineId);
+      if (previews.get(key) === entry) doStop(key);
       throw err;
     }
 
@@ -377,5 +456,5 @@ export function createPreviewService(
     previews.clear();
   }
 
-  return { start, keepalive, stop: doStop, shutdown, baseDir };
+  return { start, startFile, keepalive, stop: doStop, shutdown, baseDir };
 }

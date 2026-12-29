@@ -16,6 +16,7 @@ import {
 import { registerConfigApi, serverNameOf } from "./api/config.ts";
 import { jsonErrorHandler } from "./api/errors.ts";
 import { registerEventsApi } from "./api/events.ts";
+import { registerMediaApi } from "./api/media.ts";
 import { registerMetricsApi } from "./api/metrics.ts";
 import { registerOutputApi } from "./api/outputs.ts";
 import { registerPipelineApi } from "./api/pipelines.ts";
@@ -42,6 +43,7 @@ import { createHealthService } from "./services/health.ts";
 import { createInputState } from "./services/inputState.ts";
 import { createJobRunner } from "./services/jobs.ts";
 import { createKeyVaultReporter } from "./services/keyVaultReporter.ts";
+import { createMediaService } from "./services/media.ts";
 import { createOutputService } from "./services/outputs.ts";
 import { createPipelineSource } from "./services/pipelineSource.ts";
 import { createPreviewService } from "./services/preview.ts";
@@ -65,6 +67,7 @@ import {
   KEY_VAULT_SETTING,
   readStoredKeyVault,
 } from "./utils/keyVaultConfig.ts";
+import { mediaDir } from "./utils/mediaFolder.ts";
 import { readUdpBufferCeilings } from "./utils/procStats.ts";
 import { readRelayConfig } from "./utils/relayConfig.ts";
 import { fetchSrsClientsForHealth, fetchSrsStreams } from "./utils/srs.ts";
@@ -178,6 +181,10 @@ const resourceUsage = createResourceUsage({
   relayPid: () => srtRelayService.getStats().pid,
 });
 const previewService = createPreviewService(db, pipelineSource);
+const media = createMediaService({
+  dir: mediaDir(readAppConfig().databasePath),
+  diagnostics,
+});
 // The Switchers read which inputs publish from the health service, which in turn reads
 // what each Switcher carries and reports its status: each is handed the other through a call
 // made after both exist.
@@ -269,6 +276,7 @@ registerPipelineApi(
 );
 registerOutputApi(app, db, outputService, sharedEncodes);
 registerPreviewApi(app, previewService);
+registerMediaApi(app, media, previewService);
 registerSettingsApi(
   app,
   db,

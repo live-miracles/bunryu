@@ -79,6 +79,48 @@ function parseFrameRate(str: unknown): number | null {
   return Number.isFinite(fps) && fps > 0 ? Number(fps.toFixed(3)) : null;
 }
 
+// The streams of `ffprobe -show_streams` output as a probe result, for a live input and a video.
+function probeResultOf(streams: Record<string, unknown>[]): ProbeResult {
+  const vs = streams.find((s) => s.codec_type === "video") ?? null;
+  const audioStreams = streams.filter((s) => s.codec_type === "audio");
+  const as_ = audioStreams[0] ?? null;
+  const audioTracks: AudioTrackInfo[] = audioStreams.map((s, idx) => {
+    const tags = (s.tags ?? {}) as Record<string, string>;
+    return {
+      index: idx,
+      codec: (s.codec_name as string) || "",
+      sampleRate: s.sample_rate ? Number(s.sample_rate) : 0,
+      channels: (s.channels as number) || 0,
+      profile: (s.profile as string) || "",
+      language: tags.language ?? null,
+      title: tags.title ?? null,
+      pid: parseMpegtsPid(s.id),
+    };
+  });
+  return {
+    video: vs
+      ? {
+          codec: (vs.codec_name as string) || "",
+          width: (vs.width as number) || 0,
+          height: (vs.height as number) || 0,
+          fps: parseFrameRate(vs.r_frame_rate),
+          profile: (vs.profile as string) || "",
+          level: vs.level != null ? String(Number(vs.level) / 10) : "",
+          fieldOrder: (vs.field_order as string) || null,
+        }
+      : null,
+    audio: as_
+      ? {
+          codec: (as_.codec_name as string) || "",
+          sample_rate: as_.sample_rate ? Number(as_.sample_rate) : 0,
+          channel: (as_.channels as number) || 0,
+          profile: (as_.profile as string) || "",
+        }
+      : null,
+    audioTracks,
+  };
+}
+
 // Why a probe result is not usable. No clock time in it: the dashboard shows how long the
 // probe has been failing from `ProbeStatus.failingSince`, in the viewer's own time.
 export function probeError(result: ProbeResult | null): string {
@@ -125,45 +167,7 @@ export function runFfprobe(
           const data = JSON.parse(stdout) as {
             streams?: Record<string, unknown>[];
           };
-          const streams = data.streams || [];
-          const vs = streams.find((s) => s.codec_type === "video") ?? null;
-          const audioStreams = streams.filter((s) => s.codec_type === "audio");
-          const as_ = audioStreams[0] ?? null;
-          const audioTracks: AudioTrackInfo[] = audioStreams.map((s, idx) => {
-            const tags = (s.tags ?? {}) as Record<string, string>;
-            return {
-              index: idx,
-              codec: (s.codec_name as string) || "",
-              sampleRate: s.sample_rate ? Number(s.sample_rate) : 0,
-              channels: (s.channels as number) || 0,
-              profile: (s.profile as string) || "",
-              language: tags.language ?? null,
-              title: tags.title ?? null,
-              pid: parseMpegtsPid(s.id),
-            };
-          });
-          resolve({
-            video: vs
-              ? {
-                  codec: (vs.codec_name as string) || "",
-                  width: (vs.width as number) || 0,
-                  height: (vs.height as number) || 0,
-                  fps: parseFrameRate(vs.r_frame_rate),
-                  profile: (vs.profile as string) || "",
-                  level: vs.level != null ? String(Number(vs.level) / 10) : "",
-                  fieldOrder: (vs.field_order as string) || null,
-                }
-              : null,
-            audio: as_
-              ? {
-                  codec: (as_.codec_name as string) || "",
-                  sample_rate: as_.sample_rate ? Number(as_.sample_rate) : 0,
-                  channel: (as_.channels as number) || 0,
-                  profile: (as_.profile as string) || "",
-                }
-              : null,
-            audioTracks,
-          });
+          resolve(probeResultOf(data.streams || []));
         } catch {
           fail("parse", null, String(stderr ?? ""));
         }
@@ -294,5 +298,71 @@ export function runKeyframeProbe(
       },
     );
     onChild?.(child);
+  });
+}
+
+// What a probe of a video file in the media folder found.
+export interface FileProbe {
+  result: ProbeResult;
+  // Null when the container does not say.
+  durationSec: number | null;
+}
+
+// Probes a video file. Only the `file` protocol is allowed, so a playlist saved under a
+// video's name cannot make ffprobe open a network address.
+export function runFileProbe(
+  file: string,
+  onFailure?: (failure: ProbeFailure) => void,
+): Promise<FileProbe | null> {
+  return new Promise((resolve) => {
+    const startedAt = Date.now();
+    const fail = (
+      reason: ProbeFailure["reason"],
+      err: ExecFileException | null,
+      stderr: string,
+    ): void => {
+      onFailure?.({
+        reason,
+        elapsedMs: Date.now() - startedAt,
+        exitCode: err?.code ?? null,
+        signal: err?.signal ?? null,
+        stderrTail: stderr.trim().slice(-STDERR_TAIL_CHARS),
+      });
+      resolve(null);
+    };
+    childProcess.execFile(
+      FFPROBE_CMD,
+      [
+        "-v",
+        "error",
+        "-protocol_whitelist",
+        "file",
+        "-print_format",
+        "json",
+        "-show_streams",
+        "-show_format",
+        file,
+      ],
+      { timeout: FFPROBE_TIMEOUT_MS, killSignal: "SIGKILL", env: ffmpegEnv() },
+      (err, stdout, stderr) => {
+        if (err) {
+          fail(err.killed ? "timeout" : "exit", err, String(stderr ?? ""));
+          return;
+        }
+        try {
+          const data = JSON.parse(stdout) as {
+            streams?: Record<string, unknown>[];
+            format?: { duration?: unknown };
+          };
+          const duration = Number(data.format?.duration);
+          resolve({
+            result: probeResultOf(data.streams || []),
+            durationSec: Number.isFinite(duration) ? duration : null,
+          });
+        } catch {
+          fail("parse", null, String(stderr ?? ""));
+        }
+      },
+    );
   });
 }
