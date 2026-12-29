@@ -1,13 +1,18 @@
 import { getMedia, showError, updatePipelineVideo } from "../core/api.ts";
 import { videoChangeConfirmation } from "../core/backup-input.ts";
-import { formatClock, parseStartTime, videoChoices } from "../core/media.ts";
+import {
+  formatClock,
+  parseStartTime,
+  videoChoices,
+  videoFormatHtml,
+} from "../core/media.ts";
 import { state } from "../core/state.ts";
 import { confirmDialog, escapeHtml } from "../core/utils.ts";
 import type { PipelineView, VideoMode } from "../types.ts";
 
 // The video input: chosen in the Add and Edit Pipeline dialog, under "Backup and video input",
-// and shown on the pipeline's Video tab. The server keeps the rules (backup on, no start time
-// with Loop, a change on air restarts the Switcher).
+// and shown on the pipeline's Video tab. The server keeps the rules (backup on, a change on air
+// restarts the Switcher).
 
 type VideoSettings = Pick<
   PipelineView,
@@ -29,7 +34,12 @@ function describe(pipeline: PipelineView): string {
   return `${pipeline.video}, ${how}${from}`;
 }
 
-// Shows the card on the Video tab of `pipeline`, and hides it elsewhere.
+// The videos a listing was asked for, to probe them: a chosen video has no probe yet after
+// a restart of the server, until a listing, a choice or a switch takes one.
+const listedFor = new Set<string>();
+
+// Shows the card on the Video tab of `pipeline`, and hides it elsewhere, with the video's
+// format whenever one is chosen.
 export function renderVideoCard(pipeline: PipelineView, shown: boolean): void {
   const card = document.getElementById("video-card");
   if (!card) return;
@@ -39,6 +49,21 @@ export function renderVideoCard(pipeline: PipelineView, shown: boolean): void {
   const text = describe(pipeline);
   summary.textContent = text || "No video chosen";
   summary.classList.toggle("text-muted", !text);
+  const format = field("video-format");
+  const html =
+    pipeline.video === null ? "" : videoFormatHtml(pipeline.videoProbe);
+  format.innerHTML = html;
+  format.classList.toggle("hidden", !html);
+  const video = pipeline.video;
+  if (
+    video &&
+    !pipeline.videoProbe &&
+    !pipeline.videoMissing &&
+    !listedFor.has(video)
+  ) {
+    listedFor.add(video);
+    void getMedia();
+  }
 }
 
 // ── The dialog's fields ───────────────────────────────

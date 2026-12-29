@@ -313,6 +313,7 @@ export function parsePipelines(
       switchHint: ph?.switchHint ?? null,
       videoMissing: ph?.videoMissing ?? false,
       videoMismatch: ph?.videoMismatch ?? null,
+      videoProbe: ph?.videoProbe ?? null,
       outs,
       renditions,
       srtBonding: ph?.srtBonding ?? EMPTY_BONDING,

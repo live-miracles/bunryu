@@ -224,7 +224,9 @@ pass from there, then loops the whole video from the beginning: the end of that 
 restarts the Switcher, a short cut like a switch (the History says "played from … to its end;
 looping it from the beginning"), with the outputs kept running. Unlike the input settings, the video
 can change while outputs run; a change while the video is on air restarts it, and asks first when
-the new video has another format. The **Video** tab shows the choice, with **Edit** to change it.
+the new video has another format. The **Video** tab shows the choice, with **Edit** to change it,
+and from the moment a video is chosen, on air or not, its format in the words of a live input's
+(video, each audio track) and its length.
 **Switch to Video** puts it on air, under the same
 confirmation as a switch between inputs; **Switch to Main** or **Backup** on their tabs takes it
 off. In the API these are the pipeline's `video` (a file name, or `null`), `videoMode`
@@ -338,7 +340,7 @@ next line, and every change is in the diagnostics.
 ## Pipeline buttons
 
 Hover a pipeline in the sidebar to show its **Log** (clock icon: input online and offline,
-probe results, legs joining or leaving), **Edit** (name, group, [input type](#input-type), [backup input](#backup-input), [Record](4-recording.md))
+probe results, legs joining or leaving), **Edit** (name, group, [input type](#input-type), [backup and video input](#video-input))
 and **Delete** buttons. Delete is greyed out while any of its outputs is running. A touch
 screen does not show them.
 

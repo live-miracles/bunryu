@@ -9,6 +9,7 @@ import {
   previewPath,
   uploadStep,
   videoChoices,
+  videoFormatHtml,
 } from "../public/ts/core/media.ts";
 import type { MediaFile } from "../public/ts/types.ts";
 
@@ -107,4 +108,33 @@ test("the video choices are the folder's videos by name, and a chosen one that i
     videoChoices(files, "gone.mp4").map((c) => c.label)[0],
     "gone.mp4 (missing)",
   );
+});
+
+test("the Video tab shows the chosen video's format as the live input's stream specification", () => {
+  assert.equal(videoFormatHtml(null), "", "no video, or no probe yet");
+  const html = videoFormatHtml({
+    probe: {
+      video: {
+        codec: "H264",
+        profile: "High",
+        level: "4.2",
+        width: 1920,
+        height: 1080,
+        fps: 50,
+      },
+      audio: { codec: "AAC", sample_rate: 48000, channel: 2, profile: "LC" },
+      audioTracks: [],
+    },
+    durationSec: 3723,
+    probeError: null,
+  });
+  assert.match(html, />Video<.*>H264 1920x1080 50fps High L4\.2</);
+  assert.match(html, />Audio<.*>Track 1: /);
+  assert.match(html, />Length<.*>1:02:03</);
+  const unreadable = videoFormatHtml({
+    probe: null,
+    durationSec: null,
+    probeError: "moov atom <not> found",
+  });
+  assert.match(unreadable, /Cannot be read: moov atom &lt;not&gt; found/);
 });

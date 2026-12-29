@@ -11,7 +11,7 @@ export type OnAirInput = PipelineInput | "video";
 export type VideoMode = "loop" | "once";
 
 // A pipeline's video input (src/types.ts VideoSettings): the file in the media folder, null
-// when none is chosen, and how it plays; the start time is for a video played once.
+// when none is chosen, how it plays, and where it starts (a loop's first pass only).
 export interface VideoSettings {
   video: string | null;
   videoMode: VideoMode;
@@ -428,6 +428,9 @@ export interface PipelineHealth {
   // Advice: how the video differs from the live input it replaces, so a switch to or from it
   // restarts the running outputs; else null.
   videoMismatch: string | null;
+  // The chosen video's format as the media folder last probed it; null with no video, a
+  // missing one, or no probe yet (src/services/health.ts).
+  videoProbe: VideoProbe | null;
 }
 
 export interface PipelineAlert {
@@ -616,6 +619,7 @@ export interface PipelineView extends InputSettings, VideoSettings {
   switchHint: string | null;
   videoMissing: boolean;
   videoMismatch: string | null;
+  videoProbe: VideoProbe | null;
   // Your outputs. The shared encodes the server runs for them are kept apart in
   // `renditions` (built from the health snapshot, not from stored outputs) so every
   // count, status and list built from `outs` ignores them.
@@ -651,16 +655,20 @@ export interface MediaProbe {
   audioTracks: AudioTrackInfo[];
 }
 
-export interface MediaFile {
+// A video's probe (src/services/media.ts VideoProbe).
+export interface VideoProbe {
+  probe: MediaProbe | null;
+  durationSec: number | null;
+  // Set for a video that cannot be read.
+  probeError: string | null;
+}
+
+export interface MediaFile extends VideoProbe {
   name: string;
   size: number;
   modifiedAt: number;
   // False: "not a video".
   video: boolean;
-  probe: MediaProbe | null;
-  durationSec: number | null;
-  // Set for a video that cannot be read.
-  probeError: string | null;
   recording: boolean;
   pipelines: { id: number; name: string }[];
 }

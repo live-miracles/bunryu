@@ -1,8 +1,10 @@
 # Recording
 
-A pipeline can record what its outputs read, into files in the server's media folder. Turn
-**Record** on in the pipeline's Edit dialog. Like a started output it stays on, across a
-restart of the server too, until you turn it off. It can be turned on or off while outputs
+A pipeline can record what its outputs read, into files in the server's media folder. The
+record button in the pipeline's header, a red dot, starts it, and the same button, then a
+square, stops it, like an output's start and stop. Like a started output it stays on, across a
+restart of the server too, until you stop it. In the API it is the pipeline's `record`
+(`true` or `false`), set with `POST /api/pipelines/:id`. It can be turned on or off while outputs
 run, and it never touches them: a failing recording is the recording's own error.
 
 ## What is recorded
@@ -25,8 +27,8 @@ The files are in `media/` beside the database (`/var/lib/bunryu/media` on a
 
 ## What you see
 
-- The pipeline's header shows a red dot and the running time, `REC 01:23:45`, or why it is
-  not recording: waiting for the input, retrying after a failure, or a full disk.
+- The pipeline's header shows, beside the record button, a red dot and the running time,
+  `REC 01:23:45`, or why it is not recording: waiting for the input, retrying after a failure, or a full disk.
 - The Overview's **Pipeline processes** table has a **Recording** row with its History, like
   an output's. The pipeline's log has a line when a recording starts, stops or fails.
 
@@ -38,5 +40,5 @@ pipeline shows an error; recording resumes by itself once the disk is below 90%.
 [host disk alert](../3-operations/4-reliability.md#host-resource-alerts) warns well before
 that.
 
-Turning Record on is not part of **Copy configuration**: a pasted pipeline starts with it off,
+Recording is not part of **Copy configuration**: a pasted pipeline starts with it off,
 as pasted outputs start stopped.

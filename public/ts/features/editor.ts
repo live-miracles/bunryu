@@ -455,17 +455,28 @@ function readInputSettings(): InputSettings {
   });
 }
 
-const recordInput = (): HTMLInputElement =>
-  document.getElementById("pipe-record-input") as HTMLInputElement;
-
-// Record is a setting of a saved pipeline: the Add form has none. `defaultChecked` keeps
-// what the form opened with, to send only a change.
-function showRecordSetting(record: boolean | null): void {
-  document
-    .getElementById("pipe-record-box")
-    ?.classList.toggle("hidden", record === null);
-  const input = recordInput();
-  input.checked = input.defaultChecked = record ?? false;
+// The pipeline header's record button: turns Record on or off at once, like an output's start
+// and stop. It stays on across restarts until turned off.
+export async function toggleRecord(
+  id: string,
+  btn: HTMLButtonElement,
+): Promise<void> {
+  const pipeline = state.pipelines.find((p) => p.id === id);
+  if (!pipeline) return;
+  let saved = false;
+  await withBusy(btn, async () => {
+    saved = Boolean(
+      await api.updatePipeline(
+        id,
+        pipeline.name,
+        undefined,
+        undefined,
+        !pipeline.record,
+      ),
+    );
+  });
+  // After withBusy has put the old icon back, so the refresh draws the new one.
+  if (saved) await refreshAfterMutation();
 }
 
 // The "+" opens the same dialog as Edit, empty.
@@ -481,7 +492,6 @@ export function openAddPipeline(): void {
     { mainType: "srt", backup: false, backupType: "srt", autoSwitch: false },
     null,
   );
-  showRecordSetting(null);
   fillVideoFields(null);
   // No type is chosen for the operator, who would miss that it can be RTMP.
   const { mainType, backupType } = inputFields();
@@ -502,7 +512,6 @@ export function openEditPipeline(id: string): void {
     "Edit Pipeline";
   populateGroupSelect(pipeline.groupId);
   showInputSettings(pipeline, inputsBusyReason(pipeline));
-  showRecordSetting(pipeline.record);
   fillVideoFields(pipeline);
   modal.showModal();
 }
@@ -536,14 +545,7 @@ export async function submitPipelineForm(
       // The pipeline is saved: a refused video leaves it without one, and the dialog closes.
       if (video) await saveVideoSettings(String(created.id), name, video);
     } else {
-      const { checked, defaultChecked } = recordInput();
-      const saved = await api.updatePipeline(
-        id,
-        name,
-        groupId,
-        inputs,
-        checked === defaultChecked ? undefined : checked,
-      );
+      const saved = await api.updatePipeline(id, name, groupId, inputs);
       if (!saved) return;
       const count = saved.audioUpdatedOutputs ?? 0;
       if (count > 0)

@@ -30,6 +30,7 @@ import {
   submitPasswordForm,
   submitPipelineForm,
   syncSrtHostVisibility,
+  toggleRecord,
 } from "./editor.ts";
 import {
   askDeleteMedia,
@@ -184,6 +185,10 @@ const CLICK: Record<string, Handler> = {
   "pipeline-form": (el) => submitPipelineForm(button(el)),
   "add-pipeline-group": () => addPipelineGroup(),
   "pipeline-group-form": (el) => submitPipelineGroupForm(button(el)),
+  "pipeline-record": (el) => {
+    const id = getUrlParam("p");
+    if (id) void toggleRecord(id, button(el));
+  },
   "video-edit": () => {
     const id = getUrlParam("p");
     if (id) openEditPipeline(id);

@@ -306,6 +306,10 @@ export interface PipelineHealth {
   // on-air one, or main while the video is on air), which restarts the running outputs at a
   // switch to or from it; null when nothing known differs.
   videoMismatch: string | null;
+  // The chosen video's format and length as the media folder last probed it (a listing, the
+  // choice, a switch; a poll never starts a probe), for the Video tab; null with no video, a
+  // missing one, or no probe yet.
+  videoProbe: VideoProbe | null;
   srtBonding: SrtRelayStreamStatus & {
     input: {
       expectedLegs: number;
@@ -937,6 +941,7 @@ export function createHealthService({
           video?.probe?.probe ?? null,
           pipelineInputs.probeOf(pipeline.id, videoComparedWith),
         ),
+        videoProbe: video?.probe ?? null,
         srtBonding,
       };
     }

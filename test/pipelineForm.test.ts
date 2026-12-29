@@ -80,7 +80,6 @@ describe("the Add Pipeline form", () => {
       "pipe-backup-fields": fakeElement(),
       "pipe-input-types-note": fakeElement(),
       "pipe-auto-switch-input": fakeElement(),
-      "pipe-record-input": fakeElement(),
       "pipe-backup-hint": fakeElement(),
       "pipe-backup-box": fakeElement(),
       "pipe-video-fields": fakeElement(),
@@ -267,6 +266,28 @@ describe("the Add Pipeline form", () => {
       ...PLAIN,
     });
     assert.equal(modalClosed, 1);
+  });
+
+  test("the record button turns Record on or off by itself, with the pipeline's name only", async () => {
+    const { state } =
+      require("../public/ts/core/state.ts") as typeof import("../public/ts/core/state.ts");
+    state.pipelines = [
+      { id: "7", name: "Hall", groupId: 5, record: false, ...PLAIN },
+    ] as unknown as typeof state.pipelines;
+    const btn = {
+      dataset: {},
+      innerHTML: "",
+      disabled: false,
+      isConnected: true,
+    };
+
+    void editor().toggleRecord("7", btn as unknown as HTMLButtonElement);
+    await settle();
+
+    assert.equal(requests.length, 1);
+    assert.equal(requests[0].url, "/api/pipelines/7");
+    assert.deepEqual(requests[0].body, { name: "Hall", record: true });
+    assert.equal(modalOpened, 0, "no dialog");
   });
 
   describe("Input settings", () => {

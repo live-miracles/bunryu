@@ -97,7 +97,9 @@ import {
   formatOutputMemory,
   ICON_HISTORY,
   ICON_PENCIL,
+  ICON_RECORD,
   ICON_RESTART,
+  ICON_STOP,
   ICON_TRASH,
   outputMemoryLevel,
 } from "./output-badges.ts";
@@ -1689,9 +1691,25 @@ export function renderMetrics(): void {
   renderMetricsView({ setMetricSeverity });
 }
 
-// The header's recording badge: a red dot and the running time while recording, else what
-// keeps it from recording. Hidden with Record off.
+// The header's record button, a toggle like an output's start and stop, and its recording
+// badge: a red dot and the running time while recording, else what keeps it from recording.
+// The badge is hidden with Record off.
 function renderRecordingBadge(pipeline: PipelineView): void {
+  const btn = document.getElementById("pipe-record-btn");
+  if (btn && btn.dataset.busy !== "1") {
+    const on = pipeline.record;
+    const label = on ? "Stop recording" : "Start recording";
+    btn.classList.remove("hidden");
+    btn.classList.toggle("btn-outline", on);
+    btn.classList.toggle("btn-stop", on);
+    btn.classList.toggle("btn-soft", !on);
+    btn.classList.toggle("text-error", !on);
+    btn.title = on
+      ? label
+      : `${label}: hourly files of what the outputs read, in the media folder. Stays on across restarts until stopped.`;
+    btn.setAttribute("aria-label", label);
+    btn.innerHTML = on ? ICON_STOP : ICON_RECORD;
+  }
   const badge = document.getElementById("pipe-recording-badge");
   if (!badge) return;
   const model = recordingBadge(pipeline.recording, healthNowMs());

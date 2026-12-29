@@ -1,4 +1,6 @@
-import type { MediaFile, MediaProbe } from "../types.ts";
+import type { MediaFile, MediaProbe, VideoProbe } from "../types.ts";
+import { audioSpecLines, videoSpec } from "./media-spec.ts";
+import { escapeHtml } from "./utils.ts";
 
 // The media page's rules, without the DOM.
 
@@ -136,4 +138,28 @@ export function uploadStep(
   if (status === 409 && have === offset) return "retry";
   // 507 is a full disk: sending the chunk again changes nothing.
   return status === 0 || (status >= 500 && status !== 507) ? "retry" : "fail";
+}
+
+// The chosen video's format on the Video tab, in the rows and words of the live input's
+// stream specification, with its length: "" when there is nothing to show (no video, a
+// missing one, or no probe yet).
+export function videoFormatHtml(video: VideoProbe | null): string {
+  if (!video) return "";
+  const row = (label: string, value: string) =>
+    `<span class="text-muted">${label}</span><div class="min-w-0 font-mono break-words">${value}</div>`;
+  let rows: string;
+  if (video.probe) {
+    const audio = audioSpecLines(video.probe.audioTracks, video.probe.audio);
+    rows =
+      row("Video", videoSpec(video.probe.video) ?? "—") +
+      (audio.length > 0 ? row("Audio", audio.join("<br>")) : "") +
+      row("Length", formatLength(video.durationSec));
+  } else {
+    const why = escapeHtml(video.probeError ?? "unknown error");
+    rows = row(
+      "Format",
+      `<span class="text-error">Cannot be read: ${why}</span>`,
+    );
+  }
+  return `<div class="grid grid-cols-[4.5rem_1fr] gap-x-3 gap-y-0.5 text-xs">${rows}</div>`;
 }

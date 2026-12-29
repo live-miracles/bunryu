@@ -64,7 +64,7 @@ Correct an entry when a change makes it stale; add one only for a new module.
   `health.ts`, and the format comparison is `formatDifferences` in `utils/inputShape.ts`.
 - `services/preview.ts` - also plays a video (`startFile`), keyed by `filePreviewKey`.
 - `public/ts/core/media.ts` and `features/media.ts` - the Media view; `features/video-input.ts` is
-  the video fields of the pipeline dialog and the Video tab's summary.
+  the video fields of the pipeline dialog and the Video tab's summary and format (`videoFormatHtml`).
 
 ## API, startup and data (`src/`)
 

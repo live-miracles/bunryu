@@ -519,18 +519,6 @@
                 when only Backup is live.
               </p>
             </div>
-            <label
-              class="flex h-8 cursor-pointer items-center gap-2.5"
-              id="pipe-record-box"
-              title="Record what the outputs read into hourly files in the media folder. Stays on across restarts until turned off."
-            >
-              <input
-                type="checkbox"
-                id="pipe-record-input"
-                class="toggle toggle-sm toggle-accent"
-              >
-              <span class="text-sm font-medium">Record</span>
-            </label>
             <p
               id="pipe-input-types-note"
               class="text-warning hidden text-xs"
@@ -1072,6 +1060,12 @@
                 class="badge badge-sm badge-outline hidden shrink-0"
                 id="pipe-readers-badge"
               ></span>
+              <button
+                type="button"
+                class="btn btn-xs btn-square hidden shrink-0"
+                id="pipe-record-btn"
+                data-click="pipeline-record"
+              ></button>
               <span
                 class="badge badge-sm badge-soft hidden shrink-0 gap-1.5 tabular-nums"
                 id="pipe-recording-badge"
@@ -1134,6 +1128,7 @@
                 Edit
               </button>
             </div>
+            <div id="video-format" class="mt-2 hidden"></div>
           </div>
 
           <!-- Preview -->

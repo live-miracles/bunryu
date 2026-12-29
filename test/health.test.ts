@@ -4084,6 +4084,7 @@ describe("pipelines with a backup input: the Switcher stream carries the on-air 
       assert.equal(health.inputs?.main.input.connected, false);
       assert.equal(health.inputs?.backup.input.connected, false);
       assert.equal(health.videoMissing, false);
+      assert.equal(health.videoProbe?.durationSec, 60);
       assert.equal(health.switchHint, null);
       assert.deepEqual(
         health.alerts.filter((a) => a.severity === "error"),
