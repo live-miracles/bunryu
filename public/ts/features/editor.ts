@@ -48,6 +48,7 @@ import {
 } from "../core/output-payload.ts";
 import { pipelineBusyHint } from "../core/pipeline.ts";
 import { pipelineSections } from "../core/pipeline-sections.ts";
+import { parseSplitMinutes } from "../core/recording.ts";
 import { parseSrtUrl, type SrtFormValues } from "../core/srt.ts";
 import { state, videoEncodings } from "../core/state.ts";
 import {
@@ -455,28 +456,52 @@ function readInputSettings(): InputSettings {
   });
 }
 
-// The pipeline header's record button: turns Record on or off at once, like an output's start
-// and stop. It stays on across restarts until turned off.
+// The pipeline header's record button: turns Record on or off, asking first. It stays on across
+// restarts until turned off.
 export async function toggleRecord(
   id: string,
   btn: HTMLButtonElement,
 ): Promise<void> {
   const pipeline = state.pipelines.find((p) => p.id === id);
   if (!pipeline) return;
+  const split =
+    pipeline.recordSplitMinutes > 0
+      ? ` A new file starts every ${pipeline.recordSplitMinutes} min.`
+      : "";
+  const confirmed = await confirmDialog(
+    pipeline.record
+      ? {
+          title: "Stop recording?",
+          message: `Recording of "${pipeline.name}" will stop. What is already recorded stays in the media folder.`,
+          confirmLabel: "Stop recording",
+          danger: true,
+        }
+      : {
+          title: "Start recording?",
+          message: `"${pipeline.name}" will be recorded into the media folder until you stop it.${split}`,
+          confirmLabel: "Start recording",
+        },
+  );
+  if (!confirmed) return;
   let saved = false;
   await withBusy(btn, async () => {
     saved = Boolean(
-      await api.updatePipeline(
-        id,
-        pipeline.name,
-        undefined,
-        undefined,
-        !pipeline.record,
-      ),
+      await api.updatePipeline(id, pipeline.name, undefined, undefined, {
+        record: !pipeline.record,
+      }),
     );
   });
-  // After withBusy has put the old icon back, so the refresh draws the new one.
+  // After withBusy has put the old label back, so the refresh draws the new one.
   if (saved) await refreshAfterMutation();
+}
+
+const splitField = () =>
+  document.getElementById("pipe-record-split") as HTMLInputElement;
+
+function fillSplitField(minutes: number): void {
+  const field = splitField();
+  field.classList.remove("input-error");
+  field.value = minutes > 0 ? String(minutes) : "";
 }
 
 // The "+" opens the same dialog as Edit, empty.
@@ -493,6 +518,7 @@ export function openAddPipeline(): void {
     null,
   );
   fillVideoFields(null);
+  fillSplitField(0);
   // No type is chosen for the operator, who would miss that it can be RTMP.
   const { mainType, backupType } = inputFields();
   mainType.value = backupType.value = "";
@@ -513,6 +539,7 @@ export function openEditPipeline(id: string): void {
   populateGroupSelect(pipeline.groupId);
   showInputSettings(pipeline, inputsBusyReason(pipeline));
   fillVideoFields(pipeline);
+  fillSplitField(pipeline.recordSplitMinutes);
   modal.showModal();
 }
 
@@ -537,15 +564,40 @@ export async function submitPipelineForm(
   // The video input needs backup on; turning backup off clears it on the server.
   const video = inputs.backup ? readVideoFields() : undefined;
   if (video === null) return;
+  const recordSplitMinutes = parseSplitMinutes(splitField().value);
+  if (recordSplitMinutes === null) {
+    splitField().classList.add("input-error");
+    api.showError(
+      "Write the split as whole minutes, up to 1440, or leave it empty",
+    );
+    return;
+  }
   await withBusy(btn, async () => {
     if (id === "") {
       const created = await api.createPipeline({ name, groupId, inputs });
       if (!created) return;
       setUrlParam("p", String(created.id));
-      // The pipeline is saved: a refused video leaves it without one, and the dialog closes.
+      // The pipeline is saved: a refused setting leaves it without one, and the dialog closes.
+      if (recordSplitMinutes > 0)
+        await api.updatePipeline(
+          String(created.id),
+          name,
+          undefined,
+          undefined,
+          { recordSplitMinutes },
+        );
       if (video) await saveVideoSettings(String(created.id), name, video);
     } else {
-      const saved = await api.updatePipeline(id, name, groupId, inputs);
+      const before = state.pipelines.find((p) => p.id === id);
+      const saved = await api.updatePipeline(
+        id,
+        name,
+        groupId,
+        inputs,
+        before && before.recordSplitMinutes !== recordSplitMinutes
+          ? { recordSplitMinutes }
+          : undefined,
+      );
       if (!saved) return;
       const count = saved.audioUpdatedOutputs ?? 0;
       if (count > 0)

@@ -11,7 +11,7 @@ and a video that cannot be read as one as **unreadable** (hover for the reason).
 name starts with a dot are not listed, and neither are symlinks and folders: a symlink could
 point anywhere on the server, so copy the file itself into the folder.
 
-The table shows each file's size, length, format, date and the pipelines that use it. A file
+The table shows each file's size, length, video and audio format, date and the pipelines that use it. A file
 being recorded has a **Recording** badge.
 
 ## Video input

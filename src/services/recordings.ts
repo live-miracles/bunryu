@@ -39,14 +39,14 @@ import {
 import type { PipelineSource } from "./pipelineSource.ts";
 
 // The recording of a pipeline with Record on: one copy-mode FFmpeg that reads what the
-// outputs read (services/pipelineSource.ts) and writes hourly MPEG-TS files into the media
-// folder. It is not an output: no row. It is a Job of the Job module (ADR 0010),
-// `recording:<pipelineId>`, and this owner only says what should run: Record on, the input
-// publishing and the disk not full. An input that goes away is therefore a deliberate stop,
+// outputs read (services/pipelineSource.ts) and writes MPEG-TS into the media folder, a new
+// file as often as the pipeline says, if at all. It is not an output: no row. It is a Job of the
+// Job module (ADR 0010), `recording:<pipelineId>`, and this owner only says what should run:
+// Record on, the input publishing and the disk not full. An input that goes away is therefore a deliberate stop,
 // not a failure, and the next publisher gets a new process, so a new file.
 //
 // The file being written is read from the process's open files (/proc), which is exact
-// across the hourly change of file and a rename of the pipeline.
+// across a change of file and a rename of the pipeline.
 
 export interface RecordingStatus {
   state: RecordingState;
@@ -169,8 +169,13 @@ export function createRecordings({
       id,
       label: "Recording",
       pipelineId: pipeline.id,
-      // A backup setting or input type that changes what is read restarts it.
-      spec: { stream: stream.name, protocol: stream.protocol },
+      // A backup setting or input type that changes what is read restarts it, and so does
+      // another split, which starts a new file.
+      spec: {
+        stream: stream.name,
+        protocol: stream.protocol,
+        splitMinutes: pipeline.recordSplitMinutes,
+      },
       wanted,
       currentErrorAtMs: error ? (error.lastTs ?? error.ts) : null,
     };
@@ -255,7 +260,11 @@ export function createRecordings({
         (name) => fs.existsSync(path.join(dir, name)),
       )}`;
       return {
-        args: buildRecordingArgs(stream.url, destination),
+        args: buildRecordingArgs(
+          stream.url,
+          destination,
+          pipeline.recordSplitMinutes,
+        ),
         inputUrl: stream.url,
         destination,
         upstream: null,

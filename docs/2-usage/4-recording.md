@@ -1,9 +1,9 @@
 # Recording
 
 A pipeline can record what its outputs read, into files in the server's media folder. The
-record button in the pipeline's header, a red dot, starts it, and the same button, then a
-square, stops it, like an output's start and stop. Like a started output it stays on, across a
-restart of the server too, until you stop it. In the API it is the pipeline's `record`
+**Record** button in the pipeline's header starts it, and the same button, then **Stop**,
+stops it, each after you confirm. Like a started output it stays on, across a restart
+of the server too, until you stop it. In the API it is the pipeline's `record`
 (`true` or `false`), set with `POST /api/pipelines/:id`. It can be turned on or off while outputs
 run, and it never touches them: a failing recording is the recording's own error.
 
@@ -14,7 +14,13 @@ run, and it never touches them: a failing recording is the recording's own error
 - Video and every audio track as they arrive, without re-encoding, so it costs almost no CPU.
 - MPEG-TS, which stays playable up to its last moment even if the server loses power.
 
-A new file starts every hour, and every time the recording starts again: the encoder
+By default a recording is not split by length. To split it, set **Split recording every
+(minutes)** in the pipeline's **Add** or **Edit** dialog, up to 1440 (in the API,
+`recordSplitMinutes`; 0 for no split). Changing it while recording starts a new file. A file
+can be downloaded, renamed or deleted only once it is finished, so split a long recording to
+get at it, or free its space, while it runs.
+
+A new file also starts every time the recording starts again: the encoder
 reconnects, the input format changes, or the server restarts. A switch keeps the file when
 both inputs have the same format and protocol; a switch that restarts the outputs starts a
 new file too, so each file has one format and can be played as a video input. Recording
@@ -29,7 +35,7 @@ The files are in `media/` beside the database (`/var/lib/bunryu/media` on a
 
 ## What you see
 
-- The pipeline's header shows, beside the record button, a red dot and the running time,
+- The pipeline's header shows, beside that button, a red dot and the running time,
   `REC 01:23:45`, or why it is not recording: waiting for the input, retrying after a failure, or a full disk.
 - The Overview's **Pipeline processes** table has a **Recording** row with its History, like
   an output's. The pipeline's log has a line when a recording starts, stops or fails.
@@ -42,5 +48,6 @@ pipeline shows an error; recording resumes by itself once the disk is below 90%.
 [host disk alert](../3-operations/4-reliability.md#host-resource-alerts) warns well before
 that.
 
-Recording is not part of **Copy configuration**: a pasted pipeline starts with it off,
+Recording is not part of **Copy configuration**: a pasted pipeline starts with it off and
+with no split,
 as pasted outputs start stopped.

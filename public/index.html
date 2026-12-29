@@ -456,10 +456,13 @@
             </div>
             <div
               id="pipe-backup-fields"
-              class="hidden flex-wrap items-end gap-6"
+              class="border-base-content/10 hidden flex-wrap items-end gap-x-6 gap-y-1 rounded-lg border p-3"
             >
+              <div class="text-muted w-full text-xs font-semibold uppercase">
+                Backup input
+              </div>
               <fieldset class="fieldset">
-                <legend class="fieldset-legend">Backup input type</legend>
+                <legend class="fieldset-legend">Input type</legend>
                 <select
                   id="pipe-backup-type-select"
                   class="select w-40 text-sm"
@@ -482,15 +485,26 @@
                 >
                 <span class="text-sm font-medium">Automatic switching</span>
               </label>
+              <p
+                id="pipe-input-types-note"
+                class="text-warning hidden w-full text-xs"
+              ></p>
             </div>
             <!-- The video input: changes also while outputs run -->
-            <div id="pipe-video-fields" class="hidden flex-col gap-1">
+            <div
+              id="pipe-video-fields"
+              class="border-base-content/10 hidden flex-col gap-1 rounded-lg border p-3"
+            >
+              <div class="text-muted text-xs font-semibold uppercase">
+                Video input
+              </div>
               <div class="flex flex-wrap items-end gap-x-6 gap-y-2">
                 <fieldset class="fieldset min-w-56 flex-1">
-                  <legend class="fieldset-legend">Video input</legend>
+                  <legend class="fieldset-legend">File</legend>
                   <select
                     id="pipe-video-file"
                     class="select w-full text-sm"
+                    data-change="pipeline-video"
                   ></select>
                 </fieldset>
                 <fieldset class="fieldset">
@@ -512,18 +526,28 @@
                   >
                 </fieldset>
               </div>
+              <div id="pipe-video-format" class="hidden"></div>
               <p class="text-muted text-xs leading-snug">
-                Both start from the start time. Loop plays the video until you
-                switch away, from the beginning after the first time. Play once
-                plays it to its end, then switches back to Main, or to Backup
-                when only Backup is live.
+                Play once switches back to Main at the end, or to Backup if only
+                Backup is live.
               </p>
             </div>
-            <p
-              id="pipe-input-types-note"
-              class="text-warning hidden text-xs"
-            ></p>
           </div>
+          <fieldset class="fieldset">
+            <legend class="fieldset-legend">
+              Split recording every (minutes)
+            </legend>
+            <input
+              id="pipe-record-split"
+              class="input w-32 text-sm tabular-nums"
+              placeholder="No split"
+              inputmode="numeric"
+              autocomplete="off"
+              aria-label="Split recording every (minutes)"
+              data-clear-error="input-error"
+              data-enter="pipe-save-btn"
+            >
+          </fieldset>
         </div>
         <div class="modal-action px-4 max-sm:px-1">
           <form method="dialog">
@@ -1062,7 +1086,7 @@
               ></span>
               <button
                 type="button"
-                class="btn btn-xs btn-square hidden shrink-0"
+                class="btn btn-xs hidden shrink-0"
                 id="pipe-record-btn"
                 data-click="pipeline-record"
               ></button>
@@ -1114,20 +1138,8 @@
             id="video-card"
             class="border-base-content/10 bg-base-100/50 hidden rounded-lg border p-2.5"
           >
-            <div class="flex items-center gap-2">
-              <div class="min-w-0 flex-1">
-                <div class="text-muted text-xs font-semibold">Video</div>
-                <div id="video-summary" class="text-sm break-all"></div>
-              </div>
-              <button
-                type="button"
-                class="btn btn-xs btn-ghost shrink-0"
-                data-click="video-edit"
-                title="Choose the video in Edit Pipeline"
-              >
-                Edit
-              </button>
-            </div>
+            <div class="text-muted text-xs font-semibold">Video</div>
+            <div id="video-summary" class="text-sm break-all"></div>
             <div id="video-format" class="mt-2 hidden"></div>
           </div>
 

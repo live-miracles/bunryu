@@ -38,6 +38,7 @@ import { formatDifferences } from "../utils/inputShape.ts";
 import { isPlainFileName, isVideoName } from "../utils/mediaFolder.ts";
 import { parseId } from "../utils/parseId.ts";
 import { appendPipelineLogSafe } from "../utils/pipelineLog.ts";
+import { MAX_RECORD_SPLIT_MINUTES } from "../utils/recording.ts";
 
 // The input settings a request asks for, over `current` (a new pipeline's when left out).
 function parseInputSettings(
@@ -272,10 +273,21 @@ export function registerPipelineApi(
         .status(400)
         .json({ error: "The video input needs the backup input to be on" });
     const videoChanged = !sameVideoSettings(video, existing);
-    // Record is not an input setting: it is saved whatever the outputs do.
+    // The recording settings are not input settings: saved whatever the outputs do.
     const record: unknown = req.body.record ?? existing.record;
     if (typeof record !== "boolean")
       return res.status(400).json({ error: "record must be true or false" });
+    const splitMinutes: unknown =
+      req.body.recordSplitMinutes ?? existing.recordSplitMinutes;
+    if (
+      typeof splitMinutes !== "number" ||
+      !Number.isInteger(splitMinutes) ||
+      splitMinutes < 0 ||
+      splitMinutes > MAX_RECORD_SPLIT_MINUTES
+    )
+      return res.status(400).json({
+        error: `recordSplitMinutes must be a whole number from 0 to ${MAX_RECORD_SPLIT_MINUTES}`,
+      });
     // The stream the outputs read, and what the Switcher does, would change under running
     // outputs: only with none in use. Saving the settings as they are always works, so a
     // name or group edit does not depend on them.
@@ -310,11 +322,15 @@ export function registerPipelineApi(
     }
 
     try {
-      if (record !== existing.record) {
-        db.setPipelineRecord(id, record);
+      if (
+        record !== existing.record ||
+        splitMinutes !== existing.recordSplitMinutes
+      ) {
+        db.setPipelineRecording(id, record, splitMinutes);
         diagnostics.event("pipeline-record-changed", {
           pipelineId: id,
           record,
+          recordSplitMinutes: splitMinutes,
         });
         recordings.changed();
       }

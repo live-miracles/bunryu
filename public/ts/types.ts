@@ -48,8 +48,9 @@ export interface Pipeline extends InputSettings, VideoSettings {
   groupId: number | null;
   // Always "main" while backup is off.
   onAir: OnAirInput;
-  // The saved Record setting.
+  // The saved Record setting, and how often a recording starts a new file (0: never).
   record: boolean;
+  recordSplitMinutes: number;
   rtmpPublishUrl: string;
   srtPublishUrl: string;
   rtmpPublishUrlLocal: string;
@@ -614,6 +615,7 @@ export interface PipelineView extends InputSettings, VideoSettings {
   inputTabs: Record<PipelineInput, InputTab> | null;
   switcher: SwitcherView | null;
   record: boolean;
+  recordSplitMinutes: number;
   recording: RecordingView | null;
   inputMismatch: string | null;
   switchHint: string | null;

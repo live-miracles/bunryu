@@ -6,6 +6,8 @@ import {
 
 // The pure rules of recordings (services/recordings.ts).
 
+export const MAX_RECORD_SPLIT_MINUTES = 24 * 60;
+
 // Room is left under the 255-byte limit of a file name for the date, the extension and the
 // pipeline id a clashing name gets.
 const MAX_NAME_BYTES = 200;

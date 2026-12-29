@@ -4,9 +4,10 @@ import {
   filePreviewId,
   formatClock,
   formatLength,
-  formatSummary,
+  formatLines,
   parseStartTime,
   previewPath,
+  shortName,
   uploadStep,
   videoChoices,
   videoFormatHtml,
@@ -27,7 +28,7 @@ test("a start time is hh:mm:ss, mm:ss or seconds", () => {
   }
 });
 
-test("a video's length and format read in one line", () => {
+test("a video's length reads in one line, and its format as video and audio", () => {
   assert.equal(formatLength(3723.4), "1:02:03");
   assert.equal(formatLength(59), "0:59");
   assert.equal(formatLength(null), "—");
@@ -41,8 +42,8 @@ test("a video's length and format read in one line", () => {
     title: null,
     pid: null,
   };
-  assert.equal(
-    formatSummary({
+  assert.deepEqual(
+    formatLines({
       video: {
         codec: "h264",
         profile: "High",
@@ -54,7 +55,7 @@ test("a video's length and format read in one line", () => {
       audio: { codec: "aac", sample_rate: 48000, channel: 2, profile: "LC" },
       audioTracks: [track, { ...track, index: 1 }],
     }),
-    "1920x1080 50fps H.264 High · AAC 48 kHz stereo · 2 tracks",
+    ["1920x1080 50fps H.264 High", "AAC 48 kHz stereo · 2 tracks"],
   );
 });
 
@@ -137,4 +138,9 @@ test("the Video tab shows the chosen video's format as the live input's stream s
     probeError: "moov atom <not> found",
   });
   assert.match(unreadable, /Cannot be read: moov atom &lt;not&gt; found/);
+});
+
+test("a long video name is cut in the middle, keeping its extension", () => {
+  assert.equal(shortName("short.mp4", 11), "short.mp4");
+  assert.equal(shortName("abcdefghij-2026.mp4", 11), "abcde…6.mp4");
 });

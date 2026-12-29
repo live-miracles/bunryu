@@ -97,9 +97,7 @@ import {
   formatOutputMemory,
   ICON_HISTORY,
   ICON_PENCIL,
-  ICON_RECORD,
   ICON_RESTART,
-  ICON_STOP,
   ICON_TRASH,
   outputMemoryLevel,
 } from "./output-badges.ts";
@@ -1703,12 +1701,11 @@ function renderRecordingBadge(pipeline: PipelineView): void {
     btn.classList.toggle("btn-outline", on);
     btn.classList.toggle("btn-stop", on);
     btn.classList.toggle("btn-soft", !on);
-    btn.classList.toggle("text-error", !on);
     btn.title = on
       ? label
-      : `${label}: hourly files of what the outputs read, in the media folder. Stays on across restarts until stopped.`;
+      : `${label}: what the outputs read, into the media folder. Stays on across restarts until stopped.`;
     btn.setAttribute("aria-label", label);
-    btn.innerHTML = on ? ICON_STOP : ICON_RECORD;
+    btn.textContent = on ? "Stop" : "Record";
   }
   const badge = document.getElementById("pipe-recording-badge");
   if (!badge) return;

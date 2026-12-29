@@ -8,8 +8,9 @@ import {
 } from "../core/api.ts";
 import {
   formatLength,
-  formatSummary,
+  formatLines,
   mediaFilePath,
+  middleEllipsisHtml,
   uploadStep,
 } from "../core/media.ts";
 import {
@@ -80,7 +81,9 @@ function summaryCell(file: MediaFile): string {
   if (!file.probe) {
     return `<span class="badge badge-sm badge-warning" title="${escapeHtml(file.probeError ?? "")}">unreadable</span>`;
   }
-  return escapeHtml(formatSummary(file.probe));
+  return formatLines(file.probe)
+    .map((line) => `<div>${escapeHtml(line)}</div>`)
+    .join("");
 }
 
 // Square icon buttons, as on the Overview and the output cards; the name goes in the label.
@@ -114,7 +117,7 @@ function actions(file: MediaFile): string {
 
 function recordingBadge(file: MediaFile): string {
   return file.recording
-    ? ' <span class="badge badge-xs badge-error align-middle">Recording</span>'
+    ? '<span class="badge badge-xs badge-error shrink-0">Recording</span>'
     : "";
 }
 
@@ -124,10 +127,10 @@ function pipelineNames(file: MediaFile): string {
 
 function row(file: MediaFile): string {
   return `<tr>
-    <td class="min-w-48 font-medium break-all">${escapeHtml(file.name)}${recordingBadge(file)}</td>
+    <td class="w-full max-w-0 min-w-48 font-medium"><div class="flex items-center gap-1.5">${middleEllipsisHtml(file.name)}${recordingBadge(file)}</div></td>
     <td class="text-right whitespace-nowrap tabular-nums">${formatBytes(file.size)}</td>
     <td class="text-right tabular-nums">${file.video ? formatLength(file.durationSec) : "—"}</td>
-    <td class="min-w-56">${summaryCell(file)}</td>
+    <td class="whitespace-nowrap">${summaryCell(file)}</td>
     <td class="text-muted whitespace-nowrap">${escapeHtml(formatLocalDateTime(file.modifiedAt))}</td>
     <td>${pipelineNames(file)}</td>
     <td><div class="flex items-center justify-end gap-0.5">${actions(file)}</div></td>
@@ -146,7 +149,7 @@ function card(file: MediaFile): string {
     : "";
   return `<li class="border-base-content/10 flex flex-col gap-0.5 border-b py-2 last:border-b-0">
     <div class="flex items-start gap-2">
-      <div class="min-w-0 flex-1 text-sm font-medium break-all">${escapeHtml(file.name)}${recordingBadge(file)}</div>
+      <div class="flex min-w-0 flex-1 items-center gap-1.5 text-sm font-medium">${middleEllipsisHtml(file.name)}${recordingBadge(file)}</div>
       <div class="-my-0.5 flex shrink-0 items-center gap-0.5">${actions(file)}</div>
     </div>
     <div class="text-muted text-xs tabular-nums">${facts.join(" · ")}</div>

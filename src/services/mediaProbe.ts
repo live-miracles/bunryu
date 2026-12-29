@@ -92,7 +92,8 @@ function probeResultOf(streams: Record<string, unknown>[]): ProbeResult {
       sampleRate: s.sample_rate ? Number(s.sample_rate) : 0,
       channels: (s.channels as number) || 0,
       profile: (s.profile as string) || "",
-      language: tags.language ?? null,
+      // "und" is ISO 639 for undetermined, which every MP4 track without a language has.
+      language: tags.language && tags.language !== "und" ? tags.language : null,
       title: tags.title ?? null,
       pid: parseMpegtsPid(s.id),
     };

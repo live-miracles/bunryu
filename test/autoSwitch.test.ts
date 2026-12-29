@@ -65,6 +65,7 @@ function setup(t: TestContext, over: Partial<Pipeline> = {}) {
     autoSwitch: true,
     onAir: "main",
     record: false,
+    recordSplitMinutes: 0,
     video: null,
     videoMode: "loop",
     videoStartSec: 0,

@@ -138,7 +138,7 @@ async function setup(t: TestContext, { disk = 50 } = {}) {
   };
   await pass();
   const record = async (on: boolean) => {
-    db.setPipelineRecord(pipeline.id, on);
+    db.setPipelineRecording(pipeline.id, on, 0);
     await pass();
   };
   const running = () => procs.filter((p) => !p.exited).length;

@@ -32,9 +32,28 @@ export function formatClock(seconds: number): string {
   return `${two(Math.floor(seconds / 3600))}:${two(Math.floor((seconds % 3600) / 60))}:${two(seconds % 60)}`;
 }
 
+// A file name of at most `max` characters, cut in the middle so that its start, and its end
+// with the extension, still show. For a <select>, where CSS cannot do it.
+export function shortName(name: string, max = 32): string {
+  const chars = Array.from(name);
+  if (chars.length <= max) return name;
+  const head = Math.ceil((max - 1) / 2);
+  return `${chars.slice(0, head).join("")}…${chars.slice(head - max + 1).join("")}`;
+}
+
+// A file name on one line, cut in the middle only when it does not fit: the first half is cut
+// at its end and the second at its start. `<bdi>` keeps the second half's text in order.
+export function middleEllipsisHtml(name: string): string {
+  const chars = Array.from(name);
+  const half = Math.ceil(chars.length / 2);
+  const part = (from: number, to?: number) =>
+    escapeHtml(chars.slice(from, to).join(""));
+  return `<span class="flex min-w-0 whitespace-pre" title="${escapeHtml(name)}"><span class="overflow-hidden text-ellipsis">${part(0, half)}</span><span class="overflow-hidden text-clip" style="direction: rtl"><bdi dir="ltr">${part(half)}</bdi></span></span>`;
+}
+
 export interface VideoChoice {
   name: string;
-  // The file name, its length and its format; plain text.
+  // The file name, shortened; plain text. The format shows below the field.
   label: string;
 }
 
@@ -49,15 +68,16 @@ export function videoChoices(
     .filter((f) => f.video)
     .map((f) => ({
       name: f.name,
-      label: f.probe
-        ? `${f.name} (${formatLength(f.durationSec)}, ${formatSummary(f.probe)})`
-        : f.probeError
-          ? `${f.name} (cannot be read)`
-          : f.name,
+      label: f.probeError
+        ? `${shortName(f.name)} (cannot be read)`
+        : shortName(f.name),
     }))
     .sort((a, b) => a.name.localeCompare(b.name));
   if (chosen && !choices.some((c) => c.name === chosen))
-    choices.unshift({ name: chosen, label: `${chosen} (missing)` });
+    choices.unshift({
+      name: chosen,
+      label: `${shortName(chosen)} (missing)`,
+    });
   return choices;
 }
 
@@ -79,12 +99,13 @@ const codecName = (codec: string): string =>
 
 const INTERLACED = new Set(["tt", "bb", "tb", "bt"]);
 
-// "1920x1080 50fps H.264 High · AAC 48 kHz stereo · 2 tracks". Plain text: escape it.
-export function formatSummary(probe: MediaProbe): string {
-  const parts: string[] = [];
+// A video's format as two lines, its video ("1920x1080 50fps H.264 High") and its audio
+// ("AAC 48 kHz stereo · 2 tracks"). Plain text: escape them.
+export function formatLines(probe: MediaProbe): string[] {
+  const lines: string[] = [];
   const video = probe.video;
   if (video) {
-    parts.push(
+    lines.push(
       [
         `${video.width}x${video.height}`,
         video.fps ? `${Number(video.fps.toFixed(2))}fps` : "",
@@ -99,6 +120,7 @@ export function formatSummary(probe: MediaProbe): string {
     );
   }
   const audio = probe.audio;
+  let sound = "no audio";
   if (audio) {
     const channels =
       audio.channel === 1
@@ -106,22 +128,18 @@ export function formatSummary(probe: MediaProbe): string {
         : audio.channel === 2
           ? "stereo"
           : `${audio.channel} ch`;
-    parts.push(
-      [
-        codecName(audio.codec),
-        audio.sample_rate ? `${audio.sample_rate / 1000} kHz` : "",
-        channels,
-      ]
-        .filter(Boolean)
-        .join(" "),
-    );
-  } else {
-    parts.push("no audio");
+    sound = [
+      codecName(audio.codec),
+      audio.sample_rate ? `${audio.sample_rate / 1000} kHz` : "",
+      channels,
+    ]
+      .filter(Boolean)
+      .join(" ");
   }
   if (probe.audioTracks.length > 1) {
-    parts.push(`${probe.audioTracks.length} tracks`);
+    sound += ` · ${probe.audioTracks.length} tracks`;
   }
-  return parts.join(" · ");
+  return [...lines, sound];
 }
 
 // What to do with the answer to one upload chunk. `status` 0 is no answer; `have` is the

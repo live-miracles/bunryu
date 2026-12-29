@@ -1432,6 +1432,12 @@ describe("Pipelines API integration", () => {
       assert.deepEqual(harness.recordingCalls, ["changed"]);
 
       assert.equal((await save({ record: "yes" })).status, 400);
+      const split = await save({ recordSplitMinutes: 30 });
+      assert.equal(split.body.recordSplitMinutes, 30);
+      assert.equal(split.body.record, true, "left as it was");
+      assert.deepEqual(harness.recordingCalls, ["changed", "changed"]);
+      for (const bad of [-1, 1.5, 1441, "5"])
+        assert.equal((await save({ recordSplitMinutes: bad })).status, 400);
       assert.equal(harness.db.getPipeline(pipeline.id)?.record, true);
     });
 

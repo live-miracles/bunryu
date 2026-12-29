@@ -27,7 +27,7 @@ import { currentCrashRecord, toLastErrorString } from "../utils/lastError.ts";
 import { setupDatabaseSchema } from "./schema.ts";
 
 const PIPELINE_SELECT =
-  "SELECT id, name, stream_key, group_id, backup, main_type, backup_type, auto_switch, on_air, record, video, video_mode, video_start_sec FROM pipelines";
+  "SELECT id, name, stream_key, group_id, backup, main_type, backup_type, auto_switch, on_air, record, record_split_min, video, video_mode, video_start_sec FROM pipelines";
 
 // A stream key is only a secret: 32 random hex characters, with no label (ADR 0008).
 function newStreamKey(): string {
@@ -125,6 +125,7 @@ function rowToPipeline(row: Record<string, unknown>): Pipeline {
     autoSwitch: row.auto_switch === 1,
     onAir: ON_AIR_INPUTS.find((input) => input === row.on_air) ?? "main",
     record: row.record === 1,
+    recordSplitMinutes: row.record_split_min as number,
     video: (row.video as string | null) ?? null,
     videoMode: row.video_mode === "once" ? "once" : "loop",
     videoStartSec: row.video_start_sec as number,
@@ -591,10 +592,16 @@ export function createDb(dbPath?: string): Db {
       return rowToPipeline(stmtGetPipeline.get(id) as Record<string, unknown>);
     },
 
-    setPipelineRecord(id: number, record: boolean): Pipeline | null {
+    setPipelineRecording(
+      id: number,
+      record: boolean,
+      splitMinutes: number,
+    ): Pipeline | null {
       const result = sqlite
-        .prepare("UPDATE pipelines SET record = ? WHERE id = ?")
-        .run(record ? 1 : 0, id);
+        .prepare(
+          "UPDATE pipelines SET record = ?, record_split_min = ? WHERE id = ?",
+        )
+        .run(record ? 1 : 0, splitMinutes, id);
       if (result.changes === 0) return null;
       bumpConfigRev();
       return rowToPipeline(stmtGetPipeline.get(id) as Record<string, unknown>);

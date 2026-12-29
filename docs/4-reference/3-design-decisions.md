@@ -2930,14 +2930,14 @@ any SRT switch.
 **Revisit when:** operators ask for a playlist or for slides, or a real event shows a mismatch
 the warning did not name.
 
-### Recording copies what the outputs read into hourly MPEG-TS files
+### Recording copies what the outputs read into MPEG-TS files
 
 **Decision (December 2026):** a pipeline has a saved Record setting, like the desired state of an
 output: turned on, it stays on across a restart until the operator turns it off. A Job
 ([ADR 0010](../adr/0010-one-job-module-runs-every-long-running-ffmpeg.md)) reads what the outputs
 read (`swch_<key>` with backup on, the plain key otherwise) with `-map 0 -c copy`, so every audio
-track is kept, and writes MPEG-TS into the media folder. A new file starts every hour and at every
-reconnect, named `<pipeline name>_<YYYY-MM-DD_HH-MM-SS>.ts`. The pipeline shows a red dot and the
+track is kept, and writes MPEG-TS into the media folder. A new file starts at every
+reconnect, and every so many minutes when the pipeline's split says so (none by default), named `<pipeline name>_<YYYY-MM-DD_HH-MM-SS>.ts`. The pipeline shows a red dot and the
 running time, the Overview has a row for the recording, and its History is the Job's.
 
 **Why:**
@@ -2947,8 +2947,12 @@ running time, the Overview has a row for the recording, and its History is the J
 - **MPEG-TS** stays playable up to its last packet when FFmpeg, the server or the power stops
   mid-file; an MP4 is unreadable until its index is written at the end. A `.ts` is also one of the
   video types, so a recording can be played as a video input without conversion.
-- **A file per hour** bounds what one bad file loses and keeps files a size that downloads. **A
-  file per reconnect** because the format may change with the encoder.
+- **A file per reconnect** because the format may change with the encoder.
+- **Splitting by length is the operator's choice** (the user's decision, as in vMix). The cost
+  of one long file: it cannot be downloaded, renamed or deleted until it ends. It still plays up
+  to where it stopped, whatever stops the writer. MPEG-TS timestamps wrap after 26.5 hours, so a
+  longer file may show a wrong length. The segment muxer stays for both, with a segment of 10
+  years for no split.
 - **A reader of its own** never touches an output: a failing recording is the recording's error,
   retried with the Job back-off, and outputs keep running.
 - **At 95% disk use** recording stops, uploads are refused and the pipeline has an alert; it
@@ -2962,7 +2966,7 @@ running time, the Overview has a row for the recording, and its History is the J
 **Considered and rejected:** SRS's DVR (RTMP only, while an SRT pipeline's stream is on Goryu, so it
 would be two paths); MP4 or fragmented MP4 (above, and no gain for a file that is mostly played
 back here); choosing the tracks to record (every track costs nothing in copy mode); a configurable
-segment length or file name (no need yet).
+file name (no need yet).
 
 **Revisit when:** recordings fill disks faster than operators clear them (then a retention rule),
 or an operator needs a recording in another container.

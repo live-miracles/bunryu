@@ -86,6 +86,8 @@ describe("the Add Pipeline form", () => {
       "pipe-video-file": fakeElement(),
       "pipe-video-mode": fakeElement("loop"),
       "pipe-video-start": fakeElement(),
+      "pipe-video-format": fakeElement(),
+      "pipe-record-split": fakeElement(),
       "error-msg": fakeElement(),
       "error-alert": fakeElement(),
     };
@@ -245,6 +247,7 @@ describe("the Add Pipeline form", () => {
         id: "7",
         name: "Hall",
         groupId: null,
+        recordSplitMinutes: 0,
         ...PLAIN,
         outs: [],
         renditions: [],
@@ -268,26 +271,90 @@ describe("the Add Pipeline form", () => {
     assert.equal(modalClosed, 1);
   });
 
-  test("the record button turns Record on or off by itself, with the pipeline's name only", async () => {
+  test("the record button asks before it turns Record on or off", async () => {
     const { state } =
       require("../public/ts/core/state.ts") as typeof import("../public/ts/core/state.ts");
-    state.pipelines = [
-      { id: "7", name: "Hall", groupId: 5, record: false, ...PLAIN },
-    ] as unknown as typeof state.pipelines;
+    const dialog = Object.assign(fakeElement(), {
+      open: false,
+      returnValue: "",
+      answer: "cancel",
+      addEventListener(_type: string, done: () => void) {
+        queueMicrotask(() => {
+          dialog.returnValue = dialog.answer;
+          done();
+        });
+      },
+      showModal() {},
+    });
+    elements["confirm-modal"] = dialog;
+    for (const id of ["title", "message", "ok", "cancel"])
+      elements[`confirm-modal-${id}`] = Object.assign(fakeElement(), {
+        focus() {},
+      });
     const btn = {
       dataset: {},
       innerHTML: "",
       disabled: false,
       isConnected: true,
     };
+    const click = async (record: boolean, answer: string) => {
+      state.pipelines = [
+        {
+          id: "7",
+          name: "Hall",
+          groupId: 5,
+          record,
+          recordSplitMinutes: 0,
+          ...PLAIN,
+        },
+      ] as unknown as typeof state.pipelines;
+      dialog.answer = answer;
+      void editor().toggleRecord("7", btn as unknown as HTMLButtonElement);
+      await settle();
+      return elements["confirm-modal-title"].textContent;
+    };
 
-    void editor().toggleRecord("7", btn as unknown as HTMLButtonElement);
-    await settle();
+    assert.equal(await click(false, "cancel"), "Start recording?");
+    assert.equal(await click(true, "cancel"), "Stop recording?");
+    assert.equal(requests.length, 0, "cancelled");
 
+    await click(false, "confirm");
     assert.equal(requests.length, 1);
     assert.equal(requests[0].url, "/api/pipelines/7");
     assert.deepEqual(requests[0].body, { name: "Hall", record: true });
-    assert.equal(modalOpened, 0, "no dialog");
+    assert.equal(modalOpened, 0, "no pipeline dialog");
+  });
+
+  test("Save sends the recording's split only when it changed, and refuses what is not minutes", async () => {
+    const { state } =
+      require("../public/ts/core/state.ts") as typeof import("../public/ts/core/state.ts");
+    state.pipelines = [
+      {
+        id: "7",
+        name: "Hall",
+        groupId: null,
+        recordSplitMinutes: 0,
+        ...PLAIN,
+        outs: [],
+        renditions: [],
+      },
+    ] as unknown as typeof state.pipelines;
+    editor().openEditPipeline("7");
+    elements["pipe-group-select"].value = "";
+
+    elements["pipe-record-split"].value = "1.5";
+    void editor().submitPipelineForm();
+    await settle();
+    assert.equal(requests.length, 0);
+    assert.match(toast(), /whole minutes/);
+
+    elements["pipe-record-split"].value = "30";
+    void editor().submitPipelineForm();
+    await settle();
+    assert.equal(
+      (requests[0].body as { recordSplitMinutes?: number }).recordSplitMinutes,
+      30,
+    );
   });
 
   describe("Input settings", () => {
@@ -299,6 +366,7 @@ describe("the Add Pipeline form", () => {
           id: "7",
           name: "Hall",
           groupId: null,
+          recordSplitMinutes: 0,
           outs,
           renditions: [],
           ...fields,

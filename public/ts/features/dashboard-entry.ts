@@ -15,7 +15,6 @@ import {
   onSinkKeyPaste,
   openAddOutput,
   openAddPipeline,
-  openEditPipeline,
   openSettings,
   pasteOutputIntoForm,
   pasteOutputs,
@@ -52,6 +51,7 @@ import { setOutputsListFilter } from "./render.ts";
 import { initSoundAlerts } from "./sound-alerts.ts";
 import { downloadSupportBundle } from "./support-bundle.ts";
 import { initTheme } from "./theme.ts";
+import { showChosenVideoFormat } from "./video-input.ts";
 
 declare global {
   interface Window {
@@ -189,10 +189,6 @@ const CLICK: Record<string, Handler> = {
     const id = getUrlParam("p");
     if (id) void toggleRecord(id, button(el));
   },
-  "video-edit": () => {
-    const id = getUrlParam("p");
-    if (id) openEditPipeline(id);
-  },
   "add-output": () => {
     const id = getUrlParam("p");
     if (id) openAddOutput(id);
@@ -261,6 +257,7 @@ const CHANGE: Record<string, Handler> = {
     ),
   "srt-mode": () => syncSrtHostVisibility(),
   "pipeline-backup": () => onBackupToggle(),
+  "pipeline-video": () => showChosenVideoFormat(),
   "pipeline-input-type": () => onInputTypeChange(),
   "settings-backup-input-option": (el) =>
     saveBackupInputOption(el as HTMLInputElement),

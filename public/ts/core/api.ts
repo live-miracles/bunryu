@@ -234,8 +234,8 @@ export const updatePipeline = (
   name: string,
   groupId?: number | null,
   inputs?: InputSettings,
-  // Left out unless the form changed it, so a save cannot undo a change made elsewhere.
-  record?: boolean,
+  // Only what is being changed, so a save cannot undo a change made elsewhere.
+  recording?: { record?: boolean; recordSplitMinutes?: number },
 ) =>
   // `audioUpdatedOutputs` counts the outputs whose audio a change of input type rewrote.
   apiRequest<{ audioUpdatedOutputs?: number }>(`/api/pipelines/${id}`, {
@@ -244,7 +244,7 @@ export const updatePipeline = (
       name,
       ...(groupId !== undefined ? { groupId } : {}),
       ...inputs,
-      ...(record !== undefined ? { record } : {}),
+      ...recording,
     },
   });
 

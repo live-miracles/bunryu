@@ -2,6 +2,15 @@ import type { RecordingView } from "../types.ts";
 
 // What the pipeline's header says about its recording; the server decides the state.
 
+// The split field's minutes: blank is 0 (no split), anything but a whole number of minutes
+// up to a day null. The server holds the same bound.
+export function parseSplitMinutes(text: string): number | null {
+  const value = text.trim();
+  if (value === "") return 0;
+  const minutes = Number(value);
+  return /^\d+$/.test(value) && minutes <= 24 * 60 ? minutes : null;
+}
+
 const WAITING_TEXT: Record<
   Exclude<RecordingView["state"], "recording">,
   string

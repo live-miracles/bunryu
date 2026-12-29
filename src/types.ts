@@ -59,6 +59,8 @@ export interface Pipeline {
   // Record what the outputs read into the media folder: saved like an output's desired
   // state, so it stays on across restarts (services/recordings.ts).
   record: boolean;
+  // A recording starts a new file this often; 0 never splits it.
+  recordSplitMinutes: number;
 }
 
 // What says which streams a pipeline's inputs are and how each is read.
@@ -219,7 +221,11 @@ export interface Db {
     inputs: InputSettings,
     outputAudio?: readonly { id: number; audioEncoding: string }[],
   ): Pipeline | null;
-  setPipelineRecord(id: number, record: boolean): Pipeline | null;
+  setPipelineRecording(
+    id: number,
+    record: boolean,
+    splitMinutes: number,
+  ): Pipeline | null;
   setPipelineOnAir(id: number, onAir: OnAirInput): Pipeline | null;
   setPipelineVideo(id: number, video: VideoSettings): Pipeline | null;
   // Points every pipeline whose video is `from` at `to`, after the file was renamed.

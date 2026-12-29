@@ -115,6 +115,7 @@ describe("parsePipelines attaches the server verdicts", () => {
         videoMode: "loop",
         videoStartSec: 0,
         record: false,
+        recordSplitMinutes: 0,
         mainType: "rtmp",
         backupType: "rtmp",
         rtmpPublishUrl: "",

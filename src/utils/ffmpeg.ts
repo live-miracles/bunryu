@@ -392,18 +392,20 @@ export function isSwitcherFfmpegArgs(args: readonly string[]): boolean {
   );
 }
 
-// How long each file of a recording is before the next one starts.
-const RECORDING_SEGMENT_SEC = 3600;
+// The segment muxer always splits: a recording that is not to be split gets a segment longer
+// than it can last (10 years).
+const UNSPLIT_SEGMENT_SEC = 10 * 365 * 24 * 3600;
 
 // The command of a recording (services/recordings.ts): copy every track of what the outputs
 // read into MPEG-TS, which stays playable up to its last packet whatever stops the writer,
-// with a new file every hour. `destination` is a `file:` pattern with strftime fields
-// (utils/recording.ts), so each file is named for the time it starts. The input is on this
+// with a new file every `splitMinutes`, or never for 0. `destination` is a `file:` pattern with
+// strftime fields (utils/recording.ts), so each file is named for the time it starts. The input is on this
 // host, so a stall is a stuck session, as for a Switcher. `-progress pipe:1` also ends an
 // orphan by SIGPIPE.
 export function buildRecordingArgs(
   inputUrl: string,
   destination: string,
+  splitMinutes: number,
 ): string[] {
   return [
     "-nostats",
@@ -424,7 +426,7 @@ export function buildRecordingArgs(
     "-f",
     "segment",
     "-segment_time",
-    String(RECORDING_SEGMENT_SEC),
+    String(splitMinutes > 0 ? splitMinutes * 60 : UNSPLIT_SEGMENT_SEC),
     "-segment_format",
     "mpegts",
     // Written packet by packet: a process that has to be killed (FFmpeg does not leave a

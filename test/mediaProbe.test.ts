@@ -106,6 +106,25 @@ describe("mediaProbe failure reporting", () => {
     );
   });
 
+  test("reads an undetermined audio language as none", async (t) => {
+    const audio = (language: string) => ({
+      codec_type: "audio",
+      tags: { language },
+    });
+    fakeExecFile(t, (_cmd, _args, _opts, cb) => {
+      const out = JSON.stringify({ streams: [audio("und"), audio("hin")] });
+      queueMicrotask(() => cb(null, out, ""));
+      return {};
+    });
+    const { runFfprobe } = await loadMediaProbe();
+    const result = await runFfprobe("rtmp://x/live/k");
+
+    assert.deepEqual(
+      result?.audioTracks.map((track) => track.language),
+      [null, "hin"],
+    );
+  });
+
   test("reports a non-zero exit and unparseable output with distinct reasons", async (t) => {
     const outcomes: [Error | null, string][] = [
       [Object.assign(new Error("exit 1"), { code: 1 }), ""],

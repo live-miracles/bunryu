@@ -72,9 +72,12 @@ describe("recording FFmpeg arguments", () => {
   const args = buildRecordingArgs(
     "rtmp://127.0.0.1/live/key",
     "file:/media/a_%Y.ts",
+    60,
   );
 
-  test("copy every track into hourly MPEG-TS files", () => {
+  test("copy every track into MPEG-TS files, split as often as asked or never", () => {
+    const unsplit = buildRecordingArgs("rtmp://in", "file:/a.ts", 0).join(" ");
+    assert.match(unsplit, /-segment_time 315360000 /);
     const line = args.join(" ");
     assert.match(line, /-i rtmp:\/\/127\.0\.0\.1\/live\/key .*-map 0 -c copy/);
     assert.match(

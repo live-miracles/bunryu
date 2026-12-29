@@ -68,7 +68,7 @@ input of the other type; switching between the two restarts the outputs (see
 
 A pipeline can have a **main input** and a **backup input**. Turn on **Backup and video input** in
 the pipeline's **Add** or **Edit** dialog (the API's `backup` setting, `POST /api/pipelines/:id`).
-With it on, **Backup input type** is the [input type](#input-type) of its own that the backup
+With it on, **Input type** under **Backup input** is the [input type](#input-type) of its own that the backup
 input has, which starts as the main input's; the dialog says so when the two differ, because a
 switch then restarts the outputs. Beside it, **Automatic switching** is the `autoSwitch` setting,
 off by default and only for a pipeline with backup on: see [Automatic switch](#automatic-switch).
@@ -218,13 +218,13 @@ The Switcher reads the file in real time and publishes it onto the Switcher stre
 outputs keep running as for a switch between Main and Backup.
 
 The pipeline's **Add** or **Edit** dialog chooses it, under **Backup and video input**: a video
-of the media folder (with its length and format), and **Loop** or **Play once**, and a start time
+of the media folder (its format and length then show below), and **Loop** or **Play once**, and a start time
 (`hh:mm:ss`, blank for the beginning). Play once plays from there to the end. Loop plays its first
 pass from there, then loops the whole video from the beginning: the end of that first pass
 restarts the Switcher, a short cut like a switch (the History says "played from … to its end;
 looping it from the beginning"), with the outputs kept running. Unlike the input settings, the video
 can change while outputs run; a change while the video is on air restarts it, and asks first when
-the new video has another format. The **Video** tab shows the choice, with **Edit** to change it,
+the new video has another format. The **Video** tab shows the choice,
 and from the moment a video is chosen, on air or not, its format in the words of a live input's
 (video, each audio track) and its length.
 **Switch to Video** puts it on air, under the same
@@ -340,7 +340,7 @@ next line, and every change is in the diagnostics.
 ## Pipeline buttons
 
 Hover a pipeline in the sidebar to show its **Log** (clock icon: input online and offline,
-probe results, legs joining or leaving), **Edit** (name, group, [input type](#input-type), [backup and video input](#video-input))
+probe results, legs joining or leaving), **Edit** (name, group, [input type](#input-type), [backup and video input](#video-input), [recording split](4-recording.md))
 and **Delete** buttons. Delete is greyed out while any of its outputs is running. A touch
 screen does not show them.
 

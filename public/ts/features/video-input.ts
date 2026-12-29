@@ -8,7 +8,7 @@ import {
 } from "../core/media.ts";
 import { state } from "../core/state.ts";
 import { confirmDialog, escapeHtml } from "../core/utils.ts";
-import type { PipelineView, VideoMode } from "../types.ts";
+import type { MediaFile, PipelineView, VideoMode } from "../types.ts";
 
 // The video input: chosen in the Add and Edit Pipeline dialog, under "Backup and video input",
 // and shown on the pipeline's Video tab. The server keeps the rules (backup on, a change on air
@@ -47,7 +47,7 @@ export function renderVideoCard(pipeline: PipelineView, shown: boolean): void {
   if (!shown) return;
   const summary = field("video-summary");
   const text = describe(pipeline);
-  summary.textContent = text || "No video chosen";
+  summary.textContent = text || "No video chosen. Choose one in Edit Pipeline.";
   summary.classList.toggle("text-muted", !text);
   const format = field("video-format");
   const html =
@@ -68,8 +68,21 @@ export function renderVideoCard(pipeline: PipelineView, shown: boolean): void {
 
 // ── The dialog's fields ───────────────────────────────
 
+// The media folder as last listed into the video field.
+let listed: readonly MediaFile[] = [];
+
+// The chosen video's format below the field, when the dialog opens and on every choice.
+export function showChosenVideoFormat(): void {
+  const name = field<HTMLSelectElement>("pipe-video-file").value;
+  const html = videoFormatHtml(listed.find((f) => f.name === name) ?? null);
+  const format = field("pipe-video-format");
+  format.innerHTML = html;
+  format.classList.toggle("hidden", !html);
+  field("pipe-video-file").title = name;
+}
+
 function fillVideoOptions(
-  files: Parameters<typeof videoChoices>[0] | null,
+  files: readonly MediaFile[] | null,
   chosen: string | null,
 ): void {
   const select = field<HTMLSelectElement>("pipe-video-file");
@@ -83,6 +96,8 @@ function fillVideoOptions(
       )
       .join("");
   select.value = chosen ?? "";
+  listed = files ?? [];
+  showChosenVideoFormat();
 }
 
 // Fills the fields with a pipeline's settings (none for a new pipeline), then lists the media
