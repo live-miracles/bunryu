@@ -237,7 +237,7 @@ off. In the API these are the pipeline's `video` (a file name, or `null`), `vide
 - **While the video is on air** Main and Backup are both standby: their encoders may stop and
   start without an alert, and automatic switching is paused. Changing the video settings then
   restarts the Switcher on the new ones; a new video of another format asks to confirm that
-  the outputs restart, and removing the video is refused until you switch to a live input.
+  the outputs restart (any new video does when the one on air can no longer be read), and removing the video is refused until you switch to a live input.
 - **A missing file.** A chosen video that is not in the media folder (deleted or renamed over
   SSH) shows "Video missing" on the pipeline, and a switch to it is refused (`409`, reason
   `video-missing`; `no-video` when none is chosen, `video-unreadable` when ffprobe cannot read

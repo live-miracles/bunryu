@@ -617,6 +617,36 @@ describe("Pipelines API integration", () => {
       ]);
     });
 
+    test("a new video needs confirming with outputs running when the format of the one on air is not known", async () => {
+      const harness = createHarness();
+      const p = harness.db.createPipeline({
+        inputs: { backup: true },
+        video: { video: "slate.mp4", videoMode: "loop", videoStartSec: 0 },
+      });
+      harness.db.setPipelineOnAir(p.id, "video");
+      harness.videos.set("slate.mp4", {
+        probe: null,
+        durationSec: null,
+        probeError: "Invalid data found",
+      });
+      harness.videos.set("same.mp4", videoProbe(25));
+      startOutput(harness, p.id);
+
+      const needs = await update(harness, p.id, {
+        name: p.name,
+        video: "same.mp4",
+      });
+      assert.equal(needs.status, 409);
+      assert.equal(needs.body.reason, "needs-confirmation");
+      assert.match(needs.body.error, /format of the video on air is not known/);
+      const confirmed = await update(harness, p.id, {
+        name: p.name,
+        video: "same.mp4",
+        confirmRestart: true,
+      });
+      assert.equal(confirmed.status, 200);
+    });
+
     test("400s for a setting that is not a boolean, or auto-switch without backup, changing nothing", async () => {
       const harness = createHarness();
       const p = harness.db.createPipeline();

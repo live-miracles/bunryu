@@ -409,13 +409,22 @@ export function registerPipelineApi(
         reason: after ? "video-unreadable" : "video-missing",
       };
     }
-    const differences = before?.probe
-      ? formatDifferences(before.probe, after.probe)
-      : [];
     const running = db
       .listOutputsForPipeline(id)
       .some((o) => o.desiredState === "running");
-    if (differences.length === 0 || !running || confirmRestart) return null;
+    if (!running || confirmRestart) return null;
+    // The old video is gone or unreadable: what the outputs carry is not known, so the change
+    // is confirmed as one that may restart them.
+    if (!before?.probe) {
+      return {
+        error:
+          "The format of the video on air is not known, so the new video may differ from it. Changing it may restart the running outputs: confirm to change it",
+        reason: "needs-confirmation",
+        outputsRestart: true,
+      };
+    }
+    const differences = formatDifferences(before.probe, after.probe);
+    if (differences.length === 0) return null;
     return {
       error: `The new video differs from the one on air in ${differences.join(", ")}. Changing it restarts the running outputs: confirm to change it`,
       reason: "needs-confirmation",
