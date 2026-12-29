@@ -276,7 +276,11 @@ export interface MediaTime {
 // destination; starting: a start is in progress; running: its process runs;
 // retrying: a retry after a failure is due; stopping: its process is being killed.
 export type JobState =
-  "waiting" | "starting" | "running" | "retrying" | "stopping";
+  | "waiting"
+  | "starting"
+  | "running"
+  | "retrying"
+  | "stopping";
 
 export interface JobStats {
   status: "running" | "stopped" | "failed";

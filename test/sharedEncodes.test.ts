@@ -142,6 +142,9 @@ function parse({
       record: false,
       mainType: "rtmp",
       backupType: "rtmp",
+      video: null,
+      videoMode: "loop",
+      videoStartSec: 0,
     },
   ];
   const pipelines: Pipeline[] = [
@@ -156,6 +159,9 @@ function parse({
       record: false,
       mainType: "rtmp",
       backupType: "rtmp",
+      video: null,
+      videoMode: "loop",
+      videoStartSec: 0,
       rtmpPublishUrl: "",
       srtPublishUrl: "",
       rtmpPublishUrlLocal: "",

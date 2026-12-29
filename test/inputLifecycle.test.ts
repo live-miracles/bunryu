@@ -8,7 +8,7 @@ import type { LiveStream } from "../src/services/liveStreams.ts";
 import type { ProbeResult } from "../src/services/mediaProbe.ts";
 import type { ProbeScheduler } from "../src/services/probeScheduler.ts";
 import type { SwitcherStream } from "../src/services/switcher.ts";
-import type { InputProtocol, PipelineInput } from "../src/types.ts";
+import type { InputProtocol, OnAirInput, PipelineInput } from "../src/types.ts";
 import type { SrsStream, SrsStreamVideo } from "../src/utils/srs.ts";
 
 const START = 1_700_000_000_000;
@@ -833,5 +833,100 @@ describe("input lifecycle: the input's settings changed", () => {
     );
     assert.deepEqual(h.formatRestarts, []);
     assert.deepEqual(h.alerts(), []);
+  });
+});
+
+describe("input lifecycle: the video input on air", () => {
+  const carrying = (
+    input: OnAirInput,
+    startedAtMs: number,
+    over: Partial<SwitcherStream> = {},
+  ): SwitcherStream => ({
+    input,
+    protocol: "rtmp",
+    startedAtMs,
+    ready: true,
+    ...over,
+  });
+  const onVideo = { id: 1, onAir: "video" as const, video: "slate.mp4" };
+
+  test("a video put on air is a live input: the stopped outputs start and the line names the file", (t) => {
+    const h = setup(t);
+    h.switcher.stream = carrying("video", START);
+    const seen = h.lifecycle.observeVideo(
+      onVideo,
+      "rtmp",
+      probeResult(),
+      h.staggers,
+    );
+    assert.deepEqual(seen, { connected: true, isSrt: false });
+    assert.equal(h.restarts.length, 1);
+    assert.deepEqual(h.logs.at(-1), {
+      pipelineId: 1,
+      event: "online",
+      message: "Input media detected (video slate.mp4)",
+    });
+    h.restarts.length = 0;
+    h.tick(5 * SEC);
+    h.lifecycle.observeVideo(onVideo, "rtmp", probeResult(), h.staggers);
+    assert.deepEqual(h.restarts, [], "a second poll starts nothing");
+  });
+
+  test("an output's stuck-input report asks for no probe while the video is on air", (t) => {
+    const h = setup(t);
+    h.inputFaults.add(1);
+    h.lifecycle.observeVideo(onVideo, "rtmp", probeResult(), h.staggers);
+    assert.equal(h.inputFaults.has(1), false, "the report is taken");
+    assert.deepEqual(
+      h.probeCalls.filter(([kind]) => kind === "suspect"),
+      [],
+    );
+  });
+
+  test("a switch to a video that differs restarts the outputs once the Switcher carries it", (t) => {
+    const h = setup(t);
+    h.switcher.stream = carrying("main", START);
+    h.observeOn("main", stream({ publisherId: "main-1" }));
+    h.lifecycle.noteProbe(1, probeResult(1920));
+
+    h.tick(5 * SEC);
+    const videoStart = Date.now();
+    h.switcher.stream = carrying("video", videoStart);
+    h.lifecycle.observeVideo(onVideo, "rtmp", probeResult(1280), h.staggers);
+    const restarted = h.formatRestarts as FormatRestart[];
+    assert.equal(restarted.length, 1);
+    assert.equal(restarted[0]?.since, videoStart);
+  });
+
+  test("switching back from the video to a live input of the original format is a change too", (t) => {
+    const h = setup(t);
+    h.switcher.stream = carrying("main", START);
+    h.observeOn("main", stream({ publisherId: "main-1" }));
+    h.lifecycle.noteProbe(1, probeResult(1920));
+    h.tick(5 * SEC);
+    h.switcher.stream = carrying("video", Date.now());
+    h.lifecycle.observeVideo(onVideo, "rtmp", probeResult(1280), h.staggers);
+    assert.equal(h.formatRestarts.length, 1);
+
+    h.tick(5 * SEC);
+    h.switcher.stream = carrying("main", Date.now());
+    h.observeOn("main", stream({ publisherId: "main-1" }));
+    h.lifecycle.noteProbe(1, probeResult(1920));
+    h.tick(SEC);
+    h.observeOn("main", stream({ publisherId: "main-1" }));
+    assert.equal(h.formatRestarts.length, 2);
+  });
+
+  test("a video of the same format restarts nothing", (t) => {
+    const h = setup(t);
+    h.switcher.stream = carrying("main", START);
+    h.observeOn("main", stream({ publisherId: "main-1" }));
+    h.lifecycle.noteProbe(1, probeResult(1920));
+    h.tick(5 * SEC);
+    h.switcher.stream = carrying("video", Date.now());
+    h.lifecycle.observeVideo(onVideo, "rtmp", probeResult(1920), h.staggers);
+    h.tick(5 * SEC);
+    h.lifecycle.observeVideo(onVideo, "rtmp", probeResult(1920), h.staggers);
+    assert.deepEqual(h.formatRestarts, []);
   });
 });

@@ -1,6 +1,7 @@
 import type {
   Db,
   InputProtocol,
+  OnAirInput,
   OutputErrorRecord,
   Pipeline,
   PipelineInput,
@@ -9,14 +10,17 @@ import { readAppConfig } from "../utils/appConfig.ts";
 import type { DiagnosticsLogger } from "../utils/diagnostics.ts";
 import {
   buildSwitcherArgs,
+  buildSwitcherFileArgs,
   isSwitcherFfmpegArgs,
   switcherOffsetSec,
 } from "../utils/ffmpeg.ts";
 import {
+  INPUT_LABELS,
   inputStreamName,
   inputTypeOf,
   switcherStreamName,
 } from "../utils/inputKeys.ts";
+import { formatDifferences } from "../utils/inputShape.ts";
 import {
   SWITCHER_JOB_PREFIX,
   switcherJobId,
@@ -39,6 +43,7 @@ import type {
   JobRunner,
   JobSource,
 } from "./jobs.ts";
+import type { MediaService, VideoProbe } from "./media.ts";
 import type { PipelineInputs } from "./pipelineInputs.ts";
 
 // The Switcher of a pipeline with backup on: one copy-mode FFmpeg that reads the on-air input
@@ -53,6 +58,11 @@ import type { PipelineInputs } from "./pipelineInputs.ts";
 // switch is a spec change, which the runner carries out as stop, wait for the exit, start:
 // never two publishers on the stream (both servers refuse a second one). Retries with back-off, the
 // stall, socket and memory watchdogs, History and the stats are the Job module's.
+//
+// The Switcher's third source is the pipeline's video input, a file from the media folder
+// (ADR 0012, ADR 0016). It is published like a live input, over the protocol the Switcher stream
+// carries, and wanted whatever the live inputs do. A video played once ends with exit 0: the
+// Job module asks `onCleanExit`, which puts a live input back on air, so it is no crash.
 
 // The timestamp offset counts from the pipeline's epoch, the start of its first process. The
 // timestamps after it follow the encoder's clock, not this server's: when the last process
@@ -65,6 +75,8 @@ const EPOCH_IDLE_RESET_MS = 60_000;
 // carry on: it returns to the clock.
 const MAX_AHEAD_SEC = 60;
 const SHORT_ERROR_CHARS = 200;
+// The start on a live input after the video on air was found gone as its process started.
+const MISSING_VIDEO_RETRY_MS = 1000;
 
 // running: a process on the on-air input. switching: a swap is under way (old one stopping,
 // new one starting). retrying: failed, waiting out the back-off. idle: nothing to run
@@ -73,9 +85,9 @@ export type SwitcherState = "running" | "switching" | "retrying" | "idle";
 
 export interface SwitcherStatus {
   state: SwitcherState;
-  onAir: PipelineInput;
+  onAir: OnAirInput;
   // The input the process reads; null while there is none.
-  input: PipelineInput | null;
+  input: OnAirInput | null;
   pid: number | null;
   startedAtMs: number | null;
   // Processes started since the server did.
@@ -99,15 +111,20 @@ export type SwitchRefusal =
   | "not-found"
   | "backup-off"
   | "not-publishing"
-  | "needs-confirmation";
+  | "needs-confirmation"
+  // The video input: none is chosen, its file is not in the media folder, or ffprobe cannot
+  // read it.
+  | "no-video"
+  | "video-missing"
+  | "video-unreadable";
 
 export type SwitchResult =
   | {
       ok: true;
       // False when the input asked for was on air already.
       switched: boolean;
-      from: PipelineInput;
-      to: PipelineInput;
+      from: OnAirInput;
+      to: OnAirInput;
       // The running outputs restart once, because the two inputs differ.
       outputsRestart: boolean;
     }
@@ -134,7 +151,9 @@ export interface SwitcherDeps {
     | "appendPipelineLog"
     | "getJobHistory"
   >;
-  inputs: Pick<PipelineInputs, "isLive" | "isReady" | "mismatch">;
+  inputs: Pick<PipelineInputs, "isLive" | "isReady" | "mismatch" | "probeOf">;
+  // The media folder, for the video input: its path, and its probe before a switch.
+  media: Pick<MediaService, "pathOf" | "probe">;
   urls: SwitcherUrls;
   jobs: JobRunner;
   diagnostics?: DiagnosticsLogger;
@@ -144,7 +163,7 @@ export interface SwitcherDeps {
 // stream stats while a stream has readers, so the protocol is known here, not read from SRS.
 export interface SwitcherStream {
   // What the latest process was started on; null before the first.
-  input: PipelineInput | null;
+  input: OnAirInput | null;
   protocol: InputProtocol | null;
   // When the running process started; null while there is none.
   startedAtMs: number | null;
@@ -155,12 +174,13 @@ export interface SwitcherStream {
 
 export interface Switcher {
   // Puts `to` on air. `confirmRestart` says the caller knows that inputs which differ restart
-  // the running outputs once: without it that switch is refused.
+  // the running outputs once: without it that switch is refused. A switch to or from the video
+  // input probes its file first (MediaService.probe), so it is compared as it is now.
   requestSwitch(
     pipelineId: number,
-    to: PipelineInput,
+    to: OnAirInput,
     confirmRestart: boolean,
-  ): SwitchResult;
+  ): Promise<SwitchResult>;
   // The switch the auto-switch decides on (services/autoSwitch.ts): the same, confirmed (inputs
   // that differ restart the running outputs once) and marked in the History, the pipeline log
   // and the diagnostics as automatic, with `reason`.
@@ -172,6 +192,10 @@ export interface Switcher {
   // Replaces the process by a new one on the same input: nothing downstream restarts. False
   // when the pipeline has no Switcher (no such pipeline, or backup off).
   restart(pipelineId: number, why: string): boolean;
+  // The video on air is no longer in the media folder (the health poll found it gone): a live
+  // input goes back on air, as at the end of a video played once. False when the video is not
+  // on air.
+  leaveMissingVideo(pipelineId: number): boolean;
   // What the Switcher stream carries now; null when the pipeline has no Switcher (backup off).
   stream(pipelineId: number): SwitcherStream | null;
   // Stops the Switcher and waits for its process to exit, and keeps it stopped until
@@ -198,12 +222,23 @@ function shortError(message: string): string {
     : line;
 }
 
-// The input the latest process was planned on, for the status and `stream`.
+// What the latest process was planned on, for the status and `stream`: its spec.
 interface Planned {
-  input: PipelineInput;
+  input: OnAirInput;
   protocol: InputProtocol;
+  spec: SwitcherSpec;
   starts: number;
 }
+
+// What the Switcher runs on: a live input and its type, or the video input as it is set.
+type SwitcherSpec = Readonly<Record<string, string | number | boolean | null>>;
+
+const sameSpec = (a: SwitcherSpec, b: SwitcherSpec): boolean =>
+  Object.keys(a).length === Object.keys(b).length &&
+  Object.keys(a).every((key) => a[key] === b[key]);
+
+// Why a live input went back on air in place of the video.
+type VideoLeft = "ended" | "missing";
 
 // Where the Switcher stream's timestamps had got to, and when.
 interface TimelineEnd {
@@ -214,6 +249,7 @@ interface TimelineEnd {
 export function createSwitcher({
   db,
   inputs,
+  media,
   urls,
   jobs,
   diagnostics,
@@ -227,8 +263,60 @@ export function createSwitcher({
   // Pipelines whose current streak of failures has its pipeline log line already.
   const failureLogged = new Set<number>();
 
-  const labelOf = (input: PipelineInput) =>
-    `Switcher (${input === "main" ? "Main" : "Backup"})`;
+  const labelOf = (input: OnAirInput) => `Switcher (${INPUT_LABELS[input]})`;
+
+  // The protocol the Switcher stream carries: the latest process's, else the main input's.
+  // A video is published over it, so its readers see no change of protocol.
+  const streamProtocol = (pipeline: Pipeline): InputProtocol =>
+    planned.get(pipeline.id)?.protocol ?? pipeline.mainType;
+
+  function specOf(pipeline: Pipeline): SwitcherSpec {
+    if (pipeline.onAir !== "video") {
+      return {
+        input: pipeline.onAir,
+        protocol: inputTypeOf(pipeline, pipeline.onAir),
+      };
+    }
+    const loop = pipeline.videoMode === "loop";
+    return {
+      input: "video",
+      protocol: streamProtocol(pipeline),
+      video: pipeline.video,
+      loop,
+      startSec: loop ? 0 : pipeline.videoStartSec,
+    };
+  }
+
+  // The live input that goes back on air in place of the video: main, or backup when only it
+  // publishes.
+  const liveFallback = (pipelineId: number): PipelineInput =>
+    !inputs.isLive(pipelineId, "main") && inputs.isLive(pipelineId, "backup")
+      ? "backup"
+      : "main";
+
+  // Puts a live input back on air in place of the video; the caller restarts the Job, or the
+  // Job module starts it. Returns the sentence the pipeline log and History get.
+  function leaveVideo(pipeline: Pipeline, why: VideoLeft): string {
+    const to = liveFallback(pipeline.id);
+    db.setPipelineOnAir(pipeline.id, to);
+    const text =
+      why === "ended"
+        ? `Video ${pipeline.video} played to its end; switched to ${to}`
+        : `Video ${pipeline.video} is not in the media folder any more; switched to ${to}`;
+    diagnostics?.event("switcher-video-left", {
+      pipelineId: pipeline.id,
+      video: pipeline.video,
+      why,
+      to,
+    });
+    appendPipelineLogSafe(
+      db,
+      pipeline.id,
+      why === "ended" ? "video_ended" : "video_missing",
+      text,
+    );
+    return text;
+  }
 
   function currentError(
     jobId: string,
@@ -240,20 +328,23 @@ export function createSwitcher({
     );
   }
 
-  // What should run for a pipeline: its on-air input, while it publishes.
+  // What should run for a pipeline: its on-air input, while it publishes; its video, while
+  // one is chosen.
   function declOf(pipeline: Pipeline): JobDecl {
     const id = switcherJobId(pipeline.id);
     const input = pipeline.onAir;
     const wanted =
       pipeline.backup &&
       !retiring.has(pipeline.id) &&
-      inputs.isLive(pipeline.id, input);
+      (input === "video"
+        ? pipeline.video !== null
+        : inputs.isLive(pipeline.id, input));
     const error = currentError(id, wanted);
     return {
       id,
       label: labelOf(input),
       pipelineId: pipeline.id,
-      spec: { input, protocol: inputTypeOf(pipeline, input) },
+      spec: specOf(pipeline),
       wanted,
       currentErrorAtMs: error ? (error.lastTs ?? error.ts) : null,
     };
@@ -304,14 +395,31 @@ export function createSwitcher({
       return pipeline?.backup ? declOf(pipeline) : null;
     },
     source(decl: JobDecl): JobSource {
-      const input = decl.spec.input as PipelineInput;
+      const input = decl.spec.input as OnAirInput;
+      // A file can always be read.
+      if (input === "video") return { kind: "direct", ready: true };
       return { kind: "direct", ready: inputs.isReady(decl.pipelineId, input) };
     },
     plan(decl: JobDecl): JobPlan {
       const pipeline = db.getPipeline(decl.pipelineId);
       if (!pipeline) throw new Error("Pipeline not found");
-      const input = decl.spec.input as PipelineInput;
+      const input = decl.spec.input as OnAirInput;
       const protocol = decl.spec.protocol as InputProtocol;
+      let file: string | null = null;
+      if (input === "video") {
+        try {
+          file = media.pathOf(String(decl.spec.video));
+        } catch {
+          // Gone since it was put on air (removed over SSH: the dashboard refuses to delete
+          // it): a live input goes back on air, and the Job starts on it in a second, once
+          // this failed start is over.
+          leaveVideo(pipeline, "missing");
+          jobs.kick(decl.id, MISSING_VIDEO_RETRY_MS);
+          throw new Error(
+            `Video ${decl.spec.video} is not in the media folder`,
+          );
+        }
+      }
       const at = Date.now();
       const last = lastRunningAt.get(pipeline.id);
       let epoch = epochMs.get(pipeline.id);
@@ -339,8 +447,6 @@ export function createSwitcher({
         });
       }
       const offsetSec = broken ? clockSec : Math.max(clockSec, endSec);
-      const streamName = inputStreamName(pipeline.streamKey, input);
-      const inputUrl = urls.pull(streamName, protocol);
       const destination = urls.publish(
         switcherStreamName(pipeline.streamKey),
         protocol,
@@ -348,8 +454,33 @@ export function createSwitcher({
       planned.set(pipeline.id, {
         input,
         protocol,
+        spec: decl.spec,
         starts: (planned.get(pipeline.id)?.starts ?? 0) + 1,
       });
+      if (file !== null) {
+        return {
+          args: buildSwitcherFileArgs(
+            {
+              file,
+              loop: decl.spec.loop === true,
+              startSec: Number(decl.spec.startSec),
+            },
+            destination,
+            offsetSec,
+          ),
+          inputUrl: `file:${file}`,
+          destination,
+          upstream: null,
+          stream: null,
+          memoryEncoding: "copy",
+          logInputInfo: false,
+        };
+      }
+      const streamName = inputStreamName(
+        pipeline.streamKey,
+        input as PipelineInput,
+      );
+      const inputUrl = urls.pull(streamName, protocol);
       return {
         args: buildSwitcherArgs(inputUrl, destination, offsetSec),
         inputUrl,
@@ -366,6 +497,23 @@ export function createSwitcher({
         sec: switcherOffsetSec(args) + reached.outTimeUs / 1_000_000,
         atMs: reached.atMs,
       });
+    },
+    // A video played once ends with exit 0: a live input goes back on air, and the Job module
+    // starts the Switcher on it (or nothing, while neither publishes). A looping video, or a
+    // live input, that exits is a crash.
+    onCleanExit(id: string): string | null {
+      const pipelineId = switcherPipelineIdOf(id);
+      const pipeline = db.getPipeline(pipelineId);
+      const plan = planned.get(pipelineId);
+      if (
+        !pipeline?.backup ||
+        pipeline.onAir !== "video" ||
+        plan?.input !== "video" ||
+        plan.spec.loop !== false ||
+        !sameSpec(plan.spec, specOf(pipeline))
+      )
+        return null;
+      return leaveVideo(pipeline, "ended");
     },
     onFailed(id: string, reason: string): void {
       const pipelineId = switcherPipelineIdOf(id);
@@ -392,11 +540,43 @@ export function createSwitcher({
     );
   }
 
+  // How the outputs' stream would change with a switch to or from the video, one phrase for
+  // each difference; empty when nothing known differs. `video` is its probe, fresh.
+  function videoDifferences(
+    pipeline: Pipeline,
+    to: OnAirInput,
+    video: VideoProbe | null,
+  ): string | null {
+    const probe = video?.probe ?? null;
+    if (to === "video") {
+      const from = pipeline.onAir as PipelineInput;
+      const live = inputs.probeOf(pipeline.id, from);
+      const differences = live && probe ? formatDifferences(live, probe) : [];
+      return differences.length === 0
+        ? null
+        : `The video differs from ${INPUT_LABELS[from]} in ${differences.join(", ")}`;
+    }
+    const live = inputs.probeOf(pipeline.id, to as PipelineInput);
+    const differences = live && probe ? formatDifferences(probe, live) : [];
+    const carried = planned.get(pipeline.id)?.protocol;
+    const type = inputTypeOf(pipeline, to as PipelineInput);
+    if (carried && carried !== type)
+      differences.unshift(`protocol (${carried} vs ${type})`);
+    return differences.length === 0
+      ? null
+      : `${INPUT_LABELS[to]} differs from the video in ${differences.join(", ")}`;
+  }
+
+  const described = (pipeline: Pipeline, input: OnAirInput): string =>
+    input === "video" ? `the video ${pipeline.video}` : input;
+
   function switchTo(
     pipelineId: number,
-    to: PipelineInput,
+    to: OnAirInput,
     confirmRestart: boolean,
     automaticReason: string | null,
+    // The video's probe, for a switch to or from it.
+    video: VideoProbe | null = null,
   ): SwitchResult {
     const pipeline = db.getPipeline(pipelineId);
     const refuse = (
@@ -417,17 +597,37 @@ export function createSwitcher({
         outputsRestart: false,
       };
     }
-    if (!inputs.isLive(pipelineId, to)) {
-      return refuse("not-publishing", `The ${to} input is not publishing`);
+    if (to === "video") {
+      if (pipeline.video === null)
+        return refuse("no-video", "No video is chosen for this pipeline");
+      if (video === null) {
+        return refuse(
+          "video-missing",
+          `The video ${pipeline.video} is not in the media folder`,
+        );
+      }
+      if (video.probe === null) {
+        return refuse(
+          "video-unreadable",
+          `The video ${pipeline.video} cannot be read: ${video.probeError ?? "unknown error"}`,
+        );
+      }
+    } else {
+      if (!inputs.isLive(pipelineId, to)) {
+        return refuse("not-publishing", `The ${to} input is not publishing`);
+      }
+      // The Switcher would leave the input it reads and could not start on the other one.
+      if (!inputs.isReady(pipelineId, to)) {
+        return refuse(
+          "not-publishing",
+          `The server that carries the ${to} input cannot be read now`,
+        );
+      }
     }
-    // The Switcher would leave the input it reads and could not start on the other one.
-    if (!inputs.isReady(pipelineId, to)) {
-      return refuse(
-        "not-publishing",
-        `The server that carries the ${to} input cannot be read now`,
-      );
-    }
-    const differ = inputs.mismatch(pipeline);
+    const differ =
+      to === "video" || from === "video"
+        ? videoDifferences(pipeline, to, video)
+        : inputs.mismatch(pipeline);
     const running = db
       .listOutputsForPipeline(pipelineId)
       .some((o) => o.desiredState === "running");
@@ -445,7 +645,7 @@ export function createSwitcher({
     const restartNote = outputsRestart
       ? `; the running outputs restart. ${differ}`
       : "";
-    const text = `Switched from ${from} to ${to}${how}${restartNote}`;
+    const text = `Switched from ${described(pipeline, from)} to ${described(pipeline, to)}${how}${restartNote}`;
     diagnostics?.event("switcher-switched", {
       pipelineId,
       from,
@@ -469,9 +669,27 @@ export function createSwitcher({
     return { ok: true, switched: true, from, to, outputsRestart };
   }
 
+  // The video's probe as it is now, for a switch to or from it; null when it is not in the media
+  // folder (or its name is not one).
+  async function freshVideoProbe(name: string): Promise<VideoProbe | null> {
+    try {
+      return await media.probe(name);
+    } catch {
+      return null;
+    }
+  }
+
   return {
-    requestSwitch: (pipelineId, to, confirmRestart) =>
-      switchTo(pipelineId, to, confirmRestart, null),
+    async requestSwitch(pipelineId, to, confirmRestart) {
+      const pipeline = db.getPipeline(pipelineId);
+      const name = pipeline?.backup ? pipeline.video : null;
+      const video =
+        name !== null && (to === "video" || pipeline?.onAir === "video")
+          ? await freshVideoProbe(name)
+          : null;
+      // Read again in switchTo: the pipeline may have changed while the file was probed.
+      return switchTo(pipelineId, to, confirmRestart, null, video);
+    },
 
     requestAutoSwitch: (pipelineId, to, reason) =>
       switchTo(pipelineId, to, true, reason),
@@ -491,6 +709,16 @@ export function createSwitcher({
         `Switcher restarted: ${why}`,
       );
       if (!jobs.restart(switcherJobId(pipelineId), `Restarted: ${why}`, why)) {
+        nudge(pipelineId);
+      }
+      return true;
+    },
+
+    leaveMissingVideo(pipelineId) {
+      const pipeline = db.getPipeline(pipelineId);
+      if (!pipeline?.backup || pipeline.onAir !== "video") return false;
+      const text = leaveVideo(pipeline, "missing");
+      if (!jobs.restart(switcherJobId(pipelineId), text, "video missing")) {
         nudge(pipelineId);
       }
       return true;
@@ -519,8 +747,8 @@ export function createSwitcher({
         ready:
           jobs.state(id) === "running" &&
           jobs.isReady(id) &&
-          plan?.input === pipeline.onAir &&
-          plan.protocol === inputTypeOf(pipeline, plan.input),
+          plan !== undefined &&
+          sameSpec(plan.spec, specOf(pipeline)),
       };
     },
 

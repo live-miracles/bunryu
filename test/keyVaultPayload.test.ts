@@ -179,6 +179,9 @@ describe("buildPayload", () => {
       record: false,
       mainType: "rtmp",
       backupType: "rtmp",
+      video: null,
+      videoMode: "loop",
+      videoStartSec: 0,
     },
     {
       id: 2,
@@ -191,6 +194,9 @@ describe("buildPayload", () => {
       record: false,
       mainType: "rtmp",
       backupType: "rtmp",
+      video: null,
+      videoMode: "loop",
+      videoStartSec: 0,
     },
   ];
   const out = (

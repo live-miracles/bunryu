@@ -11,6 +11,7 @@ const track = (sampleRate: number, channels: number, codec = "aac") => ({
   profile: "LC",
   language: null,
   title: null,
+  pid: null,
 });
 
 function probe(

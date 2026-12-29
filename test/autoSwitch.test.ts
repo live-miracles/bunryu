@@ -65,6 +65,9 @@ function setup(t: TestContext, over: Partial<Pipeline> = {}) {
     autoSwitch: true,
     onAir: "main",
     record: false,
+    video: null,
+    videoMode: "loop",
+    videoStartSec: 0,
     mainType: "rtmp",
     backupType: "rtmp",
     ...over,
@@ -233,6 +236,29 @@ describe("auto-switch: when it does not run", () => {
     h.inputs.main.live = false;
     h.pollFor(60 * SEC);
     assert.deepEqual(h.switches, []);
+  });
+
+  test("the video on air: never switches away from it, even with both inputs down", (t) => {
+    const h = setup(t, { onAir: "video", video: "slate.mp4" });
+    h.inputs.main.live = false;
+    h.pollFor(60 * SEC);
+    h.inputs.backup.live = false;
+    h.pollFor(60 * SEC);
+    assert.deepEqual(h.switches, []);
+    assert.deepEqual(h.logs, []);
+  });
+
+  test("the time the video was on air is not counted once a down input is back on air", (t) => {
+    const h = setup(t, { onAir: "video", video: "slate.mp4" });
+    h.inputs.main.live = false;
+    h.pollFor(60 * SEC);
+    h.pipeline.onAir = "main";
+    h.poll();
+    assert.deepEqual(h.switches, []);
+    h.poll();
+    assert.deepEqual(h.switches, [
+      { to: "backup", reason: "Main stopped publishing" },
+    ]);
   });
 
   test("turning the setting on does not count the time it was off", (t) => {

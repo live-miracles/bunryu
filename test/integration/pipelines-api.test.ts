@@ -3,6 +3,8 @@ import { describe, test } from "node:test";
 import express from "express";
 import { registerPipelineApi } from "../../src/api/pipelines.ts";
 import { createDb } from "../../src/db/index.ts";
+import type { MediaService, VideoProbe } from "../../src/services/media.ts";
+import type { ProbeResult } from "../../src/services/mediaProbe.ts";
 import type { OutputService } from "../../src/services/outputs.ts";
 import type { PreviewService } from "../../src/services/preview.ts";
 import type { SrtRelayService } from "../../src/services/srtRelay.ts";
@@ -77,7 +79,7 @@ function makeFakeSwitcher() {
     resume: (id) => {
       calls.push(["resume", id]);
     },
-    requestSwitch: (...args) => {
+    requestSwitch: async (...args) => {
       calls.push(["requestSwitch", ...args]);
       return answers.switchResult;
     },
@@ -93,6 +95,33 @@ function makeFakeSwitcher() {
   return { calls, answers, switcher };
 }
 
+// The media folder as the routes see it: the videos in it, by name, with their probes.
+function makeFakeMedia() {
+  const videos = new Map<string, VideoProbe>();
+  const media: Pick<MediaService, "probe"> = {
+    probe: async (name) => videos.get(name) ?? null,
+  };
+  return { videos, media };
+}
+
+const videoProbe = (fps: number): VideoProbe => ({
+  probe: {
+    video: {
+      codec: "h264",
+      profile: "High",
+      level: "4.0",
+      width: 1280,
+      height: 720,
+      fps,
+      fieldOrder: "progressive",
+    },
+    audio: null,
+    audioTracks: [],
+  } as unknown as ProbeResult,
+  durationSec: 60,
+  probeError: null,
+});
+
 function createHarness() {
   const app = express();
   const db = createDb(":memory:");
@@ -100,6 +129,7 @@ function createHarness() {
   const outputService = makeFakeOutputService();
   const srtRelayService = makeFakeSrtRelayService();
   const fakeSwitcher = makeFakeSwitcher();
+  const fakeMedia = makeFakeMedia();
   // The pipelines that still have a shared encode, running or shutting down.
   const stoppingEncodes = new Set<number>();
   // The diagnostics events.
@@ -134,11 +164,13 @@ function createHarness() {
       },
       resume: (id) => recordingCalls.push(`resume ${id}`),
     },
+    fakeMedia.media,
   );
   return {
     db,
     stoppingEncodes,
     switcher: fakeSwitcher,
+    videos: fakeMedia.videos,
     inputChanges,
     recordingCalls,
     events,
@@ -456,6 +488,135 @@ describe("Pipelines API integration", () => {
       assert.equal(res.body.autoSwitch, false);
     });
 
+    test("saves the video settings of a pipeline with backup on, outputs running or not", async () => {
+      const harness = createHarness();
+      const p = harness.db.createPipeline({ inputs: { backup: true } });
+      startOutput(harness, p.id);
+      const res = await update(harness, p.id, {
+        name: p.name,
+        video: "slate.mp4",
+        videoMode: "once",
+        videoStartSec: 3725,
+      });
+      assert.equal(res.status, 200);
+      assert.equal(res.body.video, "slate.mp4");
+      assert.equal(res.body.videoStartSec, 3725);
+      assert.equal(
+        harness.db
+          .getPipelineLogs(p.id)
+          .find((l) => l.event === "video_changed")?.message,
+        "Video input: slate.mp4, played once from 01:02:05",
+      );
+      assert.ok(
+        harness.events.some((e) => e.event === "pipeline-video-changed"),
+      );
+      assert.deepEqual(harness.switcher.calls, [], "not on air: no restart");
+
+      const loop = await update(harness, p.id, {
+        name: p.name,
+        videoMode: "loop",
+      });
+      assert.equal(loop.body.videoMode, "loop");
+      assert.equal(loop.body.videoStartSec, 0, "loop drops the start time");
+      const none = await update(harness, p.id, { name: p.name, video: null });
+      assert.equal(none.body.video, null);
+    });
+
+    test("refuses a video without backup, a start time with loop, and a name that is not a video's", async () => {
+      const harness = createHarness();
+      const plain = harness.db.createPipeline();
+      const off = await update(harness, plain.id, {
+        name: plain.name,
+        video: "slate.mp4",
+      });
+      assert.equal(off.status, 400);
+      const p = harness.db.createPipeline({ inputs: { backup: true } });
+      for (const body of [
+        { video: "slate.txt" },
+        { video: "a/slate.mp4" },
+        { video: ".slate.mp4" },
+        { video: 5 },
+        { videoStartSec: 10 },
+        { videoMode: "once", videoStartSec: 360_000 },
+      ]) {
+        const res = await update(harness, p.id, { name: p.name, ...body });
+        assert.equal(res.status, 400, JSON.stringify(body));
+      }
+      assert.equal(harness.db.getPipeline(p.id)?.video, null);
+    });
+
+    test("turning backup off clears the video settings", async () => {
+      const harness = createHarness();
+      const p = harness.db.createPipeline({
+        inputs: { backup: true },
+        video: { video: "slate.mp4", videoMode: "once", videoStartSec: 5 },
+      });
+      const res = await update(harness, p.id, { name: p.name, backup: false });
+      assert.equal(res.status, 200);
+      assert.equal(res.body.video, null);
+      assert.equal(res.body.videoMode, "loop");
+      assert.equal(res.body.videoStartSec, 0);
+    });
+
+    test("a change to the video on air restarts the Switcher; another format needs confirming with outputs running", async () => {
+      const harness = createHarness();
+      const p = harness.db.createPipeline({
+        inputs: { backup: true },
+        video: { video: "slate.mp4", videoMode: "loop", videoStartSec: 0 },
+      });
+      harness.db.setPipelineOnAir(p.id, "video");
+      harness.videos.set("slate.mp4", videoProbe(25));
+      harness.videos.set("fast.mp4", videoProbe(50));
+      harness.videos.set("same.mp4", videoProbe(25));
+      startOutput(harness, p.id);
+
+      const missing = await update(harness, p.id, {
+        name: p.name,
+        video: "gone.mp4",
+      });
+      assert.equal(missing.status, 409);
+      assert.equal(missing.body.reason, "video-missing");
+      const cleared = await update(harness, p.id, {
+        name: p.name,
+        video: null,
+      });
+      assert.equal(cleared.status, 409);
+      assert.match(cleared.body.error, /switch to a live input/);
+
+      const needs = await update(harness, p.id, {
+        name: p.name,
+        video: "fast.mp4",
+      });
+      assert.equal(needs.status, 409);
+      assert.equal(needs.body.reason, "needs-confirmation");
+      assert.match(needs.body.error, /frame rate \(25 vs 50 fps\)/);
+      assert.equal(harness.db.getPipeline(p.id)?.video, "slate.mp4");
+      assert.deepEqual(harness.switcher.calls, []);
+
+      const same = await update(harness, p.id, {
+        name: p.name,
+        video: "same.mp4",
+      });
+      assert.equal(same.status, 200);
+      const confirmed = await update(harness, p.id, {
+        name: p.name,
+        video: "fast.mp4",
+        confirmRestart: true,
+      });
+      assert.equal(confirmed.status, 200);
+      const once = await update(harness, p.id, {
+        name: p.name,
+        videoMode: "once",
+        videoStartSec: 10,
+      });
+      assert.equal(once.status, 200);
+      assert.deepEqual(harness.switcher.calls, [
+        ["restart", p.id, "the video settings changed"],
+        ["restart", p.id, "the video settings changed"],
+        ["restart", p.id, "the video settings changed"],
+      ]);
+    });
+
     test("400s for a setting that is not a boolean, or auto-switch without backup, changing nothing", async () => {
       const harness = createHarness();
       const p = harness.db.createPipeline();
@@ -692,6 +853,38 @@ describe("Pipelines API integration", () => {
       const plain = await harness.request("POST", "/api/pipelines");
       assert.equal(plain.body.backup, false);
       assert.equal(plain.body.mainType, "srt");
+    });
+
+    test("a pasted pipeline keeps its video settings, whether or not the file is here", async () => {
+      const harness = createHarness();
+      const res = await harness.request("POST", "/api/pipelines", {
+        backup: true,
+        video: "slate.mp4",
+        videoMode: "once",
+        videoStartSec: 90,
+      });
+      assert.equal(res.status, 201);
+      assert.equal(res.body.video, "slate.mp4");
+      assert.equal(res.body.videoMode, "once");
+      assert.equal(res.body.videoStartSec, 90);
+      assert.equal(res.body.onAir, "main");
+    });
+
+    test("creating a pipeline 400s for a video without backup or a start time with loop", async () => {
+      const harness = createHarness();
+      for (const body of [
+        { video: "slate.mp4" },
+        { backup: true, video: "notes.txt" },
+        { backup: true, video: "../slate.mp4" },
+        { backup: true, video: "slate.mp4", videoStartSec: 5 },
+        { backup: true, video: "slate.mp4", videoMode: "shuffle" },
+        { backup: true, videoMode: "once", videoStartSec: -1 },
+        { backup: true, videoMode: "once", videoStartSec: 1.5 },
+      ]) {
+        const res = await harness.request("POST", "/api/pipelines", body);
+        assert.equal(res.status, 400, JSON.stringify(body));
+      }
+      assert.equal(harness.db.listPipelines().length, 0);
     });
 
     test("creating a pipeline 400s for an invalid setting, or auto-switch without backup", async () => {
@@ -1032,7 +1225,25 @@ describe("Pipelines API integration", () => {
       assert.match(bad.body.error, /confirmRestart/);
     });
 
-    test("POST /switch rejects a body without main or backup, and an unknown pipeline", async () => {
+    test("POST /switch puts the video on air", async () => {
+      const { harness, id } = withPipeline();
+      harness.switcher.answers.switchResult = {
+        ok: false,
+        reason: "video-missing",
+        error: "The video slate.mp4 is not in the media folder",
+        outputsRestart: false,
+      };
+      const res = await harness.request("POST", `/api/pipelines/${id}/switch`, {
+        to: "video",
+      });
+      assert.equal(res.status, 409);
+      assert.equal(res.body.reason, "video-missing");
+      assert.deepEqual(harness.switcher.calls, [
+        ["requestSwitch", id, "video", false],
+      ]);
+    });
+
+    test("POST /switch rejects a body without main, backup or video, and an unknown pipeline", async () => {
       const { harness, id } = withPipeline();
       for (const body of [undefined, {}, { to: "plain" }, { to: 1 }]) {
         const res = await harness.request(

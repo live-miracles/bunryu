@@ -5,6 +5,13 @@ export type InputProtocol = "srt" | "rtmp";
 // `back_<streamKey>`, and the Switcher puts the on-air one on `swch_<streamKey>`.
 export type PipelineInput = "main" | "backup";
 
+// What can be on air for a pipeline with backup on: one of its two live inputs, or its video
+// input, a video from the media folder that the Switcher plays (ADR 0012).
+export type OnAirInput = PipelineInput | "video";
+
+// How the video input plays: over and over, or once and then back to a live input.
+export type VideoMode = "loop" | "once";
+
 export interface Pipeline {
   id: number;
   name: string;
@@ -20,7 +27,12 @@ export interface Pipeline {
   // Switch to the other input by itself when the on-air one is down. Only with backup on.
   autoSwitch: boolean;
   // Which input is on air: always "main" while backup is off.
-  onAir: PipelineInput;
+  onAir: OnAirInput;
+  // The video input (only with backup on): a file name in the media folder, or null; how it
+  // plays; and for "once" the second it starts at (0 for "loop").
+  video: string | null;
+  videoMode: VideoMode;
+  videoStartSec: number;
   // Record what the outputs read into the media folder: saved like an output's desired
   // state, so it stays on across restarts (services/recordings.ts).
   record: boolean;
@@ -38,11 +50,19 @@ export type InputSettings = Pick<
   "backup" | "autoSwitch" | "mainType" | "backupType"
 >;
 
+// The video input's settings, changed whatever the outputs do.
+export type VideoSettings = Pick<
+  Pipeline,
+  "video" | "videoMode" | "videoStartSec"
+>;
+
 export interface CreatePipelineOptions {
   name?: string;
   groupId?: number | null;
   // What is left out is as in `inputSettingsOver` (utils/inputSettings.ts).
   inputs?: Partial<InputSettings>;
+  // The video input; only with backup on (the default: none).
+  video?: VideoSettings;
 }
 
 export interface PipelineGroup {
@@ -76,6 +96,9 @@ export type PipelineLogEvent =
   | "switcher_restarted"
   | "switcher_failed"
   | "switcher_recovered"
+  | "video_changed"
+  | "video_ended"
+  | "video_missing"
   | "recording_started"
   | "recording_stopped"
   | "recording_failed"
@@ -166,7 +189,7 @@ export interface Db {
     name: string,
     groupId?: number | null,
   ): Pipeline | null;
-  // Turning backup off puts the main input on air. The caller keeps auto-switch off, and
+  // Turning backup off puts the main input on air and clears the video input. The caller keeps auto-switch off, and
   // `backupType` as `mainType`, while backup is off. Null when there is no such pipeline.
   setPipelineInputs(
     id: number,
@@ -174,7 +197,10 @@ export interface Db {
     outputAudio?: readonly { id: number; audioEncoding: string }[],
   ): Pipeline | null;
   setPipelineRecord(id: number, record: boolean): Pipeline | null;
-  setPipelineOnAir(id: number, onAir: PipelineInput): Pipeline | null;
+  setPipelineOnAir(id: number, onAir: OnAirInput): Pipeline | null;
+  setPipelineVideo(id: number, video: VideoSettings): Pipeline | null;
+  // Points every pipeline whose video is `from` at `to`, after the file was renamed.
+  renamePipelineVideos(from: string, to: string): void;
   deletePipeline(id: number): boolean;
 
   createOutput(params: {

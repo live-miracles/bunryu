@@ -16,9 +16,11 @@ import {
 import { createDb } from "../src/db/index.ts";
 import { createInputState } from "../src/services/inputState.ts";
 import type { JobRunner } from "../src/services/jobs.ts";
+import { MediaError, type VideoProbe } from "../src/services/media.ts";
+import type { ProbeResult } from "../src/services/mediaProbe.ts";
 import { createPipelineSource } from "../src/services/pipelineSource.ts";
 import type { Switcher } from "../src/services/switcher.ts";
-import type { InputSettings, PipelineInput } from "../src/types.ts";
+import type { InputSettings, PipelineInput, VideoMode } from "../src/types.ts";
 import { fakeSrtRelay } from "./helpers/fakeSrtRelay.ts";
 import { freshImport } from "./helpers/freshImport.ts";
 
@@ -165,6 +167,13 @@ async function setup(
     close: async () => {},
   } as never;
   let mismatch: string | null = null;
+  // The media folder: the videos in it by name, with their probes.
+  const videos = new Map<string, VideoProbe>();
+  // What the health poll's probe of each live input found.
+  const liveProbes: Record<PipelineInput, ProbeResult | null> = {
+    main: null,
+    backup: null,
+  };
   const live = new Set<PipelineInput>(["main", "backup"]);
   // Inputs whose server cannot be read: `live` is then their last known state.
   const unreadable = new Set<PipelineInput>();
@@ -201,6 +210,15 @@ async function setup(
       isLive: (_id, input) => live.has(input),
       isReady: (_id, input) => live.has(input) && !unreadable.has(input),
       mismatch: () => mismatch,
+      probeOf: (_id, input) => liveProbes[input],
+    },
+    media: {
+      pathOf: (name) => {
+        if (!videos.has(name))
+          throw new MediaError("not-found", "There is no such file");
+        return `/media/${name}`;
+      },
+      probe: async (name) => videos.get(name) ?? null,
     },
     urls: {
       pull: (name, protocol) => `${protocol}://pull/${name}`,
@@ -258,6 +276,14 @@ async function setup(
     advance,
     outputs,
     inputState,
+    videos,
+    liveProbes,
+    // Chooses the video input as the update route saves it.
+    setVideo: (
+      video: string | null,
+      videoMode: VideoMode = "loop",
+      videoStartSec = 0,
+    ) => db.setPipelineVideo(pipeline.id, { video, videoMode, videoStartSec }),
     setMismatch: (value: string | null) => {
       mismatch = value;
     },
@@ -318,7 +344,7 @@ describe("Switcher: what runs", () => {
       ready: true,
     });
 
-    h.switcher.requestSwitch(1, "main", false);
+    await h.switcher.requestSwitch(1, "main", false);
     assert.equal(
       h.switcher.stream(1)?.ready,
       false,
@@ -435,7 +461,7 @@ describe("Switcher: switching", () => {
   test("the old process is gone before the new one starts", async (t) => {
     const h = await setup(t, { exitOnTerm: false });
     await h.settle();
-    const result = h.switcher.requestSwitch(1, "backup", false);
+    const result = await h.switcher.requestSwitch(1, "backup", false);
     assert.equal(result.ok, true);
     assert.equal(h.onAir(), "backup");
 
@@ -457,7 +483,7 @@ describe("Switcher: switching", () => {
   test("an old process that ignores SIGTERM is killed after five seconds, and the new one waits for that", async (t) => {
     const h = await setup(t, { exitOnTerm: false });
     await h.settle();
-    h.switcher.requestSwitch(1, "backup", false);
+    await h.switcher.requestSwitch(1, "backup", false);
     await h.settle();
     assert.equal(h.procs.length, 1);
     await h.advance(5 * SEC);
@@ -470,10 +496,10 @@ describe("Switcher: switching", () => {
   test("a switch asked for while another is in progress: the last one wins and two never run at once", async (t) => {
     const h = await setup(t, { exitOnTerm: false });
     await h.settle();
-    h.switcher.requestSwitch(1, "backup", false);
+    await h.switcher.requestSwitch(1, "backup", false);
     await h.settle();
     // Back to main before the first swap has finished.
-    h.switcher.requestSwitch(1, "main", false);
+    await h.switcher.requestSwitch(1, "main", false);
     await h.settle();
     assert.equal(h.procs.length, 1);
     h.procs[0].exit(0);
@@ -484,9 +510,9 @@ describe("Switcher: switching", () => {
     assert.equal(h.onAir(), "main");
 
     // And on again, while the new one is starting.
-    h.switcher.requestSwitch(1, "backup", false);
-    h.switcher.requestSwitch(1, "main", false);
-    h.switcher.requestSwitch(1, "backup", false);
+    await h.switcher.requestSwitch(1, "backup", false);
+    await h.switcher.requestSwitch(1, "main", false);
+    await h.switcher.requestSwitch(1, "backup", false);
     await h.settle();
     h.procs[1].exit(0);
     await h.settle();
@@ -498,7 +524,7 @@ describe("Switcher: switching", () => {
     const h = await setup(t, { exitOnTerm: false });
     await h.settle();
     h.procs[0].exit(1);
-    h.switcher.requestSwitch(1, "backup", false);
+    await h.switcher.requestSwitch(1, "backup", false);
     await h.settle();
     assert.equal(h.procs.length, 2);
     assert.equal(h.procs[1].inputUrl, `rtmp://pull/back_${h.key}`);
@@ -516,12 +542,12 @@ describe("Switcher: switching", () => {
     assert.equal(h.alive().length, 0);
     assert.equal(h.jobs.state("switcher:1"), "waiting");
 
-    h.switcher.requestSwitch(1, "backup", false);
+    await h.switcher.requestSwitch(1, "backup", false);
     await h.advance(10);
     assert.equal(h.alive().length, 1);
     assert.equal(h.alive()[0].inputUrl, `rtmp://pull/back_${h.key}`);
     // Neither the re-check it did not wait for nor another nudge starts a second one.
-    h.switcher.requestSwitch(1, "backup", false);
+    await h.switcher.requestSwitch(1, "backup", false);
     await h.advance(10 * SEC);
     assert.equal(h.procs.length, 2);
     assert.deepEqual(h.procs[1].signals, []);
@@ -530,7 +556,7 @@ describe("Switcher: switching", () => {
   test("the new Switcher dying right after a switch is restarted with back-off, never in parallel", async (t) => {
     const h = await setup(t);
     await h.settle();
-    h.switcher.requestSwitch(1, "backup", false);
+    await h.switcher.requestSwitch(1, "backup", false);
     await h.settle();
     assert.equal(h.procs.length, 2);
     h.procs[1].exit(1);
@@ -546,13 +572,13 @@ describe("Switcher: switching", () => {
   test("shutdown during a switch kills the process and starts nothing after it", async (t) => {
     const h = await setup(t, { exitOnTerm: false });
     await h.settle();
-    h.switcher.requestSwitch(1, "backup", false);
+    await h.switcher.requestSwitch(1, "backup", false);
     await h.settle();
     h.jobs.shutdown();
     assert.equal(h.procs[0].signals.includes("SIGKILL"), true);
     await h.settle();
     assert.equal(h.procs.length, 1);
-    assert.equal(h.switcher.requestSwitch(1, "main", false).ok, true);
+    assert.equal((await h.switcher.requestSwitch(1, "main", false)).ok, true);
     await h.settle();
     assert.equal(h.procs.length, 1, "even for a switch asked for later");
   });
@@ -561,7 +587,7 @@ describe("Switcher: switching", () => {
     const h = await setup(t);
     await h.settle();
     await h.advance(5 * SEC);
-    h.switcher.requestSwitch(1, "backup", false);
+    await h.switcher.requestSwitch(1, "backup", false);
     await h.settle();
     assert.deepEqual(
       h.logs.map((l) => l.event),
@@ -590,7 +616,7 @@ describe("Switcher: switching", () => {
     // An encoder whose clock runs fast: FFmpeg has written more media time than has passed.
     h.procs[0].stdout.write("out_time_ms=30000000\n");
     await h.advance(10);
-    h.switcher.requestSwitch(1, "backup", false);
+    await h.switcher.requestSwitch(1, "backup", false);
     await h.settle();
     const second = h.procs[1].offset;
     assert.equal(second >= 30 && second < 31, true, `offset ${second}`);
@@ -601,7 +627,7 @@ describe("Switcher: switching", () => {
     h.procs[1].stdout.write("out_time_ms=20000000\n");
     h.procs[1].starved = true;
     await h.advance(2 * SEC);
-    h.switcher.requestSwitch(1, "main", false);
+    await h.switcher.requestSwitch(1, "main", false);
     await h.settle();
     const third = h.procs[2].offset;
     assert.equal(
@@ -616,7 +642,7 @@ describe("Switcher: switching", () => {
     await h.running();
     h.procs[0].stdout.write("out_time_ms=90000000000\n");
     await h.advance(10);
-    h.switcher.requestSwitch(1, "backup", false);
+    await h.switcher.requestSwitch(1, "backup", false);
     await h.settle();
     assert.equal(h.procs[1].offset < 5, true, `offset ${h.procs[1].offset}`);
     const reset = h.events.filter((e) => e.event === "switcher-timeline-reset");
@@ -640,13 +666,13 @@ describe("Switcher: switching", () => {
 describe("Switcher: the switch request", () => {
   test("refuses with backup off and for an unknown pipeline", async (t) => {
     const off = await setup(t, { backup: false });
-    assert.deepEqual(off.switcher.requestSwitch(1, "backup", false), {
+    assert.deepEqual(await off.switcher.requestSwitch(1, "backup", false), {
       ok: false,
       reason: "backup-off",
       error: "Backup input is off for this pipeline",
       outputsRestart: false,
     });
-    assert.deepEqual(off.switcher.requestSwitch(9, "backup", false), {
+    assert.deepEqual(await off.switcher.requestSwitch(9, "backup", false), {
       ok: false,
       reason: "not-found",
       error: "Pipeline not found",
@@ -657,7 +683,7 @@ describe("Switcher: the switch request", () => {
   test("refuses an input that is not publishing", async (t) => {
     const down = await setup(t);
     down.live.delete("backup");
-    assert.deepEqual(down.switcher.requestSwitch(1, "backup", false), {
+    assert.deepEqual(await down.switcher.requestSwitch(1, "backup", false), {
       ok: false,
       reason: "not-publishing",
       error: "The backup input is not publishing",
@@ -669,7 +695,7 @@ describe("Switcher: the switch request", () => {
   test("refuses an input whose server cannot be read, so the working one stays on air", async (t) => {
     const h = await setup(t);
     h.unreadable.add("backup");
-    const result = h.switcher.requestSwitch(1, "backup", false);
+    const result = await h.switcher.requestSwitch(1, "backup", false);
     assert.equal(result.ok, false);
     assert.equal(!result.ok && result.reason, "not-publishing");
     assert.equal(h.onAir(), "main");
@@ -678,7 +704,7 @@ describe("Switcher: the switch request", () => {
   test("asking for the input already on air changes nothing", async (t) => {
     const h = await setup(t);
     await h.settle();
-    const result = h.switcher.requestSwitch(1, "main", false);
+    const result = await h.switcher.requestSwitch(1, "main", false);
     assert.deepEqual(result, {
       ok: true,
       switched: false,
@@ -696,7 +722,7 @@ describe("Switcher: the switch request", () => {
     h.setMismatch("Main and Backup differ");
     await h.settle();
 
-    const refused = h.switcher.requestSwitch(1, "backup", false);
+    const refused = await h.switcher.requestSwitch(1, "backup", false);
     assert.deepEqual(refused, {
       ok: false,
       reason: "needs-confirmation",
@@ -706,7 +732,7 @@ describe("Switcher: the switch request", () => {
     });
     assert.equal(h.onAir(), "main", "nothing changed");
 
-    const done = h.switcher.requestSwitch(1, "backup", true);
+    const done = await h.switcher.requestSwitch(1, "backup", true);
     assert.equal(done.ok && done.outputsRestart, true);
     assert.equal(h.onAir(), "backup");
     assert.match(h.logs.at(-1)?.message ?? "", /restart/);
@@ -716,7 +742,7 @@ describe("Switcher: the switch request", () => {
     const h = await setup(t);
     h.db.createOutput({ pipelineId: 1, name: "O", url: "rtmp://x" });
     h.setMismatch("Main and Backup differ");
-    const stopped = h.switcher.requestSwitch(1, "backup", false);
+    const stopped = await h.switcher.requestSwitch(1, "backup", false);
     assert.equal(stopped.ok && stopped.outputsRestart, false);
   });
 
@@ -728,7 +754,7 @@ describe("Switcher: the switch request", () => {
       url: "rtmp://x",
     });
     same.db.setOutputDesiredState(o.id, "running");
-    const result = same.switcher.requestSwitch(1, "backup", false);
+    const result = await same.switcher.requestSwitch(1, "backup", false);
     assert.equal(result.ok && result.outputsRestart, false);
   });
 });
@@ -778,7 +804,7 @@ describe("Switcher: automatic switches", () => {
   test("an operator's switch is not marked automatic", async (t) => {
     const h = await setup(t);
     await h.settle();
-    h.switcher.requestSwitch(1, "backup", false);
+    await h.switcher.requestSwitch(1, "backup", false);
     assert.equal(h.logs.at(-1)?.event, "switched");
     assert.equal(
       h.events.find((e) => e.event === "switcher-switched")?.automatic,
@@ -937,7 +963,7 @@ describe("Switcher: failures and restarts", () => {
     const h = await setup(t);
     await h.settle();
     for (let i = 0; i < 15; i++) {
-      h.switcher.requestSwitch(1, i % 2 === 0 ? "backup" : "main", false);
+      await h.switcher.requestSwitch(1, i % 2 === 0 ? "backup" : "main", false);
       await h.settle();
     }
     assert.equal(h.switcher.history(1).length, 10);
@@ -1017,7 +1043,7 @@ describe("Switcher: the outputs that read it", () => {
     const before = h.readers();
     assert.equal(before.length, 2);
 
-    h.switcher.requestSwitch(1, "backup", false);
+    await h.switcher.requestSwitch(1, "backup", false);
     await h.advance(3 * SEC);
     assert.deepEqual(h.readers(), before);
 
@@ -1068,5 +1094,268 @@ describe("Switcher: the outputs that read it", () => {
       p.publishUrl.includes("dest.example"),
     );
     assert.equal(started.length, before.length * 2);
+  });
+});
+
+// A probe of the format the tests' inputs have, with `over` on its video.
+function probeOf(
+  over: Partial<NonNullable<ProbeResult["video"]>> = {},
+): ProbeResult {
+  return {
+    video: {
+      codec: "h264",
+      profile: "High",
+      level: "4.0",
+      width: 1280,
+      height: 720,
+      fps: 25,
+      fieldOrder: "progressive",
+      ...over,
+    },
+    audio: null,
+    audioTracks: [
+      {
+        index: 0,
+        codec: "aac",
+        sampleRate: 48000,
+        channels: 2,
+        profile: "LC",
+        language: null,
+        title: null,
+        pid: null,
+      },
+    ],
+  } as ProbeResult;
+}
+
+const readable = (probe: ProbeResult = probeOf()): VideoProbe => ({
+  probe,
+  durationSec: 60,
+  probeError: null,
+});
+
+describe("Switcher: the video input", () => {
+  test("refuses a switch to the video with none chosen, its file missing or unreadable, or backup off", async (t) => {
+    const h = await setup(t);
+    await h.settle();
+    const none = await h.switcher.requestSwitch(1, "video", false);
+    assert.equal(!none.ok && none.reason, "no-video");
+    h.setVideo("slate.mp4");
+    const missing = await h.switcher.requestSwitch(1, "video", false);
+    assert.equal(!missing.ok && missing.reason, "video-missing");
+    assert.equal(
+      !missing.ok && missing.error,
+      "The video slate.mp4 is not in the media folder",
+    );
+    h.videos.set("slate.mp4", {
+      probe: null,
+      durationSec: null,
+      probeError: "Invalid data found",
+    });
+    const unreadable = await h.switcher.requestSwitch(1, "video", false);
+    assert.equal(!unreadable.ok && unreadable.reason, "video-unreadable");
+    assert.equal(h.onAir(), "main");
+  });
+
+  test("refuses a switch to the video with backup off", async (t) => {
+    const off = await setup(t, { backup: false });
+    const result = await off.switcher.requestSwitch(1, "video", false);
+    assert.equal(!result.ok && result.reason, "backup-off");
+  });
+
+  test("a looping video plays its file in real time over the protocol of the stream, with no live input publishing", async (t) => {
+    const h = await setup(t);
+    await h.settle();
+    h.setVideo("slate.mp4");
+    h.videos.set("slate.mp4", readable());
+    const result = await h.switcher.requestSwitch(1, "video", false);
+    assert.equal(result.ok && result.switched, true);
+    h.live.clear();
+    await h.settle();
+    const proc = h.alive()[0];
+    assert.equal(proc.inputUrl, "file:/media/slate.mp4");
+    assert.equal(proc.publishUrl, `rtmp://publish/swch_${h.key}`);
+    assert.ok(proc.args.includes("-re"));
+    assert.equal(proc.args[proc.args.indexOf("-stream_loop") + 1], "-1");
+    assert.equal(h.status()?.onAir, "video");
+    assert.match(h.logs.at(-1)?.message ?? "", /to the video slate\.mp4/);
+    await h.advance(3 * SEC);
+    assert.equal(h.switcher.stream(1)?.ready, true);
+    assert.equal(h.switcher.stream(1)?.input, "video");
+  });
+
+  test("the end of a video played once is no failure: the main input goes back on air", async (t) => {
+    const h = await setup(t);
+    await h.settle();
+    h.setVideo("slate.mp4", "once", 30);
+    h.videos.set("slate.mp4", readable());
+    await h.switcher.requestSwitch(1, "video", false);
+    await h.settle();
+    const proc = h.alive()[0];
+    assert.equal(proc.args[proc.args.indexOf("-ss") + 1], "30");
+    assert.ok(proc.args.indexOf("-ss") < proc.args.indexOf("-i"));
+    assert.equal(proc.args.includes("-stream_loop"), false);
+    await h.advance(3 * SEC);
+    proc.exit(0);
+    await h.settle();
+    assert.equal(h.onAir(), "main");
+    assert.equal(h.status()?.failures, 0);
+    assert.equal(h.status()?.nextRetryAtMs, null);
+    assert.equal(h.alive()[0]?.inputUrl, `rtmp://pull/${h.key}`);
+    assert.deepEqual(
+      h.history().map((e) => e.kind),
+      ["stopped", "stopped"],
+      "the switch to it and its end, no crash",
+    );
+    assert.equal(
+      h.history().at(-1)?.message,
+      "Video slate.mp4 played to its end; switched to main",
+    );
+    assert.equal(h.logs.at(-1)?.event, "video_ended");
+    assert.equal(
+      h.events.some((e) => e.event === "switcher-failing"),
+      false,
+    );
+    assert.equal(
+      h.events.find((e) => e.event === "switcher-video-left")?.to,
+      "main",
+    );
+  });
+
+  test("at the end of a video played once, the backup goes on air when only it publishes", async (t) => {
+    const h = await setup(t);
+    await h.settle();
+    h.setVideo("slate.mp4", "once");
+    h.videos.set("slate.mp4", readable());
+    await h.switcher.requestSwitch(1, "video", false);
+    await h.settle();
+    h.live.delete("main");
+    h.alive()[0].exit(0);
+    await h.settle();
+    assert.equal(h.onAir(), "backup");
+  });
+
+  test("at the end of a video played once with no live input, main goes back on air", async (t) => {
+    const none = await setup(t);
+    await none.settle();
+    none.setVideo("slate.mp4", "once");
+    none.videos.set("slate.mp4", readable());
+    await none.switcher.requestSwitch(1, "video", false);
+    await none.settle();
+    none.live.clear();
+    none.alive()[0].exit(0);
+    await none.settle();
+    assert.equal(none.onAir(), "main");
+    assert.equal(none.status()?.failures, 0);
+  });
+
+  test("a looping video that exits has crashed: it is restarted after a back-off", async (t) => {
+    const h = await setup(t);
+    await h.settle();
+    h.setVideo("slate.mp4");
+    h.videos.set("slate.mp4", readable());
+    await h.switcher.requestSwitch(1, "video", false);
+    await h.settle();
+    h.alive()[0].exit(0);
+    await flush();
+    assert.equal(h.onAir(), "video");
+    assert.equal(h.status()?.failures, 1);
+    assert.equal(h.history().at(-1)?.kind, "crash");
+  });
+
+  test("a video that differs from the input on air needs confirmation with running outputs, both ways", async (t) => {
+    const h = await setup(t);
+    const o = h.db.createOutput({ pipelineId: 1, name: "O", url: "rtmp://x" });
+    h.db.setOutputDesiredState(o.id, "running");
+    h.liveProbes.main = probeOf({ fps: 50 });
+    h.setVideo("slate.mp4");
+    h.videos.set("slate.mp4", readable(probeOf({ fps: 25 })));
+    await h.settle();
+
+    const refused = await h.switcher.requestSwitch(1, "video", false);
+    assert.deepEqual(refused, {
+      ok: false,
+      reason: "needs-confirmation",
+      error:
+        "The video differs from Main in frame rate (50 vs 25 fps). Switching restarts the running outputs: confirm to switch",
+      outputsRestart: true,
+    });
+    const done = await h.switcher.requestSwitch(1, "video", true);
+    assert.equal(done.ok && done.outputsRestart, true);
+    await h.settle();
+
+    const back = await h.switcher.requestSwitch(1, "main", false);
+    assert.equal(!back.ok && back.reason, "needs-confirmation");
+    assert.match(
+      !back.ok ? back.error : "",
+      /^Main differs from the video in frame rate \(25 vs 50 fps\)/,
+    );
+    assert.equal((await h.switcher.requestSwitch(1, "main", true)).ok, true);
+  });
+
+  test("a video of the same format needs no confirmation", async (t) => {
+    const h = await setup(t);
+    const o = h.db.createOutput({ pipelineId: 1, name: "O", url: "rtmp://x" });
+    h.db.setOutputDesiredState(o.id, "running");
+    h.liveProbes.main = probeOf();
+    h.setVideo("slate.mp4");
+    h.videos.set("slate.mp4", readable());
+    const result = await h.switcher.requestSwitch(1, "video", false);
+    assert.equal(result.ok && result.outputsRestart, false);
+  });
+
+  test("a video gone from the media folder while on air puts a live input back, with a log line and an event", async (t) => {
+    const h = await setup(t);
+    await h.settle();
+    h.setVideo("slate.mp4");
+    h.videos.set("slate.mp4", readable());
+    await h.switcher.requestSwitch(1, "video", false);
+    await h.settle();
+    h.videos.delete("slate.mp4");
+    assert.equal(h.switcher.leaveMissingVideo(1), true);
+    await h.settle();
+    assert.equal(h.onAir(), "main");
+    assert.equal(h.logs.at(-1)?.event, "video_missing");
+    assert.equal(
+      h.events.find((e) => e.event === "switcher-video-left")?.why,
+      "missing",
+    );
+    assert.equal(h.alive()[0]?.inputUrl, `rtmp://pull/${h.key}`);
+    assert.equal(h.switcher.leaveMissingVideo(1), false, "once only");
+  });
+
+  test("a video file gone when its process is about to start: nothing starts on it, and main goes back on air", async (t) => {
+    const h = await setup(t);
+    await h.settle();
+    h.setVideo("slate.mp4");
+    h.videos.set("slate.mp4", readable());
+    await h.switcher.requestSwitch(1, "video", false);
+    h.videos.delete("slate.mp4");
+    await h.settle();
+    await h.settle();
+    await h.advance(SEC);
+    assert.equal(h.onAir(), "main");
+    assert.equal(
+      h.procs.some((p) => p.inputUrl.startsWith("file:")),
+      false,
+    );
+    assert.equal(h.alive()[0]?.inputUrl, `rtmp://pull/${h.key}`);
+  });
+
+  test("changed video settings while it is on air start a new process on them", async (t) => {
+    const h = await setup(t);
+    await h.settle();
+    h.setVideo("slate.mp4");
+    h.videos.set("slate.mp4", readable());
+    h.videos.set("other.mp4", readable());
+    await h.switcher.requestSwitch(1, "video", false);
+    await h.settle();
+    const first = h.alive()[0];
+    h.setVideo("other.mp4");
+    await h.settle();
+    await h.settle();
+    assert.equal(first.exited, true);
+    assert.equal(h.alive().length, 1);
+    assert.equal(h.alive()[0].inputUrl, "file:/media/other.mp4");
   });
 });

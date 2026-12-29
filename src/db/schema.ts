@@ -48,8 +48,11 @@ export function setupDatabaseSchema(db: Database.Database): void {
             auto_switch INTEGER NOT NULL DEFAULT 0,
             main_type   TEXT NOT NULL DEFAULT 'srt' CHECK (main_type IN ('srt', 'rtmp')),
             backup_type TEXT NOT NULL DEFAULT 'srt' CHECK (backup_type IN ('srt', 'rtmp')),
-            on_air      TEXT NOT NULL DEFAULT 'main' CHECK (on_air IN ('main', 'backup')),
-            record      INTEGER NOT NULL DEFAULT 0
+            on_air      TEXT NOT NULL DEFAULT 'main' CHECK (on_air IN ('main', 'backup', 'video')),
+            record      INTEGER NOT NULL DEFAULT 0,
+            video       TEXT,
+            video_mode  TEXT NOT NULL DEFAULT 'loop' CHECK (video_mode IN ('loop', 'once')),
+            video_start_sec INTEGER NOT NULL DEFAULT 0
         )`,
     ).run();
 

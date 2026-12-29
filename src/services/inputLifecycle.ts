@@ -1,14 +1,14 @@
 import type {
   Db,
   InputProtocol,
+  OnAirInput,
   Pipeline,
-  PipelineInput,
   PipelineStreams,
 } from "../types.ts";
 import type { DiagnosticsLogger } from "../utils/diagnostics.ts";
 import { formatDuration } from "../utils/duration.ts";
 import { onAirInputType, onAirStreamName } from "../utils/inputKeys.ts";
-import { inputFormatOf } from "../utils/inputShape.ts";
+import { formatDifferences, inputFormatOf } from "../utils/inputShape.ts";
 import { appendPipelineLogSafe } from "../utils/pipelineLog.ts";
 import { createPipelineMaps } from "../utils/pipelineMaps.ts";
 import type { SrsStream, SrsStreamVideo } from "../utils/srs.ts";
@@ -107,8 +107,13 @@ export function createInputLifecycle({
   const publisherCid = pipelineMaps.map<string>();
   const publisherChangedAt = pipelineMaps.map<number>();
   // The format of each pipeline's last successfully probed input, kept across
-  // reconnects so a different one on the next publisher is noticed.
+  // reconnects so a different one on the next publisher is noticed, with the probe it came
+  // from for a switch to or from the video input.
   const formats = pipelineMaps.map<string>();
+  const lastProbes = pipelineMaps.map<ProbeResult>();
+  // Pipelines whose switch since the last probe went to or from the video input: those are
+  // compared by formatDifferences, which a frame rate or a scan type alone also fails.
+  const videoSwitchSinceProbe = pipelineMaps.map<true>();
   const lastFormatRestartAt = pipelineMaps.map<number>();
   // A format change the cooldown held back: why, and the start of the publisher that
   // brought it (outputs started since then already read it). The first poll after the
@@ -121,7 +126,9 @@ export function createInputLifecycle({
   // The input each pipeline was last seen to have on air, of which type, and
   // whether a Switcher carries it.
   const followed = pipelineMaps.map<{
-    onAir: PipelineInput;
+    onAir: OnAirInput;
+    // The video file, while the video input is on air.
+    video: string | null;
     type: InputProtocol;
     viaSwitcher: boolean;
   }>();
@@ -248,7 +255,7 @@ export function createInputLifecycle({
     );
   }
 
-  return {
+  const lifecycle = {
     // Records this poll's reading of a pipeline's input (LiveStreams.input of its
     // onAirStreamName and onAirInputType). While it is not known the last state stands, so a
     // server's status that cannot be read is not a mass disconnect.
@@ -276,6 +283,7 @@ export function createInputLifecycle({
           before.onAir !== pipeline.onAir;
         followed.set(id, {
           onAir: pipeline.onAir,
+          video: null,
           type,
           viaSwitcher: pipeline.backup,
         });
@@ -284,6 +292,7 @@ export function createInputLifecycle({
           publisherCid.delete(id);
           publisherChangedAt.delete(id);
           switchedSinceProbe.set(id, true);
+          if (before.onAir === "video") videoSwitchSinceProbe.set(id, true);
           // The outputs read the Switcher stream over the old input's protocol, which it no
           // longer has.
           if (before.type !== type) noteTypeChange(id, before.type, type);
@@ -415,6 +424,81 @@ export function createInputLifecycle({
       return observation;
     },
 
+    // Records this poll for a pipeline whose video input is on air. The file is the encoder:
+    // always there, so the input is live while the video is on air, and what reads it waits for
+    // the Switcher's stream (pipelineSource). The video's probe (MediaService) stands in for
+    // the on-air probe, so nothing probes the Switcher stream and an output's stuck-input
+    // report asks for no probe.
+    observeVideo(
+      pipeline: Pick<Pipeline, "id" | "onAir" | "video">,
+      type: InputProtocol,
+      probe: ProbeResult | null,
+      staggers: PollStaggers,
+    ): InputObservation {
+      const id = pipeline.id;
+      const before = followed.get(id);
+      const prevLive = inputState.isLive(id);
+      const switched =
+        before !== undefined &&
+        (before.onAir !== "video" || before.video !== pipeline.video);
+      followed.set(id, {
+        onAir: "video",
+        video: pipeline.video,
+        type,
+        viaSwitcher: true,
+      });
+      if (switched) {
+        probes.clear(id);
+        publisherCid.delete(id);
+        publisherChangedAt.delete(id);
+        heldFormatRestart.delete(id);
+        switchedSinceProbe.set(id, true);
+        videoSwitchSinceProbe.set(id, true);
+        if (before.type !== type) noteTypeChange(id, before.type, type);
+      }
+      outputService.takeInputFault(id);
+      connected.set(id, true);
+      inputState.setPipelineState(id, true, type);
+      if (probe && (switched || switchedSinceProbe.has(id) || !formats.has(id)))
+        lifecycle.noteProbe(id, probe);
+      const owedWhy = owedRestart.get(id)?.why;
+      const settled = settleOwedRestart(id);
+      if (settled !== null) {
+        diagnostics?.event("input-change-outputs-restarted", {
+          pipelineId: id,
+          why: owedWhy,
+          outputsRestarted: settled,
+        });
+        appendPipelineLogSafe(
+          db,
+          id,
+          "format_changed",
+          `The Switcher carries the changed input; ${restartText(settled)}`,
+        );
+      }
+      if (!prevLive) {
+        liveStartMs.set(id, Date.now());
+        staggers.restart += outputService.restartPipelineOutputs(
+          id,
+          staggers.restart,
+        );
+        appendPipelineLogSafe(
+          db,
+          id,
+          "online",
+          `Input media detected (video ${pipeline.video})`,
+        );
+        diagnostics?.event("input-transition", {
+          pipelineId: id,
+          from: "offline",
+          to: "live",
+          protocol: type,
+          video: pipeline.video,
+        });
+      }
+      return { connected: true, isSrt: false };
+    },
+
     // The input's own alerts for this poll: a frame rate off the probed one, keyframes
     // too far apart, interlaced video, an input that keeps disconnecting, a publisher
     // that just changed.
@@ -488,9 +572,19 @@ export function createInputLifecycle({
     noteProbe(pipelineId: number, result: ProbeResult): void {
       const format = inputFormatOf(result);
       const switched = switchedSinceProbe.delete(pipelineId);
+      const videoSwitch = videoSwitchSinceProbe.delete(pipelineId);
       const previous = formats.get(pipelineId);
+      const previousProbe = lastProbes.get(pipelineId);
       formats.set(pipelineId, format);
-      if (previous === undefined || previous === format) return;
+      lastProbes.set(pipelineId, result);
+      if (previous === undefined) return;
+      // A switch to or from the video also counts a frame rate or a scan type that differ
+      // (the confirmation of that switch named them).
+      const videoDifferences =
+        videoSwitch && previousProbe
+          ? formatDifferences(previousProbe, result)
+          : [];
+      if (previous === format && videoDifferences.length === 0) return;
       const now = Date.now();
       // Outputs that started after the new publisher connected already read the
       // new format.
@@ -504,7 +598,10 @@ export function createInputLifecycle({
       // hold back, and the Switcher has moved to the new input already.
       const suppressed =
         !switched && sinceLastRestartMs < INPUT_FORMAT_RESTART_COOLDOWN_MS;
-      const why = `input format changed from ${previous} to ${format}`;
+      const why =
+        previous === format
+          ? `input format changed in ${videoDifferences.join(", ")}`
+          : `input format changed from ${previous} to ${format}`;
       let restarted: number | null = 0;
       if (suppressed && publisherStartedAt > 0) {
         heldFormatRestart.set(pipelineId, {
@@ -533,8 +630,8 @@ export function createInputLifecycle({
         pipelineId,
         "format_changed",
         suppressed
-          ? `Input format changed from ${previous} to ${format}; outputs restart when the ${INPUT_FORMAT_RESTART_COOLDOWN_MS / 1000} s since the last format restart are over`
-          : `Input format changed from ${previous} to ${format}; ${restartText(restarted)}`,
+          ? `${capitalized(why)}; outputs restart when the ${INPUT_FORMAT_RESTART_COOLDOWN_MS / 1000} s since the last format restart are over`
+          : `${capitalized(why)}; ${restartText(restarted)}`,
       );
     },
 
@@ -553,6 +650,10 @@ export function createInputLifecycle({
 
     keepOnly: pipelineMaps.keepOnly,
   };
+  return lifecycle;
 }
+
+const capitalized = (text: string): string =>
+  text.charAt(0).toUpperCase() + text.slice(1);
 
 export type InputLifecycle = ReturnType<typeof createInputLifecycle>;

@@ -137,6 +137,26 @@ describe("listing", () => {
   });
 });
 
+describe("peek", () => {
+  test("says whether the video is there with no wait, and gives its probe once one finished", async () => {
+    const service = media();
+    assert.deepEqual(service.peek("a.mp4"), { exists: false, probe: null });
+    write("a.mp4");
+    assert.deepEqual(service.peek("a.mp4"), { exists: true, probe: null });
+    await waitFor(() => service.peek("a.mp4").probe !== null);
+    assert.equal(service.peek("a.mp4").probe?.probe?.video?.width, 1920);
+    assert.deepEqual(probed, ["a.mp4"], "probed once");
+  });
+
+  test("a name that is not a video's, or leaves the folder, is not there", () => {
+    const service = media();
+    write("notes.txt");
+    for (const name of ["notes.txt", "../a.mp4", ""]) {
+      assert.deepEqual(service.peek(name), { exists: false, probe: null });
+    }
+  });
+});
+
 describe("rename, delete and download", () => {
   test("renames and tells the usage, and never replaces a file", () => {
     const renamed: string[][] = [];

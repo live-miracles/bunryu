@@ -1,5 +1,6 @@
 import type { Express } from "express";
 import type { HealthService } from "../services/health.ts";
+import type { MediaService } from "../services/media.ts";
 import { pipelineBusyReason } from "../services/outputDesiredState.ts";
 import type { OutputService } from "../services/outputs.ts";
 import type { PreviewService } from "../services/preview.ts";
@@ -10,19 +11,32 @@ import {
   type SrtRelayService,
 } from "../services/srtRelay.ts";
 import type { Switcher } from "../services/switcher.ts";
-import type { CreatePipelineOptions, Db, InputSettings } from "../types.ts";
+import type {
+  CreatePipelineOptions,
+  Db,
+  InputSettings,
+  OnAirInput,
+  Pipeline,
+  VideoMode,
+  VideoSettings,
+} from "../types.ts";
 import { pipelineEventSeverity } from "../utils/activityFeed.ts";
 import type { DiagnosticsLogger } from "../utils/diagnostics.ts";
 import { audioEncodingForInputChange } from "../utils/ffmpeg.ts";
 import {
   INPUT_LABELS,
   inputTypeOf,
+  MAX_VIDEO_START_SEC,
+  ON_AIR_INPUTS,
   onAirInputType,
   onAirStreamName,
   PIPELINE_INPUTS,
+  VIDEO_MODES,
 } from "../utils/inputKeys.ts";
 import { parseName } from "../utils/inputLimits.ts";
 import { inputSettingsOver } from "../utils/inputSettings.ts";
+import { formatDifferences } from "../utils/inputShape.ts";
+import { isPlainFileName, isVideoName } from "../utils/mediaFolder.ts";
 import { parseId } from "../utils/parseId.ts";
 import { appendPipelineLogSafe } from "../utils/pipelineLog.ts";
 
@@ -51,6 +65,77 @@ function parseInputSettings(
     return { error: "autoSwitch needs the backup input to be on" };
   return settings;
 }
+
+// The video settings a request asks for, over `current` (none when left out): the video's file
+// name or null, its mode and the start time of a video played once.
+function parseVideoSettings(
+  body: Record<string, unknown>,
+  current: VideoSettings = NO_VIDEO,
+): VideoSettings | { error: string } {
+  const settings = { ...current };
+  if (Object.hasOwn(body, "video")) {
+    const value = body.video;
+    if (
+      value !== null &&
+      (typeof value !== "string" ||
+        !isPlainFileName(value) ||
+        !isVideoName(value))
+    )
+      return {
+        error: "video must be the name of a video in the media folder, or null",
+      };
+    settings.video = value;
+  }
+  if (Object.hasOwn(body, "videoMode")) {
+    const value = body.videoMode;
+    if (!VIDEO_MODES.some((mode) => mode === value))
+      return { error: 'videoMode must be "loop" or "once"' };
+    settings.videoMode = value as VideoMode;
+  }
+  if (Object.hasOwn(body, "videoStartSec")) {
+    const value = body.videoStartSec;
+    if (
+      typeof value !== "number" ||
+      !Number.isInteger(value) ||
+      value < 0 ||
+      value > MAX_VIDEO_START_SEC
+    )
+      return {
+        error: `videoStartSec must be a whole number of seconds from 0 to ${MAX_VIDEO_START_SEC}`,
+      };
+    settings.videoStartSec = value;
+  } else if (
+    Object.hasOwn(body, "videoMode") &&
+    settings.videoMode === "loop"
+  ) {
+    // Choosing loop drops the start time of play once, which loop has no use for.
+    settings.videoStartSec = 0;
+  }
+  if (settings.videoMode === "loop" && settings.videoStartSec !== 0)
+    return { error: "videoStartSec is only for a video played once" };
+  return settings;
+}
+
+const NO_VIDEO: VideoSettings = {
+  video: null,
+  videoMode: "loop",
+  videoStartSec: 0,
+};
+
+const sameVideoSettings = (a: VideoSettings, b: VideoSettings): boolean =>
+  a.video === b.video &&
+  a.videoMode === b.videoMode &&
+  a.videoStartSec === b.videoStartSec;
+
+// A request with backup off that still names a video.
+const namesVideo = (body: Record<string, unknown>): boolean =>
+  body.video !== undefined && body.video !== null;
+
+// 3725 as "01:02:05".
+const clockOf = (sec: number): string =>
+  [Math.floor(sec / 3600), Math.floor(sec / 60) % 60, sec % 60]
+    .map((n) => String(n).padStart(2, "0"))
+    .join(":");
 
 const hasSrtInput = (settings: InputSettings): boolean =>
   inputTypeOf(settings, "main") === "srt" ||
@@ -94,6 +179,8 @@ export function registerPipelineApi(
   // Told of saved input settings, so what it knows of a stream no longer read is dropped.
   health: Pick<HealthService, "inputsChanged">,
   recordings: Pick<Recordings, "history" | "changed" | "retire" | "resume">,
+  // The video input's file: whether it is there, and its format before a change on air.
+  media: Pick<MediaService, "probe">,
 ): void {
   // A pipeline always gets a stream key of its own. With no body it is named
   // "Pipeline <id>"; the dashboard's configuration paste sends a name, a group and the
@@ -117,6 +204,15 @@ export function registerPipelineApi(
     if ("error" in settings)
       return res.status(400).json({ error: settings.error });
     opts.inputs = settings;
+    // The configuration paste carries the video settings. The file need not be here: the
+    // pipeline then shows "video missing" until it is.
+    const video = parseVideoSettings(body);
+    if ("error" in video) return res.status(400).json({ error: video.error });
+    if (!settings.backup && !sameVideoSettings(video, NO_VIDEO))
+      return res
+        .status(400)
+        .json({ error: "The video input needs the backup input to be on" });
+    opts.video = video;
     try {
       return res.status(201).json(db.createPipeline(opts));
     } catch (error) {
@@ -143,7 +239,7 @@ export function registerPipelineApi(
     });
   });
 
-  app.post("/api/pipelines/:id", (req, res) => {
+  app.post("/api/pipelines/:id", async (req, res) => {
     const id = parseId(req.params.id);
     if (id === null) return res.status(400).json({ error: "invalid id" });
     const existing = db.getPipeline(id);
@@ -181,6 +277,16 @@ export function registerPipelineApi(
     const settings = parseInputSettings(req.body, existing);
     if ("error" in settings)
       return res.status(400).json({ error: settings.error });
+    // Turning backup off clears the video input, so the settings are not checked then.
+    const video = settings.backup
+      ? parseVideoSettings(req.body, existing)
+      : NO_VIDEO;
+    if ("error" in video) return res.status(400).json({ error: video.error });
+    if (!settings.backup && namesVideo(req.body))
+      return res
+        .status(400)
+        .json({ error: "The video input needs the backup input to be on" });
+    const videoChanged = !sameVideoSettings(video, existing);
     // Record is not an input setting: it is saved whatever the outputs do.
     const record: unknown = req.body.record ?? existing.record;
     if (typeof record !== "boolean")
@@ -205,6 +311,18 @@ export function registerPipelineApi(
       );
       if (busy) return res.status(409).json({ error: busy });
     }
+    // The video on air plays as its settings say: a change restarts the Switcher on it.
+    const videoOnAir =
+      videoChanged && settings.backup && existing.onAir === "video";
+    if (videoOnAir) {
+      const refusal = await videoChangeRefusal(
+        id,
+        existing,
+        video,
+        req.body.confirmRestart === true,
+      );
+      if (refusal) return res.status(409).json(refusal);
+    }
 
     try {
       if (record !== existing.record) {
@@ -215,10 +333,18 @@ export function registerPipelineApi(
         });
         recordings.changed();
       }
-      const updated = db.updatePipeline(id, name, groupId);
-      if (updated && !settingsChanged) return res.json(updated);
+      let updated = db.updatePipeline(id, name, groupId);
+      if (updated && !settingsChanged) {
+        if (videoChanged) updated = saveVideo(existing, video, videoOnAir);
+        return updated
+          ? res.json(updated)
+          : res.status(404).json({ error: "Pipeline not found" });
+      }
       const audioChanges = outputAudioChanges(db, id, existing, settings);
-      const saved = updated && db.setPipelineInputs(id, settings, audioChanges);
+      let saved = updated && db.setPipelineInputs(id, settings, audioChanges);
+      // Backup turned on with a video in the same request; backup off clears it.
+      if (saved && settings.backup && videoChanged)
+        saved = saveVideo(existing, video, videoOnAir);
       if (!saved) return res.status(404).json({ error: "Pipeline not found" });
       health.inputsChanged(existing, saved);
       // The preview shows a stream that is not read any more: it is started again by hand.
@@ -256,17 +382,87 @@ export function registerPipelineApi(
     }
   });
 
+  // Why the video settings may not change while the video is on air, or null. A video that is
+  // not in the media folder cannot go on air; one of another format restarts the running outputs,
+  // which the request confirms as a switch does.
+  async function videoChangeRefusal(
+    id: number,
+    existing: VideoSettings,
+    video: VideoSettings,
+    confirmRestart: boolean,
+  ): Promise<Record<string, unknown> | null> {
+    if (video.video === null) {
+      return {
+        error: "The video is on air: switch to a live input before removing it",
+      };
+    }
+    if (video.video === existing.video) return null;
+    const [before, after] = await Promise.all([
+      existing.video === null
+        ? null
+        : media.probe(existing.video).catch(() => null),
+      media.probe(video.video).catch(() => null),
+    ]);
+    if (after?.probe == null) {
+      return {
+        error: `The video ${video.video} is ${after ? "not readable" : "not in the media folder"}`,
+        reason: after ? "video-unreadable" : "video-missing",
+      };
+    }
+    const differences = before?.probe
+      ? formatDifferences(before.probe, after.probe)
+      : [];
+    const running = db
+      .listOutputsForPipeline(id)
+      .some((o) => o.desiredState === "running");
+    if (differences.length === 0 || !running || confirmRestart) return null;
+    return {
+      error: `The new video differs from the one on air in ${differences.join(", ")}. Changing it restarts the running outputs: confirm to change it`,
+      reason: "needs-confirmation",
+      outputsRestart: true,
+    };
+  }
+
+  // Saves the video settings, logs the change, and restarts the Switcher when the video is on
+  // air.
+  function saveVideo(
+    before: Pipeline,
+    video: VideoSettings,
+    onAir: boolean,
+  ): Pipeline | null {
+    const after = db.setPipelineVideo(before.id, video);
+    if (!after) return null;
+    const how =
+      after.video === null
+        ? "none"
+        : after.videoMode === "loop"
+          ? `${after.video}, looped`
+          : `${after.video}, played once from ${clockOf(after.videoStartSec)}`;
+    diagnostics.event("pipeline-video-changed", {
+      pipelineId: after.id,
+      from: before.video,
+      video: after.video,
+      videoMode: after.videoMode,
+      videoStartSec: after.videoStartSec,
+    });
+    appendPipelineLogSafe(db, after.id, "video_changed", `Video input: ${how}`);
+    if (onAir) switcher.restart(after.id, "the video settings changed");
+    return after;
+  }
+
   // Puts the main or the backup input on air. The Switcher republishes it onto its
   // stream, which to the outputs is an encoder reconnecting. When the two inputs differ in protocol
   // or format that restarts the running outputs, so it is refused (409, reason
   // "needs-confirmation", outputsRestart true) until the request says confirmRestart.
-  app.post("/api/pipelines/:id/switch", (req, res) => {
+  app.post("/api/pipelines/:id/switch", async (req, res) => {
     const id = parseId(req.params.id);
     if (id === null) return res.status(400).json({ error: "invalid id" });
     const body = (req.body ?? {}) as Record<string, unknown>;
     const to = body.to;
-    if (to !== "main" && to !== "backup") {
-      return res.status(400).json({ error: 'to must be "main" or "backup"' });
+    if (!ON_AIR_INPUTS.some((input) => input === to)) {
+      return res
+        .status(400)
+        .json({ error: 'to must be "main", "backup" or "video"' });
     }
     if (
       Object.hasOwn(body, "confirmRestart") &&
@@ -278,7 +474,11 @@ export function registerPipelineApi(
     }
     if (!db.getPipeline(id))
       return res.status(404).json({ error: "Pipeline not found" });
-    const result = switcher.requestSwitch(id, to, body.confirmRestart === true);
+    const result = await switcher.requestSwitch(
+      id,
+      to as OnAirInput,
+      body.confirmRestart === true,
+    );
     if (result.ok) return res.json(result);
     if (result.reason === "not-found")
       return res.status(404).json({ error: result.error });

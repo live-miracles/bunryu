@@ -15,13 +15,16 @@ import {
   switcherVerdict,
 } from "../utils/healthVerdicts.ts";
 import {
+  INPUT_LABELS,
   inputStreamName,
   inputTypeOf,
   onAirInputType,
+  onAirLiveInput,
   onAirStreamName,
   otherInput,
   PIPELINE_INPUTS,
 } from "../utils/inputKeys.ts";
+import { formatDifferences } from "../utils/inputShape.ts";
 import { createLogThrottle } from "../utils/logThrottle.ts";
 import {
   MEDIA_DISK_FULL_PERCENT,
@@ -68,15 +71,21 @@ import {
 import { createInputLifecycle, type PollStaggers } from "./inputLifecycle.ts";
 import type { InputState } from "./inputState.ts";
 import { createLiveStreams } from "./liveStreams.ts";
-import { isProbeUsable, type KeyframeStats } from "./mediaProbe.ts";
+import type { MediaService, VideoProbe } from "./media.ts";
+import {
+  isProbeUsable,
+  type KeyframeStats,
+  type ProbeResult,
+} from "./mediaProbe.ts";
 import type { OutputService } from "./outputs.ts";
 import { createPipelineInputs } from "./pipelineInputs.ts";
-import { createProbeScheduler } from "./probeScheduler.ts";
+import { createProbeScheduler, type ProbeStatus } from "./probeScheduler.ts";
 import type { RecordingStatus, Recordings } from "./recordings.ts";
 import type { SharedEncodes } from "./renditions.ts";
 import type { ProcessUsages } from "./resourceUsage.ts";
 import { createSrtLinks, type SrtLink } from "./srtLinks.ts";
 import {
+  IDLE_STREAM_STATUS,
   inputStreamStatus,
   type SrtRelayService,
   type SrtRelayStats,
@@ -166,8 +175,32 @@ interface SharedEncodeHealth extends Omit<OutputHealth, "renditionId"> {
 // replace its process.
 export type HealthSwitcher = Pick<
   Switcher,
-  "stream" | "status" | "restart" | "requestAutoSwitch"
+  "stream" | "status" | "restart" | "requestAutoSwitch" | "leaveMissingVideo"
 >;
+
+// The relay block of the video input: a file has no SRT link.
+const NO_SRT_LINK: SrtLink = {
+  status: IDLE_STREAM_STATUS,
+  expectedLegs: 0,
+  legHealth: new Map(),
+  recent: { input: null, legs: new Map() },
+  intervalAlerts: [],
+  legAlerts: [],
+};
+
+// The video's probe as the on-air probe of the input block.
+function videoProbeStatus(video: VideoProbe | null): ProbeStatus | null {
+  if (!video) return null;
+  return {
+    result: video.probe,
+    startedAt: 0,
+    checkedAt: 0,
+    ok: video.probe !== null,
+    error: video.probeError,
+    failedAttempts: video.probe === null ? 1 : 0,
+    failingSince: null,
+  };
+}
 
 // The pipeline alert for a Switcher that fails while its input is live, else none: it waits
 // for a retry or could not be started, has failed twice in a row (it can be running again each
@@ -176,6 +209,18 @@ export type HealthSwitcher = Pick<
 export const SWITCHER_FAILING_CODE = "switcher-failing";
 const SWITCHER_FAILURES_TO_ALERT = 2;
 const SWITCHER_SILENT_MS = 20_000;
+
+// How a pipeline's video differs from the live input `input` (VideoMismatch in the snapshot).
+function videoMismatch(
+  input: PipelineInput,
+  video: ProbeResult | null,
+  live: ProbeResult | null,
+): string | null {
+  const differences = video && live ? formatDifferences(live, video) : [];
+  return differences.length === 0
+    ? null
+    : `The video differs from ${INPUT_LABELS[input]} in ${differences.join(", ")}: a switch to or from it restarts the running outputs`;
+}
 
 function switcherAlerts(
   status: SwitcherStatus | null,
@@ -249,11 +294,17 @@ export interface PipelineHealth {
   inputMismatch: string | null;
   // What each input is doing, as the dashboard's Main and Backup tabs show it; null with backup
   // off. The on-air input's blocks are the pipeline's own `input` and `srtBonding`; the standby
-  // input's are read from its own stream.
+  // input's are read from its own stream. With the video on air both are standby.
   inputs: Record<PipelineInput, PipelineInputHealth> | null;
   // "Backup is live: switch in the Backup tab" while the on-air input is down and the other
   // one publishes (switchHint); else null.
   switchHint: string | null;
+  // The pipeline's video input is chosen but its file is not in the media folder.
+  videoMissing: boolean;
+  // Advice like inputMismatch: how the video differs from the live input it replaces (the
+  // on-air one, or main while the video is on air), which restarts the running outputs at a
+  // switch to or from it; null when nothing known differs.
+  videoMismatch: string | null;
   srtBonding: SrtRelayStreamStatus & {
     input: {
       expectedLegs: number;
@@ -317,6 +368,7 @@ export interface HealthServiceDeps {
   switcher: HealthSwitcher;
   sharedEncodes: Pick<SharedEncodes, "list" | "getStats">;
   recordings: Pick<Recordings, "status" | "checkDisk" | "restartIfOlder">;
+  media: Pick<MediaService, "peek">;
 }
 
 export function createHealthService({
@@ -330,6 +382,7 @@ export function createHealthService({
   switcher,
   sharedEncodes,
   recordings,
+  media,
 }: HealthServiceDeps) {
   let snapshot: HealthSnapshot = {
     generatedAt: new Date().toISOString(),
@@ -655,15 +708,40 @@ export function createHealthService({
       pipelineInputs.observe(listed, liveStreams, staggers);
       // Before the input lifecycle: a switch puts the other input on air, which the rest of
       // this poll then follows.
-      const pipeline = autoSwitch.evaluate(listed)
+      let pipeline = autoSwitch.evaluate(listed)
         ? (db.getPipeline(listed.id) ?? listed)
         : listed;
+      // The video input as the media folder has it now. A video on air that is gone puts a
+      // live input back on air, which the rest of this poll follows.
+      const video =
+        pipeline.backup && pipeline.video !== null
+          ? media.peek(pipeline.video)
+          : null;
+      if (
+        video &&
+        !video.exists &&
+        pipeline.onAir === "video" &&
+        switcher.leaveMissingVideo(pipeline.id)
+      ) {
+        pipeline = db.getPipeline(pipeline.id) ?? pipeline;
+      }
+      // While the video is on air the input block is the Switcher stream's, and both live
+      // inputs are on standby.
+      const videoOnAir = pipeline.backup && pipeline.onAir === "video";
       const inputName = onAirStreamName(pipeline);
-      const inputType = onAirInputType(pipeline);
+      const inputType = videoOnAir
+        ? (switcher.stream(pipeline.id)?.protocol ?? onAirInputType(pipeline))
+        : onAirInputType(pipeline);
       const reading = liveStreams.input(inputName, inputType);
       const live = reading.stream;
-      const { connected: displayConnected, isSrt: nowSrtInput } =
-        inputLifecycle.observe(pipeline, reading, staggers);
+      const { connected: displayConnected, isSrt: nowSrtInput } = videoOnAir
+        ? inputLifecycle.observeVideo(
+            pipeline,
+            inputType,
+            video?.probe?.probe ?? null,
+            staggers,
+          )
+        : inputLifecycle.observe(pipeline, reading, staggers);
       const ignored = ignoredPublishers.observe(pipeline, liveStreams);
 
       const outputsHealth: Record<string, OutputHealth> = {};
@@ -691,7 +769,9 @@ export function createHealthService({
       }
 
       const srtStream = displayConnected && nowSrtInput;
-      const mediaProbe = probes.status(pipeline.id);
+      const mediaProbe = videoOnAir
+        ? videoProbeStatus(video?.probe ?? null)
+        : probes.status(pipeline.id);
       const { probed: probedMedia, video: displayVideo } = displayedMedia(
         mediaProbe,
         live?.srs ?? null,
@@ -702,9 +782,12 @@ export function createHealthService({
         displayConnected ? (displayVideo?.height ?? null) : null,
       );
       const now = Date.now();
-      const onAirInput = pipeline.backup ? pipeline.onAir : "main";
-      const srtLink = srtLinkOf(pipeline, onAirInput, reading.known, now);
-      const keyframes = probes.keyframes(pipeline.id);
+      const onAirInput = onAirLiveInput(pipeline);
+      const srtLink =
+        onAirInput === null
+          ? NO_SRT_LINK
+          : srtLinkOf(pipeline, onAirInput, reading.known, now);
+      const keyframes = videoOnAir ? null : probes.keyframes(pipeline.id);
       // The frame rate is RTMP only: an SRT input's frames are counted in larger
       // batches, and its link quality comes from the relay's loss/drop alerts.
       const alerts = inputLifecycle.alerts(
@@ -737,7 +820,7 @@ export function createHealthService({
           : []),
       );
       if (reading.known && !live) loggedPublishers.delete(pipeline.id);
-      if (live?.publisherId) {
+      if (live?.publisherId && !videoOnAir) {
         const source = describePublisherSource(live, srtLink.status.input.peer);
         if (source && loggedPublishers.get(pipeline.id) !== live.publisherId) {
           loggedPublishers.set(pipeline.id, live.publisherId);
@@ -755,10 +838,13 @@ export function createHealthService({
       }
       const { input, srtBonding } = buildPipelineHealth({
         stream: live,
-        ignoredPublisher: shownIgnoredPublisher(ignored[onAirInput], {
-          known: reading.known,
-          live: inputState.isLive(pipeline.id),
-        }),
+        ignoredPublisher:
+          onAirInput === null
+            ? null
+            : shownIgnoredPublisher(ignored[onAirInput], {
+                known: reading.known,
+                live: inputState.isLive(pipeline.id),
+              }),
         connected: displayConnected,
         type: inputType,
         uptimeMs: displayConnected
@@ -766,14 +852,26 @@ export function createHealthService({
           : null,
         probe: {
           status: mediaProbe,
-          inFlightSince: probes.inFlightSince(pipeline.id),
+          inFlightSince: videoOnAir ? null : probes.inFlightSince(pipeline.id),
           keyframes,
         },
         relay: srtLink,
       });
       let inputs: PipelineHealth["inputs"] = null;
-      if (pipeline.backup) {
-        const which = otherInput(pipeline.onAir);
+      if (videoOnAir) {
+        const standby = (which: PipelineInput) => {
+          const { known } = pipelineInputs.status(pipeline, which);
+          return standbyInputHealth(
+            pipeline,
+            which,
+            ignored[which],
+            srtLinkOf(pipeline, which, known, now),
+            now,
+          );
+        };
+        inputs = { main: standby("main"), backup: standby("backup") };
+      } else if (pipeline.backup && onAirInput !== null) {
+        const which = otherInput(onAirInput);
         const onAir = { input, srtBonding };
         const { droppedAtMs, known } = pipelineInputs.status(pipeline, which);
         const standbyLink = srtLinkOf(pipeline, which, known, now);
@@ -817,13 +915,20 @@ export function createHealthService({
           ? pipelineInputs.mismatch(pipeline)
           : null,
         inputs,
-        switchHint: pipeline.backup
-          ? switchHint(
-              pipeline.onAir,
-              pipelineInputs.isLive(pipeline.id, pipeline.onAir),
-              pipelineInputs.isReady(pipeline.id, otherInput(pipeline.onAir)),
-            )
-          : null,
+        switchHint:
+          pipeline.backup && onAirInput !== null
+            ? switchHint(
+                onAirInput,
+                pipelineInputs.isLive(pipeline.id, onAirInput),
+                pipelineInputs.isReady(pipeline.id, otherInput(onAirInput)),
+              )
+            : null,
+        videoMissing: video !== null && !video.exists,
+        videoMismatch: videoMismatch(
+          onAirInput ?? "main",
+          video?.probe?.probe ?? null,
+          pipelineInputs.probeOf(pipeline.id, onAirInput ?? "main"),
+        ),
         srtBonding,
       };
     }
@@ -997,6 +1102,11 @@ export function createHealthService({
       const pipeline = db.listPipelines().find((p) => p.id === pipelineId);
       if (!pipeline) {
         res.status(404).json({ error: "Pipeline not found" });
+        return;
+      }
+      if (pipeline.backup && pipeline.onAir === "video") {
+        // The video's probe is the media folder's, read again when its file changes.
+        res.status(409).json({ error: "The video is on air" });
         return;
       }
       const protocol = onAirInputType(pipeline);

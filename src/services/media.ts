@@ -87,6 +87,10 @@ export interface MediaService {
   // Reads the file again and returns its probe, a new one when its size or modification
   // time changed: the check before a switch to the video. Null when there is no such video.
   probe(name: string): Promise<VideoProbe | null>;
+  // Whether the video is in the folder, and its probe once one has finished (it starts one
+  // when the file is new or changed): what the health poll shows of each video input, with no
+  // wait. False for a name that is not a video's.
+  peek(name: string): { exists: boolean; probe: VideoProbe | null };
   // The file's full path; throws when there is no such file.
   pathOf(name: string): string;
   // The file's full path for a download; refused while it is being recorded.
@@ -130,7 +134,10 @@ export function createMediaService({
   const dir = path.resolve(configuredDir);
   // By file name; `key` is its size and modification time, so a changed file is probed again.
   // A failed probe is kept too, until the file changes.
-  const probes = new Map<string, { key: string; probe: Promise<VideoProbe> }>();
+  const probes = new Map<
+    string,
+    { key: string; probe: Promise<VideoProbe>; settled: VideoProbe | null }
+  >();
   // The size each running upload was started with, so a second upload of the same name
   // with another size cannot append to it.
   const uploadSizes = new Map<string, number>();
@@ -225,14 +232,25 @@ export function createMediaService({
     }
   }
 
-  function cachedProbe(name: string, stat: FileStat): Promise<VideoProbe> {
+  function probeEntry(name: string, stat: FileStat) {
     const key = `${stat.size}:${stat.mtimeMs}`;
     const cached = probes.get(name);
-    if (cached?.key === key) return cached.probe;
-    const probe = takeProbe(name, path.join(dir, name));
-    probes.set(name, { key, probe });
-    return probe;
+    if (cached?.key === key) return cached;
+    const entry = {
+      key,
+      probe: takeProbe(name, path.join(dir, name)),
+      settled: null as VideoProbe | null,
+    };
+    // takeProbe never rejects.
+    void entry.probe.then((result) => {
+      entry.settled = result;
+    });
+    probes.set(name, entry);
+    return entry;
   }
+
+  const cachedProbe = (name: string, stat: FileStat): Promise<VideoProbe> =>
+    probeEntry(name, stat).probe;
 
   async function describe(name: string, stat: FileStat): Promise<MediaFile> {
     const video = isVideoName(name);
@@ -405,6 +423,16 @@ export function createMediaService({
     async probe(name) {
       const stat = isVideoName(name) ? statFile(inside(name)) : null;
       return stat ? cachedProbe(name, stat) : null;
+    },
+    peek(name) {
+      let stat: FileStat | null = null;
+      try {
+        stat = isVideoName(name) ? statFile(inside(name)) : null;
+      } catch {
+        // An invalid name, or a folder that cannot be read: not there.
+      }
+      if (!stat) return { exists: false, probe: null };
+      return { exists: true, probe: probeEntry(name, stat).settled };
     },
     pathOf: (name) => existing(name).file,
     downloadPath(name) {

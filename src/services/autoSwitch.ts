@@ -132,6 +132,12 @@ export function createAutoSwitch({
     const { id } = pipeline;
     const at = now();
     const from = pipeline.onAir;
+    // The operator put the video on air: nothing switches away from it, and while it plays
+    // no input is "down" (the wait starts over once a live input is back on air).
+    if (from === "video") {
+      downSince.delete(id);
+      return false;
+    }
     const to = otherInput(from);
     const onAir = inputs.status(pipeline, from);
     // While the server that carries the on-air input cannot be read, nothing is known about

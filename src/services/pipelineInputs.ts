@@ -16,7 +16,11 @@ import { inputDifferences, inputFormatOf } from "../utils/inputShape.ts";
 import { createPipelineMaps } from "../utils/pipelineMaps.ts";
 import type { PollStaggers } from "./inputLifecycle.ts";
 import type { LiveStreams } from "./liveStreams.ts";
+import type { ProbeResult } from "./mediaProbe.ts";
 import type { ProbeScheduler, ProbeStatus } from "./probeScheduler.ts";
+
+const formatOf = (probe: ProbeResult | null): string | null =>
+  probe ? inputFormatOf(probe) : null;
 
 // What is known about one input of a pipeline that has backup on: whether it has a
 // publisher on its stream name, how it publishes and what ffprobe says about it (its SRT link
@@ -53,6 +57,10 @@ export interface PipelineInputs {
   mismatch(
     pipeline: Pick<Pipeline, "id" | "onAir" | "mainType" | "backupType">,
   ): string | null;
+  // What the input was last probed as while it published: its probe now, or the last one when
+  // it went away; null when it was never probed. What a switch to or from the video input is
+  // compared with.
+  probeOf(pipelineId: number, input: PipelineInput): ProbeResult | null;
   isLive(pipelineId: number, input: PipelineInput): boolean;
   // Live, and the server that carries it can be read: it can be pulled now.
   isReady(pipelineId: number, input: PipelineInput): boolean;
@@ -99,11 +107,11 @@ export function createPipelineInputs({
     main: pipelineMaps.map<boolean>(),
     backup: pipelineMaps.map<boolean>(),
   };
-  // The format each input last had while it published (inputFormatOf), kept after it goes
-  // away: what a switch away from a dead on-air input is compared with.
-  const lastFormats: Record<PipelineInput, Map<number, string>> = {
-    main: pipelineMaps.map<string>(),
-    backup: pipelineMaps.map<string>(),
+  // What each input was last probed as while it published, kept after it goes away: what a
+  // switch away from a dead on-air input is compared with.
+  const lastProbes: Record<PipelineInput, Map<number, ProbeResult>> = {
+    main: pipelineMaps.map<ProbeResult>(),
+    backup: pipelineMaps.map<ProbeResult>(),
   };
 
   // When each input stopped publishing; absent while it publishes, for one that never did, and
@@ -118,10 +126,15 @@ export function createPipelineInputs({
     probes[input].clear(pipelineId);
   }
 
-  // The input's format now; null while it is not publishing or not probed.
-  function currentFormat(id: number, input: PipelineInput): string | null {
+  // The input's probe now; null while it is not publishing or not probed.
+  function currentProbe(id: number, input: PipelineInput): ProbeResult | null {
     const probe = publishers[input].has(id) ? probes[input].status(id) : null;
-    return probe?.ok && probe.result ? inputFormatOf(probe.result) : null;
+    return probe?.ok && probe.result ? probe.result : null;
+  }
+
+  function currentFormat(id: number, input: PipelineInput): string | null {
+    const probe = currentProbe(id, input);
+    return probe ? inputFormatOf(probe) : null;
   }
 
   return {
@@ -129,7 +142,7 @@ export function createPipelineInputs({
       const { id } = pipeline;
       if (!pipeline.backup) {
         for (const input of PIPELINE_INPUTS) {
-          lastFormats[input].delete(id);
+          lastProbes[input].delete(id);
           known[input].delete(id);
           droppedAt[input].delete(id);
           if (publishers[input].has(id) || probes[input].status(id)) {
@@ -187,22 +200,25 @@ export function createPipelineInputs({
         if (probes[input].ensure(id, name, type, staggers.ffprobe)) {
           staggers.ffprobe++;
         }
-        const format = currentFormat(id, input);
-        if (format) lastFormats[input].set(id, format);
+        const probe = currentProbe(id, input);
+        if (probe) lastProbes[input].set(id, probe);
       }
     },
 
     mismatch(pipeline) {
+      // A switch from the video is compared with the video's probe by the Switcher.
+      if (pipeline.onAir === "video") return null;
       const onAir = pipeline.onAir;
       const other = otherInput(onAir);
       if (!publishers[other].has(pipeline.id)) return null;
       const differences = inputDifferences(
         {
           protocol: inputTypeOf(pipeline, onAir),
-          format:
-            currentFormat(pipeline.id, onAir) ??
-            lastFormats[onAir].get(pipeline.id) ??
-            null,
+          format: formatOf(
+            currentProbe(pipeline.id, onAir) ??
+              lastProbes[onAir].get(pipeline.id) ??
+              null,
+          ),
         },
         {
           protocol: inputTypeOf(pipeline, other),
@@ -213,6 +229,11 @@ export function createPipelineInputs({
         ? null
         : `${INPUT_LABELS.main} and ${INPUT_LABELS.backup} differ in ${differences.join(" and ")}: switching between them restarts the outputs`;
     },
+
+    probeOf: (pipelineId, input) =>
+      currentProbe(pipelineId, input) ??
+      lastProbes[input].get(pipelineId) ??
+      null,
 
     isLive: (pipelineId, input) => publishers[input].has(pipelineId),
 
@@ -234,7 +255,7 @@ export function createPipelineInputs({
 
     forgetInput(pipelineId, input) {
       forget(pipelineId, input);
-      lastFormats[input].delete(pipelineId);
+      lastProbes[input].delete(pipelineId);
       droppedAt[input].delete(pipelineId);
     },
 

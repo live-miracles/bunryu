@@ -43,7 +43,8 @@ import { createHealthService } from "./services/health.ts";
 import { createInputState } from "./services/inputState.ts";
 import { createJobRunner } from "./services/jobs.ts";
 import { createKeyVaultReporter } from "./services/keyVaultReporter.ts";
-import { createMediaService, NO_MEDIA_USAGE } from "./services/media.ts";
+import { createMediaService } from "./services/media.ts";
+import { mediaUsage } from "./services/mediaUsage.ts";
 import { createOutputService } from "./services/outputs.ts";
 import { createPipelineSource } from "./services/pipelineSource.ts";
 import { createPreviewService } from "./services/preview.ts";
@@ -185,22 +186,6 @@ const resourceUsage = createResourceUsage({
   relayPid: () => srtRelayService.getStats().pid,
 });
 const previewService = createPreviewService(db, pipelineSource);
-// The Switchers read which inputs publish from the health service, which in turn reads
-// what each Switcher carries and reports its status: each is handed the other through a call
-// made after both exist.
-const switcher = createSwitcher({
-  db,
-  inputs: {
-    isLive: (pipelineId, input) =>
-      healthService.pipelineInputs.isLive(pipelineId, input),
-    isReady: (pipelineId, input) =>
-      healthService.pipelineInputs.isReady(pipelineId, input),
-    mismatch: (pipeline) => healthService.pipelineInputs.mismatch(pipeline),
-  },
-  urls: localSwitcherUrls,
-  jobs,
-  diagnostics,
-});
 const recordings = createRecordings({
   db,
   input: inputState,
@@ -212,11 +197,26 @@ const recordings = createRecordings({
 const media = createMediaService({
   dir: mediaDir(readAppConfig().databasePath),
   diagnostics,
-  usage: {
-    ...NO_MEDIA_USAGE,
-    inUse: (name) => (recordings.isRecording(name) ? "being recorded" : null),
-    recording: (name) => recordings.isRecording(name),
+  usage: mediaUsage(db, recordings),
+});
+// The Switchers read which inputs publish from the health service, which in turn reads
+// what each Switcher carries and reports its status: each is handed the other through a call
+// made after both exist.
+const switcher = createSwitcher({
+  db,
+  inputs: {
+    isLive: (pipelineId, input) =>
+      healthService.pipelineInputs.isLive(pipelineId, input),
+    isReady: (pipelineId, input) =>
+      healthService.pipelineInputs.isReady(pipelineId, input),
+    mismatch: (pipeline) => healthService.pipelineInputs.mismatch(pipeline),
+    probeOf: (pipelineId, input) =>
+      healthService.pipelineInputs.probeOf(pipelineId, input),
   },
+  media,
+  urls: localSwitcherUrls,
+  jobs,
+  diagnostics,
 });
 const healthService = createHealthService({
   db,
@@ -228,6 +228,7 @@ const healthService = createHealthService({
   switcher,
   sharedEncodes,
   recordings,
+  media,
 });
 const keyVaultReporter = createKeyVaultReporter({
   getInstance: () => serverNameOf(db),
@@ -292,6 +293,7 @@ registerPipelineApi(
   switcher,
   healthService,
   recordings,
+  media,
 );
 registerOutputApi(app, db, outputService, sharedEncodes);
 registerPreviewApi(app, previewService);
