@@ -255,6 +255,8 @@ export function createRecordings({
       const destination = `file:${recordingPattern(
         dir,
         uniqueRecordingStem(pipeline, db.listPipelines()),
+        new Date(),
+        (name) => fs.existsSync(path.join(dir, name)),
       )}`;
       return {
         args: buildRecordingArgs(stream.url, destination),

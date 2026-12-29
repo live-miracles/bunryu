@@ -16,7 +16,9 @@ A new file starts every hour, and every time the recording starts again: the enc
 reconnects, the input format changes, or the server restarts. Recording waits while the
 input is not publishing. Files are named `<pipeline name>_<YYYY-MM-DD_HH-MM-SS>.ts`, the time
 being the server's local time when the file starts. A `/` in the name becomes `_`, and so
-does a leading dot. Renaming a pipeline changes the names of later files only.
+does a leading dot. A recording that starts again within the second its last file started
+never reuses that name: its files end in `-2` (`-3`...) instead, so no file is overwritten.
+Renaming a pipeline changes the names of later files only.
 
 The files are in `media/` beside the database (`/var/lib/bunryu/media` on a
 [native install](../1-getting-started/3-install.md)).

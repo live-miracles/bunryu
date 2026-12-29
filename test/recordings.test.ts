@@ -15,6 +15,7 @@ import {
 } from "node:test";
 import { createDb } from "../src/db/index.ts";
 import { recordingJobId } from "../src/utils/jobId.ts";
+import { recordingTime } from "../src/utils/recording.ts";
 import { fakeSrtRelay } from "./helpers/fakeSrtRelay.ts";
 import { freshImport } from "./helpers/freshImport.ts";
 
@@ -263,6 +264,25 @@ describe("recordings", () => {
     await flush();
     assert.equal(h.procs.length, 2);
     assert.equal(h.running(), 1);
+  });
+
+  test("a new process in the second its last file started gets a name of its own", async (t) => {
+    const h = await setup(t);
+    await h.record(true);
+    // What FFmpeg made of the first process's pattern.
+    fs.writeFileSync(
+      path.join(h.dir, `Stage_${recordingTime(new Date())}.ts`),
+      "x",
+    );
+    h.recordings.restartIfOlder(h.pipeline.id, "why", Date.now() + 1);
+    await flush();
+    t.mock.timers.tick(1);
+    await flush();
+    assert.equal(h.procs.length, 2);
+    assert.match(
+      h.procs[1].args.at(-1) ?? "",
+      /\/Stage_%Y-%m-%d_%H-%M-%S-2\.ts$/,
+    );
   });
 
   test("names the files being written from the process's open files", async (t) => {

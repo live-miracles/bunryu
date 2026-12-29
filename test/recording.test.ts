@@ -12,6 +12,7 @@ import {
   nextDiskStop,
   recordingFileStem,
   recordingPattern,
+  recordingTime,
   uniqueRecordingStem,
 } from "../src/utils/recording.ts";
 
@@ -36,10 +37,33 @@ describe("recording file names", () => {
     assert.equal(uniqueRecordingStem(all[2], all), "c");
   });
 
+  const at = new Date(2026, 11, 29, 9, 5, 7);
+
   test("the pattern escapes % so strftime reads only the date fields", () => {
     assert.equal(
-      recordingPattern("/data/50%/media", "100%d"),
+      recordingPattern("/data/50%/media", "100%d", at, () => false),
       "/data/50%%/media/100%%d_%Y-%m-%d_%H-%M-%S.ts",
+    );
+  });
+
+  test("a process started in the second of a file that exists never reopens its name", () => {
+    assert.equal(recordingTime(at), "2026-12-29_09-05-07");
+    const files = new Set(["a_2026-12-29_09-05-07.ts"]);
+    assert.equal(
+      recordingPattern("/media", "a", at, (name) => files.has(name)),
+      "/media/a_%Y-%m-%d_%H-%M-%S-2.ts",
+    );
+    files.add("a_2026-12-29_09-05-07-2.ts");
+    assert.equal(
+      recordingPattern("/media", "a", at, (name) => files.has(name)),
+      "/media/a_%Y-%m-%d_%H-%M-%S-3.ts",
+    );
+    assert.equal(
+      recordingPattern("/media", "a", new Date(2026, 11, 29, 9, 5, 8), (name) =>
+        files.has(name),
+      ),
+      "/media/a_%Y-%m-%d_%H-%M-%S.ts",
+      "the next second is free",
     );
   });
 });

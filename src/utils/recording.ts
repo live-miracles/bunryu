@@ -39,10 +39,33 @@ export function uniqueRecordingStem(
 // Literal text inside a strftime pattern.
 const literal = (text: string): string => text.replaceAll("%", "%%");
 
-// The segment muxer's file pattern, `<dir>/<stem>_<YYYY-MM-DD_HH-MM-SS>.ts`, the time being
-// the server's local time when the file starts.
-export function recordingPattern(dir: string, stem: string): string {
-  return path.join(literal(dir), `${literal(stem)}_%Y-%m-%d_%H-%M-%S.ts`);
+const pad = (value: number): string => String(value).padStart(2, "0");
+
+// The date and time in a file name, `YYYY-MM-DD_HH-MM-SS` in the server's local time: what
+// strftime's `%Y-%m-%d_%H-%M-%S` writes.
+export function recordingTime(date: Date): string {
+  return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}_${pad(date.getHours())}-${pad(date.getMinutes())}-${pad(date.getSeconds())}`;
+}
+
+// The segment muxer's file pattern for a process started at `now`,
+// `<dir>/<stem>_<YYYY-MM-DD_HH-MM-SS>.ts`, the time being the server's local time when each
+// file starts. A process started in the same second as a file that `exists` would reopen that
+// name, and the muxer truncates it: its files then end in `-2` (or `-3`...) instead. Its later
+// files start later than any file there, so only the first could clash.
+export function recordingPattern(
+  dir: string,
+  stem: string,
+  now: Date,
+  exists: (name: string) => boolean,
+): string {
+  let suffix = "";
+  for (let n = 2; exists(`${stem}_${recordingTime(now)}${suffix}.ts`); n++) {
+    suffix = `-${n}`;
+  }
+  return path.join(
+    literal(dir),
+    `${literal(stem)}_%Y-%m-%d_%H-%M-%S${suffix}.ts`,
+  );
 }
 
 // Whether recording is stopped for the disk, after reading `usedPercent`: it stops at the
