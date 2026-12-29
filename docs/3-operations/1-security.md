@@ -86,7 +86,7 @@ Hardening that is on by default:
   with `sudo` and saved as a new file, say) instead of taking it over.
   `server-set-password.sh` also signs out every existing session.
 - **SRS and Goryu run as their own user** (`bunryu-media`), which can read only their
-  two config files: the units hide the data directory (database, diagnostics), drop
+  two config files: the units hide the data directory (database, media, diagnostics), drop
   every capability and allow only ordinary system calls. A flaw in either cannot reach
   the database or the dashboard's processes.
 - **Key Vault reports (optional):** once the link is set in Settings the app makes one

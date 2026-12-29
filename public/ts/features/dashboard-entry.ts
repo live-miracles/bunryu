@@ -31,6 +31,16 @@ import {
   syncSrtHostVisibility,
 } from "./editor.ts";
 import {
+  askDeleteMedia,
+  cancelUpload,
+  openMediaPreview,
+  openRenameMedia,
+  pickMediaFile,
+  saveMediaRename,
+  uploadPickedFile,
+  withMediaView,
+} from "./media.ts";
+import {
   addPipelineGroup,
   editPipelineGroup,
   removePipelineGroup,
@@ -62,6 +72,7 @@ function showContentPanel(): void {
     "pipe-info-col",
     "overview-col",
     "status-col",
+    "media-col",
     "srs-logs-col",
     "settings-col",
   ]
@@ -97,6 +108,17 @@ async function openStatus(): Promise<void> {
   );
   setUrlParam("p", null);
   setUrlParam("view", "status");
+  await refreshDashboard();
+  showContentPanel();
+}
+
+async function openMedia(): Promise<void> {
+  void import("./preview.ts").then(({ stopCurrentPreview }) =>
+    stopCurrentPreview(),
+  );
+  setUrlParam("p", null);
+  setUrlParam("view", "media");
+  withMediaView();
   await refreshDashboard();
   showContentPanel();
 }
@@ -146,6 +168,13 @@ const CLICK: Record<string, Handler> = {
     window.selectPipeline(null);
   },
   "open-status": () => openStatus(),
+  "open-media": () => openMedia(),
+  "media-upload": () => pickMediaFile(),
+  "media-upload-cancel": () => cancelUpload(),
+  "media-preview": (el) => openMediaPreview(el.dataset.name ?? ""),
+  "media-rename": (el) => openRenameMedia(el.dataset.name ?? ""),
+  "media-rename-save": () => saveMediaRename(),
+  "media-delete": (el) => askDeleteMedia(el.dataset.name ?? ""),
   "open-settings": () => openSettingsView(),
   "open-logs": () => window.openSrsLogsBtn(),
   "refresh-logs": () => showSrsLogs(),
@@ -215,11 +244,20 @@ const CHANGE: Record<string, Handler> = {
     import("./preview.ts").then(({ previewTrackChange }) =>
       previewTrackChange(),
     ),
+  "media-file": (el) => uploadPickedFile(el as HTMLInputElement),
+  "media-preview-start": () =>
+    import("./preview.ts").then(({ restartFilePreview }) =>
+      restartFilePreview(),
+    ),
   "srt-mode": () => syncSrtHostVisibility(),
   "pipeline-backup": () => onBackupToggle(),
   "pipeline-input-type": () => onInputTypeChange(),
   "settings-backup-input-option": (el) =>
     saveBackupInputOption(el as HTMLInputElement),
+  "video-settings": () =>
+    import("./video-input.ts").then(({ saveVideoSettings }) =>
+      saveVideoSettings(),
+    ),
   "out-audio": () => onOutAudioChange(),
   "out-audio-reencode": () => onOutAudioReencodeToggle(),
   "out-server": (el) => onOutServerChange(el as HTMLSelectElement),

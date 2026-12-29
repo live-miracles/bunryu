@@ -29,7 +29,12 @@ const plainInputs = {
   backup: false,
   backupType: "srt",
   autoSwitch: false,
+  video: null,
+  videoMode: "loop",
+  videoStartSec: 0,
 } as const;
+// No video input.
+const noVideo = { video: null, videoMode: "loop", videoStartSec: 0 } as const;
 // The input types a pasted pipeline has to say.
 const types = { mainType: "srt", backupType: "srt" } as const;
 
@@ -108,6 +113,7 @@ describe("parseConfigPayload", () => {
           backup: true,
           backupType: "srt",
           autoSwitch: true,
+          ...noVideo,
           outs: [],
         },
         { name: "B", groupId: null, ...plainInputs, outs: [] },
@@ -159,6 +165,7 @@ describe("parseConfigPayload", () => {
       backup: false,
       backupType: "rtmp",
       autoSwitch: false,
+      ...noVideo,
       outputs: [],
     });
   });
@@ -361,7 +368,15 @@ describe("planConfigPaste", () => {
     const pasted = (backup: boolean, autoSwitch: boolean) => ({
       groups: [],
       pipelines: [
-        { name: "A", group: null, ...types, backup, autoSwitch, outputs: [] },
+        {
+          name: "A",
+          group: null,
+          ...types,
+          backup,
+          autoSwitch,
+          ...noVideo,
+          outputs: [],
+        },
       ],
     });
 
@@ -371,6 +386,7 @@ describe("planConfigPaste", () => {
         ...types,
         backup: true,
         autoSwitch: true,
+        ...noVideo,
       });
     });
 
@@ -383,6 +399,7 @@ describe("planConfigPaste", () => {
         ...types,
         backup: true,
         autoSwitch: false,
+        ...noVideo,
       });
       assert.equal(plan.pipelines[0].inputsSkipped, false);
       assert.equal(planHasWork(plan), true);
@@ -406,6 +423,60 @@ describe("planConfigPaste", () => {
       assert.equal(plan.pipelines[0].inputs, null);
       assert.equal(plan.pipelines[0].inputsSkipped, false);
       assert.equal(planHasWork(plan), false);
+    });
+
+    test("the video input is pasted with backup, and a pipeline with another video gets it", () => {
+      const slate = {
+        video: "slate.mp4",
+        videoMode: "once",
+        videoStartSec: 90,
+      } as const;
+      const parsed = parsePasted(
+        JSON.stringify({
+          pipelines: [{ name: "A", ...types, backup: true, ...slate }],
+        }),
+      );
+      assert.ok("config" in parsed);
+      const plan = planOf(parsed.config, {
+        groups: [],
+        pipelines: [existing("p", "A", { backup: true })],
+      });
+      assert.deepEqual(plan.pipelines[0].inputs, {
+        ...types,
+        backup: true,
+        autoSwitch: false,
+        ...slate,
+      });
+    });
+
+    test("there is no video input without backup, and no start time for a looped video", () => {
+      const parse = (fields: object) => {
+        const parsed = parsePasted(
+          JSON.stringify({ pipelines: [{ name: "A", ...types, ...fields }] }),
+        );
+        assert.ok("config" in parsed);
+        const [p] = parsed.config.pipelines;
+        return [p.video, p.videoMode, p.videoStartSec];
+      };
+      assert.deepEqual(parse({ video: "slate.mp4", videoMode: "once" }), [
+        null,
+        "loop",
+        0,
+      ]);
+      assert.deepEqual(
+        parse({ backup: true, video: "slate.mp4", videoStartSec: 30 }),
+        ["slate.mp4", "loop", 0],
+      );
+      assert.match(
+        errorOf(
+          parsePasted(
+            JSON.stringify({
+              pipelines: [{ name: "A", ...types, videoMode: "shuffle" }],
+            }),
+          ),
+        ),
+        /video input of "A"/,
+      );
     });
 
     test("an existing pipeline whose outputs are in use keeps its settings, and the paste says so", () => {

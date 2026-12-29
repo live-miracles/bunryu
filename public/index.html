@@ -72,6 +72,29 @@
         </button>
         <button
           type="button"
+          id="media-nav-btn"
+          class="btn btn-square btn-sm btn-ghost opacity-70"
+          data-click="open-media"
+          title="Media: videos on the server"
+          aria-label="Media"
+        >
+          <svg
+            aria-hidden="true"
+            xmlns="http://www.w3.org/2000/svg"
+            class="h-4 w-4"
+            viewBox="0 0 24 24"
+            fill="none"
+            stroke="currentColor"
+            stroke-width="2"
+            stroke-linecap="round"
+            stroke-linejoin="round"
+          >
+            <rect width="18" height="18" x="3" y="3" rx="2" />
+            <path d="M7 3v18M17 3v18M3 8h4M3 16h4M17 8h4M17 16h4M3 12h18" />
+          </svg>
+        </button>
+        <button
+          type="button"
           id="settings-nav-btn"
           class="btn btn-square btn-sm btn-ghost opacity-70"
           data-click="open-settings"
@@ -459,6 +482,18 @@
                 <span class="text-sm font-medium">Automatic switching</span>
               </label>
             </div>
+            <label
+              class="flex h-8 cursor-pointer items-center gap-2.5"
+              id="pipe-record-box"
+              title="Record what the outputs read into hourly files in the media folder. Stays on across restarts until turned off."
+            >
+              <input
+                type="checkbox"
+                id="pipe-record-input"
+                class="toggle toggle-sm toggle-accent"
+              >
+              <span class="text-sm font-medium">Record</span>
+            </label>
             <p
               id="pipe-input-types-note"
               class="text-warning hidden text-xs"
@@ -779,6 +814,78 @@
       </form>
     </dialog>
 
+    <!-- Rename a video -->
+    <dialog id="media-rename-modal" class="modal">
+      <div class="modal-box w-[92vw] max-w-md">
+        <h2 class="mb-3 text-xl font-bold">Rename</h2>
+        <fieldset class="fieldset">
+          <legend class="fieldset-legend">File name</legend>
+          <input
+            type="text"
+            id="media-rename-input"
+            autocomplete="off"
+            spellcheck="false"
+            class="input w-full"
+            data-enter="media-rename-save-btn"
+          >
+        </fieldset>
+        <div class="modal-action">
+          <form method="dialog">
+            <button type="submit" class="btn mx-2">Cancel</button>
+            <button
+              id="media-rename-save-btn"
+              type="button"
+              class="btn btn-accent"
+              data-click="media-rename-save"
+            >
+              Rename
+            </button>
+          </form>
+        </div>
+      </div>
+      <form method="dialog" class="modal-backdrop">
+        <button type="submit">close</button>
+      </form>
+    </dialog>
+
+    <!-- Preview of a video: the pipeline preview's player is moved in here -->
+    <dialog id="media-preview-modal" class="modal">
+      <div class="modal-box w-[92vw] max-w-3xl max-sm:p-3">
+        <div class="flex items-start justify-between gap-2">
+          <h2
+            id="media-preview-title"
+            class="min-w-0 text-lg font-bold break-all"
+          >
+            Preview
+          </h2>
+          <form method="dialog" class="shrink-0">
+            <button
+              type="submit"
+              class="btn btn-sm btn-circle btn-ghost"
+              aria-label="Close"
+            >
+              ✕
+            </button>
+          </form>
+        </div>
+        <label class="my-3 flex items-center gap-2 text-sm">
+          <span class="text-muted">Start at</span>
+          <input
+            type="text"
+            id="media-preview-start"
+            class="input input-sm w-28 tabular-nums"
+            placeholder="00:00:00"
+            autocomplete="off"
+            data-change="media-preview-start"
+          >
+        </label>
+        <div id="media-preview-host"></div>
+      </div>
+      <form method="dialog" class="modal-backdrop">
+        <button type="submit">close</button>
+      </form>
+    </dialog>
+
     <!-- Main grid -->
     <div
       class="grid min-h-0 flex-1 grid-cols-1 gap-4 p-4 pt-0 md:h-screen md:grid-cols-[clamp(14rem,30vw,23rem)_minmax(0,1fr)] xl:grid-cols-[clamp(14rem,24vw,23rem)_minmax(22rem,3fr)_minmax(0,4fr)]"
@@ -929,6 +1036,15 @@
                 id="pipe-readers-badge"
               ></span>
               <span
+                class="badge badge-sm badge-soft hidden shrink-0 gap-1.5 tabular-nums"
+                id="pipe-recording-badge"
+                ><span
+                  class="status"
+                  id="pipe-recording-dot"
+                  aria-hidden="true"
+                ></span><span id="pipe-recording-text"></span></span
+              >
+              <span
                 class="badge badge-sm badge-warning hidden shrink-0"
                 id="pipe-on-backup-badge"
                 title="The outputs are fed by the Backup input"
@@ -961,6 +1077,53 @@
             </div>
           </div>
           <div id="input-notices" class="hidden"></div>
+
+          <!-- Video: the file in the media folder the Switcher can put on air instead of a live input -->
+          <div
+            id="video-card"
+            class="border-base-content/10 bg-base-100/50 hidden rounded-lg border p-2.5"
+          >
+            <div class="text-muted mb-2 text-xs font-semibold">Video</div>
+            <div class="flex flex-col gap-2">
+              <select
+                id="video-file"
+                class="select select-sm w-full"
+                aria-label="Video"
+                data-change="video-settings"
+              ></select>
+              <div class="flex flex-wrap items-center gap-2">
+                <select
+                  id="video-mode"
+                  class="select select-sm w-32"
+                  aria-label="Play"
+                  data-change="video-settings"
+                >
+                  <option value="loop">Loop</option>
+                  <option value="once">Play once</option>
+                </select>
+                <label
+                  id="video-start-wrap"
+                  class="hidden items-center gap-2 text-xs"
+                >
+                  <span class="text-muted">from</span>
+                  <input
+                    id="video-start"
+                    class="input input-sm w-28 tabular-nums"
+                    placeholder="00:00:00"
+                    inputmode="numeric"
+                    aria-label="Start time (hh:mm:ss)"
+                    data-change="video-settings"
+                    data-clear-error="input-error"
+                  >
+                </label>
+              </div>
+              <div class="text-muted text-xs leading-snug">
+                Loop plays the video until you switch away. Play once plays it
+                to its end, then switches back to Main, or to Backup when only
+                Backup is live.
+              </div>
+            </div>
+          </div>
 
           <!-- Preview -->
           <div id="preview-section" class="hidden">
@@ -1462,6 +1625,56 @@
           class="panel mt-4 hidden scroll-mt-24 flex-col gap-3 p-4 md:max-xl:shrink-0 xl:col-span-full xl:overflow-hidden"
           id="status-col"
         ></div>
+
+        <!-- Media: the videos in the server's media folder (features/media.ts) -->
+        <div
+          class="panel mt-4 flex hidden scroll-mt-24 flex-col gap-3 p-4 md:max-xl:shrink-0 xl:col-span-full xl:overflow-y-auto"
+          id="media-col"
+        >
+          <div class="flex flex-wrap items-center justify-between gap-3">
+            <div class="flex items-baseline gap-3">
+              <h2 class="text-xl font-bold">Media</h2>
+              <span id="media-note" class="text-muted text-xs"></span>
+            </div>
+            <input
+              type="file"
+              id="media-file-input"
+              class="hidden"
+              accept=".ts,.mp4,.mov,.mkv"
+              data-change="media-file"
+            >
+            <button
+              type="button"
+              id="media-upload-btn"
+              class="btn btn-sm btn-accent"
+              data-click="media-upload"
+            >
+              Upload
+            </button>
+          </div>
+          <div id="media-upload-row" class="hidden items-center gap-3">
+            <span id="media-upload-name" class="truncate text-sm"></span>
+            <progress
+              id="media-upload-progress"
+              class="progress min-w-24 flex-1"
+              max="1"
+              value="0"
+              aria-label="Upload progress"
+            ></progress>
+            <span
+              id="media-upload-percent"
+              class="text-muted text-xs tabular-nums"
+            ></span>
+            <button
+              type="button"
+              class="btn btn-xs btn-ghost"
+              data-click="media-upload-cancel"
+            >
+              Cancel
+            </button>
+          </div>
+          <div id="media-table" class="relative overflow-x-auto"></div>
+        </div>
 
         <!-- Server Logs (spans middle + right columns from xl up) -->
         <div

@@ -7,7 +7,7 @@ import {
 import {
   inputTabView,
   inputTypeOf,
-  isOnBackup,
+  onAirBadge,
   shownInput,
 } from "../core/backup-input.ts";
 import {
@@ -43,6 +43,7 @@ import {
   worstOfTally,
 } from "../core/problems.ts";
 import { publishRows } from "../core/publish-modes.ts";
+import { recordingBadge } from "../core/recording.ts";
 import { rejectedVia, rejectedWhy } from "../core/rejected.ts";
 import {
   legHealthColor,
@@ -84,8 +85,13 @@ import type {
   PipelineView,
   SrtBondingLeg,
 } from "../types.ts";
-import { renderBackupHeader, renderSwitcherCard } from "./backup-tabs.ts";
+import {
+  onAirBadgeHtml,
+  renderBackupHeader,
+  renderSwitcherCard,
+} from "./backup-tabs.ts";
 import { renderInputStats } from "./input-stats-view.ts";
+import { renderMediaView } from "./media.ts";
 import { renderMetrics as renderMetricsView } from "./metrics-view.ts";
 import {
   formatOutputMemory,
@@ -119,6 +125,7 @@ import {
   drawHostCharts,
   wireChartControls,
 } from "./time-charts.ts";
+import { renderVideoCard } from "./video-input.ts";
 
 declare global {
   interface Window {
@@ -406,7 +413,7 @@ function renderPipelineList(): void {
                 ${statusBadge(outOff, "badge-ghost")}
                 <span class="truncate min-w-0">${name}</span>
                 ${uptimeSpan}
-                ${isOnBackup(p) ? '<span class="badge badge-sm badge-warning shrink-0" title="The outputs are fed by the Backup input">On backup</span>' : ""}
+                ${onAirBadgeHtml(p, "badge-sm shrink-0")}
                 ${tools}
             </div>
         </li>`;
@@ -798,7 +805,7 @@ function renderOverview(): void {
             : '<span class="text-muted">—</span>';
           const nameCell =
             i === 0
-              ? `<td class="overview-name-col font-semibold cursor-pointer hover:underline js-select-pipeline" data-id="${p.id}"${rowspan}>${escapeHtml(p.name)}${isOnBackup(p) ? ' <span class="badge badge-xs badge-warning align-middle">On backup</span>' : ""}</td>`
+              ? `<td class="overview-name-col font-semibold cursor-pointer hover:underline js-select-pipeline" data-id="${p.id}"${rowspan}>${escapeHtml(p.name)}${onAirBadge(p) ? ` ${onAirBadgeHtml(p, "badge-xs align-middle")}` : ""}</td>`
               : "";
           return `<tr class="hover" ${statusBg(isError, isWarn)}>
                 ${nameCell}
@@ -865,7 +872,11 @@ function renderOverview(): void {
       const historyBtn = r.hasErrorHistory
         ? `<button class="btn btn-xs btn-square btn-ghost ${r.lastError !== null ? "text-error" : ""}" data-process-action="history" data-process-kind="${kind}" data-pipeline-id="${p.id}" data-process-id="${id}" title="History" aria-label="History">${ICON_HISTORY}</button>`
         : "";
-      const restartBtn = `<button class="btn btn-xs btn-square btn-warning btn-outline" data-process-action="restart" data-process-kind="${kind}" data-pipeline-id="${p.id}" data-process-id="${id}" title="Restart this process; its outputs reconnect" aria-label="Restart"${canRestart && !restartLocked(kind === "switcher" ? switcherRestartKey(p.id) : r.id) ? "" : " disabled"}>${ICON_RESTART}</button>`;
+      // Nothing reads a recording, so there is nothing a restart of it would repair.
+      const restartBtn =
+        kind === "recording"
+          ? ""
+          : `<button class="btn btn-xs btn-square btn-warning btn-outline" data-process-action="restart" data-process-kind="${kind}" data-pipeline-id="${p.id}" data-process-id="${id}" title="Restart this process; its outputs reconnect" aria-label="Restart"${canRestart && !restartLocked(kind === "switcher" ? switcherRestartKey(p.id) : r.id) ? "" : " disabled"}>${ICON_RESTART}</button>`;
       return `<tr class="hover" ${statusBg(st === "error", st === "warn")}>
             <td class="overview-name-col cursor-pointer hover:underline js-select-pipeline" data-id="${p.id}"><span class="text-muted text-xs">${escapeHtml(p.name)} ·</span> ${escapeHtml(label)} ${errorBadge}</td>
             <td>${overviewStatusBadge(st)}</td>
@@ -1119,9 +1130,11 @@ function renderOverview(): void {
       void import("./editor.ts").then((ed) => {
         const switcher = processKind === "switcher";
         if (processAction === "history")
-          void (switcher
-            ? ed.showSwitcherHistory(pipelineId)
-            : ed.showOutputError(pipelineId, processId));
+          void (processKind === "recording"
+            ? ed.showRecordingHistory(pipelineId)
+            : switcher
+              ? ed.showSwitcherHistory(pipelineId)
+              : ed.showOutputError(pipelineId, processId));
         else if (processAction === "restart")
           void (switcher
             ? ed.confirmRestartSwitcher(pipelineId)
@@ -1199,6 +1212,12 @@ function renderPipelineInfo(selectedId: string | null): void {
   const inLogsView = view === "logs";
   const inSettingsView = view === "settings";
   const inStatusView = view === "status";
+  const inMediaView = view === "media";
+  // The Status and Media views take the whole width.
+  const fullWidth = inStatusView || inMediaView;
+  document
+    .getElementById("media-col")
+    ?.classList.toggle("hidden", !inMediaView);
   // `hidden` and `flex` together: the Status panel is a flex column when shown.
   statusCol?.classList.toggle("hidden", !inStatusView);
   statusCol?.classList.toggle("flex", inStatusView);
@@ -1206,10 +1225,10 @@ function renderPipelineInfo(selectedId: string | null): void {
   // (a wrapper between md and xl) takes the full row.
   document
     .getElementById("pipelines-col")
-    ?.classList.toggle("hidden", inStatusView);
+    ?.classList.toggle("hidden", fullWidth);
   document
     .getElementById("main-panels")
-    ?.classList.toggle("md:col-span-full", inStatusView);
+    ?.classList.toggle("md:col-span-full", fullWidth);
 
   // Logs/Settings content is populated once on navigation (see
   // dashboard-entry.ts), not on every poll — re-rendering here would wipe out
@@ -1230,6 +1249,16 @@ function renderPipelineInfo(selectedId: string | null): void {
     logsCol?.classList.add("hidden");
     settingsCol?.classList.remove("hidden");
     renderSrtPassphraseReset();
+    return;
+  }
+
+  if (inMediaView) {
+    col?.classList.add("hidden");
+    outsCol?.classList.add("hidden");
+    overviewCol?.classList.add("hidden");
+    logsCol?.classList.add("hidden");
+    settingsCol?.classList.add("hidden");
+    renderMediaView();
     return;
   }
 
@@ -1261,6 +1290,7 @@ function renderPipelineInfo(selectedId: string | null): void {
   outsCol?.classList.remove("hidden");
 
   setInnerText("pipe-name", pipeline.name);
+  renderRecordingBadge(pipeline);
   // With backup on the cards below are those of the open tab's input; the header, the Switcher
   // and the shared encodes stay the pipeline's.
   const shown = shownInput(pipeline, state.inputTabs.get(pipeline.id));
@@ -1275,6 +1305,10 @@ function renderPipelineInfo(selectedId: string | null): void {
     },
   });
   renderSwitcherCard(pipeline);
+  // The Video tab has no encoder: its settings take the place of the publish URLs and the
+  // SRT link.
+  const onVideoTab = shown === "video";
+  renderVideoCard(pipeline, onVideoTab);
   const readersBadge = document.getElementById("pipe-readers-badge");
   if (readersBadge) {
     readersBadge.textContent = `${pipeline.input.readers} reader${pipeline.input.readers === 1 ? "" : "s"}`;
@@ -1310,7 +1344,7 @@ function renderPipelineInfo(selectedId: string | null): void {
   const bondingHistoryBtn = document.getElementById(
     "srt-bonding-history-btn",
   ) as HTMLButtonElement | null;
-  const bondingInputActive = tabView.srtBonding.inputActive;
+  const bondingInputActive = !onVideoTab && tabView.srtBonding.inputActive;
   const bondingHost = state.config.publicHost || "localhost";
   const bondingPortValue = state.health.srtRelay?.port ?? 10081;
   const relayUrlTail =
@@ -1329,12 +1363,17 @@ function renderPipelineInfo(selectedId: string | null): void {
         ed.showSrtBondingDetails(pipeline.id),
       );
   }
-  renderPublishCard(tabView, inputTypeOf(pipeline, shown), {
-    passphrase: state.config.srtPassphrase || "",
-    relayPort: bondingPortValue,
-    relayUrl: relayUrlBase + relayUrlTail,
-    relayBondedUrl: `${relayUrlBase}&grouptype=broadcast${relayUrlTail}`,
-  });
+  document
+    .getElementById("publish-card")
+    ?.classList.toggle("hidden", onVideoTab);
+  if (shown !== "video") {
+    renderPublishCard(tabView, inputTypeOf(pipeline, shown), {
+      passphrase: state.config.srtPassphrase || "",
+      relayPort: bondingPortValue,
+      relayUrl: relayUrlBase + relayUrlTail,
+      relayBondedUrl: `${relayUrlBase}&grouptype=broadcast${relayUrlTail}`,
+    });
+  }
   // Shown while an SRT input is arriving.
   bondingCard?.classList.toggle("hidden", !bondingInputActive);
   bondingCard?.classList.remove("text-muted");
@@ -1373,7 +1412,7 @@ function renderPipelineInfo(selectedId: string | null): void {
     ed.refreshSrtBondingDetailsModal(pipeline.id),
   );
 
-  renderPreview(tabView, pipeline.backup ? shown : null);
+  renderPreview(tabView, pipeline.backup && shown !== "video" ? shown : null);
   renderOutputsList(pipeline);
 }
 
@@ -1650,6 +1689,21 @@ export function renderMetrics(): void {
   renderMetricsView({ setMetricSeverity });
 }
 
+// The header's recording badge: a red dot and the running time while recording, else what
+// keeps it from recording. Hidden with Record off.
+function renderRecordingBadge(pipeline: PipelineView): void {
+  const badge = document.getElementById("pipe-recording-badge");
+  if (!badge) return;
+  const model = recordingBadge(pipeline.recording, healthNowMs());
+  badge.classList.toggle("hidden", model === null);
+  if (!model) return;
+  document
+    .getElementById("pipe-recording-dot")
+    ?.style.setProperty("background-color", statusColor(model.status));
+  setInnerText("pipe-recording-text", model.text);
+  badge.title = model.title;
+}
+
 export function renderPipelines(): void {
   const selectedId = getUrlParam("p");
   const view = getUrlParam("view");
@@ -1657,6 +1711,9 @@ export function renderPipelines(): void {
   statusBtn?.classList.toggle("btn-active", view === "status");
   const logsBtn = document.getElementById("srs-logs-nav-btn");
   logsBtn?.classList.toggle("btn-active", view === "logs");
+  document
+    .getElementById("media-nav-btn")
+    ?.classList.toggle("btn-active", view === "media");
   const settingsBtn = document.getElementById("settings-nav-btn");
   settingsBtn?.classList.toggle("btn-active", view === "settings");
   renderPipelineList();

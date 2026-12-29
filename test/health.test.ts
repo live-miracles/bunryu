@@ -21,8 +21,10 @@ import {
 } from "../src/services/health.ts";
 import type { InputState } from "../src/services/inputState.ts";
 import { createInputState } from "../src/services/inputState.ts";
+import type { ProbeResult } from "../src/services/mediaProbe.ts";
 import type { OutputService } from "../src/services/outputs.ts";
 import { createPipelineSource } from "../src/services/pipelineSource.ts";
+import type { RecordingStatus } from "../src/services/recordings.ts";
 import type {
   SrtRelayInputStatus,
   SrtRelayLegStatus,
@@ -166,6 +168,9 @@ function makeFakeDb(
     p.onAir ??= "main";
     p.mainType ??= "rtmp";
     p.backupType ??= p.mainType;
+    p.video ??= null;
+    p.videoMode ??= "loop";
+    p.videoStartSec ??= 0;
   }
   const logs: FakeLogRow[] = [];
   const db = {
@@ -406,6 +411,7 @@ const NO_SWITCHER: HealthSwitcher = {
   stream: () => null,
   status: () => null,
   restart: () => false,
+  leaveMissingVideo: () => false,
   requestAutoSwitch: () => ({
     ok: false,
     reason: "backup-off",
@@ -422,6 +428,17 @@ const NO_SHARED_ENCODES: HealthServiceDeps["sharedEncodes"] = {
   },
 };
 
+// The media folder of a test with no video input.
+const NO_MEDIA: HealthServiceDeps["media"] = {
+  peek: () => ({ exists: false, probe: null }),
+};
+
+const NO_RECORDINGS: HealthServiceDeps["recordings"] = {
+  status: () => null,
+  checkDisk: () => {},
+  restartIfOlder: () => {},
+};
+
 // A test names the dependencies it cares about; the rest are fakes that do nothing.
 function healthDeps(
   given: Pick<HealthServiceDeps, "db"> & Partial<HealthServiceDeps>,
@@ -432,6 +449,8 @@ function healthDeps(
     inputState: makeFakeInputState(),
     switcher: NO_SWITCHER,
     sharedEncodes: NO_SHARED_ENCODES,
+    recordings: NO_RECORDINGS,
+    media: NO_MEDIA,
     ...given,
   };
 }
@@ -3986,6 +4005,12 @@ describe("pipelines with a backup input: the Switcher stream carries the on-air 
         restarts.push({ id, why });
         return true;
       },
+      leftVideo: [] as number[],
+      // Set by the test: puts a live input on air, as the real one does.
+      leaveMissingVideo(id: number) {
+        this.leftVideo.push(id);
+        return false;
+      },
     };
   }
 
@@ -3993,6 +4018,7 @@ describe("pipelines with a backup input: the Switcher stream carries the on-air 
     t: TestContext,
     srs: ReturnType<typeof fakeSrs>,
     pipelines: Array<Partial<Pipeline>>,
+    media: HealthServiceDeps["media"] = NO_MEDIA,
   ) {
     t.mock.method(console, "warn", () => {});
     t.mock.method(console, "log", () => {});
@@ -4001,7 +4027,7 @@ describe("pipelines with a backup input: the Switcher stream carries the on-air 
     const diagnostics = makeDiagnosticsSpy();
     const switcher = fakeSwitcher();
     const service = createHealthService(
-      healthDeps({ db, diagnostics, srs, switcher }),
+      healthDeps({ db, diagnostics, srs, switcher, media }),
     );
     const app = express();
     service.registerRoutes(app);
@@ -4010,6 +4036,100 @@ describe("pipelines with a backup input: the Switcher stream carries the on-air 
     await settlePoll();
     return { service, app, db, diagnostics, switcher };
   }
+
+  describe("the video input", () => {
+    const onVideo = {
+      ...pipeline,
+      onAir: "video" as const,
+      video: "slate.mp4",
+    };
+    const slate = {
+      peek: () => ({
+        exists: true,
+        probe: {
+          probe: {
+            video: {
+              codec: "h264",
+              profile: "High",
+              level: "4.0",
+              width: 1280,
+              height: 720,
+              fps: 25,
+              fieldOrder: "progressive",
+            },
+            audio: null,
+            audioTracks: [],
+          } as unknown as ProbeResult,
+          durationSec: 60,
+          probeError: null,
+        },
+      }),
+    };
+    const switcherStream = () =>
+      plainStream({
+        id: "s12",
+        name: "swch_key11",
+        publish: { active: true, cid: "sw" },
+      });
+
+    test("on air, its block is the Switcher stream's with the video's probe, and the live inputs are standby", async (t) => {
+      const srs = fakeSrs({ streams: [switcherStream()], clients: [] });
+      const { service, app, switcher } = await run(t, srs, [onVideo], slate);
+      switcher.carried.input = "video";
+      await tickPoll(t);
+      const health = (await getSnapshot(app)).pipelines["1"];
+      assert.equal(health.input.connected, true);
+      assert.equal(health.input.mediaOk, true);
+      assert.equal(health.input.video?.fps, 25);
+      assert.equal(health.inputs?.main.input.connected, false);
+      assert.equal(health.inputs?.backup.input.connected, false);
+      assert.equal(health.videoMissing, false);
+      assert.equal(health.switchHint, null);
+      assert.deepEqual(
+        health.alerts.filter((a) => a.severity === "error"),
+        [],
+        "no live input publishing is no fault while the video plays",
+      );
+      const reprobe = await dispatch(app, "POST", "/api/pipelines/1/reprobe");
+      assert.equal(reprobe.status, 409);
+      assert.deepEqual(switcher.leftVideo, []);
+      service.shutdown();
+    });
+
+    test("a chosen video that is not in the media folder is shown, and one on air is left", async (t) => {
+      const srs = fakeSrs({
+        streams: [plainStream()],
+        clients: [publisherClient()],
+      });
+      const gone = { peek: () => ({ exists: false, probe: null }) };
+      const chosen = { ...pipeline, video: "slate.mp4" };
+      const off = await run(t, srs, [chosen], gone);
+      await tickPoll(t);
+      assert.equal(
+        (await getSnapshot(off.app)).pipelines["1"].videoMissing,
+        true,
+      );
+      assert.deepEqual(
+        off.switcher.leftVideo,
+        [],
+        "not on air: nothing to leave",
+      );
+      off.service.shutdown();
+    });
+
+    test("a video on air that is gone from the media folder is left at the next poll", async (t) => {
+      const srs = fakeSrs({
+        streams: [plainStream()],
+        clients: [publisherClient()],
+      });
+      const gone = { peek: () => ({ exists: false, probe: null }) };
+      const { service, switcher } = await run(t, srs, [onVideo], gone);
+      await tickPoll(t);
+      assert.ok(switcher.leftVideo.length > 0);
+      assert.deepEqual(new Set(switcher.leftVideo), new Set([1]));
+      service.shutdown();
+    });
+  });
 
   test("a failing Switcher is an error of the pipeline, whose input stays live", async (t) => {
     const srs = fakeSrs({
@@ -4044,6 +4164,64 @@ describe("pipelines with a backup input: the Switcher stream carries the on-air 
     assert.match((await failing())?.message ?? "", /passes on no data/);
     switcher.report.startedAtMs = Date.now();
     assert.equal(await failing(), undefined, "one that has just started");
+    service.shutdown();
+  });
+
+  test("a recording that fails or is stopped for the disk raises a pipeline alert", async (t) => {
+    const srs = fakeSrs({
+      streams: [plainStream()],
+      clients: [publisherClient()],
+    });
+    t.mock.method(console, "warn", () => {});
+    t.mock.method(console, "log", () => {});
+    const createHealthService = await loadHealthService(t);
+    const report: RecordingStatus = {
+      state: "recording",
+      startedAtMs: 1,
+      failures: 0,
+      nextRetryAtMs: null,
+      lastError: null,
+      pid: 1,
+      cpuPercent: null,
+      memoryUsageBytes: null,
+      memoryLimitBytes: null,
+      warningReason: null,
+      warningSinceMs: null,
+      hasHistory: false,
+    };
+    const service = createHealthService(
+      healthDeps({
+        db: makeFakeDb([pipeline]),
+        srs,
+        recordings: { ...NO_RECORDINGS, status: () => report },
+      }),
+    );
+    const app = express();
+    service.registerRoutes(app);
+    t.mock.timers.enable({ apis: ["setInterval"] });
+    service.start();
+    await settlePoll();
+    const read = async () => {
+      await tickPoll(t);
+      const { alerts, recording } = (await getSnapshot(app)).pipelines["1"];
+      return {
+        codes: alerts
+          .map((a) => a.code)
+          .filter((c) => c.startsWith("recording-")),
+        verdict: recording?.verdict.status,
+      };
+    };
+    assert.deepEqual(await read(), { codes: [], verdict: "good" });
+    Object.assign(report, { state: "retrying", lastError: "exit=1" });
+    assert.deepEqual(await read(), {
+      codes: ["recording-failing"],
+      verdict: "error",
+    });
+    Object.assign(report, { state: "disk-full", lastError: null });
+    assert.deepEqual(await read(), {
+      codes: ["recording-disk-full"],
+      verdict: "error",
+    });
     service.shutdown();
   });
 

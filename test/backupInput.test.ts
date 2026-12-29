@@ -5,18 +5,19 @@ import {
   inputLines,
   inputTabModels,
   inputTabView,
-  isOnBackup,
+  onAirBadge,
   pipelineNotices,
   restartConfirmation,
   shownInput,
   switchConfirmation,
   switchControl,
   switcherRow,
+  videoChangeConfirmation,
 } from "../public/ts/core/backup-input.ts";
 import { parsePipelines } from "../public/ts/core/pipeline.ts";
 import type {
   InputTab,
-  PipelineInput,
+  OnAirInput,
   PipelineInputHealth,
   PipelineView,
   SrtBondingStatus,
@@ -45,7 +46,7 @@ const tab = (
   } as unknown as SrtBondingStatus,
 });
 const backupPipeline = (
-  onAir: PipelineInput,
+  onAir: OnAirInput,
   main = tab(true, "good"),
   backup = tab(true, "good"),
 ) =>
@@ -69,6 +70,11 @@ const backupPipeline = (
     srtBonding: { inputActive: false },
     alerts: [{ code: "srt-packet-loss" }],
     inputTabs: { main, backup },
+    video: null,
+    videoMode: "loop",
+    videoStartSec: 0,
+    videoMissing: false,
+    videoMismatch: null,
   });
 const plainPipeline = () =>
   asPipeline({
@@ -87,7 +93,7 @@ describe("the Main and Backup tabs", () => {
     assert.equal(shownInput(plainPipeline(), "backup"), "main");
   });
 
-  test("there are two tabs in order, the on-air one marked, each with its input's own status", () => {
+  test("there are three tabs in order, the on-air one marked, each with its input's own status", () => {
     const tabs = inputTabModels(
       backupPipeline("backup", tab(false, "off"), tab(true, "warn")),
     );
@@ -105,6 +111,13 @@ describe("the Main and Backup tabs", () => {
         onAir: true,
         live: true,
         status: "warn",
+      },
+      {
+        input: "video",
+        label: "Video",
+        onAir: false,
+        live: false,
+        status: "off",
       },
     ]);
   });
@@ -164,10 +177,11 @@ describe("the Main and Backup tabs", () => {
 });
 
 describe("what the views say about backup", () => {
-  test("a pipeline is on backup while backup is on and the Backup input is on air", () => {
-    assert.equal(isOnBackup(backupPipeline("backup")), true);
-    assert.equal(isOnBackup(backupPipeline("main")), false);
-    assert.equal(isOnBackup(plainPipeline()), false);
+  test("the badge says the pipeline is on backup or on video, and nothing while Main feeds it", () => {
+    assert.equal(onAirBadge(backupPipeline("backup"))?.text, "On backup");
+    assert.equal(onAirBadge(backupPipeline("video"))?.text, "On video");
+    assert.equal(onAirBadge(backupPipeline("main")), null);
+    assert.equal(onAirBadge(plainPipeline()), null);
   });
 
   test("the inputs table has a line for Main and Backup with backup on, the on-air one carrying the advice, and one line without", () => {
@@ -408,10 +422,7 @@ describe("the Switcher card's row", () => {
     verdict: verdict("good"),
     ...over,
   });
-  const withSwitcher = (
-    s: SwitcherView | null,
-    onAir: PipelineInput = "main",
-  ) => {
+  const withSwitcher = (s: SwitcherView | null, onAir: OnAirInput = "main") => {
     const p = backupPipeline(onAir);
     p.switcher = s;
     return p;
@@ -500,5 +511,99 @@ describe("the backup checkboxes in the pipeline settings", () => {
     const state = backupFormState(true, null);
     assert.equal(state.backupDisabled, false);
     assert.equal(state.autoSwitchDisabled, false);
+  });
+});
+
+describe("the Video tab", () => {
+  const withVideo = (
+    onAir: OnAirInput,
+    over: Partial<PipelineView> = {},
+  ): PipelineView =>
+    Object.assign(backupPipeline(onAir), { video: "slate.mp4" }, over);
+
+  test("is live once its file is in the media folder, and takes the pipeline's verdict on air", () => {
+    const video = (p: PipelineView) =>
+      inputTabModels(p).find((t) => t.input === "video");
+    assert.deepEqual(video(withVideo("main")), {
+      input: "video",
+      label: "Video",
+      onAir: false,
+      live: true,
+      status: "off",
+    });
+    assert.equal(video(withVideo("main", { videoMissing: true }))?.live, false);
+    const onAir = withVideo("video");
+    onAir.input = { ...onAir.input, verdict: verdict("warn") };
+    assert.deepEqual(
+      [video(onAir)?.onAir, video(onAir)?.status],
+      [true, "warn"],
+    );
+  });
+
+  test("is the pipeline itself while the video is on air, and nothing live when it is not", () => {
+    const onAir = withVideo("video");
+    assert.equal(inputTabView(onAir, "video"), onAir);
+    const off = inputTabView(withVideo("main"), "video");
+    assert.equal(off.input.connected, false);
+    assert.equal(off.input.verdict.status, "off");
+    assert.deepEqual(off.alerts, []);
+  });
+
+  test("its Switch button needs a chosen video that is in the media folder", () => {
+    assert.equal(
+      switchControl(backupPipeline("main"), "video", false)?.disabledReason,
+      "Choose a video first",
+    );
+    assert.equal(
+      switchControl(withVideo("main", { videoMissing: true }), "video", false)
+        ?.disabledReason,
+      "slate.mp4 is not in the media folder",
+    );
+    assert.deepEqual(switchControl(withVideo("main"), "video", false), {
+      label: "Switch to Video",
+      disabledReason: null,
+    });
+    assert.equal(switchControl(withVideo("video"), "video", false), null);
+  });
+
+  test("a switch to or from the video asks about a restart when the video differs", () => {
+    const outs = [{ desiredState: "running" }, { desiredState: "running" }];
+    const differs = (onAir: OnAirInput) =>
+      withVideo(onAir, {
+        videoMismatch: "The video differs from Main in resolution",
+        inputMismatch: null,
+        outs: outs as PipelineView["outs"],
+      });
+    assert.equal(switchConfirmation(differs("main"), "video").danger, true);
+    assert.equal(
+      switchConfirmation(differs("video"), "main").message,
+      "Switching restarts 2 outputs.",
+    );
+    // Main against Backup is the other mismatch.
+    assert.equal(switchConfirmation(differs("main"), "backup").danger, false);
+    assert.equal(
+      videoChangeConfirmation(differs("video")).message,
+      "The new video differs from the one playing: changing it restarts 2 outputs.",
+    );
+  });
+
+  test("a missing video is a notice, and the inputs table has a Video line only once one is chosen", () => {
+    assert.deepEqual(
+      pipelineNotices(withVideo("main", { videoMissing: true })),
+      ["Video missing: slate.mp4 is not in the media folder"],
+    );
+    assert.deepEqual(
+      inputLines(backupPipeline("main")).map((l) => l.label),
+      ["Main", "Backup"],
+    );
+    const lines = inputLines(withVideo("video"));
+    assert.deepEqual(
+      lines.map((l) => [l.label, l.onAir, l.type]),
+      [
+        ["Main", false, "SRT"],
+        ["Backup", false, "RTMP"],
+        ["Video", true, "File"],
+      ],
+    );
   });
 });

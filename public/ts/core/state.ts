@@ -2,7 +2,7 @@ import type {
   ConfigData,
   HealthData,
   MetricSample,
-  PipelineInput,
+  OnAirInput,
   PipelineView,
   RejectedPublish,
   SystemMetrics,
@@ -38,9 +38,10 @@ export interface AppState {
   // only (localStorage, see saveCollapsedGroups) — intentionally not stored
   // server-side, so it doesn't sync across viewers.
   collapsedGroupIds: Set<number>;
-  // The Main or Backup tab each pipeline with backup on has open, by pipeline id; one not here
-  // shows the on-air input (shownInput in core/backup-input.ts). Per-browser, reset on reload.
-  inputTabs: Map<string, PipelineInput>;
+  // The Main, Backup or Video tab each pipeline with backup on has open, by pipeline id; one
+  // not here shows the on-air input (shownInput in core/backup-input.ts). Per-browser, reset
+  // on reload.
+  inputTabs: Map<string, OnAirInput>;
   // Pipelines whose switch this page asked for and has no answer to yet.
   switching: Set<string>;
 }

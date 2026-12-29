@@ -1,14 +1,36 @@
-import type { InputProtocol, Pipeline, PipelineInput } from "../types.ts";
+import type {
+  InputProtocol,
+  OnAirInput,
+  Pipeline,
+  PipelineInput,
+  VideoMode,
+} from "../types.ts";
 
 // The SRS app inputs are published, read and probed under.
 export const INPUT_APP = "live";
 
 export const PIPELINE_INPUTS: readonly PipelineInput[] = ["main", "backup"];
 
+// What the Switcher can put on air: one of the two live inputs, or a video from the media
+// folder (ADR 0012).
+export const ON_AIR_INPUTS: readonly OnAirInput[] = ["main", "backup", "video"];
+
+export const isOnAirInput = (value: unknown): value is OnAirInput =>
+  value === "main" || value === "backup" || value === "video";
+
+// How the video input plays: over and over, or once from a start time and then back to a live
+// input.
+export const isVideoMode = (value: unknown): value is VideoMode =>
+  value === "loop" || value === "once";
+
+// The longest start time of a video played once: 99:59:59, what the dashboard's hh:mm:ss shows.
+export const MAX_VIDEO_START_SEC = 359_999;
+
 // The input's name in the dashboard and in the sentences the server writes.
-export const INPUT_LABELS: Record<PipelineInput, string> = {
+export const INPUT_LABELS: Record<OnAirInput, string> = {
   main: "Main",
   backup: "Backup",
+  video: "Video",
 };
 
 export function otherInput(input: PipelineInput): PipelineInput {
@@ -50,17 +72,32 @@ export function allStreamNames(streamKey: string): string[] {
   return Object.values(NAME_PREFIXES).map((prefix) => `${prefix}${streamKey}`);
 }
 
-// The stream of the encoder that is on air: the main input's, or with backup on the on-air
-// input's. The pipeline's input figures, probes and recovery follow it.
-export function onAirStreamName(pipeline: {
-  streamKey: string;
-  backup: boolean;
-  onAir: PipelineInput;
-}): string {
-  return inputStreamName(
-    pipeline.streamKey,
-    pipeline.backup ? pipeline.onAir : "main",
-  );
+// The live input on air: main without backup, and none while the Switcher plays a video.
+export function onAirLiveInput(
+  pipeline: Pick<Pipeline, "backup" | "onAir">,
+): PipelineInput | null {
+  if (!pipeline.backup) return "main";
+  return pipeline.onAir === "video" ? null : pipeline.onAir;
+}
+
+// The live input that goes back on air in place of the video, and that the video is compared
+// with while on air: main, or backup when only it publishes.
+export function videoFallbackInput(
+  isLive: (input: PipelineInput) => boolean,
+): PipelineInput {
+  return !isLive("main") && isLive("backup") ? "backup" : "main";
+}
+
+// The stream of what is on air: the main input's, with backup on the on-air input's, and the
+// Switcher's own stream while it plays a video. The pipeline's input figures, probes and
+// recovery follow it.
+export function onAirStreamName(
+  pipeline: Pick<Pipeline, "streamKey" | "backup" | "onAir">,
+): string {
+  const live = onAirLiveInput(pipeline);
+  return live === null
+    ? switcherStreamName(pipeline.streamKey)
+    : inputStreamName(pipeline.streamKey, live);
 }
 
 // The type of one input: the protocol it is read over (ADR 0015).
@@ -71,11 +108,12 @@ export function inputTypeOf(
   return input === "main" ? pipeline.mainType : pipeline.backupType;
 }
 
-// The type of the input `onAirStreamName` names.
+// The type of the input `onAirStreamName` names; for a video, the main input's, the protocol
+// the Switcher falls back to when nothing tells it which one its stream carries.
 export function onAirInputType(
   pipeline: Pick<Pipeline, "mainType" | "backupType" | "backup" | "onAir">,
 ): InputProtocol {
-  return inputTypeOf(pipeline, pipeline.backup ? pipeline.onAir : "main");
+  return inputTypeOf(pipeline, onAirLiveInput(pipeline) ?? "main");
 }
 
 export interface StreamNameMatch<T> {

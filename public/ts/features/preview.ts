@@ -8,9 +8,10 @@ import {
   releaseLevel,
 } from "../core/audio-meter.ts";
 import { inputTabView, shownInput } from "../core/backup-input.ts";
+import { filePreviewId, parseStartTime, previewPath } from "../core/media.ts";
 import { state } from "../core/state.ts";
 import { escapeHtml, getUrlParam } from "../core/utils.ts";
-import type { PipelineInput, PipelineView } from "../types.ts";
+import type { AudioTrackInfo, PipelineInput, PipelineView } from "../types.ts";
 
 // oxlint-disable-next-line typescript/no-explicit-any
 declare const Hls: any;
@@ -25,7 +26,10 @@ interface HlsLike {
   audioTracks: unknown[];
 }
 
+// The running preview: a pipeline's id, or filePreviewId() of a video.
 let previewPipelineId: string | null = null;
+// The video the player is for while the media page shows it; null on a pipeline.
+let fileTarget: { name: string; audioTracks: AudioTrackInfo[] } | null = null;
 // The input of a backup pipeline the preview shows; null for the pipeline's own stream.
 let previewInput: PipelineInput | null = null;
 // The server is starting a preview: the button stays on "Starting…" through polls and a
@@ -303,7 +307,7 @@ let recoveries = 0;
 /** Stop the preview and tell the operator why, instead of closing it silently. */
 function failPreview(reason: string): void {
   if (!previewPipelineId) return;
-  stopCurrentPreview();
+  void stopCurrentPreview();
   void import("../core/api.ts").then(({ showError }) =>
     showError(`Preview stopped: ${reason}`),
   );
@@ -413,18 +417,19 @@ function setPreviewStarting(): void {
 if (typeof window !== "undefined") {
   window.addEventListener("pagehide", () => {
     if (previewPipelineId) {
-      navigator.sendBeacon(`/api/pipelines/${previewPipelineId}/preview/stop`);
+      navigator.sendBeacon(`${previewPath(previewPipelineId)}/stop`);
     }
   });
 }
 
-export function stopCurrentPreview(): void {
+export async function stopCurrentPreview(): Promise<void> {
   const pid = previewPipelineId;
   if (!pid) return;
   previewPipelineId = null;
   previewInput = null;
   teardownHls();
-  void import("../core/api.ts").then(({ stopPreview }) => stopPreview(pid));
+  const { stopPreview } = await import("../core/api.ts");
+  await stopPreview(pid);
 }
 
 function attachHls(
@@ -451,18 +456,24 @@ function attachHls(
   startPlayback(video, hlsUrl);
 }
 
-// The input of a pipeline with backup on that its open tab shows; null without backup.
+// The live input of a pipeline with backup on that its open tab shows; null without backup
+// and on the Video tab, which shows the pipeline's own stream (the video, while it is on air).
 function openInput(id: string): PipelineInput | null {
   const pipeline = state.pipelines.find((p) => p.id === id);
-  return pipeline?.backup
+  const shown = pipeline?.backup
     ? shownInput(pipeline, state.inputTabs.get(id))
     : null;
+  return shown === "video" ? null : shown;
 }
 
 export async function togglePreview(): Promise<void> {
   if (previewStarting) return;
   if (previewPipelineId) {
-    stopCurrentPreview();
+    void stopCurrentPreview();
+    return;
+  }
+  if (fileTarget) {
+    await startFileTarget(fileTarget);
     return;
   }
   const id = getUrlParam("p");
@@ -492,6 +503,50 @@ export async function togglePreview(): Promise<void> {
   } else {
     syncPreviewControls(false);
   }
+}
+
+async function startFileTarget(
+  target: NonNullable<typeof fileTarget>,
+): Promise<void> {
+  const { showError, startFilePreview, stopPreview } = await import(
+    "../core/api.ts"
+  );
+  const field = document.getElementById(
+    "media-preview-start",
+  ) as HTMLInputElement | null;
+  const start = parseStartTime(field?.value ?? "");
+  if (start === null) {
+    showError("Start time: hh:mm:ss");
+    return;
+  }
+  setPreviewStarting();
+  const result = await startFilePreview(target.name, start);
+  previewStarting = false;
+  if (!result?.hlsUrl) {
+    syncPreviewControls(false);
+  } else if (fileTarget !== target) {
+    // Closed while it was starting.
+    void stopPreview(filePreviewId(target.name));
+    syncPreviewControls(false);
+  } else {
+    attachHls(filePreviewId(target.name), result.hlsUrl, null);
+  }
+}
+
+// Points the player at a video of the media folder, or back at the pipelines (null).
+export function setPreviewFile(target: typeof fileTarget): void {
+  void stopCurrentPreview();
+  fileTarget = target;
+  syncPreviewControls(false);
+  if (target) populatePreviewTrackSelect(target.audioTracks);
+}
+
+// A new start time replaces the running preview.
+export async function restartFilePreview(): Promise<void> {
+  if (!fileTarget || previewStarting) return;
+  // Stopped first, so the stop cannot reach the server after the new start.
+  await stopCurrentPreview();
+  await togglePreview();
 }
 
 /** (Re)build the hls.js pipeline on the preview video and start the meter. Safe to
@@ -698,12 +753,11 @@ document.addEventListener("keydown", (e) => {
     setPreviewMaximized(false);
 });
 
-function populatePreviewTrackSelect(pipeline: PipelineView): void {
+function populatePreviewTrackSelect(tracks: AudioTrackInfo[]): void {
   const sel = document.getElementById(
     "preview-audio-select",
   ) as HTMLSelectElement | null;
   if (!sel) return;
-  const tracks = pipeline.input.audioTracks;
   if (tracks.length <= 1) {
     sel.classList.add("hidden");
     sel.innerHTML = "";
@@ -734,7 +788,7 @@ export function renderPreview(
   const running = previewPipelineId === pipeline.id;
   if (!pipeline.input.connected) {
     section.classList.add("hidden");
-    if (running) stopCurrentPreview();
+    if (running) void stopCurrentPreview();
     return;
   }
 
@@ -742,9 +796,9 @@ export function renderPreview(
 
   const activePid = previewPipelineId;
   if (activePid && (activePid !== pipeline.id || previewInput !== input)) {
-    stopCurrentPreview();
+    void stopCurrentPreview();
   }
 
-  populatePreviewTrackSelect(pipeline);
+  populatePreviewTrackSelect(pipeline.input.audioTracks);
   if (!previewStarting) syncPreviewControls(previewPipelineId === pipeline.id);
 }

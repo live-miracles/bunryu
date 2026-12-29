@@ -30,9 +30,15 @@
 //             with --switches 20 or more
 //   both      a backup input that differs in protocol and in resolution at once: the same, and
 //             each running output restarts once, not once for each rule
+//   video     the video input, from clips this writes in the media folder in the encoders'
+//             format: N/2 round trips main, video (looped), main keep every FFmpeg; a video
+//             played once returns to main by itself with no Switcher failure; a video of
+//             another resolution is refused until confirmRestart, and the outputs restart once
+//             on the switch to it and once on the switch back; a video deleted while on air
+//             puts main back, and a switch to it is refused
 //
 // Usage:  scripts/test-stack.sh start
-//         node scripts/test-switch.mjs [switch|mismatch|ignored|srt|srtswap|both|drop|crash|toggle|auto|all] [--switches N]
+//         node scripts/test-switch.mjs [switch|mismatch|ignored|srt|srtswap|both|drop|crash|toggle|video|auto|all] [--switches N]
 //         scripts/test-stack.sh stop
 //
 // The stack's own pipeline 1 is left alone; this creates its own. Exits 1 if a check fails, 2 if the setup never comes up.
@@ -932,6 +938,306 @@ async function scenarioToggle(backup) {
   return again;
 }
 
+// ── the video input ─────────────────────────────────────────────────────────
+
+const MEDIA = path.join(WORK, "media");
+
+// A clip in the media folder, in the encoders' format unless `size` says otherwise.
+async function writeClip(name, { seconds, size = "640x360" }) {
+  fs.mkdirSync(MEDIA, { recursive: true });
+  const proc = spawn(
+    FFMPEG,
+    [
+      "-nostats",
+      "-loglevel",
+      "error",
+      "-y",
+      "-f",
+      "lavfi",
+      "-i",
+      `testsrc2=size=${size}:rate=25:duration=${seconds}`,
+      "-f",
+      "lavfi",
+      "-i",
+      `sine=frequency=880:sample_rate=48000:duration=${seconds}`,
+      "-c:v",
+      "libx264",
+      "-preset",
+      "ultrafast",
+      "-tune",
+      "zerolatency",
+      "-pix_fmt",
+      "yuv420p",
+      "-g",
+      "50",
+      "-b:v",
+      "800k",
+      "-c:a",
+      "aac",
+      "-b:a",
+      "64k",
+      "-ac",
+      "2",
+      "-movflags",
+      "+faststart",
+      path.join(MEDIA, name),
+    ],
+    { stdio: ["ignore", "ignore", "inherit"] },
+  );
+  const code = await new Promise((resolve) => proc.once("exit", resolve));
+  if (code !== 0) throw new Error(`could not write the clip ${name}`);
+}
+
+async function setVideo(video, videoMode = "loop", videoStartSec = 0) {
+  const { name } = (await api("GET", `/api/pipelines/${pipelineId}`)).body;
+  return api(
+    "POST",
+    `/api/pipelines/${pipelineId}`,
+    { name, video, videoMode, videoStartSec },
+    [409],
+  );
+}
+
+// The health poll has probed the chosen video: no longer missing, and compared with main.
+async function videoProbed(mismatch) {
+  return waitFor(
+    async () => {
+      const h = await pipelineHealth();
+      return !h.videoMissing && (h.videoMismatch !== null) === mismatch
+        ? h
+        : null;
+    },
+    30_000,
+    1000,
+  );
+}
+
+// The Switcher carries `to` with every output running.
+async function carries(to, timeoutMs = 30_000) {
+  return waitFor(
+    async () => {
+      const h = await pipelineHealth();
+      return h.switcher?.input === to &&
+        h.switcher.state === "running" &&
+        Object.values(h.outputs).every((o) => o.status === "running")
+        ? h
+        : null;
+    },
+    timeoutMs,
+    500,
+  );
+}
+
+async function switcherHistory() {
+  return (await api("GET", `/api/pipelines/${pipelineId}/switcher/history`))
+    .body.history;
+}
+
+async function scenarioVideo() {
+  await returnToMain();
+  await writeClip("slate.mp4", { seconds: 20 });
+  await writeClip("short.mp4", { seconds: 8 });
+  await writeClip("big.mp4", { seconds: 20, size: "1280x720" });
+
+  const rounds = Math.max(1, Math.floor(switches / 2));
+  console.log(`\n== ${rounds} round trips main, video (looped), main ==`);
+  check(
+    "the looped video is saved",
+    (await setVideo("slate.mp4")).status === 200,
+  );
+  check(
+    "the video is probed and matches the main input",
+    !!(await videoProbed(false)),
+  );
+  let since = Date.now();
+  const before = outputSnapshot(await allRunning());
+  const watcher = watchSwitcherStream(false);
+  let failed = 0;
+  const onVideoMs = [];
+  for (let i = 0; i < rounds; i++) {
+    for (const to of ["video", "main"]) {
+      const asked = Date.now();
+      const res = await api(
+        "POST",
+        `/api/pipelines/${pipelineId}/switch`,
+        { to },
+        [409],
+      );
+      if (res.status !== 200 || res.body.outputsRestart) failed++;
+      if (!(await carries(to))) failed++;
+      if (to === "video") onVideoMs.push(Date.now() - asked);
+      // Longer than the 20 s clip on the first trip, so the loop wraps once.
+      await sleep(i === 0 && to === "video" ? 25_000 : POLL_WAIT_MS);
+    }
+  }
+  await watcher.stop();
+  let health = await pipelineHealth();
+  check(
+    `${rounds * 2} switches answered 200 with no output restart, and each settled`,
+    failed === 0,
+    `${failed} failed`,
+  );
+  console.log(
+    `     time to carry the video (ms): ${onVideoMs.join(", ")}; Switcher stream absent per switch (ms): ${watcher.gaps.join(", ")}`,
+  );
+  check(
+    "every output and the shared encode kept the same FFmpeg",
+    sameFfmpegs(before, outputSnapshot(health)),
+    `${Object.keys(before).length} FFmpegs`,
+  );
+  check(
+    "the Switcher stream was absent only briefly at each switch (max under 3 s)",
+    watcher.gaps.length > 0 && Math.max(...watcher.gaps) < 3000,
+    watcher.gaps.length ? `max ${Math.max(...watcher.gaps)} ms` : "no gap seen",
+  );
+  const exits = diagnosticsEvents("ffmpeg-exited", since).filter((e) =>
+    Object.hasOwn(before, e.outputId),
+  );
+  check("no output FFmpeg exited", exits.length === 0, `${exits.length} exits`);
+  check(
+    "the Switcher never failed, and the looped video wrapped without a restart",
+    health.switcher.failures === 0,
+    `${health.switcher.starts} processes started`,
+  );
+
+  console.log("\n== a video played once, from 00:00:02 ==");
+  check(
+    "play once is saved",
+    (await setVideo("short.mp4", "once", 2)).status === 200,
+  );
+  await videoProbed(false);
+  since = Date.now();
+  const startsBefore = (await pipelineHealth()).switcher.starts;
+  await api("POST", `/api/pipelines/${pipelineId}/switch`, { to: "video" });
+  const played = !!(await carries("video"));
+  const back = await waitFor(
+    async () => {
+      const h = await pipelineHealth();
+      return h.switcher?.input === "main" && h.switcher.state === "running"
+        ? h
+        : null;
+    },
+    30_000,
+    250,
+  );
+  check(
+    "the video plays, then main is back on air by itself",
+    played && !!back,
+    back ? `${Date.now() - since} ms after the switch` : "still on video",
+  );
+  await sleep(POLL_WAIT_MS);
+  health = await pipelineHealth();
+  const ended = (await switcherHistory()).find((e) =>
+    e.message.includes("played to its end"),
+  );
+  check(
+    "History has the end of the video, and no Switcher failure",
+    !!ended && health.switcher.failures === 0,
+    ended?.message ?? "no entry",
+  );
+  check(
+    "every output and the shared encode kept the same FFmpeg",
+    sameFfmpegs(before, outputSnapshot(health)),
+    `${health.switcher.starts - startsBefore} Switcher processes started`,
+  );
+
+  console.log("\n== a video of another resolution ==");
+  await setVideo("big.mp4");
+  const mismatch = await videoProbed(true);
+  check("the mismatch is shown", !!mismatch, mismatch?.videoMismatch ?? "none");
+  const refused = await api(
+    "POST",
+    `/api/pipelines/${pipelineId}/switch`,
+    { to: "video" },
+    [409],
+  );
+  check(
+    "the switch is refused until confirmed",
+    refused.status === 409 && refused.body.reason === "needs-confirmation",
+    refused.body?.error,
+  );
+  const ids = Object.keys(before);
+  const restartedFrom = async (from) =>
+    waitFor(
+      async () => {
+        const now = outputSnapshot(await pipelineHealth());
+        return ids.every(
+          (id) => now[id]?.status === "running" && now[id].pid !== from[id].pid,
+        )
+          ? now
+          : null;
+      },
+      60_000,
+      1000,
+    );
+  const confirmed = await api("POST", `/api/pipelines/${pipelineId}/switch`, {
+    to: "video",
+    confirmRestart: true,
+  });
+  const onBig = confirmed.status === 200 && (await restartedFrom(before));
+  check("confirmed, every output restarts on the video", !!onBig);
+  const backFromBig = await api(
+    "POST",
+    `/api/pipelines/${pipelineId}/switch`,
+    { to: "main" },
+    [409],
+  );
+  check(
+    "the switch back is refused until confirmed too",
+    backFromBig.status === 409 &&
+      backFromBig.body.reason === "needs-confirmation",
+  );
+  await api("POST", `/api/pipelines/${pipelineId}/switch`, {
+    to: "main",
+    confirmRestart: true,
+  });
+  const onMain = onBig && (await restartedFrom(onBig));
+  check("confirmed, every output restarts on main", !!onMain);
+
+  console.log("\n== the video deleted while on air ==");
+  await setVideo("slate.mp4");
+  await videoProbed(false);
+  await allRunning();
+  await api("POST", `/api/pipelines/${pipelineId}/switch`, { to: "video" });
+  await carries("video");
+  since = Date.now();
+  fs.rmSync(path.join(MEDIA, "slate.mp4"));
+  const left = await waitFor(
+    async () => {
+      const h = await pipelineHealth();
+      return h.switcher?.input === "main" && h.switcher.state === "running"
+        ? h
+        : null;
+    },
+    30_000,
+    250,
+  );
+  const event = diagnosticsEvents("switcher-video-left", since).find(
+    (e) => e.pipelineId === pipelineId && e.why === "missing",
+  );
+  check(
+    "main is back on air, with a diagnostics event",
+    !!left && !!event,
+    left ? `${Date.now() - since} ms after the delete` : "still on video",
+  );
+  const missing = await waitFor(
+    async () => (await pipelineHealth()).videoMissing,
+    15_000,
+  );
+  const toMissing = await api(
+    "POST",
+    `/api/pipelines/${pipelineId}/switch`,
+    { to: "video" },
+    [409],
+  );
+  check(
+    "the video shows as missing, and a switch to it is refused",
+    !!missing && toMissing.status === 409,
+    toMissing.body?.error,
+  );
+  await setVideo(null);
+}
+
 // ── main ────────────────────────────────────────────────────────────────────
 
 // Both inputs over SRT is a pipeline of its own: the pipeline of the other scenarios has an RTMP
@@ -979,6 +1285,7 @@ if (scenario === "drop" || scenario === "all") {
   backup = await scenarioStandby(backup);
 }
 if (scenario === "crash" || scenario === "all") await scenarioCrash();
+if (scenario === "video" || scenario === "all") await scenarioVideo();
 if (scenario === "auto") await scenarioAuto(main, backup);
 if (scenario === "srtswap")
   await scenarioSwitch({ label: "SRT", maxGapMs: 5000, srt: true });

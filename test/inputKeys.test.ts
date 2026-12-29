@@ -2,10 +2,13 @@ import assert from "node:assert/strict";
 import { describe, test } from "node:test";
 import {
   inputStreamName,
+  isOnAirInput,
+  isVideoMode,
   matchStreamName,
   onAirStreamName,
   PIPELINE_INPUTS,
   switcherStreamName,
+  videoFallbackInput,
 } from "../src/utils/inputKeys.ts";
 
 const pipelines = [
@@ -60,5 +63,29 @@ describe("input stream names", () => {
     ]) {
       assert.equal(matchStreamName(pipelines, name), undefined, name);
     }
+  });
+});
+
+describe("the live input that replaces the video", () => {
+  test("is main, or backup when only backup publishes", () => {
+    const live = (inputs: string[]) => (input: string) =>
+      inputs.includes(input);
+    assert.equal(videoFallbackInput(live(["main", "backup"])), "main");
+    assert.equal(videoFallbackInput(live(["main"])), "main");
+    assert.equal(videoFallbackInput(live(["backup"])), "backup");
+    assert.equal(videoFallbackInput(live([])), "main");
+  });
+});
+
+describe("the request guards", () => {
+  test("take only the names they list", () => {
+    for (const value of ["main", "backup", "video"])
+      assert.equal(isOnAirInput(value), true, value);
+    for (const value of ["Main", "", null, 1, undefined])
+      assert.equal(isOnAirInput(value), false, String(value));
+    assert.equal(isVideoMode("loop"), true);
+    assert.equal(isVideoMode("once"), true);
+    assert.equal(isVideoMode("LOOP"), false);
+    assert.equal(isVideoMode(null), false);
   });
 });

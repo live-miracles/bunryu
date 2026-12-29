@@ -2,7 +2,7 @@ import {
   inputLabel,
   inputTabModels,
   inputTabView,
-  isOnBackup,
+  onAirBadge,
   pipelineNotices,
   type SwitcherRow,
   switchControl,
@@ -11,32 +11,47 @@ import {
 import { healthNowMs, state } from "../core/state.ts";
 import { statusColor } from "../core/status.ts";
 import { escapeHtml, formatUptime } from "../core/utils.ts";
-import type { PipelineInput, PipelineView } from "../types.ts";
+import type { OnAirInput, PipelineView } from "../types.ts";
 import { ICON_HISTORY, ICON_RESTART } from "./output-badges.ts";
 import { restartLocked, switcherRestartKey } from "./restart-lock.ts";
 import { issueLinesHtml, splitDotGradient } from "./status-tooltip.ts";
 
-// The drawing for a pipeline with a backup input: the Main and Backup tabs, the notices under
-// them and the Switcher card. What each shows is decided in core/backup-input.ts and by the
+// The drawing for a pipeline with a backup input: the Main, Backup and Video tabs, the notices
+// under them and the Switcher card. What each shows is decided in core/backup-input.ts and by the
 // server (ADR 0006); render.ts calls these and handles the clicks they report.
 
 export interface BackupTabHandlers {
   // A tab was clicked.
-  selectTab(pipelineId: string, input: PipelineInput): void;
+  selectTab(pipelineId: string, input: OnAirInput): void;
   // "Switch to ..." was clicked on the tab of `to`.
-  switchTo(pipelineId: string, to: PipelineInput): void;
+  switchTo(pipelineId: string, to: OnAirInput): void;
 }
 
-// The "On backup" badge, the tabs, the Switch button and the notices. `shown` is the input
-// whose tab is open.
+// The "On backup" or "On video" badge, in a list or a heading.
+export function onAirBadgeHtml(
+  pipeline: PipelineView,
+  classes: string,
+): string {
+  const badge = onAirBadge(pipeline);
+  return badge
+    ? `<span class="badge badge-warning ${classes}" title="${escapeHtml(badge.title)}">${escapeHtml(badge.text)}</span>`
+    : "";
+}
+
+// The "On backup" or "On video" badge, the tabs, the Switch button and the notices. `shown` is
+// the input whose tab is open.
 export function renderBackupHeader(
   pipeline: PipelineView,
-  shown: PipelineInput,
+  shown: OnAirInput,
   handlers: BackupTabHandlers,
 ): void {
-  document
-    .getElementById("pipe-on-backup-badge")
-    ?.classList.toggle("hidden", !isOnBackup(pipeline));
+  const badge = onAirBadge(pipeline);
+  const badgeEl = document.getElementById("pipe-on-backup-badge");
+  if (badgeEl) {
+    badgeEl.classList.toggle("hidden", badge === null);
+    badgeEl.textContent = badge?.text ?? "";
+    badgeEl.title = badge?.title ?? "";
+  }
 
   const tabs = inputTabModels(pipeline);
   const bar = document.getElementById("input-tabs");
@@ -65,7 +80,7 @@ export function renderBackupHeader(
   list.onclick = (e) => {
     const tab = (e.target as Element).closest<HTMLElement>("[data-input-tab]");
     const input = tab?.dataset.inputTab;
-    if (input === "main" || input === "backup") {
+    if (input === "main" || input === "backup" || input === "video") {
       handlers.selectTab(pipeline.id, input);
     }
   };
@@ -93,21 +108,22 @@ export function renderBackupHeader(
 }
 
 // What is wrong with a shown input that is not live, whose stats card is hidden (an encoder on
-// the other protocol), the server's advice on the pipeline (never a Problem), and with backup
-// on that this input has no publisher.
+// the other protocol), the server's advice on the pipeline (never a Problem), on the Video tab
+// how the video differs from the live input, and with backup on that a live input has no
+// publisher.
 function renderNotices(
   notices: HTMLElement,
   pipeline: PipelineView,
-  shown: PipelineInput,
+  shown: OnAirInput,
 ): void {
   const { connected, verdict } = inputTabView(pipeline, shown).input;
   const problems = connected ? [] : verdict.issues;
-  const advice = pipelineNotices(pipeline).map((message) => ({
-    severity: "warning" as const,
-    message,
-  }));
+  const videoMismatch = shown === "video" ? pipeline.videoMismatch : null;
+  const advice = [...pipelineNotices(pipeline), videoMismatch]
+    .filter((line): line is string => !!line)
+    .map((message) => ({ severity: "warning" as const, message }));
   const silent =
-    pipeline.backup && !connected
+    pipeline.backup && !connected && shown !== "video"
       ? `<div class="text-muted text-xs leading-snug">${inputLabel(shown)} is not publishing. Encoders publish to the URLs below.</div>`
       : "";
   const lines = [...problems, ...advice];

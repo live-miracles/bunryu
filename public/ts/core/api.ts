@@ -6,16 +6,20 @@ import type {
   KeyVaultStatusData,
   LayoutOrderEntry,
   LegHistoryData,
+  MediaData,
   MetricSample,
+  OnAirInput,
   OutputErrorRecord,
   OutputPayload,
   PipelineGroup,
   PipelineInput,
   PipelineLog,
+  PipelineView,
   RejectedPublishesData,
   SrsLogsData,
   SystemMetrics,
 } from "../types.ts";
+import { mediaFilePath, previewPath } from "./media.ts";
 
 let loadingCount = 0;
 let serverUnreachable = false;
@@ -230,6 +234,8 @@ export const updatePipeline = (
   name: string,
   groupId?: number | null,
   inputs?: InputSettings,
+  // Left out unless the form changed it, so a save cannot undo a change made elsewhere.
+  record?: boolean,
 ) =>
   // `audioUpdatedOutputs` counts the outputs whose audio a change of input type rewrote.
   apiRequest<{ audioUpdatedOutputs?: number }>(`/api/pipelines/${id}`, {
@@ -238,8 +244,17 @@ export const updatePipeline = (
       name,
       ...(groupId !== undefined ? { groupId } : {}),
       ...inputs,
+      ...(record !== undefined ? { record } : {}),
     },
   });
+
+// The server refused only because the outputs would restart: it wants that confirmed.
+const isNeedsConfirmation = (status: number, body: unknown): boolean =>
+  status === 409 &&
+  typeof body === "object" &&
+  body !== null &&
+  "reason" in body &&
+  body.reason === "needs-confirmation";
 
 // Puts the input on air. When the two inputs differ the server first wants a confirmation that
 // the outputs restart ("needs-confirmation", nothing shown); any other refusal is shown.
@@ -247,7 +262,7 @@ export type SwitchAnswer = "switched" | "needs-confirmation" | "refused";
 
 export async function switchInput(
   pipelineId: string,
-  to: PipelineInput,
+  to: OnAirInput,
   confirmRestart: boolean,
 ): Promise<SwitchAnswer> {
   let needsConfirmation = false;
@@ -255,12 +270,29 @@ export async function switchInput(
     method: "POST",
     body: { to, confirmRestart },
     handleRefusal: (status, body) => {
-      needsConfirmation =
-        status === 409 &&
-        typeof body === "object" &&
-        body !== null &&
-        "reason" in body &&
-        body.reason === "needs-confirmation";
+      needsConfirmation = isNeedsConfirmation(status, body);
+      return needsConfirmation;
+    },
+  });
+  if (answer !== null) return "switched";
+  return needsConfirmation ? "needs-confirmation" : "refused";
+}
+
+// Sets the pipeline's video input. A change while the video is on air restarts the Switcher
+// on it; when the new file differs from the old one the server first wants a confirmation
+// that the outputs restart ("needs-confirmation", nothing shown).
+export async function updatePipelineVideo(
+  id: string,
+  name: string,
+  video: Pick<PipelineView, "video" | "videoMode" | "videoStartSec">,
+  confirmRestart: boolean,
+): Promise<SwitchAnswer> {
+  let needsConfirmation = false;
+  const answer = await apiRequest(`/api/pipelines/${id}`, {
+    method: "POST",
+    body: { name, ...video, confirmRestart },
+    handleRefusal: (status, body) => {
+      needsConfirmation = isNeedsConfirmation(status, body);
       return needsConfirmation;
     },
   });
@@ -272,6 +304,11 @@ export const restartSwitcher = (pipelineId: string) =>
   apiRequest(`/api/pipelines/${pipelineId}/switcher/restart`, {
     method: "POST",
   });
+
+export const getRecordingHistory = (pipelineId: string) =>
+  apiRequest<{ history: OutputErrorRecord[] }>(
+    `/api/pipelines/${pipelineId}/recording/history`,
+  );
 
 export const getSwitcherHistory = (pipelineId: string) =>
   apiRequest<{ history: OutputErrorRecord[] }>(
@@ -376,20 +413,89 @@ export const startPreview = (
     silent: true,
   });
 
-export const stopPreview = (pipelineId: string) =>
-  apiRequest(`/api/pipelines/${pipelineId}/preview/stop`, {
+// `id`: a pipeline's id, or filePreviewId() of a video.
+export const stopPreview = (id: string) =>
+  apiRequest(`${previewPath(id)}/stop`, { method: "POST", silent: true });
+
+export const previewKeepalive = (id: string) =>
+  apiRequest<{ active: boolean }>(`${previewPath(id)}/keepalive`, {
     method: "POST",
     silent: true,
   });
 
-export const previewKeepalive = (pipelineId: string) =>
-  apiRequest<{ active: boolean }>(
-    `/api/pipelines/${pipelineId}/preview/keepalive`,
-    {
-      method: "POST",
-      silent: true,
-    },
-  );
+export const startFilePreview = (name: string, start: number) =>
+  apiRequest<{ hlsUrl: string }>(`${mediaFilePath(name)}/preview/start`, {
+    method: "POST",
+    body: { start },
+    silent: true,
+  });
+
+// A first listing probes every video, two at a time.
+const MEDIA_LIST_TIMEOUT_MS = 120_000;
+
+export const getMedia = () =>
+  apiRequest<MediaData>("/api/media", { timeoutMs: MEDIA_LIST_TIMEOUT_MS });
+
+export const renameMedia = (name: string, newName: string) =>
+  apiRequest<{ ok: boolean }>(`${mediaFilePath(name)}/rename`, {
+    method: "POST",
+    body: { name: newName },
+  });
+
+export const deleteMedia = (name: string) =>
+  apiRequest<{ ok: boolean }>(mediaFilePath(name), { method: "DELETE" });
+
+const uploadPath = (name: string) =>
+  `/api/media/uploads/${encodeURIComponent(name)}`;
+
+export const cancelMediaUpload = (name: string) =>
+  apiRequest<{ ok: boolean }>(uploadPath(name), {
+    method: "DELETE",
+    silent: true,
+  });
+
+export interface ChunkAnswer {
+  // 0: no answer.
+  status: number;
+  // The size of the server's copy, on an offset the server does not accept.
+  have?: number;
+  error?: string;
+}
+
+// One chunk of an upload. XMLHttpRequest, because fetch reports no upload progress.
+export function putMediaChunk(
+  name: string,
+  offset: number,
+  size: number,
+  chunk: Blob,
+  onProgress: (sentBytes: number) => void,
+  signal: AbortSignal,
+): Promise<ChunkAnswer> {
+  return new Promise((resolve) => {
+    const xhr = new XMLHttpRequest();
+    const abort = () => xhr.abort();
+    xhr.open("PUT", `${uploadPath(name)}?offset=${offset}&size=${size}`);
+    xhr.setRequestHeader("Content-Type", "application/octet-stream");
+    xhr.upload.onprogress = (event) => onProgress(event.loaded);
+    xhr.onloadend = () => {
+      signal.removeEventListener("abort", abort);
+      if (xhr.status === 401) window.location.href = "/login";
+      let body: { offset?: number; error?: string } = {};
+      try {
+        body = JSON.parse(xhr.responseText);
+      } catch {
+        /* a proxy's error page, or no answer: the status says enough */
+      }
+      resolve({
+        status: xhr.status,
+        have: xhr.status === 409 ? body.offset : undefined,
+        error: body.error,
+      });
+    };
+    signal.addEventListener("abort", abort);
+    xhr.send(chunk);
+  });
+}
 
 export const logout = () =>
   apiRequest<{ ok: boolean }>("/api/auth/logout", { method: "POST" });

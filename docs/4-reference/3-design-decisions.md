@@ -2826,7 +2826,8 @@ test stack with real FFmpeg.
 
 ## Videos, recordings and the media page
 
-Accepted in December 2026 and not yet implemented. A pipeline can record what its outputs read,
+Accepted and implemented in December 2026: the [media page](../2-usage/3-media.md),
+[recording](../2-usage/4-recording.md) and the [video input](../2-usage/1-publishing.md#video-input). A pipeline can record what its outputs read,
 and a pipeline with backup on can switch to a video from the server. Both use one media folder,
 which [ADR 0016](../adr/0016-the-media-folder-is-the-list-of-videos.md) makes the list of videos.
 
@@ -2888,6 +2889,30 @@ file in place of the backup input; publisher 640x360 at 25 fps with 44.1 kHz mon
   timestamps going backwards. Without looping `-ss` started on a keyframe and was clean, so a start
   time is for play once only.
 
+**Implemented** (2026-12-29). The end of a video played once is an exit the Switcher calls the end of
+the work, through one hook added to the Job module (`onCleanExit`, an owner's say on an exit with
+code 0): History gets a `stopped` entry, nothing is retried, and the live input goes back on air.
+Measured with `scripts/test-switch.mjs video` on the test stack (clips in the encoders' format:
+yuv420p H.264 and 48 kHz stereo AAC at 640x360, 25 fps; three copy outputs and a shared encode
+on the Switcher stream), 20 of 20 checks:
+
+- **Three round trips main, video, main** with the loop wrapping once: every FFmpeg kept its pid,
+  no output exited, the Switcher never failed. `swch_<key>` was absent 276 to 326 ms on a switch to
+  the video and 436 to 1148 ms on a switch back.
+- **Play once** from 00:00:02 of an 8 s clip: main was back on air by itself 8.8 s after the switch,
+  with "Video short.mp4 played to its end; switched to main" in History, no failure and every
+  FFmpeg kept.
+- **A 1280x720 video** was named in `videoMismatch`, the switch to it and the switch back were each
+  refused until confirmed, and every output restarted on each.
+- **The video deleted on air:** main was back 9.9 s after the delete, with the
+  `switcher-video-left` event; then the video showed as missing and a switch to it was refused.
+- The existing scenarios still pass: `switch` (8 switches, absent at most 1854 ms) and `srtswap`
+  (20 switches, at most 1944 ms), 11 of 11 each.
+
+The History entry of a video played once also carries FFmpeg's last stderr lines, as a stop does:
+the FLV muxer's "Failed to update header with correct duration" warnings, which are harmless on a
+live stream.
+
 **Considered and rejected:** slides (the operator turns them into a video); converting an upload
 to the input's format (an encode per upload, and the rarely used encodes are not extended); a video
 input without backup (above); several videos per pipeline or a playlist (one is enough for a break
@@ -2926,6 +2951,10 @@ running time, the Overview has a row for the recording, and its History is the J
   resumes by itself when space is freed. The host disk alert ([above](#host-resource-alerts-cpu-memory-and-disk))
   warns well before that, at 70% and 90%.
 
+- **Which file is being written** is read from the recording process's open files (`/proc`).
+  Parsing FFmpeg's "Opening" line would need its `info` log level and a hook in the Job module,
+  and the newest file with the pipeline's name is wrong after a rename or beside a copied file.
+
 **Considered and rejected:** SRS's DVR (RTMP only, while an SRT pipeline's stream is on Goryu, so it
 would be two paths); MP4 or fragmented MP4 (above, and no gain for a file that is mostly played
 back here); choosing the tracks to record (every track costs nothing in copy mode); a configurable
@@ -2950,6 +2979,10 @@ downloads (finished files only), renames and deletes, in the dashboard's own des
   cannot play MPEG-TS in a `<video>` element, so serving the file directly would cover only some
   of the four types; the HLS path covers all of them with code that exists. There is no scrubbing,
   and a codec the browser cannot decode (HEVC) shows a message, as for a live preview.
+
+Each video preview's FFmpeg writes into a directory of its own: one that is stopping still
+writes its last playlist, which its replacement would otherwise take for its own. At the end of a
+video the playlist stays until the preview is closed, because the player is some seconds behind.
 
 **Considered and rejected:** a separate file preview player (a second path for one page); thumbnails
 (an ffmpeg per file for a list of tens).

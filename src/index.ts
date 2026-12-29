@@ -16,6 +16,7 @@ import {
 import { registerConfigApi, serverNameOf } from "./api/config.ts";
 import { jsonErrorHandler } from "./api/errors.ts";
 import { registerEventsApi } from "./api/events.ts";
+import { registerMediaApi } from "./api/media.ts";
 import { registerMetricsApi } from "./api/metrics.ts";
 import { registerOutputApi } from "./api/outputs.ts";
 import { registerPipelineApi } from "./api/pipelines.ts";
@@ -42,9 +43,15 @@ import { createHealthService } from "./services/health.ts";
 import { createInputState } from "./services/inputState.ts";
 import { createJobRunner } from "./services/jobs.ts";
 import { createKeyVaultReporter } from "./services/keyVaultReporter.ts";
+import { createMediaService } from "./services/media.ts";
+import { mediaUsage } from "./services/mediaUsage.ts";
 import { createOutputService } from "./services/outputs.ts";
 import { createPipelineSource } from "./services/pipelineSource.ts";
 import { createPreviewService } from "./services/preview.ts";
+import {
+  createRecordings,
+  killOrphanedRecordings,
+} from "./services/recordings.ts";
 import { createRejectedPublishes } from "./services/rejectedPublishes.ts";
 import { createSharedEncodes } from "./services/renditions.ts";
 import { createResourceUsage } from "./services/resourceUsage.ts";
@@ -65,6 +72,7 @@ import {
   KEY_VAULT_SETTING,
   readStoredKeyVault,
 } from "./utils/keyVaultConfig.ts";
+import { mediaDir } from "./utils/mediaFolder.ts";
 import { readUdpBufferCeilings } from "./utils/procStats.ts";
 import { readRelayConfig } from "./utils/relayConfig.ts";
 import { fetchSrsClientsForHealth, fetchSrsStreams } from "./utils/srs.ts";
@@ -178,6 +186,19 @@ const resourceUsage = createResourceUsage({
   relayPid: () => srtRelayService.getStats().pid,
 });
 const previewService = createPreviewService(db, pipelineSource);
+const recordings = createRecordings({
+  db,
+  input: inputState,
+  source: pipelineSource,
+  jobs,
+  dir: path.resolve(mediaDir(readAppConfig().databasePath)),
+  diagnostics,
+});
+const media = createMediaService({
+  dir: mediaDir(readAppConfig().databasePath),
+  diagnostics,
+  usage: mediaUsage(db, recordings),
+});
 // The Switchers read which inputs publish from the health service, which in turn reads
 // what each Switcher carries and reports its status: each is handed the other through a call
 // made after both exist.
@@ -189,7 +210,10 @@ const switcher = createSwitcher({
     isReady: (pipelineId, input) =>
       healthService.pipelineInputs.isReady(pipelineId, input),
     mismatch: (pipeline) => healthService.pipelineInputs.mismatch(pipeline),
+    probeOf: (pipelineId, input) =>
+      healthService.pipelineInputs.probeOf(pipelineId, input),
   },
+  media,
   urls: localSwitcherUrls,
   jobs,
   diagnostics,
@@ -203,6 +227,8 @@ const healthService = createHealthService({
   getProcessUsage: resourceUsage.processUsage,
   switcher,
   sharedEncodes,
+  recordings,
+  media,
 });
 const keyVaultReporter = createKeyVaultReporter({
   getInstance: () => serverNameOf(db),
@@ -266,9 +292,12 @@ registerPipelineApi(
   diagnostics,
   switcher,
   healthService,
+  recordings,
+  media,
 );
 registerOutputApi(app, db, outputService, sharedEncodes);
 registerPreviewApi(app, previewService);
+registerMediaApi(app, media, previewService);
 registerSettingsApi(
   app,
   db,
@@ -387,6 +416,7 @@ async function main(): Promise<void> {
   // After the health service: a Switcher runs on what its polls see publishing. One a previous
   // instance left would hold its pipeline's key, so those are asked to end first.
   killOrphanedSwitchers(diagnostics);
+  killOrphanedRecordings(diagnostics);
   // After the health service: a report needs its first poll. Off until Key Vault is set up in Settings.
   keyVaultReporter.start();
 

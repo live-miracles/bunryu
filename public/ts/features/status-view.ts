@@ -164,8 +164,8 @@ function cardHtml(c: StatusCard): string {
   const summary = inline
     ? ""
     : `<span class="text-muted shrink-0 text-xs">${c.dots.length} outputs</span>${badge(c.tally.error, "badge-error", "failed")}${badge(c.tally.warn, "badge-warning", "warn")}`;
-  const backupBadge = c.onBackup
-    ? '<span class="badge badge-xs badge-warning shrink-0" title="The outputs are fed by the Backup input">On backup</span>'
+  const backupBadge = c.onAirBadge
+    ? `<span class="badge badge-xs badge-warning shrink-0" title="${escapeHtml(c.onAirBadge.title)}">${escapeHtml(c.onAirBadge.text)}</span>`
     : "";
   const body = inline
     ? `<span class="ml-auto flex shrink-0 flex-wrap items-center gap-1.5">${encodeGroup}${dots || '<span class="text-muted text-xs">no outputs</span>'}</span>`

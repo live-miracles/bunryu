@@ -4,27 +4,30 @@ import type {
   CreatePipelineOptions,
   Db,
   InputSettings,
+  OnAirInput,
   Output,
   OutputErrorKind,
   OutputErrorRecord,
   Pipeline,
   PipelineGroup,
-  PipelineInput,
   PipelineLog,
   PipelineLogEvent,
+  VideoSettings,
 } from "../types.ts";
 import { readAppConfig } from "../utils/appConfig.ts";
+import { ON_AIR_INPUTS } from "../utils/inputKeys.ts";
 import { inputSettingsOver } from "../utils/inputSettings.ts";
 import {
   outputJobId,
   pipelineEncodeJobIdPrefix,
+  recordingJobId,
   switcherJobId,
 } from "../utils/jobId.ts";
 import { currentCrashRecord, toLastErrorString } from "../utils/lastError.ts";
 import { setupDatabaseSchema } from "./schema.ts";
 
 const PIPELINE_SELECT =
-  "SELECT id, name, stream_key, group_id, backup, main_type, backup_type, auto_switch, on_air FROM pipelines";
+  "SELECT id, name, stream_key, group_id, backup, main_type, backup_type, auto_switch, on_air, record, video, video_mode, video_start_sec FROM pipelines";
 
 // A stream key is only a secret: 32 random hex characters, with no label (ADR 0008).
 function newStreamKey(): string {
@@ -120,7 +123,11 @@ function rowToPipeline(row: Record<string, unknown>): Pipeline {
     mainType: row.main_type === "rtmp" ? "rtmp" : "srt",
     backupType: row.backup_type === "rtmp" ? "rtmp" : "srt",
     autoSwitch: row.auto_switch === 1,
-    onAir: row.on_air === "backup" ? "backup" : "main",
+    onAir: ON_AIR_INPUTS.find((input) => input === row.on_air) ?? "main",
+    record: row.record === 1,
+    video: (row.video as string | null) ?? null,
+    videoMode: row.video_mode === "once" ? "once" : "loop",
+    videoStartSec: row.video_start_sec as number,
   };
 }
 
@@ -469,7 +476,7 @@ export function createDb(dbPath?: string): Db {
       const id = sqlite.transaction(() => {
         const result = sqlite
           .prepare(
-            "INSERT INTO pipelines (name, stream_key, group_id, backup, auto_switch, main_type, backup_type) VALUES (?, ?, ?, ?, ?, ?, ?)",
+            "INSERT INTO pipelines (name, stream_key, group_id, backup, auto_switch, main_type, backup_type, video, video_mode, video_start_sec) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
           )
           .run(
             opts.name ?? "",
@@ -479,6 +486,13 @@ export function createDb(dbPath?: string): Db {
             inputs.autoSwitch ? 1 : 0,
             inputs.mainType,
             inputs.backupType,
+            ...(inputs.backup && opts.video
+              ? [
+                  opts.video.video,
+                  opts.video.videoMode,
+                  opts.video.videoStartSec,
+                ]
+              : [null, "loop", 0]),
           );
         const newId = Number(result.lastInsertRowid);
         if (opts.name === undefined) {
@@ -546,19 +560,25 @@ export function createDb(dbPath?: string): Db {
     ): Pipeline | null {
       const backup = inputs.backup ? 1 : 0;
       const result = sqlite.transaction(() => {
-        // Backup off means the main input is the only one, so it is the one on air.
+        // Backup off means the main input is the only one, so it is the one on air, and there
+        // is no video input.
         const updated = sqlite
           .prepare(
-            "UPDATE pipelines SET backup = ?, auto_switch = ?, main_type = ?, backup_type = ?, on_air = CASE WHEN ? = 1 THEN on_air ELSE 'main' END WHERE id = ?",
+            `UPDATE pipelines SET backup = @backup, auto_switch = @autoSwitch,
+               main_type = @mainType, backup_type = @backupType,
+               on_air = CASE WHEN @backup = 1 THEN on_air ELSE 'main' END,
+               video = CASE WHEN @backup = 1 THEN video ELSE NULL END,
+               video_mode = CASE WHEN @backup = 1 THEN video_mode ELSE 'loop' END,
+               video_start_sec = CASE WHEN @backup = 1 THEN video_start_sec ELSE 0 END
+             WHERE id = @id`,
           )
-          .run(
+          .run({
             backup,
-            inputs.autoSwitch ? 1 : 0,
-            inputs.mainType,
-            inputs.backupType,
-            backup,
+            autoSwitch: inputs.autoSwitch ? 1 : 0,
+            mainType: inputs.mainType,
+            backupType: inputs.backupType,
             id,
-          );
+          });
         const setAudio = sqlite.prepare(
           "UPDATE outputs SET audio_encoding = ? WHERE id = ? AND pipeline_id = ?",
         );
@@ -571,7 +591,34 @@ export function createDb(dbPath?: string): Db {
       return rowToPipeline(stmtGetPipeline.get(id) as Record<string, unknown>);
     },
 
-    setPipelineOnAir(id: number, onAir: PipelineInput): Pipeline | null {
+    setPipelineRecord(id: number, record: boolean): Pipeline | null {
+      const result = sqlite
+        .prepare("UPDATE pipelines SET record = ? WHERE id = ?")
+        .run(record ? 1 : 0, id);
+      if (result.changes === 0) return null;
+      bumpConfigRev();
+      return rowToPipeline(stmtGetPipeline.get(id) as Record<string, unknown>);
+    },
+
+    setPipelineVideo(id: number, video: VideoSettings): Pipeline | null {
+      const result = sqlite
+        .prepare(
+          "UPDATE pipelines SET video = ?, video_mode = ?, video_start_sec = ? WHERE id = ? AND backup = 1",
+        )
+        .run(video.video, video.videoMode, video.videoStartSec, id);
+      if (result.changes === 0) return null;
+      bumpConfigRev();
+      return rowToPipeline(stmtGetPipeline.get(id) as Record<string, unknown>);
+    },
+
+    renamePipelineVideos(from: string, to: string): void {
+      const result = sqlite
+        .prepare("UPDATE pipelines SET video = ? WHERE video = ?")
+        .run(to, from);
+      if (result.changes > 0) bumpConfigRev();
+    },
+
+    setPipelineOnAir(id: number, onAir: OnAirInput): Pipeline | null {
       const result = sqlite
         .prepare("UPDATE pipelines SET on_air = ? WHERE id = ?")
         .run(onAir, id);
@@ -589,6 +636,7 @@ export function createDb(dbPath?: string): Db {
           prefix: pipelineEncodeJobIdPrefix(id),
         });
         stmtDeleteJobHistory.run(switcherJobId(id));
+        stmtDeleteJobHistory.run(recordingJobId(id));
         return sqlite.prepare("DELETE FROM pipelines WHERE id = ?").run(id);
       })();
       if (result.changes > 0) bumpConfigRev();

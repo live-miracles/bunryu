@@ -1,5 +1,6 @@
-import type { ProbeResult } from "../services/mediaProbe.ts";
+import { interlacedScan, type ProbeResult } from "../services/mediaProbe.ts";
 import type { InputProtocol } from "../types.ts";
+import type { AudioTrackInfo, SrsStreamVideo } from "./srs.ts";
 
 // The part of a probe that running outputs depend on, as one comparable string: what a
 // copy output writes into its codec headers once, at start (video codec, profile, level
@@ -55,3 +56,65 @@ export function inputDifferences(a: InputShape, b: InputShape): string[] {
   }
   return differences;
 }
+
+// How a video from the media folder differs from a live input in what copy readers depend on,
+// one phrase for each difference named ("frame rate (50 vs 25 fps)"); empty when nothing
+// known differs. The video input is not converted (ADR 0012), so the operator uploads it in
+// the input's exact format and this says what is off. Wider than inputFormatOf on purpose:
+// frame rate and interlacing do not break a header, but a player shows a video at another rate
+// or scan as a jump. Protocol is no part of it: a file has none. `a` is the input played now.
+export function formatDifferences(a: ProbeResult, b: ProbeResult): string[] {
+  const differences: string[] = [];
+  const differ = (name: string, x: string, y: string) => {
+    if (x && y && x !== y) differences.push(`${name} (${x} vs ${y})`);
+  };
+  const va = a.video;
+  const vb = b.video;
+  if (va && vb) {
+    differ("video codec", va.codec, vb.codec);
+    differ("profile", va.profile, vb.profile);
+    differ(
+      "resolution",
+      `${va.width}x${va.height}`,
+      `${vb.width}x${vb.height}`,
+    );
+    if (va.fps && vb.fps && Math.abs(va.fps - vb.fps) >= 0.01)
+      differences.push(
+        `frame rate (${fpsText(va.fps)} vs ${fpsText(vb.fps)} fps)`,
+      );
+    differ("interlacing", scanOf(va), scanOf(vb));
+  } else if (!va !== !vb) {
+    differ("video", va ? "yes" : "none", vb ? "yes" : "none");
+  }
+  // Track by track: the first track that differs names each property.
+  const count = Math.min(a.audioTracks.length, b.audioTracks.length);
+  for (const [name, of] of [
+    ["audio codec", (t: AudioTrackInfo) => t.codec],
+    [
+      "sample rate",
+      (t: AudioTrackInfo) => (t.sampleRate ? `${t.sampleRate} Hz` : ""),
+    ],
+    ["channels", (t: AudioTrackInfo) => (t.channels ? String(t.channels) : "")],
+  ] as const) {
+    for (let i = 0; i < count; i++) {
+      const x = of(a.audioTracks[i]);
+      const y = of(b.audioTracks[i]);
+      if (x && y && x !== y) {
+        differ(name, x, y);
+        break;
+      }
+    }
+  }
+  differ(
+    "audio tracks",
+    String(a.audioTracks.length),
+    String(b.audioTracks.length),
+  );
+  return differences;
+}
+
+const fpsText = (fps: number): string =>
+  Number.isInteger(fps) ? String(fps) : fps.toFixed(2);
+
+const scanOf = (video: SrsStreamVideo): string =>
+  interlacedScan(video) ? "interlaced" : "progressive";

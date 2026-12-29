@@ -8,8 +8,8 @@ import {
   type ExistingPipeline,
   groupPasteSummary,
   groupToCopy,
-  inputSettingsOf,
   parseConfigPayload,
+  pastedInputsOf,
   planConfigPaste,
   planGroupPaste,
   planHasWork,
@@ -53,7 +53,7 @@ function existingPipelines(): ExistingPipeline[] {
     name: p.name,
     groupId: p.groupId,
     urls: p.outs.map((o) => o.url),
-    ...inputSettingsOf(p),
+    ...pastedInputsOf(p),
     inUse: pipelineBusyHint(p, "in use") !== null,
   }));
 }

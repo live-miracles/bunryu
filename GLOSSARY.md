@@ -29,7 +29,7 @@ Whichever of the main input, the backup input and the video input the pipeline's
 _Avoid_: active input, live input, program feed
 
 **Standby input**:
-Whichever of the main input and the backup input is not the on-air one. It is checked less than the on-air input. When it stops publishing or fails its checks while the on-air input is live, the pipeline has a Problem; one that never published is none. Not an SRT link: a bonded group's idle link is a standby leg.
+Whichever of the main input and the backup input is not the on-air one; both, while the video input is on air. It is checked less than the on-air input. When it stops publishing or fails its checks while the on-air input is live, the pipeline has a Problem; one that never published is none, and nothing is while the video input is on air. Not an SRT link: a bonded group's idle link is a standby leg.
 _Avoid_: off-air input, inactive input
 
 **Switcher**:
@@ -77,7 +77,7 @@ One network link of a bonded group. An SRT input that is not bonded is one link.
 _Avoid_: path, connection (for a single bonded link)
 
 **Preview**:
-A live view of a pipeline's input in the dashboard. It copies the video and encodes only the audio.
+A live view of a pipeline's input, or a playback of a video, in the dashboard. It copies the video and encodes only the audio.
 
 ## Outputs
 

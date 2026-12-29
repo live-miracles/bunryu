@@ -158,6 +158,76 @@ describe("Input settings", () => {
   });
 });
 
+describe("Video input settings", () => {
+  const slate = {
+    video: "slate.mp4",
+    videoMode: "once" as const,
+    videoStartSec: 30,
+  };
+
+  test("a new pipeline has no video, looped from the start", () => {
+    const p = makeDb().createPipeline();
+    assert.deepEqual(
+      [p.video, p.videoMode, p.videoStartSec],
+      [null, "loop", 0],
+    );
+  });
+
+  test("createPipeline keeps the video settings only with backup on", () => {
+    const db = makeDb();
+    const on = db.createPipeline({ inputs: { backup: true }, video: slate });
+    assert.deepEqual(
+      [on.video, on.videoMode, on.videoStartSec],
+      ["slate.mp4", "once", 30],
+    );
+    const off = db.createPipeline({ video: slate });
+    assert.equal(off.video, null);
+  });
+
+  test("setPipelineVideo stores the settings of a backup pipeline and bumps the config revision", () => {
+    const db = makeDb();
+    const p = db.createPipeline({ inputs: { backup: true } });
+    const rev = db.getConfigRev();
+    assert.equal(must(db.setPipelineVideo(p.id, slate)).video, "slate.mp4");
+    assert.ok(db.getConfigRev() > rev);
+    const plain = db.createPipeline();
+    assert.equal(db.setPipelineVideo(plain.id, slate), null);
+    assert.equal(must(db.getPipeline(plain.id)).video, null);
+  });
+
+  test("turning backup off clears the video and puts main on air, even from the video", () => {
+    const db = makeDb();
+    const p = db.createPipeline({ inputs: { backup: true }, video: slate });
+    must(db.setPipelineOnAir(p.id, "video"));
+    const off = must(
+      db.setPipelineInputs(p.id, {
+        backup: false,
+        autoSwitch: false,
+        mainType: "srt",
+        backupType: "srt",
+      }),
+    );
+    assert.deepEqual(
+      [off.onAir, off.video, off.videoMode, off.videoStartSec],
+      ["main", null, "loop", 0],
+    );
+  });
+
+  test("renamePipelineVideos moves every pipeline's reference and leaves the others", () => {
+    const db = makeDb();
+    const a = db.createPipeline({ inputs: { backup: true }, video: slate });
+    const b = db.createPipeline({
+      inputs: { backup: true },
+      video: { ...slate, video: "other.mp4" },
+    });
+    const rev = db.getConfigRev();
+    db.renamePipelineVideos("slate.mp4", "intro.mp4");
+    assert.equal(must(db.getPipeline(a.id)).video, "intro.mp4");
+    assert.equal(must(db.getPipeline(b.id)).video, "other.mp4");
+    assert.ok(db.getConfigRev() > rev);
+  });
+});
+
 // ── Pipeline CRUD ─────────────────────────────────────
 
 describe("Pipeline CRUD", () => {

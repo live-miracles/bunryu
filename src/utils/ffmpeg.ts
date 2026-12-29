@@ -300,17 +300,65 @@ export function buildSwitcherArgs(
   offsetSec: number,
 ): string[] {
   const isSrt = inputUrl.startsWith("srt://");
+  return switcherArgs(
+    [
+      "-rw_timeout",
+      String(SWITCHER_INPUT_TIMEOUT_US),
+      ...(isSrt ? ["-analyzeduration", "1000000", "-probesize", "500000"] : []),
+      "-i",
+      inputUrl,
+    ],
+    publishUrl,
+    offsetSec,
+  );
+}
+
+// How a Switcher plays a pipeline's video input: over and over, or once from `startSec`.
+export interface SwitcherVideo {
+  file: string;
+  loop: boolean;
+  startSec: number;
+}
+
+// The command of a Switcher on the pipeline's video input: the file at its own pace (`-re`),
+// copied like a live input onto the Switcher stream. A start time is for a video played once
+// only: with `-stream_loop` every loop would start at 0 again, and timestamps go backwards
+// (design decisions, the video input). Only `file:` is read, whatever the name looks like. No
+// read timeout: a local file does not stall, and the end of one played once is a clean exit.
+export function buildSwitcherFileArgs(
+  video: SwitcherVideo,
+  publishUrl: string,
+  offsetSec: number,
+): string[] {
+  return switcherArgs(
+    [
+      "-re",
+      ...(video.loop ? ["-stream_loop", "-1"] : []),
+      ...(!video.loop && video.startSec > 0
+        ? ["-ss", String(video.startSec)]
+        : []),
+      "-protocol_whitelist",
+      "file",
+      "-i",
+      `file:${video.file}`,
+    ],
+    publishUrl,
+    offsetSec,
+  );
+}
+
+function switcherArgs(
+  inputArgs: string[],
+  publishUrl: string,
+  offsetSec: number,
+): string[] {
   return [
     "-nostats",
     "-loglevel",
     "warning",
     "-stats_period",
     "3",
-    "-rw_timeout",
-    String(SWITCHER_INPUT_TIMEOUT_US),
-    ...(isSrt ? ["-analyzeduration", "1000000", "-probesize", "500000"] : []),
-    "-i",
-    inputUrl,
+    ...inputArgs,
     "-progress",
     "pipe:1",
     "-map",
@@ -320,7 +368,7 @@ export function buildSwitcherArgs(
     "-output_ts_offset",
     offsetSec.toFixed(3),
     "-f",
-    isSrt ? "mpegts" : "flv",
+    publishUrl.startsWith("srt://") ? "mpegts" : "flv",
     publishUrl,
   ];
 }
@@ -339,6 +387,64 @@ export function isSwitcherFfmpegArgs(args: readonly string[]): boolean {
     progressIdx >= 0 &&
     args[progressIdx + 1] === "pipe:1" &&
     args.includes("-output_ts_offset")
+  );
+}
+
+// How long each file of a recording is before the next one starts.
+const RECORDING_SEGMENT_SEC = 3600;
+
+// The command of a recording (services/recordings.ts): copy every track of what the outputs
+// read into MPEG-TS, which stays playable up to its last packet whatever stops the writer,
+// with a new file every hour. `destination` is a `file:` pattern with strftime fields
+// (utils/recording.ts), so each file is named for the time it starts. The input is on this
+// host, so a stall is a stuck session, as for a Switcher. `-progress pipe:1` also ends an
+// orphan by SIGPIPE.
+export function buildRecordingArgs(
+  inputUrl: string,
+  destination: string,
+): string[] {
+  return [
+    "-nostats",
+    "-loglevel",
+    "warning",
+    "-stats_period",
+    "3",
+    "-rw_timeout",
+    String(SWITCHER_INPUT_TIMEOUT_US),
+    "-i",
+    inputUrl,
+    "-progress",
+    "pipe:1",
+    "-map",
+    "0",
+    "-c",
+    "copy",
+    "-f",
+    "segment",
+    "-segment_time",
+    String(RECORDING_SEGMENT_SEC),
+    "-segment_format",
+    "mpegts",
+    // Written packet by packet: a process that has to be killed (FFmpeg does not leave a
+    // read with nothing to read on one SIGTERM) loses none of what it had read.
+    "-segment_format_options",
+    "flush_packets=1",
+    "-reset_timestamps",
+    "1",
+    "-strftime",
+    "1",
+    destination,
+  ];
+}
+
+// True for the command line of an FFmpeg that buildRecordingArgs built: no other FFmpeg of
+// ours writes MPEG-TS segments with progress on stdout.
+export function isRecordingFfmpegArgs(args: readonly string[]): boolean {
+  const progressIdx = args.indexOf("-progress");
+  return (
+    progressIdx >= 0 &&
+    args[progressIdx + 1] === "pipe:1" &&
+    args.includes("-segment_format")
   );
 }
 

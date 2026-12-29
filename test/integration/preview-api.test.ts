@@ -24,6 +24,7 @@ describe("preview start API", () => {
         started.push([id, count, input]);
         return { hlsUrl: `/hls/${id}/index.m3u8` };
       },
+      startFile: async () => ({ hlsUrl: "" }),
       keepalive: () => true,
       stop: () => {},
       shutdown: () => {},

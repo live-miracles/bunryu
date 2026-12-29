@@ -258,6 +258,12 @@ export interface JobOwner {
   // The Job's process ended, however it did: the arguments it ran with, the last media time
   // its -progress reported and when. Not called for a process that reported none.
   onExit?(id: string, args: readonly string[], reached: MediaTime): void;
+  // The Job's process exited with 0 on its own (no stop, no watchdog, not shutdown). A note
+  // says that this is the end of its work, not a failure (a video played to its end): the
+  // History gets a 'stopped' record with the note, nothing is retried, onFailed is not
+  // called, and the Job starts again only if the owner still wants it after this hook. Null
+  // (or no hook, or a hook that throws): a failure like any other exit.
+  onCleanExit?(id: string): string | null;
 }
 
 // FFmpeg's `out_time`, which does not include -output_ts_offset.
@@ -496,6 +502,9 @@ export function createJobRunner(
       // Failed attempts in a row that never stayed up for STABLE_RUN_MS, and
       // how the latest one failed.
       quickFailures: number;
+      // Clean exits in a row that ended their work (JobOwner.onCleanExit) before
+      // STABLE_RUN_MS; any other exit ends the streak.
+      quickFinishes: number;
       lastFailure: string | null;
       timer: NodeJS.Timeout | null;
       // When the pending retry after a failure is due (not set for a
@@ -771,6 +780,7 @@ export function createJobRunner(
       r = {
         failures: 0,
         quickFailures: 0,
+        quickFinishes: 0,
         lastFailure: null,
         timer: null,
         retryAtMs: null,
@@ -888,6 +898,35 @@ export function createJobRunner(
     logEvent("ffmpeg-retry-scheduled", id, {
       ...keys(id, true),
       attempt: r.failures,
+      delayMs,
+    });
+    scheduleTryStart(id, delayMs);
+    r.retryAtMs = Date.now() + delayMs;
+  }
+
+  // A process that finished its work and is still wanted (the owner wants another one
+  // now): the first starts at once, as a video played to its end gives way to a live input
+  // with no gap. One that keeps finishing before STABLE_RUN_MS waits out the failures'
+  // back-off steps, so an owner that always wants more is bounded. Not a failure.
+  function startAfterFinish(id: string, ranMs: number): void {
+    const r = getRetry(id);
+    r.quickFinishes = ranMs >= STABLE_RUN_MS ? 1 : r.quickFinishes + 1;
+    if (r.quickFinishes <= 1) {
+      scheduleTryStart(id, 0);
+      return;
+    }
+    const step = Math.min(r.quickFinishes - 2, RETRY_DELAYS_MS.length - 1);
+    const delayMs = Math.round(
+      RETRY_DELAYS_MS[step] * (1 - RETRY_JITTER * Math.random()),
+    );
+    console.warn(
+      yellow(
+        `${tag(id)} (${labelOf(id)}) finished ${r.quickFinishes} times in a row; next start in ${delayMs}ms`,
+      ),
+    );
+    logEvent("job-finished-restart-delayed", id, {
+      ...keys(id, true),
+      finishes: r.quickFinishes,
       delayMs,
     });
     scheduleTryStart(id, delayMs);
@@ -1645,7 +1684,9 @@ export function createJobRunner(
   ): void {
     if (decl.currentErrorAtMs === null || now - startedAtMs < STABLE_RUN_MS)
       return;
-    if ((p.lastTotalSize ?? 0) <= 0) return;
+    // The segment muxer (a recording) reports no total_size: its media time says it
+    // writes.
+    if ((p.lastTotalSize ?? p.lastOutTimeMs ?? 0) <= 0) return;
     // A crash recorded during this run is not one it has recovered from.
     if (!(decl.currentErrorAtMs < startedAtMs)) return;
     const id = decl.id;
@@ -2004,6 +2045,26 @@ export function createJobRunner(
       logEvent("ffmpeg-process-error", id, { error: err.message });
     });
 
+    // The owner's word on a clean exit (JobOwner.onCleanExit). Its error is a failure of the
+    // process, not of this handler.
+    function cleanExitNote(id: string): string | null {
+      if (!owner.onCleanExit) return null;
+      try {
+        return owner.onCleanExit(id);
+      } catch (err) {
+        console.warn(
+          red(`${tag(id)} ${owner.name} clean exit hook failed:`),
+          err,
+        );
+        logEvent("job-owner-hook-failed", id, {
+          hook: "onCleanExit",
+          error: err instanceof Error ? err.message : String(err),
+          stack: err instanceof Error ? (err.stack ?? null) : null,
+        });
+        return null;
+      }
+    }
+
     child.on("close", (code, signal) => {
       const wasStop = stopRequested.delete(id);
       const wasWatchdog = watchdogKills.delete(id);
@@ -2018,7 +2079,6 @@ export function createJobRunner(
       const label = labelOf(id);
       // Forgotten below with the process.
       const roles = roleFields(id);
-      const status = wasStop ? "stopped" : "failed";
       // setStatus() below drops the progress entry, so capture any open
       // timestamp-warning burst now to record it on the exit event.
       const openBurst = progress.get(id)?.timestampBurst ?? null;
@@ -2031,6 +2091,17 @@ export function createJobRunner(
           atMs: last.lastOutTimeWallMs,
         });
       }
+      // Asked before `wanted` is read below: the hook may change what the owner wants.
+      const finishedNote =
+        !wasStop && !wasWatchdog && !shuttingDown && code === 0
+          ? cleanExitNote(id)
+          : null;
+      const finished = finishedNote !== null;
+      if (!finished) {
+        const r = retryState.get(id);
+        if (r) r.quickFinishes = 0;
+      }
+      const status = wasStop || finished ? "stopped" : "failed";
       processes.delete(id);
       spawned.delete(id);
       setStatus(id, status, null);
@@ -2052,6 +2123,7 @@ export function createJobRunner(
         signal,
         status,
         ranMs,
+        ...(finished ? { finished } : {}),
         ...roles,
         watchdog: wasWatchdog,
         reason: watchdogReason,
@@ -2067,7 +2139,14 @@ export function createJobRunner(
           : {}),
       });
 
-      if (!wasStop) {
+      if (finished) {
+        const detail = stderrTail.trim();
+        recordStop(
+          id,
+          null,
+          detail ? `${finishedNote}\n${detail}` : finishedNote,
+        );
+      } else if (!wasStop) {
         if (!wasWatchdog) {
           const detail = stderrTail.trim();
           const exitStr = `exit=${code ?? signal}`;
@@ -2099,7 +2178,7 @@ export function createJobRunner(
 
       // The owner hears of a failure (a shared encode restarts its readers).
       // Its error must not skip the retry below, nor escape from this handler.
-      if (!wasStop && !shuttingDown && owner.onFailed) {
+      if (!wasStop && !finished && !shuttingDown && owner.onFailed) {
         const detail = stderrTail.trim();
         const what = wasWatchdog
           ? `watchdog: ${watchdogReason ?? "restarted"}`
@@ -2122,7 +2201,7 @@ export function createJobRunner(
 
       if (shuttingDown) return;
       const wanted = owner.get(id)?.wanted === true;
-      if (!wasStop && wanted) {
+      if (!wasStop && !finished && wanted) {
         const r = getRetry(id);
         r.failures++;
         r.quickFailures = ranMs >= STABLE_RUN_MS ? 0 : r.quickFailures + 1;
@@ -2133,7 +2212,9 @@ export function createJobRunner(
           code ?? signal,
         );
         scheduleRetry(id);
-      } else if (wasStop && wanted) {
+      } else if (finished && wanted) {
+        startAfterFinish(id, ranMs);
+      } else if (wanted) {
         // A deliberate restart (or a start that arrived while this stop's
         // kill was still in flight): start() saw status 'running' and bailed,
         // and a requested stop schedules no retry, so without this nothing

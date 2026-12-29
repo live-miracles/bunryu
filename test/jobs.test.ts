@@ -110,10 +110,17 @@ async function setup(t: TestContext) {
   const upstreams = new Map<string, string>();
   const hooks: {
     onFailed: ((id: string, reason: string) => void) | null;
+    onCleanExit: ((id: string) => string | null) | null;
     planError: string | null;
     historyError: string | null;
-  } = { onFailed: null, planError: null, historyError: null };
+  } = {
+    onFailed: null,
+    onCleanExit: null,
+    planError: null,
+    historyError: null,
+  };
   const history: Array<{ id: string; kind: string; message: string }> = [];
+  const recovered: string[] = [];
   const events: Array<{ event: string } & Record<string, unknown>> = [];
   const owner: JobOwner = {
     prefix: "test:",
@@ -140,6 +147,7 @@ async function setup(t: TestContext) {
     },
     eventFields: () => ({}),
     onFailed: (id, reason) => hooks.onFailed?.(id, reason),
+    onCleanExit: (id) => hooks.onCleanExit?.(id) ?? null,
   };
   const { createJobRunner } = await freshImport<
     typeof import("../src/services/jobs.ts")
@@ -150,7 +158,10 @@ async function setup(t: TestContext) {
         if (hooks.historyError) throw new Error(hooks.historyError);
         history.push({ id, kind, message });
       },
-      markJobRecovered: () => null,
+      markJobRecovered: (id) => {
+        recovered.push(id);
+        return 1;
+      },
     },
     pipelineSource: {
       isReady: () => flags.inputReady && flags.switcherReady,
@@ -172,6 +183,7 @@ async function setup(t: TestContext) {
   const liveOn = (url: string) =>
     procs.filter((p) => !p.exited && p.args.at(-1) === url).length;
   return {
+    recovered,
     runner,
     decls,
     procs,
@@ -354,6 +366,130 @@ describe("Job ordering", () => {
   });
 });
 
+describe("a Job whose clean exit is the end of its work", () => {
+  test("is no crash: a 'stopped' record, no failure hook, no retry, and the next spec starts at once", async (t) => {
+    const { runner, decls, procs, history, events, hooks } = await setup(t);
+    const failed: string[] = [];
+    hooks.onFailed = (id) => failed.push(id);
+    const order: string[] = [];
+    hooks.onCleanExit = (id) => {
+      // The owner changes what it wants here: the runner reads it only after.
+      order.push(`hook sees ${runner.state(id) ?? "no state"}`);
+      decls.set(id, decl(id, "rtmp://dest.example/live/next"));
+      return "Video played to its end";
+    };
+    decls.set("test:a", decl("test:a", "rtmp://dest.example/live/one"));
+    await runner.start("test:a");
+
+    procs[0].exit(0, null);
+    await sleep(20);
+
+    assert.deepEqual(order, ["hook sees running"]);
+    assert.deepEqual(
+      history.map((h) => [h.kind, h.message]),
+      [["stopped", "Video played to its end"]],
+    );
+    assert.deepEqual(failed, []);
+    assert.equal(runner.stats("test:a").failures, 0);
+    assert.ok(!events.some((e) => e.event === "ffmpeg-retry-scheduled"));
+    const exited = events.find((e) => e.event === "ffmpeg-exited");
+    assert.equal(exited?.status, "stopped");
+    assert.equal(exited?.finished, true);
+    assert.equal(
+      procs.length,
+      2,
+      "the spec the hook left starts without a back-off",
+    );
+    assert.equal(procs[1].args.at(-1), "rtmp://dest.example/live/next");
+  });
+
+  test("one that keeps finishing at once and is still wanted waits out the back-off, not a failure", async (t) => {
+    const { runner, decls, procs, history, events, hooks } = await setup(t);
+    const order: string[] = [];
+    hooks.onCleanExit = () => {
+      order.push(`hook after ${procs.length} starts`);
+      return "done";
+    };
+    decls.set("test:a", decl("test:a", "rtmp://dest.example/live/one"));
+    await runner.start("test:a");
+
+    procs[0].exit(0, null);
+    await sleep(20);
+    assert.equal(procs.length, 2, "the first finish starts the next at once");
+
+    procs[1].exit(0, null);
+    await sleep(20);
+    assert.equal(procs.length, 2, "a second quick finish waits");
+    const delayed = events.find(
+      (e) => e.event === "job-finished-restart-delayed",
+    );
+    assert.equal(delayed?.finishes, 2);
+    assert.ok(Number(delayed?.delayMs) > 0);
+    await sleep(1100);
+    assert.equal(procs.length, 3, "then starts after the first back-off step");
+    assert.deepEqual(order, ["hook after 1 starts", "hook after 2 starts"]);
+    assert.equal(runner.stats("test:a").failures, 0);
+    assert.deepEqual(
+      history.map((h) => h.kind),
+      ["stopped", "stopped"],
+    );
+  });
+
+  test("not wanted any more after the hook: nothing starts", async (t) => {
+    const { runner, decls, procs, hooks } = await setup(t);
+    hooks.onCleanExit = (id) => {
+      decls.set(id, {
+        ...decl(id, "rtmp://dest.example/live/one"),
+        wanted: false,
+      });
+      return "done";
+    };
+    decls.set("test:a", decl("test:a", "rtmp://dest.example/live/one"));
+    await runner.start("test:a");
+    procs[0].exit(0, null);
+    await sleep(20);
+    assert.equal(procs.length, 1);
+    assert.equal(runner.state("test:a"), null);
+  });
+
+  test("a non-zero exit, a null note or a hook that throws is a crash as before", async (t) => {
+    const { runner, decls, procs, history, events, hooks } = await setup(t);
+    let calls = 0;
+    hooks.onCleanExit = () => {
+      calls++;
+      return calls === 1 ? null : "done";
+    };
+    decls.set("test:a", decl("test:a", "rtmp://dest.example/live/one"));
+    await runner.start("test:a");
+
+    procs[0].exit(0, null);
+    await flush();
+    assert.equal(runner.state("test:a"), "retrying", "the owner said null");
+
+    await sleep(800);
+    procs[1].exit(1, null);
+    await flush();
+    assert.equal(calls, 1, "not asked about a non-zero exit");
+    assert.equal(runner.state("test:a"), "retrying");
+
+    hooks.onCleanExit = () => {
+      throw new Error("owner bug");
+    };
+    await sleep(1600);
+    procs[2].exit(0, null);
+    await flush();
+    assert.equal(runner.state("test:a"), "retrying");
+    assert.equal(
+      events.find((e) => e.event === "job-owner-hook-failed")?.hook,
+      "onCleanExit",
+    );
+    assert.deepEqual(
+      history.map((h) => h.kind),
+      ["crash", "crash", "crash"],
+    );
+  });
+});
+
 describe("Job exit", () => {
   // Node emits a process's 'exit' first and its 'close' (stdio drained) later; the
   // Job forgets its process only on 'close'.
@@ -456,5 +592,27 @@ describe("reconcile", () => {
     await sleep(20);
     const failed = events.filter((e) => e.event === "job-start-failed");
     assert.equal(failed.length, 1);
+  });
+});
+
+describe("recovery of a Job that reports no total_size", () => {
+  test("a segment-writing Job that runs steadily recovers by its media time", async (t) => {
+    t.mock.timers.enable({ apis: ["Date"], now: 1_000_000 });
+    const { decls, procs, recovered, runner, flags } = await setup(t);
+    flags.direct = true;
+    const d = decl("test:a", "file:/media/a.ts");
+    d.currentErrorAtMs = 500_000;
+    decls.set("test:a", d);
+    await runner.start("test:a");
+    procs[0].stdout.write("total_size=N/A\nout_time_ms=N/A\n");
+    // Under the stall limit, then past the stable run.
+    t.mock.timers.tick(40_000);
+    await sleep(40);
+    procs[0].stdout.write("total_size=N/A\nout_time_ms=1000000\n");
+    await sleep(40);
+    assert.deepEqual(recovered, [], "not yet a stable run");
+    t.mock.timers.tick(30_000);
+    await sleep(40);
+    assert.deepEqual(recovered.slice(0, 1), ["test:a"]);
   });
 });

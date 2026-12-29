@@ -41,6 +41,10 @@ still list the old values; delete the block to follow the defaults.
 Relative file paths are resolved from the directory of `bunryu.json`. Command names like `ffmpeg`
 and `ffprobe` are left as command names.
 
+The [media folder](../2-usage/3-media.md) is `media/` beside `database_path`, and the app creates
+it. It has no setting of its own; to keep videos on another disk, mount it there or make it a
+symlink.
+
 SRS values are inferred from `srs.conf`:
 
 - RTMP pull/publish port from top-level `listen`; the installer or Docker sets it, see

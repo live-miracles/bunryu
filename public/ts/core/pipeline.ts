@@ -151,6 +151,9 @@ export const INPUT_ALERT_CODES = new Set([
   "input-keyframe-interval",
   "input-auto-switched",
   "switcher-failing",
+  // A pipeline's recording (services/recordings.ts).
+  "recording-failing",
+  "recording-disk-full",
   // The standby input of a pipeline with backup on (standbyInput.ts).
   "standby-input-dropped",
   "standby-input-failing",
@@ -303,8 +306,13 @@ export function parsePipelines(
       switcher: ph?.switcher
         ? { ...ph.switcher, verdict: toStatusVerdict(ph.switcher.verdict) }
         : null,
+      recording: ph?.recording
+        ? { ...ph.recording, verdict: toStatusVerdict(ph.recording.verdict) }
+        : null,
       inputMismatch: ph?.inputMismatch ?? null,
       switchHint: ph?.switchHint ?? null,
+      videoMissing: ph?.videoMissing ?? false,
+      videoMismatch: ph?.videoMismatch ?? null,
       outs,
       renditions,
       srtBonding: ph?.srtBonding ?? EMPTY_BONDING,

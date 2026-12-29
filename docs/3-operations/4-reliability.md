@@ -203,6 +203,31 @@ inputs. The rules, the same for both servers (`services/liveStreams.ts`):
   input, stop its outputs and change its type; to be ready for losing a server, have a backup input of
   the other type.
 
+## Recording
+
+A pipeline with [Record](../2-usage/4-recording.md) on has one more supervised copy FFmpeg,
+`recording:<pipelineId>`, a [Job](../adr/0010-one-job-module-runs-every-long-running-ffmpeg.md)
+with the supervision of the [Switcher](#the-switcher-of-a-pipeline-with-backup-on): the same
+retry delays, stall and memory watchdogs, History and diagnostics. It reads what the outputs
+read and writes into the media folder, so nothing reads it and its failure reaches no output.
+
+- **An input that goes away is not a failure.** The recording is wanted only while the on-air
+  input publishes: it is stopped, and the next publisher gets a new process and so a new file.
+  It also starts a new file when a new publisher takes over without a gap the health poll saw,
+  and when the outputs are restarted for a changed input format.
+- **A full disk stops every recording.** The health poll (every 5 s) reads the media folder's
+  filesystem: recording stops at 95% used and resumes below 90%, so a reading that hovers near
+  a line is not a stream of stops. Each is a `recording-disk-stopped` or
+  `recording-disk-resumed` diagnostics event, and each recording pipeline has a
+  `recording-disk-full` error alert meanwhile. The limit keeps a full media folder from
+  stopping the database. An unreadable disk changes nothing.
+- **A failing recording** raises a `recording-failing` error alert while it waits for a retry or
+  has failed twice in a row, and writes one `recording_failed` line in the pipeline log per
+  streak, then `recording_recovered`.
+- **Restarts.** Record is saved, so a restart or reboot records again once the input publishes.
+  A recording FFmpeg left by a crashed server is killed at startup. MPEG-TS stays readable up
+  to the last packet written.
+
 ## Key Vault status reporting
 
 The report to Key Vault (see [Configuration](3-configuration.md#key-vault-status-reporting))
@@ -538,10 +563,11 @@ the pipeline log; the alert is what makes a pattern visible without reading it.
 
 Input alerts (`input-flapping`, `input-low-framerate`, `input-high-framerate`,
 `input-keyframe-interval`, `input-interlaced`, `input-auto-switched`, `switcher-failing`,
-`standby-input-dropped`, `standby-input-failing`) belong
+`recording-failing`, `recording-disk-full`, `standby-input-dropped`, `standby-input-failing`) belong
 to the input itself, so they show on every input, RTMP included: the pipeline's
 status icon and the Inputs table's status and Issues column turn to warning (error for
-`switcher-failing`, and for `standby-input-dropped` in its first minute), with the time the alert began. The SRT link-quality alerts (loss, drops, retransmissions,
+`switcher-failing`, `recording-failing` and `recording-disk-full`, and for `standby-input-dropped`
+in its first minute), with the time the alert began. The SRT link-quality alerts (loss, drops, retransmissions,
 belated packets, latency, a bitrate collapse) stay with the SRT input views, and
 they set its status too: it turns to a warning, or an error for 5% or 1000 dropped packets in one 5 s interval, 10% loss, or
 a bitrate down to a fifth. They come from one interval, so each stays in the payload for 30 s
@@ -659,6 +685,30 @@ touches no output; it raises [an alert](../2-usage/1-publishing.md#a-standby-inp
   `switcher-failing` error alert while the Switcher waits for a retry, could not be started, has failed
   twice in a row (it can be running again each time a poll looks; one crash that is over is in its
   History only), or runs but passes on no data 20 s after it started (a start takes about 3 s).
+- **The video input ends or disappears by itself.** With the
+  [video](../2-usage/1-publishing.md#video-input) on air the Switcher reads a file of the media
+  folder in real time (`-re`) instead of an encoder. A video played once ends with FFmpeg's exit
+  code 0: the Job module asks the Switcher whether that is the end of the work (the Job owner's
+  `onCleanExit`), which puts Main back on air, or Backup when only Backup publishes, and records a
+  `stopped` History entry "Video slate.mp4 played to its end; switched to main" instead of a crash,
+  with no retry and no back-off: the Switcher starts on the live input at once. A Job that
+  keeps ending its work like this within a minute of its start (an owner bug) waits out the
+  failures' back-off steps from the second time on (`job-finished-restart-delayed` diagnostics
+  event), so it never restarts in a tight loop. Any other exit, a looping video's included, is a crash like a
+  live input's. A video whose file is no longer in the media folder is found by the health poll
+  (a `stat` of the chosen file each poll and never a probe: a probe is taken only by a media
+  listing, a choice of the video or a switch to it): on air, a
+  live input goes back on air (`video_missing` pipeline log line, `switcher-video-left`
+  diagnostics event, about 10 s after the delete on the test stack); off air, the pipeline shows
+  "Video missing" and a switch to it is refused. Neither needs a person. Only a missing file
+  (`ENOENT`, `ENOTDIR`) counts: a `stat` that fails for another reason (`EACCES`, `EIO`) leaves
+  the video as it was, with a `media-stat-failed` diagnostics event and log line once per error
+  until a `stat` works again. While the video is on
+  air the [automatic switch](#automatic-switch) is paused and the two live inputs raise no
+  standby alert, so an encoder stopped during a break is not an error; their own state is still
+  shown in their tabs. The video's probe stands in for the input's when the Switcher's readiness
+  is decided, and a video of another format than the live input restarts the outputs on the switch
+  to it and on the switch back, as a switch between inputs does.
 
 Recovery. The Switcher is a [Job](../adr/0010-one-job-module-runs-every-long-running-ffmpeg.md)
 like an output or a shared encode, owned by its pipeline (`switcher:<pipelineId>`), so it has the
