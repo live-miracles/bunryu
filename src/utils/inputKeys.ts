@@ -76,6 +76,14 @@ export function onAirLiveInput(
   return pipeline.onAir === "video" ? null : pipeline.onAir;
 }
 
+// The live input that goes back on air in place of the video, and that the video is compared
+// with while on air: main, or backup when only it publishes.
+export function videoFallbackInput(
+  isLive: (input: PipelineInput) => boolean,
+): PipelineInput {
+  return !isLive("main") && isLive("backup") ? "backup" : "main";
+}
+
 // The stream of what is on air: the main input's, with backup on the on-air input's, and the
 // Switcher's own stream while it plays a video. The pipeline's input figures, probes and
 // recovery follow it.

@@ -19,6 +19,7 @@ import {
   inputStreamName,
   inputTypeOf,
   switcherStreamName,
+  videoFallbackInput,
 } from "../utils/inputKeys.ts";
 import { formatDifferences } from "../utils/inputShape.ts";
 import {
@@ -299,12 +300,8 @@ export function createSwitcher({
     };
   }
 
-  // The live input that goes back on air in place of the video: main, or backup when only it
-  // publishes.
   const liveFallback = (pipelineId: number): PipelineInput =>
-    !inputs.isLive(pipelineId, "main") && inputs.isLive(pipelineId, "backup")
-      ? "backup"
-      : "main";
+    videoFallbackInput((input) => inputs.isLive(pipelineId, input));
 
   // Puts a live input back on air in place of the video; the caller restarts the Job, or the
   // Job module starts it. Returns the sentence the pipeline log and History get.

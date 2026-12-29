@@ -23,6 +23,7 @@ import {
   onAirStreamName,
   otherInput,
   PIPELINE_INPUTS,
+  videoFallbackInput,
 } from "../utils/inputKeys.ts";
 import { formatDifferences } from "../utils/inputShape.ts";
 import { createLogThrottle } from "../utils/logThrottle.ts";
@@ -783,6 +784,13 @@ export function createHealthService({
       );
       const now = Date.now();
       const onAirInput = onAirLiveInput(pipeline);
+      // The live input the video replaces: the one on air, or while the video is on air the
+      // one it would give way to.
+      const videoComparedWith =
+        onAirInput ??
+        videoFallbackInput((input) =>
+          pipelineInputs.isLive(pipeline.id, input),
+        );
       const srtLink =
         onAirInput === null
           ? NO_SRT_LINK
@@ -925,9 +933,9 @@ export function createHealthService({
             : null,
         videoMissing: video !== null && !video.exists,
         videoMismatch: videoMismatch(
-          onAirInput ?? "main",
+          videoComparedWith,
           video?.probe?.probe ?? null,
-          pipelineInputs.probeOf(pipeline.id, onAirInput ?? "main"),
+          pipelineInputs.probeOf(pipeline.id, videoComparedWith),
         ),
         srtBonding,
       };

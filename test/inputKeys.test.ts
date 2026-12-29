@@ -6,6 +6,7 @@ import {
   onAirStreamName,
   PIPELINE_INPUTS,
   switcherStreamName,
+  videoFallbackInput,
 } from "../src/utils/inputKeys.ts";
 
 const pipelines = [
@@ -60,5 +61,16 @@ describe("input stream names", () => {
     ]) {
       assert.equal(matchStreamName(pipelines, name), undefined, name);
     }
+  });
+});
+
+describe("the live input that replaces the video", () => {
+  test("is main, or backup when only backup publishes", () => {
+    const live = (inputs: string[]) => (input: string) =>
+      inputs.includes(input);
+    assert.equal(videoFallbackInput(live(["main", "backup"])), "main");
+    assert.equal(videoFallbackInput(live(["main"])), "main");
+    assert.equal(videoFallbackInput(live(["backup"])), "backup");
+    assert.equal(videoFallbackInput(live([])), "main");
   });
 });
