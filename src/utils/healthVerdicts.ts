@@ -1,6 +1,10 @@
-import type { RecordingState } from "../services/recordings.ts";
 import type { SwitcherState } from "../services/switcher.ts";
-import type { Output, Pipeline, PipelineInput } from "../types.ts";
+import type {
+  Output,
+  Pipeline,
+  PipelineInput,
+  RecordingState,
+} from "../types.ts";
 import {
   type InputStatus,
   type InputStatusEntry,

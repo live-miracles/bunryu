@@ -5,6 +5,9 @@ import type {
   OutputErrorRecord,
   Pipeline,
   PipelineInput,
+  PipelineLogEvent,
+  SwitchRefusal,
+  VideoLeft,
 } from "../types.ts";
 import { readAppConfig } from "../utils/appConfig.ts";
 import type { DiagnosticsLogger } from "../utils/diagnostics.ts";
@@ -109,19 +112,6 @@ export interface SwitcherStatus {
   // Whether the Switcher has a stored History.
   hasHistory: boolean;
 }
-
-export type SwitchRefusal =
-  | "not-found"
-  | "backup-off"
-  | "not-publishing"
-  | "needs-confirmation"
-  // The video input: none is chosen, its file is not in the media folder, it cannot be read
-  // (ffprobe fails, or the file cannot be looked at), or the choice kept changing while the
-  // file was probed.
-  | "no-video"
-  | "video-missing"
-  | "video-unreadable"
-  | "video-changed";
 
 export type SwitchResult =
   | {
@@ -275,8 +265,24 @@ interface VideoCheck {
   error: string | null;
 }
 
-// Why a live input went back on air in place of the video.
-type VideoLeft = "ended" | "missing";
+// What leaving the video writes to the pipeline log, by why it was left.
+const VIDEO_LEFT: Record<
+  VideoLeft,
+  {
+    event: PipelineLogEvent;
+    text: (video: string | null, to: PipelineInput) => string;
+  }
+> = {
+  ended: {
+    event: "video_ended",
+    text: (video, to) => `Video ${video} played to its end; switched to ${to}`,
+  },
+  missing: {
+    event: "video_missing",
+    text: (video, to) =>
+      `Video ${video} is not in the media folder any more; switched to ${to}`,
+  },
+};
 
 // Where the Switcher stream's timestamps had got to, and when.
 interface TimelineEnd {
@@ -333,22 +339,15 @@ export function createSwitcher({
   function leaveVideo(pipeline: Pipeline, why: VideoLeft): string {
     const to = liveFallback(pipeline.id);
     db.setPipelineOnAir(pipeline.id, to);
-    const text =
-      why === "ended"
-        ? `Video ${pipeline.video} played to its end; switched to ${to}`
-        : `Video ${pipeline.video} is not in the media folder any more; switched to ${to}`;
+    const { event, text: sentence } = VIDEO_LEFT[why];
+    const text = sentence(pipeline.video, to);
     diagnostics?.event("switcher-video-left", {
       pipelineId: pipeline.id,
       video: pipeline.video,
       why,
       to,
     });
-    appendPipelineLogSafe(
-      db,
-      pipeline.id,
-      why === "ended" ? "video_ended" : "video_missing",
-      text,
-    );
+    appendPipelineLogSafe(db, pipeline.id, event, text);
     return text;
   }
 

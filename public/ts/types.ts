@@ -372,10 +372,12 @@ export type SwitcherView = Omit<SwitcherStatus, "verdict"> & {
   verdict: StatusVerdict;
 };
 
+// waiting: nothing to record yet. retrying: failed, waiting out the back-off.
+export type RecordingState = "recording" | "waiting" | "retrying" | "disk-full";
+
 // The recording of a pipeline with Record on (src/services/recordings.ts RecordingStatus).
 export interface RecordingStatus {
-  // waiting: nothing to record yet. retrying: failed, waiting out the back-off.
-  state: "recording" | "waiting" | "retrying" | "disk-full";
+  state: RecordingState;
   // When the running process started; null unless recording.
   startedAtMs: number | null;
   failures: number;

@@ -12,6 +12,29 @@ export type OnAirInput = PipelineInput | "video";
 // How the video input plays: over and over, or once and then back to a live input.
 export type VideoMode = "loop" | "once";
 
+// Why a live input went back on air in place of the video: it played to its end, or its file
+// left the media folder.
+export type VideoLeft = "ended" | "missing";
+
+// Why the Switcher refuses a switch (src/services/switcher.ts requestSwitch).
+export type SwitchRefusal =
+  | "not-found"
+  | "backup-off"
+  | "not-publishing"
+  | "needs-confirmation"
+  // The video input: none is chosen, its file is not in the media folder, it cannot be read
+  // (ffprobe fails, or the file cannot be looked at), or the choice kept changing while the
+  // file was probed.
+  | "no-video"
+  | "video-missing"
+  | "video-unreadable"
+  | "video-changed";
+
+// A pipeline's recording. recording: a process is writing. waiting: Record is on and there is
+// nothing to record yet. retrying: failed, waiting out the back-off. disk-full: stopped for
+// the disk.
+export type RecordingState = "recording" | "waiting" | "retrying" | "disk-full";
+
 export interface Pipeline {
   id: number;
   name: string;

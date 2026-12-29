@@ -1,6 +1,11 @@
 import fs from "node:fs";
 import path from "node:path";
-import type { Db, OutputErrorRecord, Pipeline } from "../types.ts";
+import type {
+  Db,
+  OutputErrorRecord,
+  Pipeline,
+  RecordingState,
+} from "../types.ts";
 import { readAppConfig } from "../utils/appConfig.ts";
 import type { DiagnosticsLogger } from "../utils/diagnostics.ts";
 import { buildRecordingArgs, isRecordingFfmpegArgs } from "../utils/ffmpeg.ts";
@@ -43,10 +48,6 @@ import type { PipelineSource } from "./pipelineSource.ts";
 // across the hourly change of file and a rename of the pipeline.
 
 const SHORT_ERROR_CHARS = 200;
-
-// recording: a process is writing. waiting: Record is on and there is nothing to record yet.
-// retrying: failed, waiting out the back-off. disk-full: stopped for the disk.
-export type RecordingState = "recording" | "waiting" | "retrying" | "disk-full";
 
 export interface RecordingStatus {
   state: RecordingState;
