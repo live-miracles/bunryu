@@ -9,17 +9,20 @@ does not cover it.
 
 ## Quick start
 
+Run the published image (the latest release; `:edge` is the newest `master`):
+
 ```bash
-git clone https://github.com/live-miracles/bunryu
-cd bunryu
-docker compose up -d
-docker compose logs bunryu | grep -A3 "generated the dashboard password"
+docker run -d --name bunryu --platform linux/amd64 --restart unless-stopped \
+  -p 8080:8080 -p 1935:1935 -p 10081:10081/udp \
+  -v bunryu-data:/data ghcr.io/live-miracles/bunryu
+docker logs bunryu 2>&1 | grep -A3 "generated the dashboard password"
 ```
 
 Open `http://localhost:8080`, log in with the password the log shows, create a
 pipeline and [publish](../2-usage/1-publishing.md) to it. To choose the password
-yourself, start with `BUNRYU_DASHBOARD_PASSWORD='choose-a-long-password' docker compose up -d`
-(see [Secrets](#details)).
+yourself, add `-e BUNRYU_DASHBOARD_PASSWORD='choose-a-long-password'` on the first start
+(see [Secrets](#details)). To upgrade, `docker pull ghcr.io/live-miracles/bunryu`, then
+remove the container and run it again; the data stays in the volume.
 
 No camera or local FFmpeg? Run the image's own FFmpeg as a test source
 (create the pipeline with the input type **RTMP**; `<stream-key>` is from its panel; stop it with Ctrl+C):
@@ -53,23 +56,18 @@ database of another schema version: the control plane logs why on every restart 
 and Goryu wait. After an upgrade that changes the schema, start over with an empty volume
 (`docker compose down -v`).
 
+To build the image from a clone instead, for example to try a change:
+
 ```bash
-docker compose up -d                       # build and start (compose.yaml)
+git clone https://github.com/live-miracles/bunryu
+cd bunryu
+docker compose up -d                 # build and start (compose.yaml)
 docker compose logs -f bunryu        # all three processes log here
-docker compose down                        # stop; data stays in the volume
+docker compose down                  # stop; data stays in the volume
 ```
 
-Or without compose:
-
-```bash
-docker build -t bunryu .
-docker run -d --name bunryu --restart unless-stopped \
-  -p 8080:8080 -p 1935:1935 -p 10081:10081/udp \
-  -v bunryu-data:/data bunryu
-docker logs bunryu 2>&1 | grep -A3 "generated the dashboard password"
-```
-
-Add `-e BUNRYU_DASHBOARD_PASSWORD='choose-a-long-password'` to choose the password.
+`compose.yaml` takes `BUNRYU_DASHBOARD_PASSWORD` and `BUNRYU_RTMP_PORT` from the
+environment, for example `BUNRYU_DASHBOARD_PASSWORD='choose-a-long-password' docker compose up -d`.
 
 - **Data**: everything persistent is in the `/data` volume: `db.sqlite`,
   `bunryu.json`, the generated `srs.conf` / `goryu.json`, HLS
@@ -93,7 +91,7 @@ Add `-e BUNRYU_DASHBOARD_PASSWORD='choose-a-long-password'` to choose the passwo
   variable must be the same, or the dashboard's publish URLs are wrong. Editing
   `/data/srs.conf` has no effect: it is written again on every start.
 - **Limitations**: the dashboard's SRS/Goryu/app log viewers read journald, so
-  they are empty in Docker; use `docker compose logs`. A support bundle
+  they are empty in Docker; use `docker logs bunryu`. A support bundle
   lacks those logs too, and the system parts whose command the image does not have; its
   manifest lists what is missing. The version panel
   shows the commit as `unknown`. Goryu needs UDP port 10081

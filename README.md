@@ -59,13 +59,13 @@ These paths are exercised with fault-injection scenarios (a frozen destination, 
 Try it with Docker (for testing and demos, not production):
 
 ```bash
-git clone https://github.com/live-miracles/bunryu
-cd bunryu
-docker compose up -d
-docker compose logs bunryu | grep -A3 "generated the dashboard password"
+docker run -d --name bunryu --platform linux/amd64 \
+  -p 8080:8080 -p 1935:1935 -p 10081:10081/udp \
+  -v bunryu-data:/data ghcr.io/live-miracles/bunryu
+docker logs bunryu 2>&1 | grep -A3 "generated the dashboard password"
 ```
 
-Open `http://localhost:8080`, log in with the password the log shows (or set your own with `BUNRYU_DASHBOARD_PASSWORD='…' docker compose up -d`), create a pipeline and publish to the URL the dashboard shows. No camera? [Publish a test card](docs/2-usage/1-publishing.md#without-a-camera-file-or-destination) with FFmpeg.
+Open `http://localhost:8080`, log in with the password the log shows (or set your own with `-e BUNRYU_DASHBOARD_PASSWORD='…'` on the first start), create a pipeline and publish to the URL the dashboard shows. No camera? [Publish a test card](docs/2-usage/1-publishing.md#without-a-camera-file-or-destination) with FFmpeg.
 
 Install on a server (Ubuntu 24.04 or Debian 13 or newer, x86_64, systemd; Ubuntu 24.04 LTS recommended), the supported setup for production:
 
