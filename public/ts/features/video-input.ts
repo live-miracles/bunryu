@@ -90,7 +90,7 @@ export async function saveVideoSettings(): Promise<void> {
   const mode = field<HTMLSelectElement>("video-mode");
   const start = field<HTMLInputElement>("video-start");
   if (!pipeline || !file || !mode || !start || saving) return;
-  const videoMode = mode.value as VideoMode;
+  const videoMode: VideoMode = mode.value === "once" ? "once" : "loop";
   showStart(videoMode);
   const videoStartSec = videoMode === "once" ? parseStartTime(start.value) : 0;
   if (videoStartSec === null) {

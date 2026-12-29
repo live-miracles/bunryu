@@ -15,9 +15,7 @@ import type {
   CreatePipelineOptions,
   Db,
   InputSettings,
-  OnAirInput,
   Pipeline,
-  VideoMode,
   VideoSettings,
 } from "../types.ts";
 import { pipelineEventSeverity } from "../utils/activityFeed.ts";
@@ -26,12 +24,12 @@ import { audioEncodingForInputChange } from "../utils/ffmpeg.ts";
 import {
   INPUT_LABELS,
   inputTypeOf,
+  isOnAirInput,
+  isVideoMode,
   MAX_VIDEO_START_SEC,
-  ON_AIR_INPUTS,
   onAirInputType,
   onAirStreamName,
   PIPELINE_INPUTS,
-  VIDEO_MODES,
 } from "../utils/inputKeys.ts";
 import { parseName } from "../utils/inputLimits.ts";
 import { inputSettingsOver } from "../utils/inputSettings.ts";
@@ -88,9 +86,9 @@ function parseVideoSettings(
   }
   if (Object.hasOwn(body, "videoMode")) {
     const value = body.videoMode;
-    if (!VIDEO_MODES.some((mode) => mode === value))
+    if (!isVideoMode(value))
       return { error: 'videoMode must be "loop" or "once"' };
-    settings.videoMode = value as VideoMode;
+    settings.videoMode = value;
   }
   if (Object.hasOwn(body, "videoStartSec")) {
     const value = body.videoStartSec;
@@ -468,7 +466,7 @@ export function registerPipelineApi(
     if (id === null) return res.status(400).json({ error: "invalid id" });
     const body = (req.body ?? {}) as Record<string, unknown>;
     const to = body.to;
-    if (!ON_AIR_INPUTS.some((input) => input === to)) {
+    if (!isOnAirInput(to)) {
       return res
         .status(400)
         .json({ error: 'to must be "main", "backup" or "video"' });
@@ -485,7 +483,7 @@ export function registerPipelineApi(
       return res.status(404).json({ error: "Pipeline not found" });
     const result = await switcher.requestSwitch(
       id,
-      to as OnAirInput,
+      to,
       body.confirmRestart === true,
     );
     if (result.ok) return res.json(result);

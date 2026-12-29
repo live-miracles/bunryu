@@ -236,9 +236,34 @@ interface Planned {
 }
 
 // What the Switcher runs on: a live input and its type, or the video input as it is set.
-type SwitcherSpec = Readonly<Record<string, string | number | boolean | null>>;
+type SwitcherSpec =
+  | { input: PipelineInput; protocol: InputProtocol }
+  | {
+      input: "video";
+      protocol: InputProtocol;
+      video: string | null;
+      loop: boolean;
+      startSec: number;
+    };
 
-const sameSpec = (a: SwitcherSpec, b: SwitcherSpec): boolean =>
+// A spec back from a JobDecl, where the Job module keeps it as plain values; null for one
+// this owner did not make.
+function readSpec(spec: JobDecl["spec"]): SwitcherSpec | null {
+  const { input, protocol } = spec;
+  if (protocol !== "rtmp" && protocol !== "srt") return null;
+  if (input === "main" || input === "backup") return { input, protocol };
+  const { video, loop, startSec } = spec;
+  if (
+    input !== "video" ||
+    (video !== null && typeof video !== "string") ||
+    typeof loop !== "boolean" ||
+    typeof startSec !== "number"
+  )
+    return null;
+  return { input, protocol, video, loop, startSec };
+}
+
+const sameSpec = (a: JobDecl["spec"], b: JobDecl["spec"]): boolean =>
   Object.keys(a).length === Object.keys(b).length &&
   Object.keys(a).every((key) => a[key] === b[key]);
 
@@ -369,6 +394,24 @@ export function createSwitcher({
     else if (state === null) jobs.reconcile();
   }
 
+  // The path of the video a start plays. Gone since it was put on air (removed over SSH: the
+  // dashboard refuses to delete it): a live input goes back on air, and the Job starts on it
+  // in a second, once this failed start is over.
+  function videoFile(
+    pipeline: Pipeline,
+    jobId: string,
+    name: string | null,
+  ): string {
+    try {
+      if (name !== null) return media.pathOf(name);
+    } catch {
+      // Not in the media folder: below.
+    }
+    leaveVideo(pipeline, "missing");
+    jobs.kick(jobId, MISSING_VIDEO_RETRY_MS);
+    throw new Error(`Video ${name} is not in the media folder`);
+  }
+
   const owner: JobOwner = {
     prefix: SWITCHER_JOB_PREFIX,
     name: "switcher",
@@ -404,31 +447,31 @@ export function createSwitcher({
       return pipeline?.backup ? declOf(pipeline) : null;
     },
     source(decl: JobDecl): JobSource {
-      const input = decl.spec.input as OnAirInput;
+      const spec = readSpec(decl.spec);
+      if (!spec) return { kind: "direct", ready: false };
       // A file can always be read.
-      if (input === "video") return { kind: "direct", ready: true };
-      return { kind: "direct", ready: inputs.isReady(decl.pipelineId, input) };
+      if (spec.input === "video") return { kind: "direct", ready: true };
+      return {
+        kind: "direct",
+        ready: inputs.isReady(decl.pipelineId, spec.input),
+      };
     },
     plan(decl: JobDecl): JobPlan {
       const pipeline = db.getPipeline(decl.pipelineId);
       if (!pipeline) throw new Error("Pipeline not found");
-      const input = decl.spec.input as OnAirInput;
-      const protocol = decl.spec.protocol as InputProtocol;
-      let file: string | null = null;
-      if (input === "video") {
-        try {
-          file = media.pathOf(String(decl.spec.video));
-        } catch {
-          // Gone since it was put on air (removed over SSH: the dashboard refuses to delete
-          // it): a live input goes back on air, and the Job starts on it in a second, once
-          // this failed start is over.
-          leaveVideo(pipeline, "missing");
-          jobs.kick(decl.id, MISSING_VIDEO_RETRY_MS);
-          throw new Error(
-            `Video ${decl.spec.video} is not in the media folder`,
-          );
-        }
-      }
+      const spec = readSpec(decl.spec);
+      if (!spec) throw new Error("Not a Switcher spec");
+      const { protocol } = spec;
+      // Before anything is set for this start: a video gone throws.
+      const reads =
+        spec.input === "video"
+          ? {
+              kind: "file" as const,
+              file: videoFile(pipeline, decl.id, spec.video),
+              loop: spec.loop,
+              startSec: spec.startSec,
+            }
+          : { kind: "live" as const, input: spec.input };
       const at = Date.now();
       const last = lastRunningAt.get(pipeline.id);
       let epoch = epochMs.get(pipeline.id);
@@ -461,23 +504,15 @@ export function createSwitcher({
         protocol,
       );
       planned.set(pipeline.id, {
-        input,
+        input: spec.input,
         protocol,
-        spec: decl.spec,
+        spec,
         starts: (planned.get(pipeline.id)?.starts ?? 0) + 1,
       });
-      if (file !== null) {
+      if (reads.kind === "file") {
         return {
-          args: buildSwitcherFileArgs(
-            {
-              file,
-              loop: decl.spec.loop === true,
-              startSec: Number(decl.spec.startSec),
-            },
-            destination,
-            offsetSec,
-          ),
-          inputUrl: `file:${file}`,
+          args: buildSwitcherFileArgs(reads, destination, offsetSec),
+          inputUrl: `file:${reads.file}`,
           destination,
           upstream: null,
           stream: null,
@@ -485,10 +520,7 @@ export function createSwitcher({
           logInputInfo: false,
         };
       }
-      const streamName = inputStreamName(
-        pipeline.streamKey,
-        input as PipelineInput,
-      );
+      const streamName = inputStreamName(pipeline.streamKey, reads.input);
       const inputUrl = urls.pull(streamName, protocol);
       return {
         args: buildSwitcherArgs(inputUrl, destination, offsetSec),
@@ -517,8 +549,8 @@ export function createSwitcher({
       if (
         !pipeline?.backup ||
         pipeline.onAir !== "video" ||
-        plan?.input !== "video" ||
-        plan.spec.loop !== false ||
+        plan?.spec.input !== "video" ||
+        plan.spec.loop ||
         !sameSpec(plan.spec, specOf(pipeline))
       )
         return null;
@@ -558,17 +590,18 @@ export function createSwitcher({
   ): string | null {
     const probe = video?.probe ?? null;
     if (to === "video") {
-      const from = pipeline.onAir as PipelineInput;
+      const from = pipeline.onAir;
+      if (from === "video") return null;
       const live = inputs.probeOf(pipeline.id, from);
       const differences = live && probe ? formatDifferences(live, probe) : [];
       return differences.length === 0
         ? null
         : `The video differs from ${INPUT_LABELS[from]} in ${differences.join(", ")}`;
     }
-    const live = inputs.probeOf(pipeline.id, to as PipelineInput);
+    const live = inputs.probeOf(pipeline.id, to);
     const differences = live && probe ? formatDifferences(probe, live) : [];
     const carried = planned.get(pipeline.id)?.protocol;
-    const type = inputTypeOf(pipeline, to as PipelineInput);
+    const type = inputTypeOf(pipeline, to);
     if (carried && carried !== type)
       differences.unshift(`protocol (${carried} vs ${type})`);
     return differences.length === 0

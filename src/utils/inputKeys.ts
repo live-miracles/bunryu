@@ -15,9 +15,13 @@ export const PIPELINE_INPUTS: readonly PipelineInput[] = ["main", "backup"];
 // folder (ADR 0012).
 export const ON_AIR_INPUTS: readonly OnAirInput[] = ["main", "backup", "video"];
 
+export const isOnAirInput = (value: unknown): value is OnAirInput =>
+  value === "main" || value === "backup" || value === "video";
+
 // How the video input plays: over and over, or once from a start time and then back to a live
 // input.
-export const VIDEO_MODES: readonly VideoMode[] = ["loop", "once"];
+export const isVideoMode = (value: unknown): value is VideoMode =>
+  value === "loop" || value === "once";
 
 // The longest start time of a video played once: 99:59:59, what the dashboard's hh:mm:ss shows.
 export const MAX_VIDEO_START_SEC = 359_999;

@@ -141,7 +141,8 @@ function parseInputType(
   };
 }
 
-const VIDEO_MODES: readonly VideoMode[] = ["loop", "once"];
+const isVideoMode = (value: unknown): value is VideoMode =>
+  value === "loop" || value === "once";
 
 // The video input of a pasted pipeline; none when the copy leaves it out (an older version).
 // The server checks the file name.
@@ -149,26 +150,19 @@ function parseVideo(
   item: Record<string, unknown>,
   pipeline: string,
 ): VideoSettings | { error: string } {
-  const {
-    video = null,
-    videoMode = "loop",
-    videoStartSec = 0,
-  } = item as Partial<Record<keyof VideoSettings, unknown>>;
+  const { video = null, videoMode = "loop", videoStartSec = 0 } = item;
   if (
     (video !== null && (typeof video !== "string" || !video)) ||
-    !VIDEO_MODES.includes(videoMode as VideoMode) ||
+    !isVideoMode(videoMode) ||
+    typeof videoStartSec !== "number" ||
     !Number.isInteger(videoStartSec) ||
-    (videoStartSec as number) < 0
+    videoStartSec < 0
   ) {
     return {
       error: `The video input of "${pipeline}" must be a file name or null, "loop" or "once", and a start time in whole seconds.`,
     };
   }
-  return {
-    video: video as string | null,
-    videoMode: videoMode as VideoMode,
-    videoStartSec: videoStartSec as number,
-  };
+  return { video, videoMode, videoStartSec };
 }
 
 export function parseConfigPayload(

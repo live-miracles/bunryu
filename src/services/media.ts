@@ -131,6 +131,14 @@ interface FileStat {
 // A probe stays good while the file keeps its size and modification time.
 const probeKey = (stat: FileStat): string => `${stat.size}:${stat.mtimeMs}`;
 
+// A probe of one version of a file: `key` is its size and modification time, `settled` the
+// result once it is in.
+interface ProbeEntry {
+  key: string;
+  probe: Promise<VideoProbe>;
+  settled: VideoProbe | null;
+}
+
 export function createMediaService({
   dir: configuredDir,
   diagnostics,
@@ -141,10 +149,7 @@ export function createMediaService({
   const dir = path.resolve(configuredDir);
   // By file name; `key` is its size and modification time, so a changed file is probed again.
   // A failed probe is kept too, until the file changes.
-  const probes = new Map<
-    string,
-    { key: string; probe: Promise<VideoProbe>; settled: VideoProbe | null }
-  >();
+  const probes = new Map<string, ProbeEntry>();
   // The size each running upload was started with, so a second upload of the same name
   // with another size cannot append to it.
   const uploadSizes = new Map<string, number>();
@@ -216,10 +221,11 @@ export function createMediaService({
 
   async function takeProbe(name: string, file: string): Promise<VideoProbe> {
     await takeProbeSlot();
-    let failure: ProbeFailure | null = null;
+    // Set from the callback, which TypeScript cannot see run: an array keeps its type.
+    const failures: ProbeFailure[] = [];
     try {
       const found = await runProbe(file, (f) => {
-        failure = f;
+        failures.push(f);
       });
       if (found && isProbeUsable(found.result)) {
         return {
@@ -232,7 +238,7 @@ export function createMediaService({
       diagnostics.event("media-probe-failed", {
         name,
         error,
-        ...(failure as ProbeFailure | null),
+        ...failures.at(-1),
       });
       return { probe: null, durationSec: null, probeError: error };
     } catch (err) {
@@ -243,14 +249,14 @@ export function createMediaService({
     }
   }
 
-  function probeEntry(name: string, stat: FileStat) {
+  function probeEntry(name: string, stat: FileStat): ProbeEntry {
     const key = probeKey(stat);
     const cached = probes.get(name);
     if (cached?.key === key) return cached;
-    const entry = {
+    const entry: ProbeEntry = {
       key,
       probe: takeProbe(name, path.join(dir, name)),
-      settled: null as VideoProbe | null,
+      settled: null,
     };
     // takeProbe never rejects.
     void entry.probe.then((result) => {
