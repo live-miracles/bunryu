@@ -403,6 +403,38 @@ describe("a Job whose clean exit is the end of its work", () => {
     assert.equal(procs[1].args.at(-1), "rtmp://dest.example/live/next");
   });
 
+  test("one that keeps finishing at once and is still wanted waits out the back-off, not a failure", async (t) => {
+    const { runner, decls, procs, history, events, hooks } = await setup(t);
+    const order: string[] = [];
+    hooks.onCleanExit = () => {
+      order.push(`hook after ${procs.length} starts`);
+      return "done";
+    };
+    decls.set("test:a", decl("test:a", "rtmp://dest.example/live/one"));
+    await runner.start("test:a");
+
+    procs[0].exit(0, null);
+    await sleep(20);
+    assert.equal(procs.length, 2, "the first finish starts the next at once");
+
+    procs[1].exit(0, null);
+    await sleep(20);
+    assert.equal(procs.length, 2, "a second quick finish waits");
+    const delayed = events.find(
+      (e) => e.event === "job-finished-restart-delayed",
+    );
+    assert.equal(delayed?.finishes, 2);
+    assert.ok(Number(delayed?.delayMs) > 0);
+    await sleep(1100);
+    assert.equal(procs.length, 3, "then starts after the first back-off step");
+    assert.deepEqual(order, ["hook after 1 starts", "hook after 2 starts"]);
+    assert.equal(runner.stats("test:a").failures, 0);
+    assert.deepEqual(
+      history.map((h) => h.kind),
+      ["stopped", "stopped"],
+    );
+  });
+
   test("not wanted any more after the hook: nothing starts", async (t) => {
     const { runner, decls, procs, hooks } = await setup(t);
     hooks.onCleanExit = (id) => {

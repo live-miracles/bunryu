@@ -502,6 +502,9 @@ export function createJobRunner(
       // Failed attempts in a row that never stayed up for STABLE_RUN_MS, and
       // how the latest one failed.
       quickFailures: number;
+      // Clean exits in a row that ended their work (JobOwner.onCleanExit) before
+      // STABLE_RUN_MS; any other exit ends the streak.
+      quickFinishes: number;
       lastFailure: string | null;
       timer: NodeJS.Timeout | null;
       // When the pending retry after a failure is due (not set for a
@@ -777,6 +780,7 @@ export function createJobRunner(
       r = {
         failures: 0,
         quickFailures: 0,
+        quickFinishes: 0,
         lastFailure: null,
         timer: null,
         retryAtMs: null,
@@ -894,6 +898,35 @@ export function createJobRunner(
     logEvent("ffmpeg-retry-scheduled", id, {
       ...keys(id, true),
       attempt: r.failures,
+      delayMs,
+    });
+    scheduleTryStart(id, delayMs);
+    r.retryAtMs = Date.now() + delayMs;
+  }
+
+  // A process that finished its work and is still wanted (the owner wants another one
+  // now): the first starts at once, as a video played to its end gives way to a live input
+  // with no gap. One that keeps finishing before STABLE_RUN_MS waits out the failures'
+  // back-off steps, so an owner that always wants more is bounded. Not a failure.
+  function startAfterFinish(id: string, ranMs: number): void {
+    const r = getRetry(id);
+    r.quickFinishes = ranMs >= STABLE_RUN_MS ? 1 : r.quickFinishes + 1;
+    if (r.quickFinishes <= 1) {
+      scheduleTryStart(id, 0);
+      return;
+    }
+    const step = Math.min(r.quickFinishes - 2, RETRY_DELAYS_MS.length - 1);
+    const delayMs = Math.round(
+      RETRY_DELAYS_MS[step] * (1 - RETRY_JITTER * Math.random()),
+    );
+    console.warn(
+      yellow(
+        `${tag(id)} (${labelOf(id)}) finished ${r.quickFinishes} times in a row; next start in ${delayMs}ms`,
+      ),
+    );
+    logEvent("job-finished-restart-delayed", id, {
+      ...keys(id, true),
+      finishes: r.quickFinishes,
       delayMs,
     });
     scheduleTryStart(id, delayMs);
@@ -2064,6 +2097,10 @@ export function createJobRunner(
           ? cleanExitNote(id)
           : null;
       const finished = finishedNote !== null;
+      if (!finished) {
+        const r = retryState.get(id);
+        if (r) r.quickFinishes = 0;
+      }
       const status = wasStop || finished ? "stopped" : "failed";
       processes.delete(id);
       spawned.delete(id);
@@ -2175,9 +2212,10 @@ export function createJobRunner(
           code ?? signal,
         );
         scheduleRetry(id);
+      } else if (finished && wanted) {
+        startAfterFinish(id, ranMs);
       } else if (wanted) {
-        // A process that finished its work and is still wanted (the owner wants another
-        // one now) starts at once too. Or a deliberate restart (or a start that arrived while this stop's
+        // A deliberate restart (or a start that arrived while this stop's
         // kill was still in flight): start() saw status 'running' and bailed,
         // and a requested stop schedules no retry, so without this nothing
         // would respawn the process. The new process starts only now, after

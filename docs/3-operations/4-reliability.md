@@ -691,7 +691,10 @@ touches no output; it raises [an alert](../2-usage/1-publishing.md#a-standby-inp
   code 0: the Job module asks the Switcher whether that is the end of the work (the Job owner's
   `onCleanExit`), which puts Main back on air, or Backup when only Backup publishes, and records a
   `stopped` History entry "Video slate.mp4 played to its end; switched to main" instead of a crash,
-  with no retry and no back-off. Any other exit, a looping video's included, is a crash like a
+  with no retry and no back-off: the Switcher starts on the live input at once. A Job that
+  keeps ending its work like this within a minute of its start (an owner bug) waits out the
+  failures' back-off steps from the second time on (`job-finished-restart-delayed` diagnostics
+  event), so it never restarts in a tight loop. Any other exit, a looping video's included, is a crash like a
   live input's. A video whose file is no longer in the media folder is found by the health poll
   (a `stat` of the chosen file each poll and never a probe: a probe is taken only by a media
   listing, a choice of the video or a switch to it): on air, a
