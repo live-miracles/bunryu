@@ -47,6 +47,7 @@ Short records of decisions that are hard to reverse and surprising without conte
 - [0013 Encoders publish SRT with the stream key alone](adr/0013-encoders-publish-srt-with-the-stream-key-alone.md)
 - [0014 Goryu is the only SRT server](adr/0014-goryu-is-the-only-srt-server.md)
 - [0015 The input type decides which stream is read](adr/0015-the-input-type-decides-which-stream-is-read.md)
+- [0016 The media folder is the list of videos](adr/0016-the-media-folder-is-the-list-of-videos.md)
 
 ## For coding agents
 

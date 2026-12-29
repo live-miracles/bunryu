@@ -25,7 +25,7 @@ The input an encoder publishes to under a pipeline's stream key itself. The name
 _Avoid_: primary, main feed
 
 **On-air input**:
-Whichever of the main input and the backup input the pipeline's outputs currently get.
+Whichever of the main input, the backup input and the video input the pipeline's outputs currently get.
 _Avoid_: active input, live input, program feed
 
 **Standby input**:
@@ -33,12 +33,24 @@ Whichever of the main input and the backup input is not the on-air one. It is ch
 _Avoid_: off-air input, inactive input
 
 **Switcher**:
-The process that copies a pipeline's on-air input onto its Switcher stream, so that its outputs keep reading the same stream when the operator switches between main and backup. Only a pipeline with backup turned on has one.
+The process that copies a pipeline's on-air input onto its Switcher stream, so that its outputs keep reading the same stream when the operator switches between the main, backup and video inputs. Only a pipeline with backup turned on has one.
 _Avoid_: forwarder, program feed, shared encode (it encodes nothing)
 
 **Switcher stream**:
 The stream a pipeline's Switcher publishes and its outputs read while backup is on, named by its stream key with `swch_` in front.
 _Avoid_: program feed, internal stream, output stream
+
+**Video input**:
+A pipeline's third input, which plays one video from the server instead of a live encoder, looped or once. Only a pipeline with backup turned on has one.
+_Avoid_: local video, file input, alternative input, slide
+
+**Video**:
+A video file stored on the server, uploaded by an operator or made by a recording, that a video input can play.
+_Avoid_: media file, clip, asset
+
+**Recording**:
+A pipeline's outputs' stream saved as videos on the server while the operator has recording turned on for that pipeline.
+_Avoid_: archive, capture, DVR
 
 **Input type**:
 The protocol a pipeline reads an input over, SRT or RTMP, chosen by the operator. The main input and the backup input each have their own.

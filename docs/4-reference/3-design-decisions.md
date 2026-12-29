@@ -2824,6 +2824,136 @@ manual switches not counted); `test/switcher.test.ts` covers a switch between in
 and `test/health.test.ts` runs it through the poll. `scripts/test-switch.mjs auto` runs it on the
 test stack with real FFmpeg.
 
+## Videos, recordings and the media page
+
+Accepted in December 2026 and not yet implemented. A pipeline can record what its outputs read,
+and a pipeline with backup on can switch to a video from the server. Both use one media folder,
+which [ADR 0016](../adr/0016-the-media-folder-is-the-list-of-videos.md) makes the list of videos.
+
+### A video from the server as the Switcher's third input
+
+**Decision (December 2026,** [ADR 0012](../adr/0012-a-backup-pipelines-outputs-read-the-switcher-stream.md)
+**amended):** a pipeline with backup on has a third input, the video input: one video from the media
+folder, looped or played once. The Switcher reads it with `-re` (`-stream_loop -1` to loop) and
+`-c copy` and publishes it onto `swch_<key>` like a live input, so a switch to or from the video is
+the same republish as a switch between main and backup.
+
+- **Backup on only.** A pipeline without backup has no Switcher, and its outputs read the
+  encoder's own stream. Giving it a Switcher for a video would change the stream its outputs read,
+  which already needs the outputs stopped.
+- **The operator uploads the video in the input's exact format.** Nothing is converted. The
+  format is checked against the video's own probe: a warning when the video is chosen, and at the
+  switch the confirmation a mismatched backup input already asks for (`409 needs-confirmation`, the
+  outputs restart). The warning names what differs, audio included (codec, profile, resolution,
+  frame rate, sample rate, channels, tracks).
+- **Loop, or play once with a start time.** The start time (`hh:mm:ss`, `-ss` before the input)
+  is offered only for play once and starts on the keyframe at or before it. At the end of a video
+  played once the Switcher switches to the main input, to the backup input when only that one is
+  live, and to the main input anyway when neither is.
+- **While the video is on air** the main and backup inputs are on standby and the automatic switch
+  is paused: a video is put on air on purpose, and a returning encoder must not take it off.
+  Choosing another video while one is on air switches straight to the new file.
+- **A missing video** (deleted or renamed outside the dashboard) shows as "video missing" on the
+  pipeline, and the switch to it is refused.
+
+**Trial** (2026-12-29, test stack, FFmpeg n7.1.4 of our own build, SRS 7.0; a throwaway patch put a
+file in place of the backup input; publisher 640x360 at 25 fps with 44.1 kHz mono audio):
+
+- **Looping in copy mode works for all four containers.** `-re -stream_loop -1 -i <file> -c copy`
+  into FLV over three loops of a `.ts`, `.mp4`, `.mov` and `.mkv`: no timestamp went backwards, and
+  the largest gap between packets was 62 to 67 ms against 40 ms per frame.
+- **Readers survive switches to the video and back.** `scripts/test-switch.mjs switch` with 8 and
+  with 4 RTMP switches, copy outputs and a shared encode: every check passed (11 of 11 each run),
+  every FFmpeg kept its pid, no output exited. `srtswap` with 20 switches: 11 of 11, no SRT reader
+  lost, the stream absent for at most 1871 ms.
+- **The gap is shorter into the video than out of it.** `swch_<key>` was absent for 270 to 340 ms
+  on a switch to the file and 1450 to 1525 ms on a switch back to the live input, which matches the
+  live switches above: a file is readable at once, a live input is probed first.
+- **A 35 s stay on the video, matched format.** RTMP: the reader stayed connected, no timestamp went
+  backwards, no gap in the video, one 0.23 s audio gap at the cut back. SRT: gaps of 0.4 to 0.9 s at
+  the two cuts only. Reader warnings came only on joining (mid-GOP) and briefly at each cut, none at
+  the loop points.
+- **A mismatched video is accepted silently.** A clip in another H.264 profile (Constrained Baseline
+  against the publisher's High 4:4:4) or other audio (48 kHz stereo against 44.1 kHz mono) kept every
+  copy reader running; the only sign was timestamps going backwards (122 audio timestamps and 630
+  reader warnings in one SRT run). The `input-format-changed` events seen in that run came from the
+  live backup encoder, since probes follow the on-air input's own stream, not from the file. Hence
+  the check against the video's own probe, and a warning that names audio too.
+- **Play once today ends as a crash.** FFmpeg exits with 0 at the end of the file, which the Job
+  module counts as a crash ([ADR 0010](../adr/0010-one-job-module-runs-every-long-running-ffmpeg.md)):
+  it retried after about 0.9 s and 1.9 s, so the video played again, and raised `switcher-failing`.
+  The end of a video played once has to be a switch of its own.
+- **A start time breaks looping.** `-ss` with `-stream_loop -1` and `-c copy`: a `.ts` stayed
+  clean but every loop restarted at 0, not at the start time; an `.mp4` had 249 and an `.mkv` 198
+  timestamps going backwards. Without looping `-ss` started on a keyframe and was clean, so a start
+  time is for play once only.
+
+**Considered and rejected:** slides (the operator turns them into a video); converting an upload
+to the input's format (an encode per upload, and the rarely used encodes are not extended); a video
+input without backup (above); several videos per pipeline or a playlist (one is enough for a break
+or a holding loop, and the operator can join videos before upload); a start time for a loop (the
+trial above).
+
+**Known limits:** the trial used the test stack's small publisher, not a 1080p50 feed; a video
+with several audio tracks was not tried; the cut into and out of an SRT video is mid-GOP, as for
+any SRT switch.
+
+**Revisit when:** operators ask for a playlist or for slides, or a real event shows a mismatch
+the warning did not name.
+
+### Recording copies what the outputs read into hourly MPEG-TS files
+
+**Decision (December 2026):** a pipeline has a saved Record setting, like the desired state of an
+output: turned on, it stays on across a restart until the operator turns it off. A Job
+([ADR 0010](../adr/0010-one-job-module-runs-every-long-running-ffmpeg.md)) reads what the outputs
+read (`swch_<key>` with backup on, the plain key otherwise) with `-map 0 -c copy`, so every audio
+track is kept, and writes MPEG-TS into the media folder. A new file starts every hour and at every
+reconnect, named `<pipeline name>_<YYYY-MM-DD_HH-MM-SS>.ts`. The pipeline shows a red dot and the
+running time, the Overview has a row for the recording, and its History is the Job's.
+
+**Why:**
+
+- **What the outputs read is what the audience saw**, across switches between main, backup and
+  video. A recording per input would need joining afterwards.
+- **MPEG-TS** stays playable up to its last packet when FFmpeg, the server or the power stops
+  mid-file; an MP4 is unreadable until its index is written at the end. A `.ts` is also one of the
+  video types, so a recording can be played as a video input without conversion.
+- **A file per hour** bounds what one bad file loses and keeps files a size that downloads. **A
+  file per reconnect** because the format may change with the encoder.
+- **A reader of its own** never touches an output: a failing recording is the recording's error,
+  retried with the Job back-off, and outputs keep running.
+- **At 95% disk use** recording stops, uploads are refused and the pipeline has an alert; it
+  resumes by itself when space is freed. The host disk alert ([above](#host-resource-alerts-cpu-memory-and-disk))
+  warns well before that, at 70% and 90%.
+
+**Considered and rejected:** SRS's DVR (RTMP only, while an SRT pipeline's stream is on Goryu, so it
+would be two paths); MP4 or fragmented MP4 (above, and no gain for a file that is mostly played
+back here); choosing the tracks to record (every track costs nothing in copy mode); a configurable
+segment length or file name (no need yet).
+
+**Revisit when:** recordings fill disks faster than operators clear them (then a retention rule),
+or an operator needs a recording in another container.
+
+### The media page: chunked uploads, and preview through the HLS preview
+
+**Decision (December 2026):** the dashboard has a media page listing the media folder
+([ADR 0016](../adr/0016-the-media-folder-is-the-list-of-videos.md)): name, size, length, format,
+date, the pipelines that use the video and a badge while it is being recorded. It uploads,
+downloads (finished files only), renames and deletes, in the dashboard's own design tokens
+([Linear's style](#the-dashboard-has-its-own-small-design-system-instead-of-daisyui)).
+
+- **Uploads are chunked.** The Cloudflare tunnel limits a request body to 100 MB and videos are
+  larger, so the browser sends the file in chunks appended to a hidden `.part` file, renamed when
+  complete. An interrupted upload leaves a dotfile that is never listed.
+- **Preview reuses the HLS preview** ([above](#preview-copies-the-video-only-audio-is-encoded))
+  with the file as its source, from the start or a typed time, with the same reaper. Browsers
+  cannot play MPEG-TS in a `<video>` element, so serving the file directly would cover only some
+  of the four types; the HLS path covers all of them with code that exists. There is no scrubbing,
+  and a codec the browser cannot decode (HEVC) shows a message, as for a live preview.
+
+**Considered and rejected:** a separate file preview player (a second path for one page); thumbnails
+(an ffmpeg per file for a list of tens).
+
 ## Ingest protection
 
 ### RTMP listens on 1935, and a server can choose another port
