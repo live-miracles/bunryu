@@ -4,7 +4,7 @@ import type {
   PipelineView,
   RejectedPublish,
 } from "../types.ts";
-import { isOnBackup } from "./backup-input.ts";
+import { onAirBadge } from "./backup-input.ts";
 import { adviceByOutput } from "./output-advice.ts";
 import { isProblem, pipelineProblems, type StatusTally } from "./problems.ts";
 import { sharedEncodeLabel } from "./renditions.ts";
@@ -41,8 +41,8 @@ export interface StatusCard {
   tally: StatusTally;
   // The pipeline's own advice, listed in the input dot's tooltip (not a Problem).
   notices: string[];
-  // Backup is on and the Backup input is on air: the card says so.
-  onBackup: boolean;
+  // "On backup" or "On video" while Main does not feed the outputs: the card says so.
+  onAirBadge: { text: string; title: string } | null;
   // The card belongs in the Issues tab: a Problem or advice (PipelineProblems.hasIssue in
   // core/problems.ts).
   hasIssue: boolean;
@@ -93,7 +93,7 @@ export function buildStatusCards(
       ),
       tally: rolled.tally,
       notices: rolled.notices,
-      onBackup: isOnBackup(p),
+      onAirBadge: onAirBadge(p),
       hasIssue: rolled.hasIssue,
       severity: rolled.severity,
       active: rolled.active,

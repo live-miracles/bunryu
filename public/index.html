@@ -1078,6 +1078,53 @@
           </div>
           <div id="input-notices" class="hidden"></div>
 
+          <!-- Video: the file in the media folder the Switcher can put on air instead of a live input -->
+          <div
+            id="video-card"
+            class="border-base-content/10 bg-base-100/50 hidden rounded-lg border p-2.5"
+          >
+            <div class="text-muted mb-2 text-xs font-semibold">Video</div>
+            <div class="flex flex-col gap-2">
+              <select
+                id="video-file"
+                class="select select-sm w-full"
+                aria-label="Video"
+                data-change="video-settings"
+              ></select>
+              <div class="flex flex-wrap items-center gap-2">
+                <select
+                  id="video-mode"
+                  class="select select-sm w-32"
+                  aria-label="Play"
+                  data-change="video-settings"
+                >
+                  <option value="loop">Loop</option>
+                  <option value="once">Play once</option>
+                </select>
+                <label
+                  id="video-start-wrap"
+                  class="hidden items-center gap-2 text-xs"
+                >
+                  <span class="text-muted">from</span>
+                  <input
+                    id="video-start"
+                    class="input input-sm w-28 tabular-nums"
+                    placeholder="00:00:00"
+                    inputmode="numeric"
+                    aria-label="Start time (hh:mm:ss)"
+                    data-change="video-settings"
+                    data-clear-error="input-error"
+                  >
+                </label>
+              </div>
+              <div class="text-muted text-xs leading-snug">
+                Loop plays the video until you switch away. Play once plays it
+                to its end, then switches back to Main, or to Backup when only
+                Backup is live.
+              </div>
+            </div>
+          </div>
+
           <!-- Preview -->
           <div id="preview-section" class="hidden">
             <div

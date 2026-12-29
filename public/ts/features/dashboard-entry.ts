@@ -254,6 +254,10 @@ const CHANGE: Record<string, Handler> = {
   "pipeline-input-type": () => onInputTypeChange(),
   "settings-backup-input-option": (el) =>
     saveBackupInputOption(el as HTMLInputElement),
+  "video-settings": () =>
+    import("./video-input.ts").then(({ saveVideoSettings }) =>
+      saveVideoSettings(),
+    ),
   "out-audio": () => onOutAudioChange(),
   "out-audio-reencode": () => onOutAudioReencodeToggle(),
   "out-server": (el) => onOutServerChange(el as HTMLSelectElement),

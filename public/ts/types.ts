@@ -3,6 +3,21 @@ import type { StatusIssue } from "./core/status.ts";
 // The two inputs of a pipeline with backup on (src/types.ts PipelineInput).
 export type PipelineInput = "main" | "backup";
 
+// What the Switcher can put on air: a live input or the pipeline's video (src/types.ts
+// OnAirInput).
+export type OnAirInput = PipelineInput | "video";
+
+// How the video input plays (src/types.ts VideoMode).
+export type VideoMode = "loop" | "once";
+
+// A pipeline's video input (src/types.ts VideoSettings): the file in the media folder, null
+// when none is chosen, and how it plays; the start time is for a video played once.
+export interface VideoSettings {
+  video: string | null;
+  videoMode: VideoMode;
+  videoStartSec: number;
+}
+
 // The protocol an input is read over (src/types.ts InputProtocol).
 export type InputProtocol = "srt" | "rtmp";
 
@@ -26,13 +41,13 @@ export interface InputPublishUrls {
   srtPublishUrlLocal: string;
 }
 
-export interface Pipeline extends InputSettings {
+export interface Pipeline extends InputSettings, VideoSettings {
   id: string;
   name: string;
   streamKey: string;
   groupId: number | null;
   // Always "main" while backup is off.
-  onAir: PipelineInput;
+  onAir: OnAirInput;
   // The saved Record setting.
   record: boolean;
   rtmpPublishUrl: string;
@@ -328,9 +343,9 @@ export interface SwitcherStatus {
   // running: a process on the on-air input. switching: a swap is under way. retrying:
   // failed, waiting out the back-off. idle: the on-air input is not publishing.
   state: "running" | "switching" | "retrying" | "idle";
-  onAir: PipelineInput;
+  onAir: OnAirInput;
   // The input the process reads; null while there is none.
-  input: PipelineInput | null;
+  input: OnAirInput | null;
   pid: number | null;
   startedAtMs: number | null;
   // Processes started since the server did.
@@ -406,6 +421,11 @@ export interface PipelineHealth {
   // "Backup is live: switch in the Backup tab" while the on-air input is down and the
   // other one publishes; else null.
   switchHint: string | null;
+  // The video input is chosen but its file is not in the media folder.
+  videoMissing: boolean;
+  // Advice: how the video differs from the live input it replaces, so a switch to or from it
+  // restarts the running outputs; else null.
+  videoMismatch: string | null;
 }
 
 export interface PipelineAlert {
@@ -570,12 +590,12 @@ export interface MetricSample {
   txBps: number;
 }
 
-export interface PipelineView extends InputSettings {
+export interface PipelineView extends InputSettings, VideoSettings {
   id: string;
   name: string;
   streamKey: string;
   groupId: number | null;
-  onAir: PipelineInput;
+  onAir: OnAirInput;
   srtBonding: SrtBondingStatus;
   rtmpPublishUrl: string;
   srtPublishUrl: string;
@@ -592,6 +612,8 @@ export interface PipelineView extends InputSettings {
   recording: RecordingView | null;
   inputMismatch: string | null;
   switchHint: string | null;
+  videoMissing: boolean;
+  videoMismatch: string | null;
   // Your outputs. The shared encodes the server runs for them are kept apart in
   // `renditions` (built from the health snapshot, not from stored outputs) so every
   // count, status and list built from `outs` ignores them.

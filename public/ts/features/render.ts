@@ -7,7 +7,7 @@ import {
 import {
   inputTabView,
   inputTypeOf,
-  isOnBackup,
+  onAirBadge,
   shownInput,
 } from "../core/backup-input.ts";
 import {
@@ -85,7 +85,11 @@ import type {
   PipelineView,
   SrtBondingLeg,
 } from "../types.ts";
-import { renderBackupHeader, renderSwitcherCard } from "./backup-tabs.ts";
+import {
+  onAirBadgeHtml,
+  renderBackupHeader,
+  renderSwitcherCard,
+} from "./backup-tabs.ts";
 import { renderInputStats } from "./input-stats-view.ts";
 import { renderMediaView } from "./media.ts";
 import { renderMetrics as renderMetricsView } from "./metrics-view.ts";
@@ -121,6 +125,7 @@ import {
   drawHostCharts,
   wireChartControls,
 } from "./time-charts.ts";
+import { renderVideoCard } from "./video-input.ts";
 
 declare global {
   interface Window {
@@ -408,7 +413,7 @@ function renderPipelineList(): void {
                 ${statusBadge(outOff, "badge-ghost")}
                 <span class="truncate min-w-0">${name}</span>
                 ${uptimeSpan}
-                ${isOnBackup(p) ? '<span class="badge badge-sm badge-warning shrink-0" title="The outputs are fed by the Backup input">On backup</span>' : ""}
+                ${onAirBadgeHtml(p, "badge-sm shrink-0")}
                 ${tools}
             </div>
         </li>`;
@@ -800,7 +805,7 @@ function renderOverview(): void {
             : '<span class="text-muted">—</span>';
           const nameCell =
             i === 0
-              ? `<td class="overview-name-col font-semibold cursor-pointer hover:underline js-select-pipeline" data-id="${p.id}"${rowspan}>${escapeHtml(p.name)}${isOnBackup(p) ? ' <span class="badge badge-xs badge-warning align-middle">On backup</span>' : ""}</td>`
+              ? `<td class="overview-name-col font-semibold cursor-pointer hover:underline js-select-pipeline" data-id="${p.id}"${rowspan}>${escapeHtml(p.name)}${onAirBadge(p) ? ` ${onAirBadgeHtml(p, "badge-xs align-middle")}` : ""}</td>`
               : "";
           return `<tr class="hover" ${statusBg(isError, isWarn)}>
                 ${nameCell}
@@ -1300,6 +1305,10 @@ function renderPipelineInfo(selectedId: string | null): void {
     },
   });
   renderSwitcherCard(pipeline);
+  // The Video tab has no encoder: its settings take the place of the publish URLs and the
+  // SRT link.
+  const onVideoTab = shown === "video";
+  renderVideoCard(pipeline, onVideoTab);
   const readersBadge = document.getElementById("pipe-readers-badge");
   if (readersBadge) {
     readersBadge.textContent = `${pipeline.input.readers} reader${pipeline.input.readers === 1 ? "" : "s"}`;
@@ -1335,7 +1344,7 @@ function renderPipelineInfo(selectedId: string | null): void {
   const bondingHistoryBtn = document.getElementById(
     "srt-bonding-history-btn",
   ) as HTMLButtonElement | null;
-  const bondingInputActive = tabView.srtBonding.inputActive;
+  const bondingInputActive = !onVideoTab && tabView.srtBonding.inputActive;
   const bondingHost = state.config.publicHost || "localhost";
   const bondingPortValue = state.health.srtRelay?.port ?? 10081;
   const relayUrlTail =
@@ -1354,12 +1363,17 @@ function renderPipelineInfo(selectedId: string | null): void {
         ed.showSrtBondingDetails(pipeline.id),
       );
   }
-  renderPublishCard(tabView, inputTypeOf(pipeline, shown), {
-    passphrase: state.config.srtPassphrase || "",
-    relayPort: bondingPortValue,
-    relayUrl: relayUrlBase + relayUrlTail,
-    relayBondedUrl: `${relayUrlBase}&grouptype=broadcast${relayUrlTail}`,
-  });
+  document
+    .getElementById("publish-card")
+    ?.classList.toggle("hidden", onVideoTab);
+  if (shown !== "video") {
+    renderPublishCard(tabView, inputTypeOf(pipeline, shown), {
+      passphrase: state.config.srtPassphrase || "",
+      relayPort: bondingPortValue,
+      relayUrl: relayUrlBase + relayUrlTail,
+      relayBondedUrl: `${relayUrlBase}&grouptype=broadcast${relayUrlTail}`,
+    });
+  }
   // Shown while an SRT input is arriving.
   bondingCard?.classList.toggle("hidden", !bondingInputActive);
   bondingCard?.classList.remove("text-muted");
@@ -1398,7 +1412,7 @@ function renderPipelineInfo(selectedId: string | null): void {
     ed.refreshSrtBondingDetailsModal(pipeline.id),
   );
 
-  renderPreview(tabView, pipeline.backup ? shown : null);
+  renderPreview(tabView, pipeline.backup && shown !== "video" ? shown : null);
   renderOutputsList(pipeline);
 }
 

@@ -1,4 +1,4 @@
-import type { MediaProbe } from "../types.ts";
+import type { MediaFile, MediaProbe } from "../types.ts";
 
 // The media page's rules, without the DOM.
 
@@ -22,6 +22,41 @@ export function parseStartTime(text: string): number | null {
   if (value === "") return 0;
   if (!/^\d+(:[0-5]?\d){0,2}$/.test(value)) return null;
   return value.split(":").reduce((sum, part) => sum * 60 + Number(part), 0);
+}
+
+// "01:02:03": a video input's start time as its field shows it.
+export function formatClock(seconds: number): string {
+  const two = (n: number) => String(n).padStart(2, "0");
+  return `${two(Math.floor(seconds / 3600))}:${two(Math.floor((seconds % 3600) / 60))}:${two(seconds % 60)}`;
+}
+
+export interface VideoChoice {
+  name: string;
+  // The file name, its length and its format; plain text.
+  label: string;
+}
+
+// The videos a pipeline's video input can name, by name: those in the media folder, and the
+// chosen one when it is not there (pasted from another server, or deleted), so the field
+// still shows it.
+export function videoChoices(
+  files: readonly MediaFile[],
+  chosen: string | null,
+): VideoChoice[] {
+  const choices = files
+    .filter((f) => f.video)
+    .map((f) => ({
+      name: f.name,
+      label: f.probe
+        ? `${f.name} (${formatLength(f.durationSec)}, ${formatSummary(f.probe)})`
+        : f.probeError
+          ? `${f.name} (cannot be read)`
+          : f.name,
+    }))
+    .sort((a, b) => a.name.localeCompare(b.name));
+  if (chosen && !choices.some((c) => c.name === chosen))
+    choices.unshift({ name: chosen, label: `${chosen} (missing)` });
+  return choices;
 }
 
 // "1:02:03" or "2:03"; a dash when the length is not known.

@@ -460,6 +460,9 @@ describe("a pipeline with a backup input", () => {
       onAir: "main",
       switchHint: null,
       inputMismatch: null,
+      video: null,
+      videoMissing: false,
+      videoMismatch: null,
       inputs: noInputUrls,
       inputTabs: {
         main: {
@@ -493,7 +496,10 @@ describe("a pipeline with a backup input", () => {
     const p = backupPipeline({ switchHint: hint, onAir: "backup" });
     const [card] = buildStatusCards([p], RELAY_UP);
     assert.deepEqual(card.notices, [hint]);
-    assert.equal(card.onBackup, true);
+    assert.deepEqual(card.onAirBadge, {
+      text: "On backup",
+      title: "The outputs are fed by the Backup input",
+    });
     assert.equal(card.hasIssue, true);
     const model = buildOverviewModel({
       pipelines: [p],

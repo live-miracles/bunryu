@@ -67,8 +67,8 @@ import type {
   ActivityEvent,
   InputProtocol,
   InputSettings,
+  OnAirInput,
   OutputView,
-  PipelineInput,
   PipelineLog,
   PipelineView,
   ServerLogTail,
@@ -1164,12 +1164,12 @@ export async function confirmRestartSharedEncode(
   if (result) await refreshAfterMutation();
 }
 
-// "Switch to Main/Backup" on a tab: asks first, then puts the input on air. When the two
+// "Switch to Main/Backup/Video" on a tab: asks first, then puts the input on air. When the two
 // inputs differ the server wants the restart confirmed; that is asked once, here or after its
 // "needs-confirmation".
 export async function switchToInput(
   pipelineId: string,
-  to: PipelineInput,
+  to: OnAirInput,
 ): Promise<void> {
   const pipeline = state.pipelines.find((p) => p.id === pipelineId);
   if (!pipeline || state.switching.has(pipelineId)) return;

@@ -1,6 +1,7 @@
 import type {
   InputProtocol,
   InputSettings,
+  OnAirInput,
   PipelineInput,
   PipelineView,
   StatusVerdict,
@@ -31,53 +32,92 @@ export const inputTypesOf = (
     ? [settings.mainType, settings.backupType]
     : [settings.mainType];
 
-// The type of the input the pipeline's outputs read (the server's onAirInputType).
+// The live input on air: null while the video is (the server's onAirLiveInput).
+export const onAirLiveInput = (
+  pipeline: Pick<PipelineView, "backup" | "onAir">,
+): PipelineInput | null =>
+  !pipeline.backup
+    ? "main"
+    : pipeline.onAir === "video"
+      ? null
+      : pipeline.onAir;
+
+// The type of the input the pipeline's outputs read (the server's onAirInputType). The video
+// is published as the Switcher stream was before it, which this page does not see: Main's
+// type stands in, as it does on the server before the first switch.
 export const onAirInputType = (
   pipeline: Pick<PipelineView, "mainType" | "backupType" | "backup" | "onAir">,
-): InputProtocol =>
-  inputTypeOf(pipeline, pipeline.backup ? pipeline.onAir : "main");
+): InputProtocol => inputTypeOf(pipeline, onAirLiveInput(pipeline) ?? "main");
 
-// What the dashboard draws for a pipeline with a backup input (see GLOSSARY.md): the Main and
-// Backup tabs, the badge, the Input column. The server decides every status and sentence
+// What the dashboard draws for a pipeline with a backup input (see GLOSSARY.md): the Main,
+// Backup and Video tabs, the badge, the Input column. The server decides every status and sentence
 // (ADR 0006); these rules only choose which of its answers a view shows. Pure, no DOM.
 
-const LABELS: Record<PipelineInput, string> = {
+const LABELS: Record<OnAirInput, string> = {
   main: "Main",
   backup: "Backup",
+  video: "Video",
 };
-const ORDER: readonly PipelineInput[] = ["main", "backup"];
+const ORDER: readonly OnAirInput[] = ["main", "backup", "video"];
 
-export const inputLabel = (input: PipelineInput): string => LABELS[input];
+export const inputLabel = (input: OnAirInput): string => LABELS[input];
+
+// The badge of a pipeline whose outputs are not fed by Main, else null.
+export function onAirBadge(
+  pipeline: Pick<PipelineView, "backup" | "onAir">,
+): { text: string; title: string } | null {
+  if (!pipeline.backup || pipeline.onAir === "main") return null;
+  return pipeline.onAir === "backup"
+    ? { text: "On backup", title: "The outputs are fed by the Backup input" }
+    : { text: "On video", title: "The outputs are fed by the video input" };
+}
 
 export interface InputTabModel {
-  input: PipelineInput;
+  input: OnAirInput;
   label: string;
   onAir: boolean;
-  // The input has a publisher.
+  // The input has a publisher; for the video, its file is in the media folder.
   live: boolean;
   // The server's verdict on this input alone, without the pipeline's alerts.
   status: InputStatus;
 }
 
-// The two tabs of a pipeline with backup on, in order; none without backup.
+// The video tab's state. On air it shows the pipeline's own verdict; off air it is grey, and
+// a missing file is a notice (pipelineNotices), never a status.
+function videoTabModel(pipeline: PipelineView): InputTabModel {
+  const onAir = pipeline.onAir === "video";
+  return {
+    input: "video",
+    label: LABELS.video,
+    onAir,
+    live: pipeline.video !== null && !pipeline.videoMissing,
+    status: onAir ? pipeline.input.verdict.status : "off",
+  };
+}
+
+// The three tabs of a pipeline with backup on, in order; none without backup.
 export function inputTabModels(pipeline: PipelineView): InputTabModel[] {
   const tabs = pipeline.backup ? pipeline.inputTabs : null;
   if (!tabs) return [];
-  return ORDER.map((input) => ({
-    input,
-    label: LABELS[input],
-    onAir: pipeline.onAir === input,
-    live: tabs[input].input.connected,
-    status: tabs[input].input.verdict.status,
-  }));
+  return ORDER.map((input) =>
+    input === "video"
+      ? videoTabModel(pipeline)
+      : {
+          input,
+          label: LABELS[input],
+          onAir: pipeline.onAir === input,
+          live: tabs[input].input.connected,
+          status: tabs[input].input.verdict.status,
+        },
+  );
 }
 
 // The input whose tab is open: the one the operator picked, else the on-air one. Without
 // backup there is only the pipeline's own input.
 export function shownInput(
   pipeline: PipelineView,
-  chosen: PipelineInput | undefined,
-): PipelineInput {
+  chosen: OnAirInput | undefined,
+): OnAirInput {
   if (!pipeline.backup) return "main";
   return chosen ?? pipeline.onAir;
 }
@@ -86,11 +126,21 @@ export function shownInput(
 // of the pipeline's (which are the on-air encoder's), and the name and URLs encoders publish it
 // to. The pipeline's alerts (the input's own checks, the relay's, the Switcher's) and the
 // verdict that includes them describe the on-air input, so only its tab keeps them; a
-// standby input shows its own verdict alone.
+// standby input shows its own verdict alone. The video has no encoder: its tab is the
+// pipeline while it is on air (the server reads the video's probe into the pipeline's input),
+// and nothing live when it is not.
 export function inputTabView(
   pipeline: PipelineView,
-  input: PipelineInput,
+  input: OnAirInput,
 ): PipelineView {
+  if (input === "video") {
+    if (!pipeline.backup || pipeline.onAir === "video") return pipeline;
+    return {
+      ...pipeline,
+      input: { ...pipeline.input, connected: false, alerts: [], verdict: GREY },
+      alerts: [],
+    };
+  }
   const tab = pipeline.backup ? pipeline.inputTabs?.[input] : undefined;
   if (!tab) return pipeline;
   const urls = pipeline.inputs[input];
@@ -113,28 +163,24 @@ export function inputTabView(
   };
 }
 
-// Backup is on and the Backup input is the one on air.
-export const isOnBackup = (
-  pipeline: Pick<PipelineView, "backup" | "onAir">,
-): boolean => pipeline.backup && pipeline.onAir === "backup";
-
 export interface InputLine {
   // The pipeline as this line's input shows it (inputTabView): that input's own media, relay
   // block and verdict. The pipeline itself without backup.
   view: PipelineView;
-  // "Main" or "Backup" for a pipeline with backup on; null without.
+  // "Main", "Backup" or "Video" for a pipeline with backup on; null without.
   label: string | null;
   // The line the pipeline's own advice and outputs belong to: the on-air input, or the only
   // input.
   onAir: boolean;
   status: InputStatus;
-  // The Overview's Type: the input's type, or "Bonded" while a bonded group feeds it.
+  // The Overview's Type: the input's type, "Bonded" while a bonded group feeds it, or "File".
   type: string;
   // The pipeline-level advice (pipelineNotices), on the on-air line only.
   notices: string[];
 }
 
-function typeLabel(view: PipelineView, input: PipelineInput): string {
+function typeLabel(view: PipelineView, input: OnAirInput): string {
+  if (input === "video") return "File";
   if (inputTypeOf(view, input) === "rtmp") return "RTMP";
   return view.input.connected && view.srtBonding.input.bonded
     ? "Bonded"
@@ -142,9 +188,11 @@ function typeLabel(view: PipelineView, input: PipelineInput): string {
 }
 
 // The lines of the Overview's inputs table for a pipeline: one without backup, Main and Backup
-// with it. The pipeline's name cell spans them.
+// with it, and Video when one is chosen or on air. The pipeline's name cell spans them.
 export function inputLines(pipeline: PipelineView): InputLine[] {
-  const tabs = inputTabModels(pipeline);
+  const tabs = inputTabModels(pipeline).filter(
+    (tab) => tab.input !== "video" || tab.onAir || pipeline.video !== null,
+  );
   if (tabs.length === 0) {
     return [
       {
@@ -176,20 +224,30 @@ export interface SwitchControl {
   disabledReason: string | null;
 }
 
+// Why the video cannot be put on air, else null (the server's refusals, Switcher.requestSwitch).
+function videoRefusal(pipeline: PipelineView): string | null {
+  if (pipeline.video === null) return "Choose a video first";
+  if (pipeline.videoMissing)
+    return `${pipeline.video} is not in the media folder`;
+  return null;
+}
+
 // The button on the tab of `to`: null on the tab that is on air (and without backup).
 // `pending` is a switch this page asked for and has no answer to yet.
 export function switchControl(
   pipeline: PipelineView,
-  to: PipelineInput,
+  to: OnAirInput,
   pending: boolean,
 ): SwitchControl | null {
   if (!pipeline.backup || pipeline.onAir === to) return null;
   if (pending || pipeline.switcher?.state === "switching") {
     return { label: "Switching…", disabledReason: "A switch is under way" };
   }
+  const label = `Switch to ${LABELS[to]}`;
+  if (to === "video") return { label, disabledReason: videoRefusal(pipeline) };
   const live = pipeline.inputTabs?.[to].input.connected ?? false;
   return {
-    label: `Switch to ${LABELS[to]}`,
+    label,
     disabledReason: live ? null : `${LABELS[to]} is not publishing`,
   };
 }
@@ -209,13 +267,23 @@ export interface SwitchConfirmation {
   danger: boolean;
 }
 
+// The server's mismatch for a switch to `to`: the video's against the live input for a switch
+// to or from the video, else Main's against Backup's.
+const switchMismatch = (
+  pipeline: PipelineView,
+  to: OnAirInput,
+): string | null =>
+  to === "video" || pipeline.onAir === "video"
+    ? pipeline.videoMismatch
+    : pipeline.inputMismatch;
+
 // What the first dialog says. The server sent a mismatch (and outputs are running): the
 // outputs restart. Otherwise the Switcher's change looks like an encoder reconnecting.
 export function switchConfirmation(
   pipeline: PipelineView,
-  to: PipelineInput,
+  to: OnAirInput,
 ): SwitchConfirmation {
-  const restarts = pipeline.inputMismatch ? runningOutputs(pipeline) : 0;
+  const restarts = switchMismatch(pipeline, to) ? runningOutputs(pipeline) : 0;
   return {
     title: `Switch to ${LABELS[to]}?`,
     message:
@@ -231,7 +299,7 @@ export function switchConfirmation(
 // page had not seen yet.
 export function restartConfirmation(
   pipeline: PipelineView,
-  to: PipelineInput,
+  to: OnAirInput,
 ): SwitchConfirmation {
   return {
     title: `Switch to ${LABELS[to]}?`,
@@ -241,13 +309,32 @@ export function restartConfirmation(
   };
 }
 
-// The server's sentences about a pipeline's two inputs that are advice, not status: which
-// input to switch to while the on-air one is down, and that switching restarts the outputs.
-// They are notices (see core/problems.ts): never a Problem, in no status or count.
+// The question after the server refused a change of the video on air with
+// `needs-confirmation`: the new file differs from the one playing.
+export function videoChangeConfirmation(
+  pipeline: PipelineView,
+): SwitchConfirmation {
+  return {
+    title: "Change the video on air?",
+    message: `The new video differs from the one playing: changing it restarts ${outputsText(runningOutputs(pipeline))}.`,
+    confirmLabel: "Change",
+    danger: true,
+  };
+}
+
+// The server's sentences about a pipeline's inputs that are advice, not status: which input to
+// switch to while the on-air one is down, that switching restarts the outputs, and that the
+// chosen video is not in the media folder. They are notices (see core/problems.ts): never a
+// Problem, in no status or count.
 export function pipelineNotices(
   pipeline: Pick<
     PipelineView,
-    "backup" | "autoSwitch" | "switchHint" | "inputMismatch"
+    | "backup"
+    | "autoSwitch"
+    | "switchHint"
+    | "inputMismatch"
+    | "video"
+    | "videoMissing"
   >,
 ): string[] {
   if (!pipeline.backup) return [];
@@ -255,7 +342,11 @@ export function pipelineNotices(
     pipeline.autoSwitch && pipeline.inputMismatch
       ? `${pipeline.inputMismatch}. An automatic switch will restart the outputs`
       : pipeline.inputMismatch;
-  return [pipeline.switchHint, mismatch].filter(
+  const missing =
+    pipeline.videoMissing && pipeline.video
+      ? `Video missing: ${pipeline.video} is not in the media folder`
+      : null;
+  return [pipeline.switchHint, mismatch, missing].filter(
     (line): line is string => !!line,
   );
 }
@@ -265,7 +356,7 @@ export interface SwitcherRow {
   switcher: StatusVerdict;
   // The right half: the on-air input, which is what the Switcher copies.
   input: StatusVerdict;
-  // The input its process reads ("Main" or "Backup"); null while there is none.
+  // The input its process reads ("Main", "Backup" or "Video"); null while there is none.
   from: string | null;
   startedAtMs: number | null;
   failures: number;
@@ -287,7 +378,9 @@ export function switcherRow(pipeline: PipelineView): SwitcherRow | null {
     input:
       status.state === "idle"
         ? GREY
-        : (pipeline.inputTabs?.[pipeline.onAir].input.verdict ?? GREY),
+        : pipeline.onAir === "video"
+          ? pipeline.input.verdict
+          : (pipeline.inputTabs?.[pipeline.onAir].input.verdict ?? GREY),
     from: status.input ? LABELS[status.input] : null,
     startedAtMs: status.startedAtMs,
     failures: status.failures,

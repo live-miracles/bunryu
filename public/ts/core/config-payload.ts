@@ -1,4 +1,9 @@
-import type { InputProtocol, InputSettings } from "../types.ts";
+import type {
+  InputProtocol,
+  InputSettings,
+  VideoMode,
+  VideoSettings,
+} from "../types.ts";
 import { MAX_NAME_LENGTH, nameProblem } from "./name.ts";
 import {
   completeOutputs,
@@ -17,8 +22,12 @@ import {
 // The same bound the server enforces on the number of groups.
 export const MAX_PIPELINE_GROUPS = 50;
 
-// The input settings are copied; which input is on air is not (a paste starts on main).
-export interface ConfigPipeline extends InputSettings {
+// The input settings and the video input are what a paste sets on a pipeline.
+export type PastedInputs = InputSettings & VideoSettings;
+
+// The input settings are copied, the video input too; which input is on air is not (a paste
+// starts on main). The other server shows "video missing" until it has the file.
+export interface ConfigPipeline extends PastedInputs {
   name: string;
   group: string | null;
   outputs: PastedOutput[];
@@ -37,9 +46,28 @@ export const inputSettingsOf = (p: InputSettings): InputSettings => ({
   autoSwitch: p.backup && p.autoSwitch,
 });
 
+const NO_VIDEO: VideoSettings = {
+  video: null,
+  videoMode: "loop",
+  videoStartSec: 0,
+};
+
+// The input settings and the video input; there is no video input with backup off, and no
+// start time for a looped video.
+export const pastedInputsOf = (p: PastedInputs): PastedInputs => ({
+  ...inputSettingsOf(p),
+  ...(p.backup
+    ? {
+        video: p.video,
+        videoMode: p.videoMode,
+        videoStartSec: p.videoMode === "once" ? p.videoStartSec : 0,
+      }
+    : NO_VIDEO),
+});
+
 const key = (name: string) => name.trim().toLowerCase();
 
-export interface CopyablePipeline extends InputSettings {
+export interface CopyablePipeline extends PastedInputs {
   name: string;
   groupId: number | null;
   outs: readonly OutputPayloadFields[];
@@ -58,7 +86,7 @@ export function configToCopy(
     pipelines: pipelines.map((p) => ({
       name: p.name,
       group: p.groupId === null ? null : (nameOf.get(p.groupId) ?? null),
-      ...inputSettingsOf(p),
+      ...pastedInputsOf(p),
       outputs: outputsToCopy(p.outs),
     })),
   };
@@ -110,6 +138,36 @@ function parseInputType(
       value === undefined
         ? `The configuration does not say the input types of "${pipeline}" (mainType and backupType, "srt" or "rtmp"): it was copied from an older version. Copy it again from an updated server, or add them.`
         : `The input types of "${pipeline}" must be "srt" or "rtmp".`,
+  };
+}
+
+const VIDEO_MODES: readonly VideoMode[] = ["loop", "once"];
+
+// The video input of a pasted pipeline; none when the copy leaves it out (an older version).
+// The server checks the file name.
+function parseVideo(
+  item: Record<string, unknown>,
+  pipeline: string,
+): VideoSettings | { error: string } {
+  const {
+    video = null,
+    videoMode = "loop",
+    videoStartSec = 0,
+  } = item as Partial<Record<keyof VideoSettings, unknown>>;
+  if (
+    (video !== null && (typeof video !== "string" || !video)) ||
+    !VIDEO_MODES.includes(videoMode as VideoMode) ||
+    !Number.isInteger(videoStartSec) ||
+    (videoStartSec as number) < 0
+  ) {
+    return {
+      error: `The video input of "${pipeline}" must be a file name or null, "loop" or "once", and a start time in whole seconds.`,
+    };
+  }
+  return {
+    video: video as string | null,
+    videoMode: videoMode as VideoMode,
+    videoStartSec: videoStartSec as number,
   };
 }
 
@@ -185,6 +243,8 @@ export function parseConfigPayload(
     if (typeof mainType !== "string") return mainType;
     const backupType = parseInputType(item.backupType, name.name);
     if (typeof backupType !== "string") return backupType;
+    const video = parseVideo(item, name.name);
+    if ("error" in video) return video;
     if (item.outputs !== undefined && !Array.isArray(item.outputs)) {
       return { error: `The outputs of "${name.name}" must be a list.` };
     }
@@ -197,7 +257,7 @@ export function parseConfigPayload(
     pipelines.push({
       name: name.name,
       group,
-      ...inputSettingsOf({ mainType, backup, backupType, autoSwitch }),
+      ...pastedInputsOf({ mainType, backup, backupType, autoSwitch, ...video }),
       outputs: outputs.outputs,
     });
   }
@@ -207,7 +267,7 @@ export function parseConfigPayload(
   return { config: { groups, pipelines } };
 }
 
-export interface ExistingPipeline extends InputSettings {
+export interface ExistingPipeline extends PastedInputs {
   id: string;
   name: string;
   groupId: number | null;
@@ -224,9 +284,9 @@ export interface PipelinePastePlan {
   // The group to put it in: a new pipeline's own, or the group of an existing one that has
   // none. Null leaves it as it is (an existing pipeline in a group keeps that group).
   setGroup: string | null;
-  // The input settings to give it: a new pipeline's own, or those of an existing one
-  // that has others and no output in use. Null leaves them as they are.
-  inputs: InputSettings | null;
+  // The input settings and video input to give it: a new pipeline's own, or those of an
+  // existing one that has others and no output in use. Null leaves them as they are.
+  inputs: PastedInputs | null;
   // An existing pipeline has other settings but outputs in use, so they were not applied.
   inputsSkipped: boolean;
   outputs: OutputPayloadFields[];
@@ -255,12 +315,15 @@ function mergePlan(
     match.mainType !== pasted.mainType ||
     match.backup !== pasted.backup ||
     match.backupType !== pasted.backupType ||
-    match.autoSwitch !== pasted.autoSwitch;
+    match.autoSwitch !== pasted.autoSwitch ||
+    match.video !== pasted.video ||
+    match.videoMode !== pasted.videoMode ||
+    match.videoStartSec !== pasted.videoStartSec;
   return {
     name: match.name,
     existingId: match.id,
     setGroup: match.groupId === null ? pasted.group : null,
-    inputs: differs && !match.inUse ? inputSettingsOf(pasted) : null,
+    inputs: differs && !match.inUse ? pastedInputsOf(pasted) : null,
     inputsSkipped: differs && match.inUse,
     outputs: completeOutputs(fresh, match.urls.length),
     skippedOutputs: skipped.length,
@@ -276,7 +339,7 @@ function createPlan(
     name,
     existingId: null,
     setGroup: group,
-    inputs: inputSettingsOf(pasted),
+    inputs: pastedInputsOf(pasted),
     inputsSkipped: false,
     outputs: completeOutputs(pasted.outputs, 0),
     skippedOutputs: 0,

@@ -2,12 +2,15 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import {
   filePreviewId,
+  formatClock,
   formatLength,
   formatSummary,
   parseStartTime,
   previewPath,
   uploadStep,
+  videoChoices,
 } from "../public/ts/core/media.ts";
+import type { MediaFile } from "../public/ts/types.ts";
 
 test("a start time is hh:mm:ss, mm:ss or seconds", () => {
   for (const [text, seconds] of [
@@ -71,4 +74,37 @@ test("an upload chunk is sent again only while that can help", () => {
   assert.equal(uploadStep(0, undefined, 0, 10), "retry");
   assert.equal(uploadStep(502, undefined, 0, 10), "retry");
   assert.equal(uploadStep(507, undefined, 0, 10), "fail");
+});
+
+test("a start time is shown as hh:mm:ss", () => {
+  assert.equal(formatClock(3725), "01:02:05");
+  assert.equal(formatClock(0), "00:00:00");
+});
+
+test("the video choices are the folder's videos by name, and a chosen one that is missing", () => {
+  const file = (name: string, over: Partial<MediaFile> = {}): MediaFile => ({
+    name,
+    size: 1,
+    modifiedAt: 0,
+    video: true,
+    probe: null,
+    durationSec: null,
+    probeError: null,
+    recording: false,
+    pipelines: [],
+    ...over,
+  });
+  const files = [
+    file("b.mp4", { probeError: "moov atom not found" }),
+    file("notes.txt", { video: false }),
+    file("a.mp4"),
+  ];
+  assert.deepEqual(videoChoices(files, "a.mp4"), [
+    { name: "a.mp4", label: "a.mp4" },
+    { name: "b.mp4", label: "b.mp4 (cannot be read)" },
+  ]);
+  assert.deepEqual(
+    videoChoices(files, "gone.mp4").map((c) => c.label)[0],
+    "gone.mp4 (missing)",
+  );
 });

@@ -456,12 +456,14 @@ function attachHls(
   startPlayback(video, hlsUrl);
 }
 
-// The input of a pipeline with backup on that its open tab shows; null without backup.
+// The live input of a pipeline with backup on that its open tab shows; null without backup
+// and on the Video tab, which shows the pipeline's own stream (the video, while it is on air).
 function openInput(id: string): PipelineInput | null {
   const pipeline = state.pipelines.find((p) => p.id === id);
-  return pipeline?.backup
+  const shown = pipeline?.backup
     ? shownInput(pipeline, state.inputTabs.get(id))
     : null;
+  return shown === "video" ? null : shown;
 }
 
 export async function togglePreview(): Promise<void> {

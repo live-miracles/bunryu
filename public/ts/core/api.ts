@@ -8,11 +8,13 @@ import type {
   LegHistoryData,
   MediaData,
   MetricSample,
+  OnAirInput,
   OutputErrorRecord,
   OutputPayload,
   PipelineGroup,
   PipelineInput,
   PipelineLog,
+  PipelineView,
   RejectedPublishesData,
   SrsLogsData,
   SystemMetrics,
@@ -246,13 +248,21 @@ export const updatePipeline = (
     },
   });
 
+// The server refused only because the outputs would restart: it wants that confirmed.
+const isNeedsConfirmation = (status: number, body: unknown): boolean =>
+  status === 409 &&
+  typeof body === "object" &&
+  body !== null &&
+  "reason" in body &&
+  body.reason === "needs-confirmation";
+
 // Puts the input on air. When the two inputs differ the server first wants a confirmation that
 // the outputs restart ("needs-confirmation", nothing shown); any other refusal is shown.
 export type SwitchAnswer = "switched" | "needs-confirmation" | "refused";
 
 export async function switchInput(
   pipelineId: string,
-  to: PipelineInput,
+  to: OnAirInput,
   confirmRestart: boolean,
 ): Promise<SwitchAnswer> {
   let needsConfirmation = false;
@@ -260,12 +270,29 @@ export async function switchInput(
     method: "POST",
     body: { to, confirmRestart },
     handleRefusal: (status, body) => {
-      needsConfirmation =
-        status === 409 &&
-        typeof body === "object" &&
-        body !== null &&
-        "reason" in body &&
-        body.reason === "needs-confirmation";
+      needsConfirmation = isNeedsConfirmation(status, body);
+      return needsConfirmation;
+    },
+  });
+  if (answer !== null) return "switched";
+  return needsConfirmation ? "needs-confirmation" : "refused";
+}
+
+// Sets the pipeline's video input. A change while the video is on air restarts the Switcher
+// on it; when the new file differs from the old one the server first wants a confirmation
+// that the outputs restart ("needs-confirmation", nothing shown).
+export async function updatePipelineVideo(
+  id: string,
+  name: string,
+  video: Pick<PipelineView, "video" | "videoMode" | "videoStartSec">,
+  confirmRestart: boolean,
+): Promise<SwitchAnswer> {
+  let needsConfirmation = false;
+  const answer = await apiRequest(`/api/pipelines/${id}`, {
+    method: "POST",
+    body: { name, ...video, confirmRestart },
+    handleRefusal: (status, body) => {
+      needsConfirmation = isNeedsConfirmation(status, body);
       return needsConfirmation;
     },
   });
