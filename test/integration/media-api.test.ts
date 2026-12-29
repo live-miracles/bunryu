@@ -131,8 +131,8 @@ describe("media API", () => {
   });
 
   test("refuses bad names, bad bodies and too large a chunk", async () => {
-    const escape = await put("..%2Fout.mp4", "offset=0&size=1", "a");
-    assert.equal(escape.status, 400);
+    const outside = await put("..%2Fout.mp4", "offset=0&size=1", "a");
+    assert.equal(outside.status, 400);
     assert.ok(!fs.existsSync(path.join(root, "out.mp4")));
     assert.equal((await file("..%2Fmedia-api")).status, 400);
     assert.equal((await put("a.mp4", "offset=x&size=1", "a")).status, 400);

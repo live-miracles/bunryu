@@ -376,7 +376,7 @@ describe("preview lifecycle", () => {
     };
 
     const { hlsUrl } = await start();
-    assert.match(hlsUrl, /^\/hls\/file-[0-9a-f]+\/index\.m3u8$/);
+    assert.match(hlsUrl, /^\/hls\/file-[0-9a-f]+-1\/index\.m3u8$/);
     const input = args.indexOf("-i");
     assert.equal(args[input + 1], "/media/show.ts");
     for (const flag of ["-re", "-ss"]) {
@@ -385,20 +385,22 @@ describe("preview lifecycle", () => {
     assert.equal(args[args.indexOf("-ss") + 1], "90");
     assert.equal(args[args.indexOf("-c:v") + 1], "copy");
 
-    const key = hlsUrl.split("/")[2];
-    const playlist = path.join(tempDir, "hls", key, "index.m3u8");
+    const key = hlsUrl.split("/")[2].replace(/-\d+$/, "");
+    const playlist = path.join(tempDir, hlsUrl);
     procs[0].emit("close", 0, null);
     await sleep(30);
     assert.equal(fs.existsSync(playlist), true);
     assert.equal(service.keepalive(key), true);
 
-    // Started again after its end: a new ffmpeg, not the finished playlist.
-    await start();
+    // Started again after its end: a new ffmpeg in a directory of its own, so neither the
+    // finished playlist nor one still being written by a stopping ffmpeg is taken for it.
+    const again = await start();
     assert.equal(procs.length, 2);
+    assert.notEqual(again.hlsUrl, hlsUrl);
     procs[1].emit("close", 0, null);
     service.stop(key);
     await sleep(30);
-    assert.equal(fs.existsSync(path.dirname(playlist)), false);
+    assert.equal(fs.existsSync(path.join(tempDir, again.hlsUrl)), false);
 
     service.shutdown();
   });

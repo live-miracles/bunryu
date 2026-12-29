@@ -589,3 +589,30 @@ export interface OutputView extends Output, OutputStatus {
   // The server's verdict on this output (the dot's colour and Issues).
   verdict: OutputStatusVerdict;
 }
+
+// GET /api/media (src/services/media.ts).
+export interface MediaProbe {
+  video: VideoInfo | null;
+  audio: AudioInfo | null;
+  audioTracks: AudioTrackInfo[];
+}
+
+export interface MediaFile {
+  name: string;
+  size: number;
+  modifiedAt: number;
+  // False: "not a video".
+  video: boolean;
+  probe: MediaProbe | null;
+  durationSec: number | null;
+  // Set for a video that cannot be read.
+  probeError: string | null;
+  recording: boolean;
+  pipelines: { id: number; name: string }[];
+}
+
+export interface MediaData {
+  files: MediaFile[];
+  diskUsedPercent: number | null;
+  uploadsRefused: boolean;
+}

@@ -86,6 +86,7 @@ import type {
 } from "../types.ts";
 import { renderBackupHeader, renderSwitcherCard } from "./backup-tabs.ts";
 import { renderInputStats } from "./input-stats-view.ts";
+import { renderMediaView } from "./media.ts";
 import { renderMetrics as renderMetricsView } from "./metrics-view.ts";
 import {
   formatOutputMemory,
@@ -1199,6 +1200,12 @@ function renderPipelineInfo(selectedId: string | null): void {
   const inLogsView = view === "logs";
   const inSettingsView = view === "settings";
   const inStatusView = view === "status";
+  const inMediaView = view === "media";
+  // The Status and Media views take the whole width.
+  const fullWidth = inStatusView || inMediaView;
+  document
+    .getElementById("media-col")
+    ?.classList.toggle("hidden", !inMediaView);
   // `hidden` and `flex` together: the Status panel is a flex column when shown.
   statusCol?.classList.toggle("hidden", !inStatusView);
   statusCol?.classList.toggle("flex", inStatusView);
@@ -1206,10 +1213,10 @@ function renderPipelineInfo(selectedId: string | null): void {
   // (a wrapper between md and xl) takes the full row.
   document
     .getElementById("pipelines-col")
-    ?.classList.toggle("hidden", inStatusView);
+    ?.classList.toggle("hidden", fullWidth);
   document
     .getElementById("main-panels")
-    ?.classList.toggle("md:col-span-full", inStatusView);
+    ?.classList.toggle("md:col-span-full", fullWidth);
 
   // Logs/Settings content is populated once on navigation (see
   // dashboard-entry.ts), not on every poll — re-rendering here would wipe out
@@ -1230,6 +1237,16 @@ function renderPipelineInfo(selectedId: string | null): void {
     logsCol?.classList.add("hidden");
     settingsCol?.classList.remove("hidden");
     renderSrtPassphraseReset();
+    return;
+  }
+
+  if (inMediaView) {
+    col?.classList.add("hidden");
+    outsCol?.classList.add("hidden");
+    overviewCol?.classList.add("hidden");
+    logsCol?.classList.add("hidden");
+    settingsCol?.classList.add("hidden");
+    renderMediaView();
     return;
   }
 
@@ -1657,6 +1674,9 @@ export function renderPipelines(): void {
   statusBtn?.classList.toggle("btn-active", view === "status");
   const logsBtn = document.getElementById("srs-logs-nav-btn");
   logsBtn?.classList.toggle("btn-active", view === "logs");
+  document
+    .getElementById("media-nav-btn")
+    ?.classList.toggle("btn-active", view === "media");
   const settingsBtn = document.getElementById("settings-nav-btn");
   settingsBtn?.classList.toggle("btn-active", view === "settings");
   renderPipelineList();

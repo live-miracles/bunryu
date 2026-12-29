@@ -3,6 +3,7 @@ import express from "express";
 import {
   PreviewRefusedError,
   type PreviewService,
+  previewKeyOfDir,
 } from "../services/preview.ts";
 import { PIPELINE_INPUTS } from "../utils/inputKeys.ts";
 import { MAX_AUDIO_TRACKS } from "../utils/inputLimits.ts";
@@ -87,11 +88,8 @@ export function registerHlsRoute(
     "/hls",
     requireAuth,
     (req, res, next) => {
-      // The directory is a pipeline's id or a video's preview key.
-      const key = req.path.split("/")[1];
-      if (parseId(key) !== null || key?.startsWith("file-")) {
-        previewService.keepalive(key);
-      }
+      const dir = req.path.split("/")[1];
+      if (dir) previewService.keepalive(previewKeyOfDir(dir));
       // Live HLS must never be cached by browsers or intermediaries; a stale
       // manifest is enough to make playback freeze on every refresh and then
       // fall out of the live window entirely.

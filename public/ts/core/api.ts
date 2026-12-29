@@ -6,6 +6,7 @@ import type {
   KeyVaultStatusData,
   LayoutOrderEntry,
   LegHistoryData,
+  MediaData,
   MetricSample,
   OutputErrorRecord,
   OutputPayload,
@@ -16,6 +17,7 @@ import type {
   SrsLogsData,
   SystemMetrics,
 } from "../types.ts";
+import { mediaFilePath, previewPath } from "./media.ts";
 
 let loadingCount = 0;
 let serverUnreachable = false;
@@ -376,20 +378,89 @@ export const startPreview = (
     silent: true,
   });
 
-export const stopPreview = (pipelineId: string) =>
-  apiRequest(`/api/pipelines/${pipelineId}/preview/stop`, {
+// `id`: a pipeline's id, or filePreviewId() of a video.
+export const stopPreview = (id: string) =>
+  apiRequest(`${previewPath(id)}/stop`, { method: "POST", silent: true });
+
+export const previewKeepalive = (id: string) =>
+  apiRequest<{ active: boolean }>(`${previewPath(id)}/keepalive`, {
     method: "POST",
     silent: true,
   });
 
-export const previewKeepalive = (pipelineId: string) =>
-  apiRequest<{ active: boolean }>(
-    `/api/pipelines/${pipelineId}/preview/keepalive`,
-    {
-      method: "POST",
-      silent: true,
-    },
-  );
+export const startFilePreview = (name: string, start: number) =>
+  apiRequest<{ hlsUrl: string }>(`${mediaFilePath(name)}/preview/start`, {
+    method: "POST",
+    body: { start },
+    silent: true,
+  });
+
+// A first listing probes every video, two at a time.
+const MEDIA_LIST_TIMEOUT_MS = 120_000;
+
+export const getMedia = () =>
+  apiRequest<MediaData>("/api/media", { timeoutMs: MEDIA_LIST_TIMEOUT_MS });
+
+export const renameMedia = (name: string, newName: string) =>
+  apiRequest<{ ok: boolean }>(`${mediaFilePath(name)}/rename`, {
+    method: "POST",
+    body: { name: newName },
+  });
+
+export const deleteMedia = (name: string) =>
+  apiRequest<{ ok: boolean }>(mediaFilePath(name), { method: "DELETE" });
+
+const uploadPath = (name: string) =>
+  `/api/media/uploads/${encodeURIComponent(name)}`;
+
+export const cancelMediaUpload = (name: string) =>
+  apiRequest<{ ok: boolean }>(uploadPath(name), {
+    method: "DELETE",
+    silent: true,
+  });
+
+export interface ChunkAnswer {
+  // 0: no answer.
+  status: number;
+  // The size of the server's copy, on an offset the server does not accept.
+  have?: number;
+  error?: string;
+}
+
+// One chunk of an upload. XMLHttpRequest, because fetch reports no upload progress.
+export function putMediaChunk(
+  name: string,
+  offset: number,
+  size: number,
+  chunk: Blob,
+  onProgress: (sentBytes: number) => void,
+  signal: AbortSignal,
+): Promise<ChunkAnswer> {
+  return new Promise((resolve) => {
+    const xhr = new XMLHttpRequest();
+    const abort = () => xhr.abort();
+    xhr.open("PUT", `${uploadPath(name)}?offset=${offset}&size=${size}`);
+    xhr.setRequestHeader("Content-Type", "application/octet-stream");
+    xhr.upload.onprogress = (event) => onProgress(event.loaded);
+    xhr.onloadend = () => {
+      signal.removeEventListener("abort", abort);
+      if (xhr.status === 401) window.location.href = "/login";
+      let body: { offset?: number; error?: string } = {};
+      try {
+        body = JSON.parse(xhr.responseText);
+      } catch {
+        /* a proxy's error page, or no answer: the status says enough */
+      }
+      resolve({
+        status: xhr.status,
+        have: xhr.status === 409 ? body.offset : undefined,
+        error: body.error,
+      });
+    };
+    signal.addEventListener("abort", abort);
+    xhr.send(chunk);
+  });
+}
 
 export const logout = () =>
   apiRequest<{ ok: boolean }>("/api/auth/logout", { method: "POST" });

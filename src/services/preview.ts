@@ -64,10 +64,16 @@ async function waitForPlaylist(
 // A request the pipeline's settings rule out (an input asked for while backup is off).
 export class PreviewRefusedError extends Error {}
 
-// Names a video's preview: its HLS directory and its place in the preview map. A hash, so no
-// file name reaches a path or a URL.
+// Names a video's preview: its place in the preview map and the start of its HLS
+// directories' names. A hash, so no file name reaches a path or a URL.
 export function filePreviewKey(name: string): string {
   return `file-${crypto.createHash("sha256").update(name).digest("hex").slice(0, 32)}`;
+}
+
+// The preview an HLS directory belongs to: a pipeline's directory is its id, a video's has
+// a number after its key.
+export function previewKeyOfDir(dir: string): string {
+  return dir.replace(/^(file-[0-9a-f]+)-\d+$/, "$1");
 }
 
 export interface FilePreviewRequest {
@@ -112,6 +118,7 @@ interface PreviewEntry {
   hlsUrl: string;
   // What it shows of its key: a pipeline's input, or a video's start time.
   variant: string;
+  outDir: string;
   // A video played to its end: its playlist stays until the preview is stopped or reaped.
   ended: boolean;
   lastKeepaliveMs: number;
@@ -127,6 +134,18 @@ export function createPreviewService(
   const ttlMs = options.ttlMs ?? KEEPALIVE_TTL_MS;
   const reapIntervalMs = options.reapIntervalMs ?? REAP_INTERVAL_MS;
   const killDelayMs = options.killDelayMs ?? KILL_DELAY_MS;
+  let videoStarts = 0;
+
+  // A video's directories are numbered per start, so ones a previous run left would stay.
+  try {
+    for (const dir of fs.readdirSync(baseDir)) {
+      if (dir.startsWith("file-")) removeDir(path.join(baseDir, dir));
+    }
+  } catch (err) {
+    if ((err as NodeJS.ErrnoException).code !== "ENOENT") {
+      console.warn(`[preview] could not clean ${baseDir}:`, err);
+    }
+  }
 
   // Reap previews whose dashboard client went away without stopping them
   // (closed tab, crashed browser) — otherwise the ffmpeg runs forever.
@@ -148,8 +167,8 @@ export function createPreviewService(
     return true;
   }
 
-  function removeDir(key: string): void {
-    fs.rm(path.join(baseDir, key), { recursive: true, force: true }, () => {});
+  function removeDir(dir: string): void {
+    fs.rm(dir, { recursive: true, force: true }, () => {});
   }
 
   function doStop(id: number | string): void {
@@ -160,8 +179,7 @@ export function createPreviewService(
     const { proc } = entry;
     // Its ffmpeg is gone already, so nothing else will remove the playlist.
     if (entry.ended) {
-      // At once: a late removal would take the replacement's directory with it.
-      fs.rmSync(path.join(baseDir, key), { recursive: true, force: true });
+      removeDir(entry.outDir);
       return;
     }
     proc.kill("SIGTERM");
@@ -284,9 +302,12 @@ export function createPreviewService(
     );
     const multiTrack = audioTrackCount > 1;
     const playlistName = multiTrack ? "master.m3u8" : "index.m3u8";
-    const hlsUrl = `/hls/${key}/${playlistName}`;
+    // A video's ffmpeg gets a directory of its own: the one it replaces still writes its
+    // last playlist while it stops, which the new start would take for its own.
+    const dirName = endsByItself ? `${key}-${++videoStarts}` : key;
+    const hlsUrl = `/hls/${dirName}/${playlistName}`;
 
-    const outDir = path.join(baseDir, key);
+    const outDir = path.join(baseDir, dirName);
     fs.rmSync(outDir, { recursive: true, force: true });
     fs.mkdirSync(outDir, { recursive: true });
 
@@ -389,6 +410,7 @@ export function createPreviewService(
       proc,
       hlsUrl,
       variant,
+      outDir,
       ended: false,
       lastKeepaliveMs: Date.now(),
     };
@@ -423,7 +445,7 @@ export function createPreviewService(
       if (previews.get(key) === entry) previews.delete(key);
       // Clean up the HLS dir unless a newer preview now owns it
       // (covers both a user stop, which clears the map entry first, and a crash).
-      if (!previews.has(key)) removeDir(key);
+      if (previews.get(key)?.outDir !== outDir) removeDir(outDir);
       if (code && code !== 0 && signal !== "SIGTERM" && signal !== "SIGKILL") {
         console.warn(
           `[preview] ${key} ffmpeg exited code=${code}:\n${stderrTail.trim()}`,
