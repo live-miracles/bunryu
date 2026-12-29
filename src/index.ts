@@ -45,6 +45,10 @@ import { createKeyVaultReporter } from "./services/keyVaultReporter.ts";
 import { createOutputService } from "./services/outputs.ts";
 import { createPipelineSource } from "./services/pipelineSource.ts";
 import { createPreviewService } from "./services/preview.ts";
+import {
+  createRecordings,
+  killOrphanedRecordings,
+} from "./services/recordings.ts";
 import { createRejectedPublishes } from "./services/rejectedPublishes.ts";
 import { createSharedEncodes } from "./services/renditions.ts";
 import { createResourceUsage } from "./services/resourceUsage.ts";
@@ -65,6 +69,7 @@ import {
   KEY_VAULT_SETTING,
   readStoredKeyVault,
 } from "./utils/keyVaultConfig.ts";
+import { mediaDir } from "./utils/mediaFolder.ts";
 import { readUdpBufferCeilings } from "./utils/procStats.ts";
 import { readRelayConfig } from "./utils/relayConfig.ts";
 import { fetchSrsClientsForHealth, fetchSrsStreams } from "./utils/srs.ts";
@@ -194,6 +199,14 @@ const switcher = createSwitcher({
   jobs,
   diagnostics,
 });
+const recordings = createRecordings({
+  db,
+  input: inputState,
+  source: pipelineSource,
+  jobs,
+  dir: path.resolve(mediaDir(readAppConfig().databasePath)),
+  diagnostics,
+});
 const healthService = createHealthService({
   db,
   outputService,
@@ -203,6 +216,7 @@ const healthService = createHealthService({
   getProcessUsage: resourceUsage.processUsage,
   switcher,
   sharedEncodes,
+  recordings,
 });
 const keyVaultReporter = createKeyVaultReporter({
   getInstance: () => serverNameOf(db),
@@ -266,6 +280,7 @@ registerPipelineApi(
   diagnostics,
   switcher,
   healthService,
+  recordings,
 );
 registerOutputApi(app, db, outputService, sharedEncodes);
 registerPreviewApi(app, previewService);
@@ -387,6 +402,7 @@ async function main(): Promise<void> {
   // After the health service: a Switcher runs on what its polls see publishing. One a previous
   // instance left would hold its pipeline's key, so those are asked to end first.
   killOrphanedSwitchers(diagnostics);
+  killOrphanedRecordings(diagnostics);
   // After the health service: a report needs its first poll. Off until Key Vault is set up in Settings.
   keyVaultReporter.start();
 

@@ -11,6 +11,7 @@ import {
   buildHealthVerdicts,
   type HealthVerdicts,
   type InputVerdict,
+  recordingVerdict,
   switcherVerdict,
 } from "../utils/healthVerdicts.ts";
 import {
@@ -22,6 +23,10 @@ import {
   PIPELINE_INPUTS,
 } from "../utils/inputKeys.ts";
 import { createLogThrottle } from "../utils/logThrottle.ts";
+import {
+  MEDIA_DISK_FULL_PERCENT,
+  MEDIA_DISK_RESUME_PERCENT,
+} from "../utils/mediaFolder.ts";
 import { parseId } from "../utils/parseId.ts";
 import {
   buildPipelineHealth,
@@ -67,6 +72,7 @@ import { isProbeUsable, type KeyframeStats } from "./mediaProbe.ts";
 import type { OutputService } from "./outputs.ts";
 import { createPipelineInputs } from "./pipelineInputs.ts";
 import { createProbeScheduler } from "./probeScheduler.ts";
+import type { RecordingStatus, Recordings } from "./recordings.ts";
 import type { SharedEncodes } from "./renditions.ts";
 import type { ProcessUsages } from "./resourceUsage.ts";
 import { createSrtLinks, type SrtLink } from "./srtLinks.ts";
@@ -193,6 +199,34 @@ function switcherAlerts(
   return [{ severity: "error", code: SWITCHER_FAILING_CODE, message }];
 }
 
+// The pipeline alerts of a recording: stopped for the disk, or failing (the Switcher's rule:
+// waiting for a retry or unable to start, or failed twice in a row).
+const RECORDING_FAILURES_TO_ALERT = 2;
+
+function recordingAlerts(status: RecordingStatus | null): RaisedAlert[] {
+  if (!status) return [];
+  if (status.state === "disk-full") {
+    return [
+      {
+        severity: "error",
+        code: "recording-disk-full",
+        message: `Recording is stopped: the disk is ${MEDIA_DISK_FULL_PERCENT}% full. It resumes by itself below ${MEDIA_DISK_RESUME_PERCENT}%`,
+      },
+    ];
+  }
+  const failing =
+    (status.state !== "recording" && status.lastError !== null) ||
+    status.failures >= RECORDING_FAILURES_TO_ALERT;
+  if (!failing) return [];
+  return [
+    {
+      severity: "error",
+      code: "recording-failing",
+      message: `The recording is failing and is being restarted: ${status.lastError ?? "no error recorded"}`,
+    },
+  ];
+}
+
 // One input of a pipeline with backup on: its `input` block and relay block.
 export interface PipelineInputHealth {
   input: InputHealth;
@@ -208,6 +242,8 @@ export interface PipelineHealth {
   alerts: PipelineAlert[];
   // The pipeline's Switcher with the server's verdict on its process; null with backup off.
   switcher: (SwitcherStatus & { verdict: InputVerdict }) | null;
+  // The pipeline's recording with the server's verdict on it; null with Record off.
+  recording: (RecordingStatus & { verdict: InputVerdict }) | null;
   // Advice, never a Problem and in no verdict: with both inputs publishing and differing in
   // protocol or format, what switching between them does (see PipelineInputs.mismatch).
   inputMismatch: string | null;
@@ -280,6 +316,7 @@ export interface HealthServiceDeps {
   srs?: SrsApi;
   switcher: HealthSwitcher;
   sharedEncodes: Pick<SharedEncodes, "list" | "getStats">;
+  recordings: Pick<Recordings, "status" | "checkDisk" | "restartIfOlder">;
 }
 
 export function createHealthService({
@@ -292,6 +329,7 @@ export function createHealthService({
   srs = httpSrsApi,
   switcher,
   sharedEncodes,
+  recordings,
 }: HealthServiceDeps) {
   let snapshot: HealthSnapshot = {
     generatedAt: new Date().toISOString(),
@@ -356,6 +394,7 @@ export function createHealthService({
     inputState,
     switcher,
     probes,
+    recordings,
     diagnostics,
   });
   // What each pipeline's main and backup inputs are doing (only for pipelines with backup
@@ -548,6 +587,7 @@ export function createHealthService({
       relayStartedAtMs = relayStats.startedAtMs;
     }
     hostMonitor.check();
+    recordings.checkDisk();
 
     liveStreams.update({ streams: srsReachable ? streams : null, clients });
     for (const protocol of ["rtmp", "srt"] as const) {
@@ -682,10 +722,12 @@ export function createHealthService({
         now,
       );
       const switcherStatus = switcher.status(pipeline);
+      const recordingStatus = recordings.status(pipeline);
       alerts.push(
         ...srtLink.intervalAlerts,
         ...srtLink.legAlerts,
         ...autoSwitch.alerts(pipeline.id, now),
+        ...recordingAlerts(recordingStatus),
         ...(reading.known
           ? switcherAlerts(
               switcherStatus,
@@ -766,6 +808,10 @@ export function createHealthService({
         switcher: switcherStatus && {
           ...switcherStatus,
           verdict: switcherVerdict(switcherStatus),
+        },
+        recording: recordingStatus && {
+          ...recordingStatus,
+          verdict: recordingVerdict(recordingStatus),
         },
         inputMismatch: pipeline.backup
           ? pipelineInputs.mismatch(pipeline)

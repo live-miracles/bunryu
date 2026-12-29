@@ -21,6 +21,9 @@ export interface Pipeline {
   autoSwitch: boolean;
   // Which input is on air: always "main" while backup is off.
   onAir: PipelineInput;
+  // Record what the outputs read into the media folder: saved like an output's desired
+  // state, so it stays on across restarts (services/recordings.ts).
+  record: boolean;
 }
 
 // What says which streams a pipeline's inputs are and how each is read.
@@ -72,7 +75,11 @@ export type PipelineLogEvent =
   | "ignored_publisher_gone"
   | "switcher_restarted"
   | "switcher_failed"
-  | "switcher_recovered";
+  | "switcher_recovered"
+  | "recording_started"
+  | "recording_stopped"
+  | "recording_failed"
+  | "recording_recovered";
 
 export interface PipelineLog {
   id: number;
@@ -166,6 +173,7 @@ export interface Db {
     inputs: InputSettings,
     outputAudio?: readonly { id: number; audioEncoding: string }[],
   ): Pipeline | null;
+  setPipelineRecord(id: number, record: boolean): Pipeline | null;
   setPipelineOnAir(id: number, onAir: PipelineInput): Pipeline | null;
   deletePipeline(id: number): boolean;
 

@@ -203,6 +203,31 @@ inputs. The rules, the same for both servers (`services/liveStreams.ts`):
   input, stop its outputs and change its type; to be ready for losing a server, have a backup input of
   the other type.
 
+## Recording
+
+A pipeline with [Record](../2-usage/3-recording.md) on has one more supervised copy FFmpeg,
+`recording:<pipelineId>`, a [Job](../adr/0010-one-job-module-runs-every-long-running-ffmpeg.md)
+with the supervision of the [Switcher](#the-switcher-of-a-pipeline-with-backup-on): the same
+retry delays, stall and memory watchdogs, History and diagnostics. It reads what the outputs
+read and writes into the media folder, so nothing reads it and its failure reaches no output.
+
+- **An input that goes away is not a failure.** The recording is wanted only while the on-air
+  input publishes: it is stopped, and the next publisher gets a new process and so a new file.
+  It also starts a new file when a new publisher takes over without a gap the health poll saw,
+  and when the outputs are restarted for a changed input format.
+- **A full disk stops every recording.** The health poll (every 5 s) reads the media folder's
+  filesystem: recording stops at 95% used and resumes below 90%, so a reading that hovers near
+  a line is not a stream of stops. Each is a `recording-disk-stopped` or
+  `recording-disk-resumed` diagnostics event, and each recording pipeline has a
+  `recording-disk-full` error alert meanwhile. The limit keeps a full media folder from
+  stopping the database. An unreadable disk changes nothing.
+- **A failing recording** raises a `recording-failing` error alert while it waits for a retry or
+  has failed twice in a row, and writes one `recording_failed` line in the pipeline log per
+  streak, then `recording_recovered`.
+- **Restarts.** Record is saved, so a restart or reboot records again once the input publishes.
+  A recording FFmpeg left by a crashed server is killed at startup. MPEG-TS stays readable up
+  to the last packet written.
+
 ## Key Vault status reporting
 
 The report to Key Vault (see [Configuration](3-configuration.md#key-vault-status-reporting))
@@ -538,10 +563,11 @@ the pipeline log; the alert is what makes a pattern visible without reading it.
 
 Input alerts (`input-flapping`, `input-low-framerate`, `input-high-framerate`,
 `input-keyframe-interval`, `input-interlaced`, `input-auto-switched`, `switcher-failing`,
-`standby-input-dropped`, `standby-input-failing`) belong
+`recording-failing`, `recording-disk-full`, `standby-input-dropped`, `standby-input-failing`) belong
 to the input itself, so they show on every input, RTMP included: the pipeline's
 status icon and the Inputs table's status and Issues column turn to warning (error for
-`switcher-failing`, and for `standby-input-dropped` in its first minute), with the time the alert began. The SRT link-quality alerts (loss, drops, retransmissions,
+`switcher-failing`, `recording-failing` and `recording-disk-full`, and for `standby-input-dropped`
+in its first minute), with the time the alert began. The SRT link-quality alerts (loss, drops, retransmissions,
 belated packets, latency, a bitrate collapse) stay with the SRT input views, and
 they set its status too: it turns to a warning, or an error for 5% or 1000 dropped packets in one 5 s interval, 10% loss, or
 a bitrate down to a fifth. They come from one interval, so each stays in the payload for 30 s

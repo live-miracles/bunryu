@@ -2826,7 +2826,7 @@ test stack with real FFmpeg.
 
 ## Videos, recordings and the media page
 
-Accepted in December 2026 and not yet implemented. A pipeline can record what its outputs read,
+Accepted in December 2026; recording is implemented, the video input not yet. A pipeline can record what its outputs read,
 and a pipeline with backup on can switch to a video from the server. Both use one media folder,
 which [ADR 0016](../adr/0016-the-media-folder-is-the-list-of-videos.md) makes the list of videos.
 
@@ -2925,6 +2925,10 @@ running time, the Overview has a row for the recording, and its History is the J
 - **At 95% disk use** recording stops, uploads are refused and the pipeline has an alert; it
   resumes by itself when space is freed. The host disk alert ([above](#host-resource-alerts-cpu-memory-and-disk))
   warns well before that, at 70% and 90%.
+
+- **Which file is being written** is read from the recording process's open files (`/proc`).
+  Parsing FFmpeg's "Opening" line would need its `info` log level and a hook in the Job module,
+  and the newest file with the pipeline's name is wrong after a rename or beside a copied file.
 
 **Considered and rejected:** SRS's DVR (RTMP only, while an SRT pipeline's stream is on Goryu, so it
 would be two paths); MP4 or fragmented MP4 (above, and no gain for a file that is mostly played

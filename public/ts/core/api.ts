@@ -230,6 +230,8 @@ export const updatePipeline = (
   name: string,
   groupId?: number | null,
   inputs?: InputSettings,
+  // Left out unless the form changed it, so a save cannot undo a change made elsewhere.
+  record?: boolean,
 ) =>
   // `audioUpdatedOutputs` counts the outputs whose audio a change of input type rewrote.
   apiRequest<{ audioUpdatedOutputs?: number }>(`/api/pipelines/${id}`, {
@@ -238,6 +240,7 @@ export const updatePipeline = (
       name,
       ...(groupId !== undefined ? { groupId } : {}),
       ...inputs,
+      ...(record !== undefined ? { record } : {}),
     },
   });
 
@@ -272,6 +275,11 @@ export const restartSwitcher = (pipelineId: string) =>
   apiRequest(`/api/pipelines/${pipelineId}/switcher/restart`, {
     method: "POST",
   });
+
+export const getRecordingHistory = (pipelineId: string) =>
+  apiRequest<{ history: OutputErrorRecord[] }>(
+    `/api/pipelines/${pipelineId}/recording/history`,
+  );
 
 export const getSwitcherHistory = (pipelineId: string) =>
   apiRequest<{ history: OutputErrorRecord[] }>(

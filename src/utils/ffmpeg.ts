@@ -342,6 +342,64 @@ export function isSwitcherFfmpegArgs(args: readonly string[]): boolean {
   );
 }
 
+// How long each file of a recording is before the next one starts.
+const RECORDING_SEGMENT_SEC = 3600;
+
+// The command of a recording (services/recordings.ts): copy every track of what the outputs
+// read into MPEG-TS, which stays playable up to its last packet whatever stops the writer,
+// with a new file every hour. `destination` is a `file:` pattern with strftime fields
+// (utils/recording.ts), so each file is named for the time it starts. The input is on this
+// host, so a stall is a stuck session, as for a Switcher. `-progress pipe:1` also ends an
+// orphan by SIGPIPE.
+export function buildRecordingArgs(
+  inputUrl: string,
+  destination: string,
+): string[] {
+  return [
+    "-nostats",
+    "-loglevel",
+    "warning",
+    "-stats_period",
+    "3",
+    "-rw_timeout",
+    String(SWITCHER_INPUT_TIMEOUT_US),
+    "-i",
+    inputUrl,
+    "-progress",
+    "pipe:1",
+    "-map",
+    "0",
+    "-c",
+    "copy",
+    "-f",
+    "segment",
+    "-segment_time",
+    String(RECORDING_SEGMENT_SEC),
+    "-segment_format",
+    "mpegts",
+    // Written packet by packet: a process that has to be killed (FFmpeg does not leave a
+    // read with nothing to read on one SIGTERM) loses none of what it had read.
+    "-segment_format_options",
+    "flush_packets=1",
+    "-reset_timestamps",
+    "1",
+    "-strftime",
+    "1",
+    destination,
+  ];
+}
+
+// True for the command line of an FFmpeg that buildRecordingArgs built: no other FFmpeg of
+// ours writes MPEG-TS segments with progress on stdout.
+export function isRecordingFfmpegArgs(args: readonly string[]): boolean {
+  const progressIdx = args.indexOf("-progress");
+  return (
+    progressIdx >= 0 &&
+    args[progressIdx + 1] === "pipe:1" &&
+    args.includes("-segment_format")
+  );
+}
+
 // Build a single ffmpeg command that pulls the input once and pushes it to one
 // destination. The destination's audio track(s) are selected via -map; SRT
 // destinations use mpegts, everything else uses flv.

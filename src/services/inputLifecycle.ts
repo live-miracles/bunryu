@@ -24,6 +24,7 @@ import {
 } from "./mediaProbe.ts";
 import type { OutputService } from "./outputs.ts";
 import type { ProbeScheduler } from "./probeScheduler.ts";
+import type { Recordings } from "./recordings.ts";
 import type { Switcher } from "./switcher.ts";
 
 // What the health poll keeps about each pipeline's input (with backup on, the encoder on the
@@ -61,6 +62,8 @@ export interface InputLifecycleDeps {
   // What the Switcher of a pipeline with backup on carries: the outputs read that, not the input.
   switcher: Pick<Switcher, "stream" | "restart">;
   probes: Pick<ProbeScheduler, "ensure" | "clear" | "suspect">;
+  // A recording starts a new file when the encoder reconnects or its input changes.
+  recordings: Pick<Recordings, "restartIfOlder">;
   diagnostics?: DiagnosticsLogger;
 }
 
@@ -95,6 +98,7 @@ export function createInputLifecycle({
   inputState,
   switcher,
   probes,
+  recordings,
   diagnostics,
 }: InputLifecycleDeps) {
   const pipelineMaps = createPipelineMaps();
@@ -166,6 +170,13 @@ export function createInputLifecycle({
     return ((frames - oldest.frames) * 1000) / elapsedMs;
   }
 
+  // Restarts what reads the pipeline and started before `sinceMs`; returns how many
+  // outputs.
+  function restartStarted(id: number, why: string, sinceMs: number): number {
+    recordings.restartIfOlder(id, why, sinceMs);
+    return outputService.restartRunningOutputs(id, why, sinceMs);
+  }
+
   // The outputs of a pipeline read an input that is no longer what they started with:
   // restarts the running ones that started before `sinceMs`, the new publisher's start. With
   // backup on they read the Switcher, so it has to carry the new input first, and only the
@@ -175,8 +186,7 @@ export function createInputLifecycle({
     why: string,
     sinceMs: number,
   ): number | null {
-    if (!followed.get(id)?.viaSwitcher)
-      return outputService.restartRunningOutputs(id, why, sinceMs);
+    if (!followed.get(id)?.viaSwitcher) return restartStarted(id, why, sinceMs);
     const earlier = owedRestart.get(id);
     owedRestart.set(id, {
       why: earlier ? `${earlier.why}; ${why}` : why,
@@ -207,11 +217,7 @@ export function createInputLifecycle({
       return null;
     }
     owedRestart.delete(id);
-    return outputService.restartRunningOutputs(
-      id,
-      owed.why,
-      carried.startedAtMs,
-    );
+    return restartStarted(id, owed.why, carried.startedAtMs);
   }
 
   const restartText = (restarted: number | null): string =>
@@ -293,6 +299,7 @@ export function createInputLifecycle({
       if (publisherChanged) {
         probes.clear(id);
         publisherChangedAt.set(id, Date.now());
+        recordings.restartIfOlder(id, "the encoder reconnected", Date.now());
         diagnostics?.event("input-publisher-transition", {
           pipelineId: id,
           fromCid: prevPublisherCid,

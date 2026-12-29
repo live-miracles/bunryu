@@ -95,5 +95,6 @@ Not designed for:
 
 - Transcoding ladders or large numbers of encoded outputs.
 - Serving viewers directly (it forwards to platforms and CDNs).
-- Recording and VOD.
+- VOD, or serving recordings to viewers ([recording](../2-usage/3-recording.md) only saves files
+  on the server).
 - More than about 50 inputs or 500 outputs on one server (not enforced, but untested).

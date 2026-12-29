@@ -92,6 +92,10 @@ const ALERT_HINTS: Record<string, string> = {
     "Check that input’s encoder and its uplink. If it was stopped on purpose, this clears by itself in 15 minutes; turn backup off if the pipeline does not need one.",
   "standby-input-failing":
     "The input on air is not affected. Fix the other one before you need to switch to it; its tab has the details.",
+  "recording-failing":
+    "The outputs are not affected. See the recording’s History on the Overview for the error.",
+  "recording-disk-full":
+    "Free space: delete or download old recordings and videos.",
   "switcher-failing":
     "The outputs read the Switcher’s stream. See the Switcher’s History for the error, and check that no output or encoder is publishing to this pipeline’s swch_ name.",
 };

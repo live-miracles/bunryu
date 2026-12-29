@@ -3,6 +3,7 @@ import type { HealthService } from "../services/health.ts";
 import { pipelineBusyReason } from "../services/outputDesiredState.ts";
 import type { OutputService } from "../services/outputs.ts";
 import type { PreviewService } from "../services/preview.ts";
+import type { Recordings } from "../services/recordings.ts";
 import type { SharedEncodes } from "../services/renditions.ts";
 import {
   inputStreamStatus,
@@ -92,6 +93,7 @@ export function registerPipelineApi(
   >,
   // Told of saved input settings, so what it knows of a stream no longer read is dropped.
   health: Pick<HealthService, "inputsChanged">,
+  recordings: Pick<Recordings, "history" | "changed" | "retire" | "resume">,
 ): void {
   // A pipeline always gets a stream key of its own. With no body it is named
   // "Pipeline <id>"; the dashboard's configuration paste sends a name, a group and the
@@ -179,6 +181,10 @@ export function registerPipelineApi(
     const settings = parseInputSettings(req.body, existing);
     if ("error" in settings)
       return res.status(400).json({ error: settings.error });
+    // Record is not an input setting: it is saved whatever the outputs do.
+    const record: unknown = req.body.record ?? existing.record;
+    if (typeof record !== "boolean")
+      return res.status(400).json({ error: "record must be true or false" });
     // The stream the outputs read, and what the Switcher does, would change under running
     // outputs: only with none in use. Saving the settings as they are always works, so a
     // name or group edit does not depend on them.
@@ -201,6 +207,14 @@ export function registerPipelineApi(
     }
 
     try {
+      if (record !== existing.record) {
+        db.setPipelineRecord(id, record);
+        diagnostics.event("pipeline-record-changed", {
+          pipelineId: id,
+          record,
+        });
+        recordings.changed();
+      }
       const updated = db.updatePipeline(id, name, groupId);
       if (updated && !settingsChanged) return res.json(updated);
       const audioChanges = outputAudioChanges(db, id, existing, settings);
@@ -298,6 +312,14 @@ export function registerPipelineApi(
     return res.json({ history: switcher.history(id) });
   });
 
+  app.get("/api/pipelines/:id/recording/history", (req, res) => {
+    const id = parseId(req.params.id);
+    if (id === null) return res.status(400).json({ error: "invalid id" });
+    if (!db.getPipeline(id))
+      return res.status(404).json({ error: "Pipeline not found" });
+    return res.json({ history: recordings.history(id) });
+  });
+
   // The one way a pipeline is deleted (by itself or with its group): stop the preview,
   // retire every output row, delete the pipeline. Refuses while any output, shared encodes
   // included, is in use. An encoder still publishing on its key is left connected, unread; its
@@ -316,6 +338,7 @@ export function registerPipelineApi(
     const outputs = db.listOutputsForPipeline(id);
     await Promise.all(outputs.map((o) => outputService.retire(o.id)));
     await switcher.retire(id);
+    await recordings.retire(id);
 
     try {
       db.deletePipeline(id);
@@ -323,6 +346,7 @@ export function registerPipelineApi(
       return null;
     } catch (error) {
       switcher.resume(id);
+      recordings.resume(id);
       return {
         error:
           error instanceof Error ? error.message : "could not delete pipeline",

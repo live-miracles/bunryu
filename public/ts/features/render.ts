@@ -43,6 +43,7 @@ import {
   worstOfTally,
 } from "../core/problems.ts";
 import { publishRows } from "../core/publish-modes.ts";
+import { recordingBadge } from "../core/recording.ts";
 import { rejectedVia, rejectedWhy } from "../core/rejected.ts";
 import {
   legHealthColor,
@@ -865,7 +866,11 @@ function renderOverview(): void {
       const historyBtn = r.hasErrorHistory
         ? `<button class="btn btn-xs btn-square btn-ghost ${r.lastError !== null ? "text-error" : ""}" data-process-action="history" data-process-kind="${kind}" data-pipeline-id="${p.id}" data-process-id="${id}" title="History" aria-label="History">${ICON_HISTORY}</button>`
         : "";
-      const restartBtn = `<button class="btn btn-xs btn-square btn-warning btn-outline" data-process-action="restart" data-process-kind="${kind}" data-pipeline-id="${p.id}" data-process-id="${id}" title="Restart this process; its outputs reconnect" aria-label="Restart"${canRestart && !restartLocked(kind === "switcher" ? switcherRestartKey(p.id) : r.id) ? "" : " disabled"}>${ICON_RESTART}</button>`;
+      // Nothing reads a recording, so there is nothing a restart of it would repair.
+      const restartBtn =
+        kind === "recording"
+          ? ""
+          : `<button class="btn btn-xs btn-square btn-warning btn-outline" data-process-action="restart" data-process-kind="${kind}" data-pipeline-id="${p.id}" data-process-id="${id}" title="Restart this process; its outputs reconnect" aria-label="Restart"${canRestart && !restartLocked(kind === "switcher" ? switcherRestartKey(p.id) : r.id) ? "" : " disabled"}>${ICON_RESTART}</button>`;
       return `<tr class="hover" ${statusBg(st === "error", st === "warn")}>
             <td class="overview-name-col cursor-pointer hover:underline js-select-pipeline" data-id="${p.id}"><span class="text-muted text-xs">${escapeHtml(p.name)} ·</span> ${escapeHtml(label)} ${errorBadge}</td>
             <td>${overviewStatusBadge(st)}</td>
@@ -1119,9 +1124,11 @@ function renderOverview(): void {
       void import("./editor.ts").then((ed) => {
         const switcher = processKind === "switcher";
         if (processAction === "history")
-          void (switcher
-            ? ed.showSwitcherHistory(pipelineId)
-            : ed.showOutputError(pipelineId, processId));
+          void (processKind === "recording"
+            ? ed.showRecordingHistory(pipelineId)
+            : switcher
+              ? ed.showSwitcherHistory(pipelineId)
+              : ed.showOutputError(pipelineId, processId));
         else if (processAction === "restart")
           void (switcher
             ? ed.confirmRestartSwitcher(pipelineId)
@@ -1261,6 +1268,7 @@ function renderPipelineInfo(selectedId: string | null): void {
   outsCol?.classList.remove("hidden");
 
   setInnerText("pipe-name", pipeline.name);
+  renderRecordingBadge(pipeline);
   // With backup on the cards below are those of the open tab's input; the header, the Switcher
   // and the shared encodes stay the pipeline's.
   const shown = shownInput(pipeline, state.inputTabs.get(pipeline.id));
@@ -1648,6 +1656,21 @@ export function setOutputsListFilter(change: {
 
 export function renderMetrics(): void {
   renderMetricsView({ setMetricSeverity });
+}
+
+// The header's recording badge: a red dot and the running time while recording, else what
+// keeps it from recording. Hidden with Record off.
+function renderRecordingBadge(pipeline: PipelineView): void {
+  const badge = document.getElementById("pipe-recording-badge");
+  if (!badge) return;
+  const model = recordingBadge(pipeline.recording, healthNowMs());
+  badge.classList.toggle("hidden", model === null);
+  if (!model) return;
+  document
+    .getElementById("pipe-recording-dot")
+    ?.style.setProperty("background-color", statusColor(model.status));
+  setInnerText("pipe-recording-text", model.text);
+  badge.title = model.title;
 }
 
 export function renderPipelines(): void {

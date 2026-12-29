@@ -306,6 +306,15 @@ is readable only by the service user and root. Encryption at rest is the job of 
 host's disk encryption, which cloud virtual machines provide by default; an application-level key
 would have to be stored on the same machine.
 
+### Recordings are kept unencrypted on the server
+
+An operator can have a pipeline [recorded](../2-usage/3-recording.md) into the media folder
+beside the database, which the service user owns and SRS and Goryu cannot read. The files hold
+what was streamed and are not encrypted or deleted by themselves; the disk encryption of the
+host applies, as for the database. A pipeline's name is part of the file name, with path
+separators and a leading dot replaced. Recording stops at 95% disk use, so it cannot fill the
+disk under the database.
+
 ### Denial of service
 
 SRS's connection cap (1000) on the ingest ports is shared by every

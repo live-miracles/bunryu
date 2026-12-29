@@ -8,7 +8,12 @@ import type { Response } from "express";
 import type { Db } from "../types.ts";
 import type { DiagnosticsLogger } from "../utils/diagnostics.ts";
 import type { HealthVerdicts } from "../utils/healthVerdicts.ts";
-import { encodeJobId, outputJobId, switcherJobId } from "../utils/jobId.ts";
+import {
+  encodeJobId,
+  outputJobId,
+  recordingJobId,
+  switcherJobId,
+} from "../utils/jobId.ts";
 import type { HealthSnapshot } from "./health.ts";
 import type { MetricSample } from "./resourceUsage.ts";
 import type { InputLegHistory } from "./srtLinks.ts";
@@ -273,6 +278,7 @@ function readHistories({ db, getHealth }: StateDeps): unknown {
   const jobIds = [
     ...db.listOutputs().map((o) => outputJobId(o.id)),
     ...db.listPipelines().map((p) => switcherJobId(p.id)),
+    ...db.listPipelines().map((p) => recordingJobId(p.id)),
     ...Object.values(getHealth().pipelines).flatMap((p) =>
       Object.keys(p.sharedEncodes).map(encodeJobId),
     ),

@@ -111,6 +111,7 @@ describe("parsePipelines attaches the server verdicts", () => {
         backup: false,
         autoSwitch: false,
         onAir: "main",
+        record: false,
         mainType: "rtmp",
         backupType: "rtmp",
         rtmpPublishUrl: "",

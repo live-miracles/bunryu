@@ -80,6 +80,7 @@ describe("the Add Pipeline form", () => {
       "pipe-backup-fields": fakeElement(),
       "pipe-input-types-note": fakeElement(),
       "pipe-auto-switch-input": fakeElement(),
+      "pipe-record-input": fakeElement(),
       "pipe-backup-hint": fakeElement(),
       "pipe-backup-box": fakeElement(),
       "error-msg": fakeElement(),
