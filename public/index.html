@@ -533,21 +533,26 @@
               </p>
             </div>
           </div>
-          <fieldset class="fieldset">
-            <legend class="fieldset-legend">
-              Split recording every (minutes)
-            </legend>
-            <input
-              id="pipe-record-split"
-              class="input w-32 text-sm tabular-nums"
-              placeholder="No split"
-              inputmode="numeric"
-              autocomplete="off"
-              aria-label="Split recording every (minutes)"
-              data-clear-error="input-error"
-              data-enter="pipe-save-btn"
-            >
-          </fieldset>
+          <div
+            class="border-base-content/10 flex flex-col gap-1 rounded-lg border p-3"
+          >
+            <div class="text-muted text-xs font-semibold uppercase">
+              Recording
+            </div>
+            <fieldset class="fieldset">
+              <legend class="fieldset-legend">Split every (minutes)</legend>
+              <input
+                id="pipe-record-split"
+                class="input w-32 text-sm tabular-nums"
+                placeholder="No split"
+                inputmode="numeric"
+                autocomplete="off"
+                aria-label="Split recording every (minutes)"
+                data-clear-error="input-error"
+                data-enter="pipe-save-btn"
+              >
+            </fieldset>
+          </div>
         </div>
         <div class="modal-action px-4 max-sm:px-1">
           <form method="dialog">

@@ -14,7 +14,7 @@ run, and it never touches them: a failing recording is the recording's own error
 - Video and every audio track as they arrive, without re-encoding, so it costs almost no CPU.
 - MPEG-TS, which stays playable up to its last moment even if the server loses power.
 
-By default a recording is not split by length. To split it, set **Split recording every
+By default a recording is not split by length. To split it, set **Split every
 (minutes)** in the pipeline's **Add** or **Edit** dialog, up to 1440 (in the API,
 `recordSplitMinutes`; 0 for no split). Changing it while recording starts a new file. A file
 can be downloaded, renamed or deleted only once it is finished, so split a long recording to

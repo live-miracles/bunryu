@@ -1698,6 +1698,7 @@ function renderRecordingBadge(pipeline: PipelineView): void {
     const on = pipeline.record;
     const label = on ? "Stop recording" : "Start recording";
     btn.classList.remove("hidden");
+    btn.classList.add("btn-accent");
     btn.classList.toggle("btn-outline", on);
     btn.classList.toggle("btn-stop", on);
     btn.classList.toggle("btn-soft", !on);

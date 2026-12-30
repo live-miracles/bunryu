@@ -241,6 +241,20 @@
     background: color-mix(in oklab, var(--c) 22%, transparent);
   }
 
+  /* A hollow accent button: the recording's Stop, the counterpart of its tinted Record. */
+  .btn-accent.btn-outline {
+    background: transparent;
+    border-color: color-mix(in oklab, var(--accent) 50%, transparent);
+    color: var(--accent);
+  }
+
+  .btn-accent.btn-outline.btn-stop:hover,
+  .btn-accent.btn-outline.btn-stop:focus-visible {
+    background: color-mix(in oklab, var(--bad) 14%, transparent);
+    border-color: var(--bad);
+    color: var(--bad);
+  }
+
   .btn:disabled,
   .btn-disabled {
     opacity: 0.4;
