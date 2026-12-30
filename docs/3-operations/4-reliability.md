@@ -443,7 +443,8 @@ from it, and their Job waits for the encode's Job to be ready.
 - **Recovery after a restart.** Nothing about the encode is stored except its
   History: after an app restart the first reconcile starts it again as soon as an
   output that wants it is running. An encode left behind by a crashed app is killed
-  at startup with the other orphaned FFmpeg processes.
+  at startup with the other orphaned FFmpeg processes (outputs, Switchers, recordings), each
+  with an `ffmpeg-orphan-killed` diagnostics event, or `ffmpeg-orphan-signal-failed`.
 
 ## Input timestamp fault detection
 

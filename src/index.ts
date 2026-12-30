@@ -48,20 +48,13 @@ import { mediaUsage } from "./services/mediaUsage.ts";
 import { createOutputService } from "./services/outputs.ts";
 import { createPipelineSource } from "./services/pipelineSource.ts";
 import { createPreviewService } from "./services/preview.ts";
-import {
-  createRecordings,
-  killOrphanedRecordings,
-} from "./services/recordings.ts";
+import { createRecordings } from "./services/recordings.ts";
 import { createRejectedPublishes } from "./services/rejectedPublishes.ts";
 import { createSharedEncodes } from "./services/renditions.ts";
 import { createResourceUsage } from "./services/resourceUsage.ts";
 import { createSrtRelayService } from "./services/srtRelay.ts";
 import { createSupportBundles } from "./services/supportBundle.ts";
-import {
-  createSwitcher,
-  killOrphanedSwitchers,
-  localSwitcherUrls,
-} from "./services/switcher.ts";
+import { createSwitcher, localSwitcherUrls } from "./services/switcher.ts";
 import type { Db } from "./types.ts";
 import { readAppConfig } from "./utils/appConfig.ts";
 import { EXIT_NEEDS_OPERATOR } from "./utils/configCheck.ts";
@@ -415,10 +408,6 @@ async function main(): Promise<void> {
   warnOnWeakSrtPassphrase();
   void reportFfmpegCheck();
   healthService.start();
-  // After the health service: a Switcher runs on what its polls see publishing. One a previous
-  // instance left would hold its pipeline's key, so those are asked to end first.
-  killOrphanedSwitchers(diagnostics);
-  killOrphanedRecordings(diagnostics);
   // After the health service: a report needs its first poll. Off until Key Vault is set up in Settings.
   keyVaultReporter.start();
 

@@ -6,10 +6,9 @@ import type {
   Pipeline,
   RecordingState,
 } from "../types.ts";
-import { readAppConfig } from "../utils/appConfig.ts";
 import type { DiagnosticsLogger } from "../utils/diagnostics.ts";
 import { shortError } from "../utils/errors.ts";
-import { buildRecordingArgs, isRecordingFfmpegArgs } from "../utils/ffmpeg.ts";
+import { buildRecordingArgs } from "../utils/ffmpeg.ts";
 import {
   RECORDING_JOB_PREFIX,
   recordingJobId,
@@ -22,7 +21,6 @@ import {
   mediaDiskUsedPercent,
 } from "../utils/mediaFolder.ts";
 import { appendPipelineLogSafe } from "../utils/pipelineLog.ts";
-import { findPidsByExecutable } from "../utils/procStats.ts";
 import {
   recordingPattern,
   stoppedForDisk,
@@ -410,29 +408,4 @@ export function createRecordings({
       jobs.reconcile();
     },
   };
-}
-
-// A recording a previous instance left running would go on writing into the media folder.
-// Asked to end, not waited for, like the outputs' orphans.
-export function killOrphanedRecordings(diagnostics: DiagnosticsLogger): number {
-  let killed = 0;
-  for (const pid of findPidsByExecutable(
-    readAppConfig().ffmpegPath,
-    isRecordingFfmpegArgs,
-  )) {
-    console.warn(
-      `[recording] killing orphaned ffmpeg pid=${pid} left by a previous instance`,
-    );
-    try {
-      process.kill(pid, "SIGTERM");
-      killed++;
-    } catch (err) {
-      diagnostics.event("recording-signal-failed", {
-        pid,
-        signal: "SIGTERM",
-        error: err instanceof Error ? err.message : String(err),
-      });
-    }
-  }
-  return killed;
 }

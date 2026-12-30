@@ -9,13 +9,11 @@ import type {
   SwitchRefusal,
   VideoLeft,
 } from "../types.ts";
-import { readAppConfig } from "../utils/appConfig.ts";
 import type { DiagnosticsLogger } from "../utils/diagnostics.ts";
 import { shortError } from "../utils/errors.ts";
 import {
   buildSwitcherArgs,
   buildSwitcherFileArgs,
-  isSwitcherFfmpegArgs,
   switcherOffsetSec,
 } from "../utils/ffmpeg.ts";
 import {
@@ -34,7 +32,6 @@ import {
 } from "../utils/jobId.ts";
 import { currentCrashRecord } from "../utils/lastError.ts";
 import { appendPipelineLogSafe } from "../utils/pipelineLog.ts";
-import { findPidsByExecutable } from "../utils/procStats.ts";
 import { readRelayConfig } from "../utils/relayConfig.ts";
 import {
   rtmpPublishUrl,
@@ -210,10 +207,6 @@ export interface Switcher {
   ): SwitcherStatus | null;
   // The stored History of the Switcher, as an output's.
   history(pipelineId: number): OutputErrorRecord[];
-}
-
-function isNoSuchProcess(err: unknown): boolean {
-  return err instanceof Error && "code" in err && err.code === "ESRCH";
 }
 
 // What the latest process was planned on, for the status and `stream`: its spec.
@@ -926,30 +919,3 @@ export const localSwitcherUrls: SwitcherUrls = {
       ? srtPublishUrl(name, "127.0.0.1", readRelayConfig().passphrase)
       : rtmpPublishUrl(name, "127.0.0.1"),
 };
-
-// A Switcher a previous instance of the server left running would hold its pipeline's Switcher stream
-// against the new one. Asked to end, not waited for, like the outputs' orphans.
-export function killOrphanedSwitchers(diagnostics: DiagnosticsLogger): number {
-  let killed = 0;
-  for (const pid of findPidsByExecutable(
-    readAppConfig().ffmpegPath,
-    isSwitcherFfmpegArgs,
-  )) {
-    console.warn(
-      `[switcher] killing orphaned ffmpeg pid=${pid} left by a previous instance`,
-    );
-    try {
-      process.kill(pid, "SIGTERM");
-      killed++;
-    } catch (err) {
-      if (isNoSuchProcess(err)) continue;
-      diagnostics.event("switcher-signal-failed", {
-        pid,
-        signal: "SIGTERM",
-        error: err instanceof Error ? err.message : String(err),
-        orphan: true,
-      });
-    }
-  }
-  return killed;
-}

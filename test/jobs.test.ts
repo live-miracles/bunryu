@@ -14,6 +14,12 @@ import {
   test,
 } from "node:test";
 import type { JobDecl, JobOwner, JobRunner } from "../src/services/jobs.ts";
+import {
+  buildFfmpegArgs,
+  buildRecordingArgs,
+  buildSwitcherArgs,
+  buildSwitcherFileArgs,
+} from "../src/utils/ffmpeg.ts";
 import { fakeSrtRelay } from "./helpers/fakeSrtRelay.ts";
 import { freshImport } from "./helpers/freshImport.ts";
 
@@ -652,5 +658,75 @@ describe("output position warning", () => {
       "ffmpeg-warning-ended position",
     ]);
     assert.match(String(history.at(-1)?.message), /Stopped moving forward/);
+  });
+});
+
+describe("FFmpegs a previous instance left running", () => {
+  test("each of ours is asked to end once, no other process is, and a failure is recorded", async (t) => {
+    const FFMPEG = "/nonexistent/bunryu-test-ffmpeg";
+    const pull = "rtmp://127.0.0.1/live/in";
+    const push = "rtmp://127.0.0.1/live/out";
+    const running: Record<string, string[]> = {
+      "101": [FFMPEG, ...buildFfmpegArgs(pull, push, "copy")],
+      "102": [FFMPEG, ...buildSwitcherArgs(pull, push, 0)],
+      "103": [
+        FFMPEG,
+        ...buildSwitcherFileArgs(
+          { file: "/media/slate.mp4", loop: true, startSec: 0 },
+          push,
+          0,
+        ),
+      ],
+      "104": [FFMPEG, ...buildRecordingArgs(pull, "/media/rec.ts", 0)],
+      // Not ours: someone's own FFmpeg on the same binary, and another binary.
+      "105": [FFMPEG, "-i", pull, "-progress", "pipe:1", "-f", "null", "-"],
+      "106": ["/usr/bin/other", ...buildFfmpegArgs(pull, push, "copy")],
+      // Ours, but gone before the signal, and one that may not be signalled.
+      "107": [FFMPEG, ...buildFfmpegArgs(pull, push, "copy")],
+      "108": [FFMPEG, ...buildRecordingArgs(pull, "/media/rec2.ts", 0)],
+    };
+    const { readdirSync, readFileSync } = fs;
+    t.mock.method(fs, "readdirSync", ((dir: string, ...rest: []) =>
+      dir === "/proc"
+        ? [...Object.keys(running), "self"]
+        : readdirSync(dir, ...rest)) as typeof fs.readdirSync);
+    t.mock.method(fs, "readFileSync", ((file: string, ...rest: []) => {
+      const pid = /^\/proc\/(\d+)\/cmdline$/.exec(String(file))?.[1];
+      return pid ? `${running[pid].join("\0")}\0` : readFileSync(file, ...rest);
+    }) as typeof fs.readFileSync);
+    const signals: string[] = [];
+    t.mock.method(process, "kill", (pid: number, signal: string) => {
+      signals.push(`${pid} ${signal}`);
+      const code = { 107: "ESRCH", 108: "EPERM" }[pid];
+      if (code) throw Object.assign(new Error(`kill ${code}`), { code });
+      return true;
+    });
+
+    const { events } = await setup(t);
+
+    assert.deepEqual(signals.sort(), [
+      "101 SIGTERM",
+      "102 SIGTERM",
+      "103 SIGTERM",
+      "104 SIGTERM",
+      "107 SIGTERM",
+      "108 SIGTERM",
+    ]);
+    assert.deepEqual(events, [
+      {
+        event: "ffmpeg-orphan-killed",
+        pid: 101,
+        kind: "output or shared encode",
+      },
+      { event: "ffmpeg-orphan-killed", pid: 102, kind: "Switcher" },
+      { event: "ffmpeg-orphan-killed", pid: 103, kind: "Switcher" },
+      { event: "ffmpeg-orphan-killed", pid: 104, kind: "recording" },
+      {
+        event: "ffmpeg-orphan-signal-failed",
+        pid: 108,
+        kind: "recording",
+        error: "kill EPERM",
+      },
+    ]);
   });
 });

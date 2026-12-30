@@ -8,7 +8,7 @@ Correct an entry when a change makes it stale; add one only for a new module.
 - `jobs.ts` - the Job module ([ADR 0010](../adr/0010-one-job-module-runs-every-long-running-ffmpeg.md)):
   the whole lifecycle of every long-running FFmpeg. A 1 s `reconcile()` compares what the owners
   declare with what runs; also back-off, the stall, socket and memory watchdogs, timestamp-warning
-  episodes and History writes. `outputSockets.ts` and `jobSourceDescription.ts` serve its watchdogs.
+  episodes, History writes and, at startup, ending every FFmpeg a previous instance left. `outputSockets.ts` and `jobSourceDescription.ts` serve its watchdogs.
 - Its owners: `outputs.ts` (one Job per output row; `restart()`, `retire()`), `renditions.ts` (shared
   encodes, derived from the saved outputs, no rows) and `switcher.ts` (the backup input's Switcher,
   with the video input as its third source; `onCleanExit` ends a video played once) and `recordings.ts`.

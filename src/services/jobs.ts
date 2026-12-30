@@ -20,6 +20,8 @@ import {
   createInputInfoCollector,
   ffmpegEnv,
   isOutputFfmpegArgs,
+  isRecordingFfmpegArgs,
+  isSwitcherFfmpegArgs,
 } from "../utils/ffmpeg.ts";
 import {
   createProcCpuTracker,
@@ -412,22 +414,40 @@ interface SocketWarning {
   badSinceMs: number;
 }
 
+// Every kind of FFmpeg the owners run, told apart by its command line.
+const ORPHAN_KINDS = [
+  ["output or shared encode", isOutputFfmpegArgs],
+  ["Switcher", isSwitcherFfmpegArgs],
+  ["recording", isRecordingFfmpegArgs],
+] as const;
+
 // A fresh instance owns no ffmpeg processes yet, so anything already running
 // our ffmpeg binary at construction time must be an orphan left behind by a
-// previous instance. Give it a chance to exit cleanly; no need to wait or
+// previous instance: it would hold a destination or a Switcher stream against the
+// new process, or go on writing a recording. Give it a chance to exit cleanly; no need to wait or
 // escalate to SIGKILL — an orphan that ignores SIGTERM is no worse off than
 // before this ran, and the next restart will sweep it again.
-function killOrphanedFfmpeg(): void {
-  for (const pid of findPidsByExecutable(FFMPEG_CMD, isOutputFfmpegArgs)) {
-    console.warn(
-      yellow(
-        `[jobs] killing orphaned ffmpeg pid=${pid} left by a previous instance`,
-      ),
-    );
-    try {
-      process.kill(pid, "SIGTERM");
-    } catch {
-      /* already gone */
+function killOrphanedFfmpegs(diagnostics?: DiagnosticsLogger): void {
+  for (const [kind, matches] of ORPHAN_KINDS) {
+    for (const pid of findPidsByExecutable(FFMPEG_CMD, matches)) {
+      console.warn(
+        yellow(
+          `[jobs] killing orphaned ffmpeg pid=${pid} (${kind}) left by a previous instance`,
+        ),
+      );
+      try {
+        process.kill(pid, "SIGTERM");
+        diagnostics?.event("ffmpeg-orphan-killed", { pid, kind });
+      } catch (err) {
+        // Already gone: nothing is left to end.
+        if (err instanceof Error && "code" in err && err.code === "ESRCH")
+          continue;
+        const error = err instanceof Error ? err.message : String(err);
+        console.error(
+          red(`[jobs] could not end orphaned ffmpeg pid=${pid}: ${error}`),
+        );
+        diagnostics?.event("ffmpeg-orphan-signal-failed", { pid, kind, error });
+      }
     }
   }
 }
@@ -654,7 +674,7 @@ export function createJobRunner(
   }, RECONCILE_INTERVAL_MS);
   reconcileTimer.unref?.();
   refreshTcpSocketSnapshot();
-  killOrphanedFfmpeg();
+  killOrphanedFfmpegs(diagnostics);
 
   function stats(id: string): JobStats {
     const s = statuses.get(id) ?? {
