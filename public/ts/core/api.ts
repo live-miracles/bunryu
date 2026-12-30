@@ -248,29 +248,25 @@ export const updatePipeline = (
     },
   });
 
-// The server refused only because the outputs would restart: it wants that confirmed.
-const isNeedsConfirmation = (status: number, body: unknown): boolean =>
-  status === 409 &&
-  typeof body === "object" &&
-  body !== null &&
-  "reason" in body &&
-  body.reason === "needs-confirmation";
-
-// Puts the input on air. When the two inputs differ the server first wants a confirmation that
-// the outputs restart ("needs-confirmation", nothing shown); any other refusal is shown.
 export type SwitchAnswer = "switched" | "needs-confirmation" | "refused";
 
-export async function switchInput(
-  pipelineId: string,
-  to: OnAirInput,
-  confirmRestart: boolean,
+// Asks for a change that may restart the running outputs. The server first wants that confirmed
+// ("needs-confirmation", nothing shown); any other refusal is shown.
+async function requestSwitchover(
+  path: string,
+  body: { confirmRestart: boolean } & Record<string, unknown>,
 ): Promise<SwitchAnswer> {
   let needsConfirmation = false;
-  const answer = await apiRequest(`/api/pipelines/${pipelineId}/switch`, {
+  const answer = await apiRequest(path, {
     method: "POST",
-    body: { to, confirmRestart },
-    handleRefusal: (status, body) => {
-      needsConfirmation = isNeedsConfirmation(status, body);
+    body,
+    handleRefusal: (status, refusal) => {
+      needsConfirmation =
+        status === 409 &&
+        typeof refusal === "object" &&
+        refusal !== null &&
+        "reason" in refusal &&
+        refusal.reason === "needs-confirmation";
       return needsConfirmation;
     },
   });
@@ -278,27 +274,26 @@ export async function switchInput(
   return needsConfirmation ? "needs-confirmation" : "refused";
 }
 
+// Puts the input on air.
+export const switchInput = (
+  pipelineId: string,
+  to: OnAirInput,
+  confirmRestart: boolean,
+) =>
+  requestSwitchover(`/api/pipelines/${pipelineId}/switch`, {
+    to,
+    confirmRestart,
+  });
+
 // Sets the pipeline's video input. A change while the video is on air restarts the Switcher
-// on it; when the new file differs from the old one the server first wants a confirmation
-// that the outputs restart ("needs-confirmation", nothing shown).
-export async function updatePipelineVideo(
+// on it.
+export const updatePipelineVideo = (
   id: string,
   name: string,
   video: Pick<PipelineView, "video" | "videoMode" | "videoStartSec">,
   confirmRestart: boolean,
-): Promise<SwitchAnswer> {
-  let needsConfirmation = false;
-  const answer = await apiRequest(`/api/pipelines/${id}`, {
-    method: "POST",
-    body: { name, ...video, confirmRestart },
-    handleRefusal: (status, body) => {
-      needsConfirmation = isNeedsConfirmation(status, body);
-      return needsConfirmation;
-    },
-  });
-  if (answer !== null) return "switched";
-  return needsConfirmation ? "needs-confirmation" : "refused";
-}
+) =>
+  requestSwitchover(`/api/pipelines/${id}`, { name, ...video, confirmRestart });
 
 export const restartSwitcher = (pipelineId: string) =>
   apiRequest(`/api/pipelines/${pipelineId}/switcher/restart`, {

@@ -1612,7 +1612,7 @@ describe("Switcher: the video input", () => {
     assert.equal(!result.ok && result.reason, "video-unreadable");
     assert.match(!result.ok ? result.error : "", /EACCES/);
     assert.equal(
-      h.events.find((e) => e.event === "switcher-video-check-failed")?.video,
+      h.events.find((e) => e.event === "video-check-failed")?.video,
       "slate.mp4",
     );
   });

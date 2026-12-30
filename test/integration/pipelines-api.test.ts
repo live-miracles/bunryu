@@ -102,14 +102,18 @@ function makeFakeMedia() {
   const probed: string[] = [];
   // What happens while a video is probed.
   const hooks: { whileProbing: (() => void) | null } = { whileProbing: null };
+  // Videos whose file cannot be looked at, with the error.
+  const probeErrors = new Map<string, Error>();
   const media: Pick<MediaService, "probe"> = {
     probe: async (name) => {
       probed.push(name);
       hooks.whileProbing?.();
+      const error = probeErrors.get(name);
+      if (error) throw error;
       return videos.get(name) ?? null;
     },
   };
-  return { videos, probed, hooks, media };
+  return { videos, probed, hooks, probeErrors, media };
 }
 
 const videoProbe = (fps: number): VideoProbe => ({
@@ -181,6 +185,7 @@ function createHarness() {
     videos: fakeMedia.videos,
     probed: fakeMedia.probed,
     mediaHooks: fakeMedia.hooks,
+    probeErrors: fakeMedia.probeErrors,
     inputChanges,
     recordingCalls,
     events,
@@ -670,6 +675,29 @@ describe("Pipelines API integration", () => {
         confirmRestart: true,
       });
       assert.equal(confirmed.status, 200);
+    });
+
+    test("a new video whose file cannot be looked at is unreadable, not missing, and the error is logged", async () => {
+      const harness = createHarness();
+      const p = harness.db.createPipeline({
+        inputs: { backup: true },
+        video: { video: "slate.mp4", videoMode: "loop", videoStartSec: 0 },
+      });
+      harness.db.setPipelineOnAir(p.id, "video");
+      harness.videos.set("slate.mp4", videoProbe(25));
+      harness.probeErrors.set("locked.mp4", new Error("EACCES: lstat"));
+
+      const res = await update(harness, p.id, {
+        name: p.name,
+        video: "locked.mp4",
+      });
+      assert.equal(res.status, 409);
+      assert.equal(res.body.reason, "video-unreadable");
+      assert.match(res.body.error, /EACCES/);
+      assert.deepEqual(
+        harness.events.find((e) => e.event === "video-check-failed")?.fields,
+        { pipelineId: p.id, video: "locked.mp4", error: "EACCES: lstat" },
+      );
     });
 
     test("what changes while the new video is probed refuses the save: an output started, or the video off air", async () => {

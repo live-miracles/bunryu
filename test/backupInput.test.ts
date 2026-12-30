@@ -586,7 +586,7 @@ describe("the Video tab", () => {
     assert.equal(switchConfirmation(differs("main"), "backup").danger, false);
     assert.equal(
       videoChangeConfirmation(differs("video")).message,
-      "The new video differs from the one playing: changing it restarts 2 outputs.",
+      "The formats differ or are not known: changing the video may restart 2 outputs.",
     );
   });
 

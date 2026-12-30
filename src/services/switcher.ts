@@ -50,6 +50,7 @@ import type {
 } from "./jobs.ts";
 import type { MediaService, VideoProbe } from "./media.ts";
 import type { PipelineInputs } from "./pipelineInputs.ts";
+import { checkVideo, type VideoCheck, videoRefusal } from "./videoCheck.ts";
 
 // The Switcher of a pipeline with backup on: one copy-mode FFmpeg that reads the on-air input
 // (`<key>` or `back_<key>`) from the server that carries it, SRS or Goryu, and publishes it to
@@ -268,14 +269,6 @@ function readSpec(spec: JobDecl["spec"]): SwitcherSpec | null {
 const sameSpec = (a: JobDecl["spec"], b: JobDecl["spec"]): boolean =>
   Object.keys(a).length === Object.keys(b).length &&
   Object.keys(a).every((key) => a[key] === b[key]);
-
-// The video file as a switch found it: `name` is the file probed; `probe` is null when it is not
-// in the media folder, and `error` says why it could not be looked at.
-interface VideoCheck {
-  name: string;
-  probe: VideoProbe | null;
-  error: string | null;
-}
 
 // What leaving the video writes to the pipeline log, by why it was left.
 const VIDEO_LEFT_EVENTS: Record<VideoLeft, PipelineLogEvent> = {
@@ -794,24 +787,10 @@ export function createSwitcher({
     if (to === "video") {
       if (pipeline.video === null)
         return refuse("no-video", "No video is chosen for this pipeline");
-      if (check?.error) {
-        return refuse(
-          "video-unreadable",
-          `The video ${pipeline.video} cannot be read: ${check.error}`,
-        );
-      }
-      if (video === null) {
-        return refuse(
-          "video-missing",
-          `The video ${pipeline.video} is not in the media folder`,
-        );
-      }
-      if (video.probe === null) {
-        return refuse(
-          "video-unreadable",
-          `The video ${pipeline.video} cannot be read: ${video.probeError ?? "unknown error"}`,
-        );
-      }
+      const refusal = videoRefusal(
+        check ?? { name: pipeline.video, probe: null, error: null },
+      );
+      if (refusal) return refuse(refusal.reason, refusal.error);
     } else {
       if (!inputs.isLive(pipelineId, to)) {
         return refuse("not-publishing", `The ${to} input is not publishing`);
@@ -886,26 +865,6 @@ export function createSwitcher({
     return { ok: true, switched: true, from, to, outputsRestart };
   }
 
-  // The video's file as it is now, for a switch to or from it.
-  async function checkVideo(
-    pipelineId: number,
-    name: string,
-  ): Promise<VideoCheck> {
-    try {
-      return { name, probe: await media.probe(name), error: null };
-    } catch (err) {
-      // Not a missing file (that is a null probe): a bad name, or a stat that failed.
-      const error = err instanceof Error ? err.message : String(err);
-      console.error(`[switcher] cannot check video ${name}:`, err);
-      diagnostics?.event("switcher-video-check-failed", {
-        pipelineId,
-        video: name,
-        error,
-      });
-      return { name, probe: null, error };
-    }
-  }
-
   // The video a switch to `to` must check: the chosen one when it goes on or off air.
   function videoToCheck(pipelineId: number, to: OnAirInput): string | null {
     const pipeline = db.getPipeline(pipelineId);
@@ -921,7 +880,10 @@ export function createSwitcher({
       let name = videoToCheck(pipelineId, to);
       let check: VideoCheck | null = null;
       for (let attempt = 0; attempt < VIDEO_CHECK_ATTEMPTS; attempt++) {
-        check = name === null ? null : await checkVideo(pipelineId, name);
+        check =
+          name === null
+            ? null
+            : await checkVideo(media, diagnostics, pipelineId, name);
         const now = videoToCheck(pipelineId, to);
         if (now === name) break;
         name = now;

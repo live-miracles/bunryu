@@ -62,6 +62,8 @@ Correct an entry when a change makes it stale; add one only for a new module.
 - The video input: its settings are parsed and checked in `api/pipelines.ts`, run by `switcher.ts`
   (`utils/ffmpeg.ts` `buildSwitcherFileArgs`), its missing file and `videoMismatch` found in
   `health.ts`, and the format comparison is `formatDifferences` in `utils/inputShape.ts`.
+- `services/videoCheck.ts` - looks at a video's file before a switch or a save puts it on air, and
+  says why it cannot be played.
 - `services/preview.ts` - also plays a video (`startFile`), keyed by `filePreviewKey`.
 - `public/ts/core/media.ts` and `features/media.ts` - the Media view; `features/video-input.ts` is
   the video fields of the pipeline dialog and the Video tab's summary and format (`videoFormatHtml`).

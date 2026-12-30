@@ -310,13 +310,14 @@ export function restartConfirmation(
 }
 
 // The question after the server refused a change of the video on air with
-// `needs-confirmation`: the new file differs from the one playing.
+// `needs-confirmation`: the new file differs from the one playing, or the format of that one is
+// not known.
 export function videoChangeConfirmation(
   pipeline: PipelineView,
 ): SwitchConfirmation {
   return {
     title: "Change the video on air?",
-    message: `The new video differs from the one playing: changing it restarts ${outputsText(runningOutputs(pipeline))}.`,
+    message: `The formats differ or are not known: changing the video may restart ${outputsText(runningOutputs(pipeline))}.`,
     confirmLabel: "Change",
     danger: true,
   };

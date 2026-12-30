@@ -12,6 +12,7 @@ import {
   type SrtRelayService,
 } from "../services/srtRelay.ts";
 import type { Switcher } from "../services/switcher.ts";
+import { checkVideo, videoRefusal } from "../services/videoCheck.ts";
 import type {
   CreatePipelineOptions,
   Db,
@@ -412,22 +413,20 @@ export function registerPipelineApi(
     const [before, after] = await Promise.all([
       existing.video === null
         ? null
-        : media.probe(existing.video).catch(() => null),
-      media.probe(video.video).catch(() => null),
+        : checkVideo(media, diagnostics, id, existing.video),
+      checkVideo(media, diagnostics, id, video.video),
     ]);
-    if (after?.probe == null) {
-      return {
-        error: `The video ${video.video} is ${after ? "not readable" : "not in the media folder"}`,
-        reason: after ? "video-unreadable" : "video-missing",
-      };
-    }
+    const refusal = videoRefusal(after);
+    if (refusal) return refusal;
     const running = db
       .listOutputsForPipeline(id)
       .some((o) => o.desiredState === "running");
     if (!running || confirmRestart) return null;
     // The old video is gone or unreadable: what the outputs carry is not known, so the change
     // is confirmed as one that may restart them.
-    if (!before?.probe) {
+    const from = before?.probe?.probe;
+    const to = after.probe?.probe;
+    if (!from || !to) {
       return {
         error:
           "The format of the video on air is not known, so the new video may differ from it. Changing it may restart the running outputs: confirm to change it",
@@ -435,7 +434,7 @@ export function registerPipelineApi(
         outputsRestart: true,
       };
     }
-    const differences = formatDifferences(before.probe, after.probe);
+    const differences = formatDifferences(from, to);
     if (differences.length === 0) return null;
     return {
       error: `The new video differs from the one on air in ${differences.join(", ")}. Changing it restarts the running outputs: confirm to change it`,
