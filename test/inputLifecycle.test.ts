@@ -929,4 +929,37 @@ describe("input lifecycle: the video input on air", () => {
     h.lifecycle.observeVideo(onVideo, "rtmp", probeResult(1920), h.staggers);
     assert.deepEqual(h.formatRestarts, []);
   });
+
+  test("a format restart held back by the cooldown is still made after a switch to a video of that format", (t) => {
+    const h = setup(t);
+    const onVideoPoll = () =>
+      h.lifecycle.observeVideo(onVideo, "rtmp", probeResult(1920), h.staggers);
+    h.switcher.stream = carrying("main", START);
+    h.observeOn("main", stream({ publisherId: "main-1" }));
+    h.lifecycle.noteProbe(1, probeResult(1920));
+    h.tick(5 * SEC);
+    h.observeOn("main", stream({ publisherId: "main-2" }));
+    h.switcher.stream = carrying("main", Date.now());
+    h.lifecycle.noteProbe(1, probeResult(1280));
+    assert.equal(h.formatRestarts.length, 1);
+    // The encoder is back on the first format, while the outputs carry the 1280 header.
+    h.tick(10 * SEC);
+    h.observeOn("main", stream({ publisherId: "main-3" }));
+    h.lifecycle.noteProbe(1, probeResult(1920));
+    assert.equal(h.formatRestarts.length, 1, "held back");
+
+    h.tick(5 * SEC);
+    const videoStart = Date.now();
+    h.switcher.stream = carrying("video", videoStart);
+    onVideoPoll();
+    assert.equal(h.formatRestarts.length, 1, "the minute is not over");
+    h.tick(50 * SEC);
+    onVideoPoll();
+    const restarted = h.formatRestarts as FormatRestart[];
+    assert.equal(restarted.length, 2);
+    assert.equal(restarted[1]?.since, videoStart);
+    h.tick(70 * SEC);
+    onVideoPoll();
+    assert.equal(restarted.length, 2);
+  });
 });

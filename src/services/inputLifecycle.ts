@@ -255,6 +255,87 @@ export function createInputLifecycle({
     );
   }
 
+  // The steps `observe` and `observeVideo` share, each written once so that a rule about
+  // restarts holds for a live input and for the video alike.
+
+  // Another input is on air. A held-back or owed restart stays: the running outputs still
+  // carry the header it is for.
+  function noteSwitch(id: number, from: InputProtocol, to: InputProtocol) {
+    probes.clear(id);
+    publisherCid.delete(id);
+    publisherChangedAt.delete(id);
+    switchedSinceProbe.set(id, true);
+    // The outputs read the Switcher stream over the old input's protocol, which it no
+    // longer has.
+    if (from !== to) noteTypeChange(id, from, to);
+  }
+
+  // The restarts that waited for this poll: a format change held back by the cooldown, and
+  // one owed until the Switcher carries the changed input.
+  function makeDueRestarts(id: number): void {
+    const held = heldFormatRestart.get(id);
+    const sinceLastRestartMs =
+      Date.now() - (lastFormatRestartAt.get(id) ?? -Infinity);
+    if (held && sinceLastRestartMs >= INPUT_FORMAT_RESTART_COOLDOWN_MS) {
+      heldFormatRestart.delete(id);
+      lastFormatRestartAt.set(id, Date.now());
+      const restarted = restartReaders(id, held.why, held.startedBeforeMs);
+      diagnostics?.event("input-format-deferred-restart", {
+        pipelineId: id,
+        why: held.why,
+        outputsRestarted: restarted,
+      });
+      appendPipelineLogSafe(
+        db,
+        id,
+        "format_changed",
+        `The input format change held back by the cooldown is applied; ${restartText(restarted)}`,
+      );
+    }
+    const owedWhy = owedRestart.get(id)?.why;
+    const settled = settleOwedRestart(id);
+    if (settled === null) return;
+    diagnostics?.event("input-change-outputs-restarted", {
+      pipelineId: id,
+      why: owedWhy,
+      outputsRestarted: settled,
+    });
+    appendPipelineLogSafe(
+      db,
+      id,
+      "format_changed",
+      `The Switcher carries the changed input; ${restartText(settled)}`,
+    );
+  }
+
+  // The input went from offline to live: starts the outputs. `video`: the file on air, null
+  // for a live input.
+  function goLive(
+    id: number,
+    type: InputProtocol,
+    video: string | null,
+    staggers: PollStaggers,
+  ): void {
+    liveStartMs.set(id, Date.now());
+    staggers.restart += outputService.restartPipelineOutputs(
+      id,
+      staggers.restart,
+    );
+    appendPipelineLogSafe(
+      db,
+      id,
+      "online",
+      `Input media detected (${video === null ? type : `video ${video}`})`,
+    );
+    diagnostics?.event("input-transition", {
+      pipelineId: id,
+      from: "offline",
+      to: "live",
+      protocol: type,
+      ...(video !== null && { video }),
+    });
+  }
+
   const lifecycle = {
     // Records this poll's reading of a pipeline's input (LiveStreams.input of its
     // onAirStreamName and onAirInputType). While it is not known the last state stands, so a
@@ -288,14 +369,8 @@ export function createInputLifecycle({
           viaSwitcher: pipeline.backup,
         });
         if (switched) {
-          probes.clear(id);
-          publisherCid.delete(id);
-          publisherChangedAt.delete(id);
-          switchedSinceProbe.set(id, true);
+          noteSwitch(id, before.type, type);
           if (before.onAir === "video") videoSwitchSinceProbe.set(id, true);
-          // The outputs read the Switcher stream over the old input's protocol, which it no
-          // longer has.
-          if (before.type !== type) noteTypeChange(id, before.type, type);
         }
       }
       const prevPublisherCid = publisherCid.get(id) ?? null;
@@ -337,63 +412,12 @@ export function createInputLifecycle({
         if (outputService.takeInputFault(id)) {
           probes.suspect(id, streamName, type);
         }
-        const held = heldFormatRestart.get(id);
-        const sinceLastRestartMs =
-          Date.now() - (lastFormatRestartAt.get(id) ?? -Infinity);
-        if (held && sinceLastRestartMs >= INPUT_FORMAT_RESTART_COOLDOWN_MS) {
-          heldFormatRestart.delete(id);
-          lastFormatRestartAt.set(id, Date.now());
-          const restarted = restartReaders(id, held.why, held.startedBeforeMs);
-          diagnostics?.event("input-format-deferred-restart", {
-            pipelineId: id,
-            why: held.why,
-            outputsRestarted: restarted,
-          });
-          appendPipelineLogSafe(
-            db,
-            id,
-            "format_changed",
-            `The input format change held back by the cooldown is applied; ${restartText(restarted)}`,
-          );
-        }
-        const owedWhy = owedRestart.get(id)?.why;
-        const settled = settleOwedRestart(id);
-        if (settled !== null) {
-          diagnostics?.event("input-change-outputs-restarted", {
-            pipelineId: id,
-            why: owedWhy,
-            outputsRestarted: settled,
-          });
-          appendPipelineLogSafe(
-            db,
-            id,
-            "format_changed",
-            `The Switcher carries the changed input; ${restartText(settled)}`,
-          );
-        }
+        makeDueRestarts(id);
       } else if (!nowConnected) {
         inputState.clearPipeline(id);
       }
 
-      if (!prevLive && nowConnected) {
-        liveStartMs.set(id, Date.now());
-        staggers.restart += outputService.restartPipelineOutputs(
-          id,
-          staggers.restart,
-        );
-        appendPipelineLogSafe(
-          db,
-          id,
-          "online",
-          `Input media detected (${type})`,
-        );
-        diagnostics?.event("input-transition", {
-          pipelineId: id,
-          from: prevLive ? "live" : "offline",
-          to: "live",
-          protocol: type,
-        });
-      }
+      if (!prevLive && nowConnected) goLive(id, type, null, staggers);
 
       if (prevConnected && !nowConnected) {
         const startMs = liveStartMs.get(id);
@@ -448,54 +472,16 @@ export function createInputLifecycle({
         viaSwitcher: true,
       });
       if (switched) {
-        probes.clear(id);
-        publisherCid.delete(id);
-        publisherChangedAt.delete(id);
-        heldFormatRestart.delete(id);
-        switchedSinceProbe.set(id, true);
+        noteSwitch(id, before.type, type);
         videoSwitchSinceProbe.set(id, true);
-        if (before.type !== type) noteTypeChange(id, before.type, type);
       }
       outputService.takeInputFault(id);
       connected.set(id, true);
       inputState.setPipelineState(id, true, type);
       if (probe && (switched || switchedSinceProbe.has(id) || !formats.has(id)))
         lifecycle.noteProbe(id, probe);
-      const owedWhy = owedRestart.get(id)?.why;
-      const settled = settleOwedRestart(id);
-      if (settled !== null) {
-        diagnostics?.event("input-change-outputs-restarted", {
-          pipelineId: id,
-          why: owedWhy,
-          outputsRestarted: settled,
-        });
-        appendPipelineLogSafe(
-          db,
-          id,
-          "format_changed",
-          `The Switcher carries the changed input; ${restartText(settled)}`,
-        );
-      }
-      if (!prevLive) {
-        liveStartMs.set(id, Date.now());
-        staggers.restart += outputService.restartPipelineOutputs(
-          id,
-          staggers.restart,
-        );
-        appendPipelineLogSafe(
-          db,
-          id,
-          "online",
-          `Input media detected (video ${pipeline.video})`,
-        );
-        diagnostics?.event("input-transition", {
-          pipelineId: id,
-          from: "offline",
-          to: "live",
-          protocol: type,
-          video: pipeline.video,
-        });
-      }
+      makeDueRestarts(id);
+      if (!prevLive) goLive(id, type, pipeline.video, staggers);
       return { connected: true, isSrt: false };
     },
 
