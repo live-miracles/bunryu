@@ -92,7 +92,7 @@ The **Switcher** card has a status dot (left half the Switcher's FFmpeg, right h
 input it copies), **Restart**, the input it reads, its uptime, the number of readers on the Switcher
 stream, a count of consecutive failures when there are any, and **History**. The Overview's
 Pipeline processes table has the same process as a row, "Switcher (Backup)", with its CPU, RAM
-and bitrate and the History and Restart buttons. Restart asks first; it
+and bitrate, and a History button after its name while something is wrong. Restart is only on the card: it asks first,
 restarts no output, and viewers see a short freeze. A pipeline that is on its backup input shows
 an **On backup** badge in its header, in the sidebar, in the Status view and in the Overview's
 Inputs table, and one on its video an **On video** badge. There a pipeline with backup on takes

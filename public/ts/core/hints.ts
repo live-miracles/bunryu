@@ -93,7 +93,7 @@ const ALERT_HINTS: Record<string, string> = {
   "standby-input-failing":
     "The input on air is not affected. Fix the other one before you need to switch to it; its tab has the details.",
   "recording-failing":
-    "The outputs are not affected. See the recording’s History on the Overview for the error.",
+    "The outputs are not affected. See the History beside the recording’s badge for the error.",
   "recording-disk-full":
     "Free space: delete or download old recordings and videos.",
   "switcher-failing":

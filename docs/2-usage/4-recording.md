@@ -37,8 +37,9 @@ The files are in `media/` beside the database (`/var/lib/bunryu/media` on a
 
 - The pipeline's header shows, beside that button, a red dot and the running time,
   `REC 01:23:45`, or why it is not recording: waiting for the input, retrying after a failure, or a full disk.
-- The Overview's **Pipeline processes** table has a **Recording** row with its History, like
-  an output's. The pipeline's log has a line when a recording starts, stops or fails.
+  Once the recording has a History, its button is beside them, red while there is a current error.
+- The Overview's **Pipeline processes** table has a **Recording** row, with a
+  History button while something is wrong. The pipeline's log has a line when a recording starts, stops or fails.
 
 ## Disk space
 

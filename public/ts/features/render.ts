@@ -29,6 +29,7 @@ import { countLabel, searchBoxHtml } from "../core/overview-filter.ts";
 import {
   buildOverviewModel,
   type OverviewTable,
+  type ProcessRow,
   type UsageRow,
 } from "../core/overview-model.ts";
 import { type PendingOutputs, whilePending } from "../core/pending-outputs.ts";
@@ -97,13 +98,11 @@ import {
   formatOutputMemory,
   ICON_HISTORY,
   ICON_PENCIL,
-  ICON_RESTART,
   ICON_TRASH,
   outputMemoryLevel,
 } from "./output-badges.ts";
 import { formatOutputName, renderOutputCard } from "./output-card.ts";
 import { renderPreview } from "./preview.ts";
-import { restartLocked, switcherRestartKey } from "./restart-lock.ts";
 import { renderSharedEncodes } from "./shared-encodes.ts";
 import {
   hasCurrentRelayError,
@@ -831,10 +830,6 @@ function renderOverview(): void {
       const media = isOn ? deriveOutputMedia(p.input, o) : null;
       const outUptimeMs =
         o.startedAtMs !== null ? healthNowMs() - o.startedAtMs : null;
-      const errorBadge =
-        o.failures > 0
-          ? `<span class="text-${errorTone(o)} inline-flex items-center align-middle" title="${o.failures} error${o.failures === 1 ? "" : "s"} since this output was last started">${ICON_ERROR}</span>`
-          : "";
       const protocolLabel = o.url
         ? o.url.startsWith("srt://")
           ? "SRT"
@@ -842,7 +837,7 @@ function renderOverview(): void {
         : null;
       const spec = streamSpec(media?.video ?? null, null, media?.audio ?? null);
       return `<tr class="hover" ${statusBg(st === "error", st === "warn")}>
-            <td class="overview-name-col cursor-pointer hover:underline js-select-pipeline" data-id="${p.id}" title="${escapeHtml(o.name)}"><span class="text-muted text-xs">${escapeHtml(p.name)} ·</span> ${escapeHtml(formatOutputName(o.name))} ${errorBadge}</td>
+            <td class="overview-name-col cursor-pointer hover:underline js-select-pipeline" data-id="${p.id}" title="${escapeHtml(o.name)}"><span class="text-muted text-xs">${escapeHtml(p.name)} ·</span> ${escapeHtml(formatOutputName(o.name))} ${overviewHistoryBtn(o, "output", p.id)}</td>
             <td>${overviewStatusBadge(st, notices)}</td>
             <td>${renderOverviewIssues(o.verdict.issues, notices)}</td>
             <td class="tabular-nums text-xs">${outUptimeMs !== null ? formatUptime(outUptimeMs) : "—"}</td>
@@ -856,37 +851,22 @@ function renderOverview(): void {
   );
 
   // ── Pipeline processes ────────────────────────────────
-  // The output row's shape; the buttons act on the process by its id (a shared encode's
-  // restart and History routes are the ones of the pipeline page's card).
+  // The output row's shape. The Overview changes nothing: a process is restarted from its card
+  // on the pipeline page.
   const processRows = tableRows(
     model.processes,
-    9,
-    ({ pipeline: p, output: r, status: st, label, kind, canRestart }) => {
+    7,
+    ({ pipeline: p, output: r, status: st, label, kind }) => {
       const uptimeMs =
         r.startedAtMs !== null ? healthNowMs() - r.startedAtMs : null;
-      const errorBadge =
-        r.failures > 0
-          ? `<span class="text-${errorTone(r)} inline-flex items-center align-middle" title="${r.failures} error${r.failures === 1 ? "" : "s"} since this process was last started">${ICON_ERROR}</span>`
-          : "";
-      const id = escapeHtml(r.id);
-      const historyBtn = r.hasErrorHistory
-        ? `<button class="btn btn-xs btn-square btn-ghost ${r.lastError !== null ? "text-error" : ""}" data-process-action="history" data-process-kind="${kind}" data-pipeline-id="${p.id}" data-process-id="${id}" title="History" aria-label="History">${ICON_HISTORY}</button>`
-        : "";
-      // Nothing reads a recording, so there is nothing a restart of it would repair.
-      const restartBtn =
-        kind === "recording"
-          ? ""
-          : `<button class="btn btn-xs btn-square btn-warning btn-outline" data-process-action="restart" data-process-kind="${kind}" data-pipeline-id="${p.id}" data-process-id="${id}" title="Restart this process; its outputs reconnect" aria-label="Restart"${canRestart && !restartLocked(kind === "switcher" ? switcherRestartKey(p.id) : r.id) ? "" : " disabled"}>${ICON_RESTART}</button>`;
       return `<tr class="hover" ${statusBg(st === "error", st === "warn")}>
-            <td class="overview-name-col cursor-pointer hover:underline js-select-pipeline" data-id="${p.id}"><span class="text-muted text-xs">${escapeHtml(p.name)} ·</span> ${escapeHtml(label)} ${errorBadge}</td>
+            <td class="overview-name-col cursor-pointer hover:underline js-select-pipeline" data-id="${p.id}"><span class="text-muted text-xs">${escapeHtml(p.name)} ·</span> ${escapeHtml(label)} ${overviewHistoryBtn(r, kind, p.id)}</td>
             <td>${overviewStatusBadge(st)}</td>
             <td>${renderOverviewIssues(r.verdict.issues)}</td>
             <td class="tabular-nums text-xs">${uptimeMs !== null ? formatUptime(uptimeMs) : "—"}</td>
             ${td(formatBitrate(r.bitrateKbps))}
             <td class="tabular-nums text-xs">${r.cpuPercent != null ? formatCpuPercent(r.cpuPercent) : "—"}</td>
             <td class="tabular-nums text-xs ${memorySeverityClass(r)}">${formatOutputMemory(r) ?? "—"}</td>
-            <td class="whitespace-nowrap">${historyBtn}</td>
-            <td class="whitespace-nowrap">${restartBtn}</td>
         </tr>`;
     },
   );
@@ -1013,7 +993,7 @@ function renderOverview(): void {
         <h2 class="mt-6 mb-2 text-lg font-bold">Pipeline processes <span class="badge badge-neutral badge-sm ml-1">${countLabel(model.processes.rows.length, model.processes.total)}</span></h2>
         <div class="overflow-x-auto">
             <table class="table table-sm">
-                ${thead(["Pipeline · Process", "Status", "Issues", "Uptime", "Bitrate", "CPU", "RAM", "History", "Restart"])}
+                ${thead(["Pipeline · Process", "Status", "Issues", "Uptime", "Bitrate", "CPU", "RAM"])}
                 <tbody>${processRows}</tbody>
             </table>
         </div>`;
@@ -1120,25 +1100,18 @@ function renderOverview(): void {
   // renders while its contents are fully replaced above — addEventListener
   // would stack a new listener on every render.
   overviewEl.onclick = (e) => {
-    const action = (e.target as Element).closest(
-      "[data-process-action]",
-    ) as HTMLButtonElement | null;
-    if (action) {
-      const { processAction, processKind, pipelineId, processId } =
-        action.dataset;
-      if (action.disabled || !pipelineId || !processId) return;
+    const history = (e.target as Element).closest<HTMLElement>(
+      "[data-history-kind]",
+    );
+    if (history) {
+      const { historyKind, pipelineId, processId } = history.dataset;
+      if (!pipelineId || !processId) return;
       void import("./editor.ts").then((ed) => {
-        const switcher = processKind === "switcher";
-        if (processAction === "history")
-          void (processKind === "recording"
-            ? ed.showRecordingHistory(pipelineId)
-            : switcher
-              ? ed.showSwitcherHistory(pipelineId)
-              : ed.showOutputError(pipelineId, processId));
-        else if (processAction === "restart")
-          void (switcher
-            ? ed.confirmRestartSwitcher(pipelineId)
-            : ed.confirmRestartSharedEncode(pipelineId, processId));
+        void (historyKind === "recording"
+          ? ed.showRecordingHistory(pipelineId)
+          : historyKind === "switcher"
+            ? ed.showSwitcherHistory(pipelineId)
+            : ed.showOutputError(pipelineId, processId));
       });
       return;
     }
@@ -1509,7 +1482,6 @@ function renderPublishCard(
 
 const ICON_WARN = `<svg xmlns="http://www.w3.org/2000/svg" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3Z"/><path d="M12 9v4"/><path d="M12 17h.01"/></svg>`;
 const ICON_CROSS = `<svg xmlns="http://www.w3.org/2000/svg" width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></svg>`;
-const ICON_ERROR = `<svg xmlns="http://www.w3.org/2000/svg" width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><path d="M12 8v4"/><path d="M12 16h.01"/></svg>`;
 
 function renderOutputsList(pipeline: PipelineView): void {
   const listEl = document.getElementById("outputs-list");
@@ -1689,6 +1661,21 @@ export function renderMetrics(): void {
   renderMetricsView({ setMetricSeverity });
 }
 
+// The History button after a name on the Overview, only on a row with something wrong: every
+// started output has some History, so one on each row would say nothing.
+function overviewHistoryBtn(
+  o: OutputView,
+  kind: "output" | ProcessRow["kind"],
+  pipelineId: string,
+): string {
+  if (o.lastError === null && o.failures === 0) return "";
+  const title =
+    o.failures > 0
+      ? `History: ${o.failures} error${o.failures === 1 ? "" : "s"} since last started`
+      : "History";
+  return `<button class="btn btn-xs btn-square btn-ghost -my-1 align-middle text-${errorTone(o)}" data-history-kind="${kind}" data-pipeline-id="${pipelineId}" data-process-id="${escapeHtml(o.id)}" title="${title}" aria-label="History">${ICON_HISTORY}</button>`;
+}
+
 // The header's record button, a toggle like an output's start and stop, and its recording
 // badge: a red dot and the running time while recording, else what keeps it from recording.
 // The badge is hidden with Record off.
@@ -1708,6 +1695,12 @@ function renderRecordingBadge(pipeline: PipelineView): void {
     btn.setAttribute("aria-label", label);
     btn.textContent = on ? "Stop" : "Record";
   }
+  const history = document.getElementById("pipe-recording-history-btn");
+  history?.classList.toggle("hidden", !pipeline.recording?.hasHistory);
+  history?.classList.toggle(
+    "text-error",
+    (pipeline.recording?.lastError ?? null) !== null,
+  );
   const badge = document.getElementById("pipe-recording-badge");
   if (!badge) return;
   const model = recordingBadge(pipeline.recording, healthNowMs());

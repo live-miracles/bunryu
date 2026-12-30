@@ -342,8 +342,7 @@ per process the server runs for a pipeline besides its outputs: one per
 [shared encode](#shared-encodes), labelled "Satsang_Hall · Shared encode 720p", and one per
 [Switcher](1-publishing.md#backup-input) of a pipeline with backup on, "Satsang_Hall · Switcher
 (Backup)" (named for the input on air): status, issues,
-uptime, bitrate, CPU, RAM, a History button and a Restart button (after a confirmation; the
-outputs reading a shared encode reconnect, while a Switcher restart restarts no output), the same as an output row. The tabs and the Outputs search box
+uptime, bitrate, CPU and RAM, as an output row. A restart is made from the process's card on the pipeline page. The tabs and the Outputs search box
 filter it too (the search matches the pipeline name or the process label). Its CPU and RAM are part of the Outs column of the usage table
 at the top.
 
@@ -386,6 +385,11 @@ until you start the output again. It is a note, not a Problem: the card is not
 tinted, and the pipeline's dot and the counts ignore it, since a few outputs are always
 broken; the Issues filters and the Active tabs keep it. The Status view and the Overview
 show it as a grey dot with a yellow outline.
+
+In the Overview's tables, a row that has a current error, or has failed since it was last
+started, has a **History** button after its name: red while it is set to run, yellow once
+stopped. Other rows have none; their History is on the pipeline page.
+
 Under a known error or warning (connection refused, a rejected stream key, an
 unresolvable host, a failed SRT handshake, an output falling behind realtime) the card
 adds an info icon to the line; hover or focus it for a "Hint:" with what to check first.

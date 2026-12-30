@@ -538,13 +538,12 @@ describe("the recording in the Pipeline processes table", () => {
     }),
   ];
 
-  test("is a row with its History and no Restart, and not an output", () => {
+  test("is a row with its History, and not an output", () => {
     const m = build(recording());
     const [row] = m.processes.rows;
     assert.equal(row.kind, "recording");
     assert.equal(row.label, "Recording");
     assert.equal(row.output.hasErrorHistory, true);
-    assert.equal(row.canRestart, false);
     assert.equal(m.outputs.total, 1);
   });
 
@@ -597,16 +596,7 @@ describe("the Switcher in the Pipeline processes table", () => {
     assert.equal(row.label, "Switcher (Backup)");
     assert.equal(row.output.bitrateKbps, 2500);
     assert.equal(row.output.hasErrorHistory, true);
-    assert.equal(row.canRestart, true);
     assert.equal(m.outputs.total, 1);
-  });
-
-  test("offers Restart only while a process runs or waits to retry", () => {
-    const can = (over: Record<string, unknown>) =>
-      build(withSwitcher(over)).processes.rows[0].canRestart;
-    assert.equal(can({ state: "retrying", failures: 1 }), true);
-    assert.equal(can({ state: "switching" }), false);
-    assert.equal(can({ state: "idle", pid: null }), false);
   });
 
   test("an idle Switcher is not active, and a failing one is an issue", () => {

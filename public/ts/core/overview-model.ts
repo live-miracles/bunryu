@@ -89,8 +89,6 @@ export interface UsageRow {
 export interface ProcessRow extends OutputRow {
   kind: "shared-encode" | "switcher" | "recording";
   label: string;
-  // Whether the Restart button is offered.
-  canRestart: boolean;
 }
 
 // What the Switcher's or the recording's process is doing, for its row.
@@ -112,7 +110,6 @@ type JobFigures = Pick<
   verdict: OutputStatusVerdict;
   hasHistory: boolean;
   active: boolean;
-  canRestart: boolean;
 };
 
 export interface OverviewModel {
@@ -338,7 +335,7 @@ export function buildOverviewModel(input: OverviewModelInput): OverviewModel {
     label: string,
     job: JobFigures,
   ): Candidate<ProcessRow> => {
-    const { verdict, hasHistory, active, canRestart, ...figures } = job;
+    const { verdict, hasHistory, active, ...figures } = job;
     const output = {
       ...figures,
       id: kind,
@@ -377,7 +374,7 @@ export function buildOverviewModel(input: OverviewModelInput): OverviewModel {
     const candidate = outputCandidate(pipeline, found, [label], active);
     return {
       ...candidate,
-      row: { ...candidate.row, kind, label, canRestart },
+      row: { ...candidate.row, kind, label },
     };
   };
   // The Switcher and the recording of a pipeline, as rows of the process table: their
@@ -407,7 +404,6 @@ export function buildOverviewModel(input: OverviewModelInput): OverviewModel {
       memoryLimitBytes: rec?.memoryLimitBytes ?? null,
       cpuPercent: rec?.cpuPercent ?? null,
       active: rec?.state !== "waiting",
-      canRestart: false,
     });
   };
   const switcherCandidate = (pipeline: PipelineView): Candidate<ProcessRow> => {
@@ -437,7 +433,6 @@ export function buildOverviewModel(input: OverviewModelInput): OverviewModel {
         memoryLimitBytes: sw?.memoryLimitBytes ?? null,
         cpuPercent: sw?.cpuPercent ?? null,
         active: !!sw && sw.state !== "idle",
-        canRestart: sw?.state === "running" || sw?.state === "retrying",
       },
     );
   };
@@ -480,7 +475,6 @@ export function buildOverviewModel(input: OverviewModelInput): OverviewModel {
             ...found.row,
             kind: "shared-encode",
             label,
-            canRestart: found.row.output.status === "running",
           },
         };
       }),

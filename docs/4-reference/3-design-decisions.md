@@ -1389,6 +1389,12 @@ where somebody acts on it.
 **In the pipeline's hover** the SRT link's problems sit under Input, because the dot's left
 half already takes its colour; the outputs sit under Outputs.
 
+### The Overview changes nothing
+
+**Decision (December 2026):** the Overview shows state and opens a History, from a button on a row
+with something wrong; it has no control that changes the server. A Switcher or a shared encode is restarted from its card on the pipeline page
+(the user's decision).
+
 ### The Overview filters in the browser, and searches names, keys and URLs
 
 **Decision:** each Overview table has its own search box on its heading line, matching

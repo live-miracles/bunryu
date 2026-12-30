@@ -20,6 +20,7 @@ import {
   pasteOutputs,
   resetSrtPassphraseBtn,
   saveBackupInputOption,
+  showRecordingHistory,
   showSrsLogs,
   startAllOutputs,
   stopAllOutputs,
@@ -188,6 +189,10 @@ const CLICK: Record<string, Handler> = {
   "pipeline-record": (el) => {
     const id = getUrlParam("p");
     if (id) void toggleRecord(id, button(el));
+  },
+  "recording-history": () => {
+    const id = getUrlParam("p");
+    if (id) void showRecordingHistory(id);
   },
   "add-output": () => {
     const id = getUrlParam("p");

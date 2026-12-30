@@ -67,7 +67,7 @@ export function toOutputStatusVerdict(
 }
 
 // The colour of an output's error marks (the card's error line and History button, the
-// Overview's error icon): red while it runs, yellow once it is stopped, since a stopped
+// Overview's History button): red while it runs, yellow once it is stopped, since a stopped
 // output's error is something to look at, not something happening now.
 export function errorTone(
   output: Pick<OutputView, "desiredState">,

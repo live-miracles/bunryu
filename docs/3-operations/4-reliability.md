@@ -424,8 +424,8 @@ from it, and their Job waits for the encode's Job to be ready.
   Direct outputs on an RTMP input are not affected, since they only read.
 - **It stops with its last output,** within about a second. An output started again after
   that waits for the encode to start, like the first one.
-- **Restart from the dashboard** (the Restart button of its row in the Overview's
-  Pipeline processes table, or `POST …/shared-encodes/:encodeKey/restart`) stops the
+- **Restart from the dashboard** (the Restart button of its row in the pipeline page's
+  Shared encodes card, or `POST …/shared-encodes/:encodeKey/restart`) stops the
   outputs that read the encode first, then the encode, all recorded as deliberate
   stops ("Shared encode restarted by user" / "Restarted by user", not failures), and
   starts them again in the same order. The same action refuses a second restart
