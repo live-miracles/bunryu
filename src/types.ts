@@ -52,7 +52,7 @@ export interface Pipeline {
   // Which input is on air: always "main" while backup is off.
   onAir: OnAirInput;
   // The video input (only with backup on): a file name in the media folder, or null; how it
-  // plays; and for "once" the second it starts at (0 for "loop").
+  // plays; and the second it starts at (for "loop", its first pass only).
   video: string | null;
   videoMode: VideoMode;
   videoStartSec: number;

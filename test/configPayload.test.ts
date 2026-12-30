@@ -449,7 +449,7 @@ describe("planConfigPaste", () => {
       });
     });
 
-    test("there is no video input without backup, and no start time for a looped video", () => {
+    test("there is no video input without backup, and a looped video keeps its start time", () => {
       const parse = (fields: object) => {
         const parsed = parsePasted(
           JSON.stringify({ pipelines: [{ name: "A", ...types, ...fields }] }),
@@ -465,7 +465,7 @@ describe("planConfigPaste", () => {
       ]);
       assert.deepEqual(
         parse({ backup: true, video: "slate.mp4", videoStartSec: 30 }),
-        ["slate.mp4", "loop", 0],
+        ["slate.mp4", "loop", 30],
       );
       assert.match(
         errorOf(

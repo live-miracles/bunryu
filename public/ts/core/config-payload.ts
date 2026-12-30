@@ -52,15 +52,14 @@ const NO_VIDEO: VideoSettings = {
   videoStartSec: 0,
 };
 
-// The input settings and the video input; there is no video input with backup off, and no
-// start time for a looped video.
+// The input settings and the video input; there is no video input with backup off.
 export const pastedInputsOf = (p: PastedInputs): PastedInputs => ({
   ...inputSettingsOf(p),
   ...(p.backup
     ? {
         video: p.video,
         videoMode: p.videoMode,
-        videoStartSec: p.videoMode === "once" ? p.videoStartSec : 0,
+        videoStartSec: p.videoStartSec,
       }
     : NO_VIDEO),
 });
