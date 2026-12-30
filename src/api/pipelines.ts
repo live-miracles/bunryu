@@ -1,3 +1,4 @@
+import { isDeepStrictEqual } from "node:util";
 import type { Express } from "express";
 import type { HealthService } from "../services/health.ts";
 import type { MediaService } from "../services/media.ts";
@@ -298,16 +299,6 @@ export function registerPipelineApi(
       settings.backup !== existing.backup ||
       settings.autoSwitch !== existing.autoSwitch ||
       typesChanged.length > 0;
-    if (settingsChanged) {
-      const busy = pipelineBusyReason(
-        db,
-        outputService,
-        sharedEncodes,
-        id,
-        "Stop all outputs before changing the input settings",
-      );
-      if (busy) return res.status(409).json({ error: busy });
-    }
     // The video on air plays as its settings say: a change restarts the Switcher on it.
     const videoOnAir =
       videoChanged && settings.backup && existing.onAir === "video";
@@ -319,6 +310,26 @@ export function registerPipelineApi(
         req.body.confirmRestart === true,
       );
       if (refusal) return res.status(409).json(refusal);
+      // The videos were probed meanwhile: what was checked above must still hold.
+      const now = db.getPipeline(id);
+      if (!now) return res.status(404).json({ error: "Pipeline not found" });
+      if (!isDeepStrictEqual(now, existing)) {
+        return res.status(409).json({
+          error:
+            "The pipeline was changed while the video was checked: try again",
+        });
+      }
+    }
+    // After the wait for the probes, so no output can start between this check and the save.
+    if (settingsChanged) {
+      const busy = pipelineBusyReason(
+        db,
+        outputService,
+        sharedEncodes,
+        id,
+        "Stop all outputs before changing the input settings",
+      );
+      if (busy) return res.status(409).json({ error: busy });
     }
 
     try {

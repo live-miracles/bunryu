@@ -100,13 +100,16 @@ function makeFakeSwitcher() {
 function makeFakeMedia() {
   const videos = new Map<string, VideoProbe>();
   const probed: string[] = [];
+  // What happens while a video is probed.
+  const hooks: { whileProbing: (() => void) | null } = { whileProbing: null };
   const media: Pick<MediaService, "probe"> = {
     probe: async (name) => {
       probed.push(name);
+      hooks.whileProbing?.();
       return videos.get(name) ?? null;
     },
   };
-  return { videos, probed, media };
+  return { videos, probed, hooks, media };
 }
 
 const videoProbe = (fps: number): VideoProbe => ({
@@ -177,6 +180,7 @@ function createHarness() {
     switcher: fakeSwitcher,
     videos: fakeMedia.videos,
     probed: fakeMedia.probed,
+    mediaHooks: fakeMedia.hooks,
     inputChanges,
     recordingCalls,
     events,
@@ -666,6 +670,42 @@ describe("Pipelines API integration", () => {
         confirmRestart: true,
       });
       assert.equal(confirmed.status, 200);
+    });
+
+    test("what changes while the new video is probed refuses the save: an output started, or the video off air", async () => {
+      const harness = createHarness();
+      const p = harness.db.createPipeline({
+        inputs: { backup: true },
+        video: { video: "slate.mp4", videoMode: "loop", videoStartSec: 0 },
+      });
+      harness.db.setPipelineOnAir(p.id, "video");
+      harness.videos.set("slate.mp4", videoProbe(25));
+      harness.videos.set("same.mp4", videoProbe(25));
+      const before = harness.db.getPipeline(p.id);
+
+      harness.mediaHooks.whileProbing = () => {
+        harness.mediaHooks.whileProbing = null;
+        startOutput(harness, p.id);
+      };
+      const started = await update(harness, p.id, {
+        name: p.name,
+        mainType: before?.mainType === "srt" ? "rtmp" : "srt",
+        video: "same.mp4",
+      });
+      assert.equal(started.status, 409);
+      assert.match(started.body.error, /Stop all outputs/);
+      assert.deepEqual(harness.db.getPipeline(p.id), before);
+
+      harness.mediaHooks.whileProbing = () =>
+        harness.db.setPipelineOnAir(p.id, "main");
+      const switched = await update(harness, p.id, {
+        name: p.name,
+        video: "same.mp4",
+      });
+      assert.equal(switched.status, 409);
+      assert.match(switched.body.error, /changed while the video was checked/);
+      assert.equal(harness.db.getPipeline(p.id)?.video, "slate.mp4");
+      assert.deepEqual(harness.switcher.calls, []);
     });
 
     test("400s for a setting that is not a boolean, or auto-switch without backup, changing nothing", async () => {
