@@ -94,6 +94,7 @@ import {
 import { renderInputStats } from "./input-stats-view.ts";
 import { renderMediaView } from "./media.ts";
 import { renderMetrics as renderMetricsView } from "./metrics-view.ts";
+import { openView, type View } from "./navigation.ts";
 import {
   formatOutputMemory,
   ICON_HISTORY,
@@ -1171,31 +1172,42 @@ async function startReprobe(pipeline: PipelineView): Promise<void> {
   }
 }
 
+// The panel of each view, and those of a pipeline and of the Overview: one page's are shown.
+const VIEW_PANELS: Record<View, string> = {
+  status: "status-col",
+  logs: "srs-logs-col",
+  media: "media-col",
+  settings: "settings-col",
+};
+const PIPELINE_PANELS = ["pipe-info-col", "outs-col"];
+const OVERVIEW_PANEL = "overview-col";
+const ALL_PANELS = [
+  ...Object.values(VIEW_PANELS),
+  ...PIPELINE_PANELS,
+  OVERVIEW_PANEL,
+];
+
 function renderPipelineInfo(selectedId: string | null): void {
   const pipeline = selectedId
     ? state.pipelines.find((p) => p.id === selectedId)
     : null;
-  const col = document.getElementById("pipe-info-col");
-  const outsCol = document.getElementById("outs-col");
-  const overviewCol = document.getElementById("overview-col");
-  const logsCol = document.getElementById("srs-logs-col");
-  const settingsCol = document.getElementById("settings-col");
-  const statusCol = document.getElementById("status-col");
-  const view = getUrlParam("view");
-  const inLogsView = view === "logs";
-  const inSettingsView = view === "settings";
-  const inStatusView = view === "status";
-  const inMediaView = view === "media";
-  // The Status and Media views take the whole width.
-  const fullWidth = inStatusView || inMediaView;
-  document
-    .getElementById("media-col")
-    ?.classList.toggle("hidden", !inMediaView);
+  const view = openView();
+  const panels = view
+    ? [VIEW_PANELS[view]]
+    : pipeline
+      ? PIPELINE_PANELS
+      : [OVERVIEW_PANEL];
+  for (const id of ALL_PANELS)
+    document
+      .getElementById(id)
+      ?.classList.toggle("hidden", !panels.includes(id));
   // `hidden` and `flex` together: the Status panel is a flex column when shown.
-  statusCol?.classList.toggle("hidden", !inStatusView);
-  statusCol?.classList.toggle("flex", inStatusView);
-  // The Status view has the whole width: the pipeline list goes, and the panels' column
-  // (a wrapper between md and xl) takes the full row.
+  document
+    .getElementById(VIEW_PANELS.status)
+    ?.classList.toggle("flex", view === "status");
+  // The Status and Media views have the whole width: the pipeline list goes, and the panels'
+  // column (a wrapper between md and xl) takes the full row.
+  const fullWidth = view === "status" || view === "media";
   document
     .getElementById("pipelines-col")
     ?.classList.toggle("hidden", fullWidth);
@@ -1203,64 +1215,19 @@ function renderPipelineInfo(selectedId: string | null): void {
     .getElementById("main-panels")
     ?.classList.toggle("md:col-span-full", fullWidth);
 
-  // Logs/Settings content is populated once on navigation (see
-  // dashboard-entry.ts), not on every poll — re-rendering here would wipe out
-  // in-progress edits (e.g. a half-typed password) every 5 seconds.
-  if (inLogsView) {
-    col?.classList.add("hidden");
-    outsCol?.classList.add("hidden");
-    overviewCol?.classList.add("hidden");
-    settingsCol?.classList.add("hidden");
-    logsCol?.classList.remove("hidden");
+  if (view) {
+    // Logs/Settings content is populated once on navigation (see
+    // dashboard-entry.ts), not on every poll — re-rendering here would wipe out
+    // in-progress edits (e.g. a half-typed password) every 5 seconds.
+    if (view === "settings") renderSrtPassphraseReset();
+    else if (view === "media") renderMediaView();
+    else if (view === "status") renderStatusView();
     return;
   }
-
-  if (inSettingsView) {
-    col?.classList.add("hidden");
-    outsCol?.classList.add("hidden");
-    overviewCol?.classList.add("hidden");
-    logsCol?.classList.add("hidden");
-    settingsCol?.classList.remove("hidden");
-    renderSrtPassphraseReset();
-    return;
-  }
-
-  if (inMediaView) {
-    col?.classList.add("hidden");
-    outsCol?.classList.add("hidden");
-    overviewCol?.classList.add("hidden");
-    logsCol?.classList.add("hidden");
-    settingsCol?.classList.add("hidden");
-    renderMediaView();
-    return;
-  }
-
-  if (inStatusView) {
-    col?.classList.add("hidden");
-    outsCol?.classList.add("hidden");
-    overviewCol?.classList.add("hidden");
-    logsCol?.classList.add("hidden");
-    settingsCol?.classList.add("hidden");
-    renderStatusView();
-    return;
-  }
-
   if (!pipeline) {
-    col?.classList.add("hidden");
-    outsCol?.classList.add("hidden");
-    overviewCol?.classList.remove("hidden");
-    logsCol?.classList.add("hidden");
-    settingsCol?.classList.add("hidden");
     renderOverview();
     return;
   }
-
-  overviewCol?.classList.add("hidden");
-  logsCol?.classList.add("hidden");
-  settingsCol?.classList.add("hidden");
-
-  col?.classList.remove("hidden");
-  outsCol?.classList.remove("hidden");
 
   setInnerText("pipe-name", pipeline.name);
   renderRecordingBadge(pipeline);
@@ -1711,18 +1678,18 @@ function renderRecordingBadge(pipeline: PipelineView): void {
   badge.title = model.title;
 }
 
+const VIEW_BUTTONS: Record<View, string> = {
+  status: "status-nav-btn",
+  logs: "srs-logs-nav-btn",
+  media: "media-nav-btn",
+  settings: "settings-nav-btn",
+};
+
 export function renderPipelines(): void {
   const selectedId = getUrlParam("p");
-  const view = getUrlParam("view");
-  const statusBtn = document.getElementById("status-nav-btn");
-  statusBtn?.classList.toggle("btn-active", view === "status");
-  const logsBtn = document.getElementById("srs-logs-nav-btn");
-  logsBtn?.classList.toggle("btn-active", view === "logs");
-  document
-    .getElementById("media-nav-btn")
-    ?.classList.toggle("btn-active", view === "media");
-  const settingsBtn = document.getElementById("settings-nav-btn");
-  settingsBtn?.classList.toggle("btn-active", view === "settings");
+  const view = openView();
+  for (const [name, id] of Object.entries(VIEW_BUTTONS))
+    document.getElementById(id)?.classList.toggle("btn-active", view === name);
   renderPipelineList();
   renderRejectedPublishes();
   renderPipelineInfo(selectedId);

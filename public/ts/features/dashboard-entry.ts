@@ -1,6 +1,6 @@
 import type { OutputsFilter } from "../core/outputs-filter.ts";
 import { state } from "../core/state.ts";
-import { getUrlParam, setUrlParam } from "../core/utils.ts";
+import { getUrlParam } from "../core/utils.ts";
 import { copyConfig, pasteConfig } from "./config-copy.ts";
 import { refreshDashboard, startDashboardRefresh } from "./dashboard.ts";
 import {
@@ -44,6 +44,7 @@ import {
   uploadPickedFile,
   withMediaView,
 } from "./media.ts";
+import { showPage } from "./navigation.ts";
 import {
   addPipelineGroup,
   editPipelineGroup,
@@ -87,11 +88,7 @@ function showContentPanel(): void {
 }
 
 window.openSrsLogsBtn = async () => {
-  void import("./preview.ts").then(({ stopCurrentPreview }) =>
-    stopCurrentPreview(),
-  );
-  setUrlParam("p", null);
-  setUrlParam("view", "logs");
+  showPage({ view: "logs" });
   await refreshDashboard();
   await showSrsLogs();
   showContentPanel();
@@ -99,41 +96,25 @@ window.openSrsLogsBtn = async () => {
 window.editPipelineGroupBtn = (id) => editPipelineGroup(id);
 window.removePipelineGroupBtn = (id) => removePipelineGroup(id);
 window.selectPipeline = (id) => {
-  void import("./preview.ts").then(({ stopCurrentPreview }) =>
-    stopCurrentPreview(),
-  );
-  setUrlParam("p", id);
-  setUrlParam("view", null);
+  showPage(id === null ? null : { pipeline: id });
   void refreshDashboard().then(showContentPanel);
 };
 
 async function openStatus(): Promise<void> {
-  void import("./preview.ts").then(({ stopCurrentPreview }) =>
-    stopCurrentPreview(),
-  );
-  setUrlParam("p", null);
-  setUrlParam("view", "status");
+  showPage({ view: "status" });
   await refreshDashboard();
   showContentPanel();
 }
 
 async function openMedia(): Promise<void> {
-  void import("./preview.ts").then(({ stopCurrentPreview }) =>
-    stopCurrentPreview(),
-  );
-  setUrlParam("p", null);
-  setUrlParam("view", "media");
+  showPage({ view: "media" });
   withMediaView();
   await refreshDashboard();
   showContentPanel();
 }
 
 async function openSettingsView(): Promise<void> {
-  void import("./preview.ts").then(({ stopCurrentPreview }) =>
-    stopCurrentPreview(),
-  );
-  setUrlParam("p", null);
-  setUrlParam("view", "settings");
+  showPage({ view: "settings" });
   await refreshDashboard();
   openSettings();
   showContentPanel();

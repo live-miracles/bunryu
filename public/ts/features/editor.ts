@@ -62,7 +62,6 @@ import {
   formatLocalDateTime,
   getUrlParam,
   readClipboard,
-  setUrlParam,
   showNotice,
   withBusy,
 } from "../core/utils.ts";
@@ -79,6 +78,7 @@ import type {
 } from "../types.ts";
 import { refreshAfterMutation } from "./dashboard.ts";
 import { refreshKeyVaultStatus } from "./key-vault-status.ts";
+import { showPage } from "./navigation.ts";
 import { ICON_COPY } from "./output-badges.ts";
 import { renderPipelines, renderSrtPassphraseReset } from "./render.ts";
 import { noteRestart, switcherRestartKey } from "./restart-lock.ts";
@@ -628,7 +628,7 @@ export async function submitPipelineForm(
     if (id === "") {
       const created = await api.createPipeline({ name, groupId, inputs });
       if (!created) return;
-      setUrlParam("p", String(created.id));
+      showPage({ pipeline: String(created.id) });
       // The pipeline is saved: a refused video leaves it without one, and the dialog closes.
       if (video) await saveVideoSettings(String(created.id), name, video);
     } else {
@@ -673,7 +673,7 @@ export async function confirmDeletePipeline(
   await withBusy(btn, async () => {
     const ok = await api.deletePipeline(id);
     if (ok) {
-      if (getUrlParam("p") === String(id)) setUrlParam("p", null);
+      if (getUrlParam("p") === String(id)) showPage(null);
       await refreshAfterMutation();
     }
   });

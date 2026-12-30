@@ -3,14 +3,10 @@ import { MAX_PIPELINE_GROUPS } from "../core/config-payload.ts";
 import { MAX_NAME_LENGTH } from "../core/name.ts";
 import { outputInUse } from "../core/pipeline.ts";
 import { state } from "../core/state.ts";
-import {
-  confirmDialog,
-  getUrlParam,
-  setUrlParam,
-  withBusy,
-} from "../core/utils.ts";
+import { confirmDialog, getUrlParam, withBusy } from "../core/utils.ts";
 import type { PipelineGroup } from "../types.ts";
 import { refreshAfterMutation } from "./dashboard.ts";
+import { showPage } from "./navigation.ts";
 
 // The sidebar's group controls: add, rename and delete. Reordering groups and moving
 // pipelines between them is drag-and-drop in render.ts.
@@ -147,7 +143,7 @@ export async function removePipelineGroup(id: number): Promise<void> {
   if (!result) return;
   const selected = getUrlParam("p");
   if (selected !== null && members.some((p) => String(p.id) === selected)) {
-    setUrlParam("p", null);
+    showPage(null);
   }
   await refreshAfterMutation();
 }

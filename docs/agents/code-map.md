@@ -97,6 +97,8 @@ wired in `features/dashboard-entry.ts`.
   `features/status-view.ts`) build the Overview and the Status view.
 - `core/backup-input.ts` and `features/backup-tabs.ts` - the Main, Backup and Video tabs, the
   On backup / On video badge and the Switcher card.
+- `features/navigation.ts` - what the URL has open (a pipeline, a view or the Overview) and the one
+  way to open another.
 - `features/restart-lock.ts` - the pause after a restart, for every Restart button of a shared encode
   or Switcher.
 - `core/output-form.ts`, `core/destination.ts` and `core/srt.ts` - the output form, filled by

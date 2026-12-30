@@ -186,7 +186,10 @@ describe("the Add Pipeline form", () => {
     assert.equal(requests.length, 0);
   });
 
-  test("Save creates a pipeline with the name, group and type, selects it and closes the form", async () => {
+  test("Save creates a pipeline with the name, group and type, opens it from any view and closes the form", async () => {
+    globals.window = Object.assign({}, globals.window, {
+      location: { search: "?view=logs", href: "http://localhost/?view=logs" },
+    });
     editor().openAddPipeline();
     elements["pipe-main-type-select"].value = "srt";
     elements["pipe-name-input"].value = "  Stage ";
