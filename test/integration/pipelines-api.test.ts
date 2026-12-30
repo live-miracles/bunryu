@@ -322,6 +322,9 @@ describe("Pipelines API integration", () => {
       const saved = harness.db.getPipeline(p.id);
       assert.equal(saved?.name, "Main Stage");
       assert.equal(saved?.record, true);
+      const empty = await harness.request("POST", `/api/pipelines/${p.id}`);
+      assert.equal(empty.status, 200, "no body at all changes nothing");
+      assert.deepEqual(harness.db.getPipeline(p.id), saved);
     });
 
     test("rejects a whitespace-only name", async () => {

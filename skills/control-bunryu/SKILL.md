@@ -61,7 +61,7 @@ Paths are under `/api/pipelines`.
 | Task                     | Call                                                                                                       |
 | ------------------------ | ---------------------------------------------------------------------------------------------------------- |
 | Create a pipeline        | `POST ` with `{"name":"Main","mainType":"rtmp"}` (SRT without `mainType`)                                  |
-| Rename, input settings   | `POST /<id>` with `name` (always required) and `mainType`, `backup`, `backupType`, `autoSwitch`, `groupId` |
+| Rename, input settings   | `POST /<id>` with only what changes: `name`, `mainType`, `backup`, `backupType`, `autoSwitch`, `groupId`   |
 | Switch inputs            | `POST /<id>/switch` with `{"to":"backup"}`                                                                 |
 | Add outputs              | `POST /<id>/outputs` with one, or `/<id>/outputs/bulk` with `{"outputs":[…]}` (all or none)                |
 | Edit an output           | `POST /<id>/outputs/<outId>` with the changed fields; a new destination or encoding restarts a running one |

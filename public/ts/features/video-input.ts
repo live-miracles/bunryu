@@ -145,8 +145,9 @@ export function readVideoFields(): VideoSettings | null {
   return { video, videoMode, videoStartSec };
 }
 
-// Saves the video settings of a saved pipeline when they changed, asking first when the change restarts the outputs (a video of another format
-// on air). False when it was refused or not confirmed: the dialog stays open.
+// Saves the video settings of a saved pipeline when they changed, asking first when the change
+// restarts the outputs (a video of another format on air). False when it was refused or not
+// confirmed: the dialog stays open.
 export async function saveVideoSettings(
   id: string,
   settings: VideoSettings,

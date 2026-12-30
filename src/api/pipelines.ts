@@ -233,12 +233,11 @@ export function registerPipelineApi(
     const existing = db.getPipeline(id);
     if (!existing) return res.status(404).json({ error: "Pipeline not found" });
 
+    const body = (req.body ?? {}) as Record<string, unknown>;
     // Like every setting here, a name left out stays: a save of something else cannot undo a
     // rename made meanwhile.
     const parsedName =
-      req.body?.name === undefined
-        ? { name: existing.name }
-        : parseName(req.body.name);
+      body.name === undefined ? { name: existing.name } : parseName(body.name);
     if ("error" in parsedName)
       return res.status(400).json({ error: parsedName.error });
     const name = parsedName.name;
@@ -251,8 +250,8 @@ export function registerPipelineApi(
     // groupId is tri-state: the key may be absent (leave the pipeline's
     // group untouched), explicit null (clear it), or a number (reassign).
     let groupId: number | null | undefined;
-    if (Object.hasOwn(req.body ?? {}, "groupId")) {
-      const raw = req.body.groupId;
+    if (Object.hasOwn(body, "groupId")) {
+      const raw = body.groupId;
       if (raw === null) {
         groupId = null;
       } else {
@@ -267,25 +266,25 @@ export function registerPipelineApi(
       }
     }
 
-    const settings = parseInputSettings(req.body, existing);
+    const settings = parseInputSettings(body, existing);
     if ("error" in settings)
       return res.status(400).json({ error: settings.error });
     // Turning backup off clears the video input, so the settings are not checked then.
     const video = settings.backup
-      ? parseVideoSettings(req.body, existing)
+      ? parseVideoSettings(body, existing)
       : NO_VIDEO;
     if ("error" in video) return res.status(400).json({ error: video.error });
-    if (!settings.backup && namesVideo(req.body))
+    if (!settings.backup && namesVideo(body))
       return res
         .status(400)
         .json({ error: "The video input needs the backup input to be on" });
     const videoChanged = !sameVideoSettings(video, existing);
     // The recording settings are not input settings: saved whatever the outputs do.
-    const record: unknown = req.body.record ?? existing.record;
+    const record: unknown = body.record ?? existing.record;
     if (typeof record !== "boolean")
       return res.status(400).json({ error: "record must be true or false" });
     const splitMinutes: unknown =
-      req.body.recordSplitMinutes ?? existing.recordSplitMinutes;
+      body.recordSplitMinutes ?? existing.recordSplitMinutes;
     if (
       typeof splitMinutes !== "number" ||
       !Number.isInteger(splitMinutes) ||
@@ -313,7 +312,7 @@ export function registerPipelineApi(
         id,
         existing,
         video,
-        req.body.confirmRestart === true,
+        body.confirmRestart === true,
       );
       if (refusal) return res.status(409).json(refusal);
       // The videos were probed meanwhile: what was checked above must still hold.
