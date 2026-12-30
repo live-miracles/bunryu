@@ -33,7 +33,11 @@ import {
   type UsageRow,
 } from "../core/overview-model.ts";
 import { type PendingOutputs, whilePending } from "../core/pending-outputs.ts";
-import { pipelineBusyHint, srtPassphraseResetBlock } from "../core/pipeline.ts";
+import {
+  pipelineBusyHint,
+  reconcileOrder,
+  srtPassphraseResetBlock,
+} from "../core/pipeline.ts";
 import { pipelineSections } from "../core/pipeline-sections.ts";
 import {
   groupProblems,
@@ -181,16 +185,6 @@ function currentLayoutOrder(): LayoutOrderEntry[] {
   }));
 }
 
-async function persistLayoutOrderOnly(
-  newPipelineOrder: string[],
-): Promise<void> {
-  const byId = new Map(currentLayoutOrder().map((e) => [String(e.id), e]));
-  const order = newPipelineOrder
-    .map((id) => byId.get(id))
-    .filter((e): e is LayoutOrderEntry => !!e);
-  await updateLayoutOrder(order);
-}
-
 // Persists a pipeline drag that may have also moved the pipeline into a
 // different group (or out to ungrouped) — the drop position's group is
 // tracked live in `currentDropGroupKey` as the user drags, since the flat
@@ -201,7 +195,9 @@ async function persistPipelineDrop(
   movedId: string,
   newGroupKey: string,
 ): Promise<void> {
-  await persistLayoutOrderOnly(newPipelineOrder);
+  await updateLayoutOrder(
+    reconcileOrder(currentLayoutOrder(), newPipelineOrder, (e) => String(e.id)),
+  );
   const pipeline = state.pipelines.find((p) => p.id === movedId);
   if (pipeline) {
     const newGroupId = newGroupKey === "ungrouped" ? null : Number(newGroupKey);
@@ -216,16 +212,32 @@ async function persistPipelineDrop(
 // Persists a reordering of the groups themselves — a whole-collection
 // replace (the same endpoint the group controls use), keeping each group's id/name and
 // just resubmitting them in the new order so `position` follows array index.
-async function persistGroupOrder(groupIds: number[]): Promise<void> {
-  const byId = new Map((state.config.groups ?? []).map((g) => [g.id, g]));
-  const groups = groupIds
-    .map((id) => byId.get(id))
-    .filter((g): g is PipelineGroup => !!g)
-    .map((g) => ({ id: g.id, name: g.name }));
-  await updatePipelineGroups(groups);
+async function persistGroupOrder(groupIds: string[]): Promise<void> {
+  const groups = reconcileOrder(state.config.groups ?? [], groupIds, (g) =>
+    String(g.id),
+  );
+  await updatePipelineGroups(groups.map((g) => ({ id: g.id, name: g.name })));
   const { refreshAfterMutation } = await import("./dashboard.ts");
   await refreshAfterMutation();
 }
+
+// Moves the dragged row before or after the one under the pointer, by its upper or lower half.
+function insertAtPointer(
+  e: DragEvent,
+  dragged: HTMLElement,
+  over: HTMLElement,
+): void {
+  const rect = over.getBoundingClientRect();
+  const before = e.clientY < rect.top + rect.height / 2;
+  over.parentElement?.insertBefore(
+    dragged,
+    before ? over : over.nextElementSibling,
+  );
+}
+
+// Ended with Esc or outside the list: nothing is saved, and the list is drawn as it was.
+const dragCancelled = (e: DragEvent): boolean =>
+  e.dataTransfer?.dropEffect === "none";
 
 async function persistOutputOrder(
   pipelineId: string,
@@ -534,27 +546,21 @@ function renderPipelineList(): void {
   };
 
   listEl.ondragover = (e) => {
+    if (!draggingGroupEl && !draggingPipelineEl) return;
+    e.preventDefault();
+    e.dataTransfer!.dropEffect = "move";
     if (draggingGroupEl) {
       // Groups only reorder among themselves — hovering a pipeline row
       // (or empty space) simply doesn't move the header.
       const overGroupLi = (e.target as Element).closest(
         "li[data-group-id]",
       ) as HTMLElement | null;
-      if (!overGroupLi || overGroupLi === draggingGroupEl) return;
-      e.preventDefault();
-      e.dataTransfer!.dropEffect = "move";
-      const rect = overGroupLi.getBoundingClientRect();
-      const before = e.clientY < rect.top + rect.height / 2;
-      overGroupLi.parentElement?.insertBefore(
-        draggingGroupEl,
-        before ? overGroupLi : overGroupLi.nextElementSibling,
-      );
+      if (overGroupLi && overGroupLi !== draggingGroupEl)
+        insertAtPointer(e, draggingGroupEl, overGroupLi);
       return;
     }
 
     if (!draggingPipelineEl) return;
-    e.preventDefault();
-    e.dataTransfer!.dropEffect = "move";
     const overGroupLi = (e.target as Element).closest(
       "li[data-group-id]",
     ) as HTMLElement | null;
@@ -584,22 +590,22 @@ function renderPipelineList(): void {
     }
     if (overPipelineLi === draggingPipelineEl) return;
     currentDropGroupKey = overPipelineLi.dataset.groupKey!;
-    const rect = overPipelineLi.getBoundingClientRect();
-    const before = e.clientY < rect.top + rect.height / 2;
-    overPipelineLi.parentElement?.insertBefore(
-      draggingPipelineEl,
-      before ? overPipelineLi : overPipelineLi.nextElementSibling,
-    );
+    insertAtPointer(e, draggingPipelineEl, overPipelineLi);
   };
 
   listEl.ondrop = (e) => e.preventDefault();
 
-  listEl.ondragend = () => {
+  listEl.ondragend = (e) => {
+    if (dragCancelled(e)) {
+      draggingPipelineEl = draggingGroupEl = null;
+      renderPipelineList();
+      return;
+    }
     if (draggingGroupEl) {
       draggingGroupEl.classList.remove("opacity-40");
       const groupOrder = Array.from(
         listEl.querySelectorAll("li[data-group-id]"),
-      ).map((li) => Number((li as HTMLElement).dataset.groupId));
+      ).map((li) => (li as HTMLElement).dataset.groupId!);
       draggingGroupEl = null;
       void persistGroupOrder(groupOrder);
       return;
@@ -1590,20 +1596,19 @@ function renderOutputsList(pipeline: PipelineView): void {
       "[data-output-card]",
     ) as HTMLElement | null;
     if (!overCard || overCard === draggingOutputEl) return;
-    const rect = overCard.getBoundingClientRect();
-    const before = e.clientY < rect.top + rect.height / 2;
-    overCard.parentElement?.insertBefore(
-      draggingOutputEl,
-      before ? overCard : overCard.nextElementSibling,
-    );
+    insertAtPointer(e, draggingOutputEl, overCard);
   };
 
   listEl.ondrop = (e) => e.preventDefault();
 
-  listEl.ondragend = () => {
+  listEl.ondragend = (e) => {
     if (!draggingOutputEl) return;
     draggingOutputEl.classList.remove("opacity-40");
     draggingOutputEl = null;
+    if (dragCancelled(e)) {
+      renderOutputsList(pipeline);
+      return;
+    }
     const order = Array.from(listEl.querySelectorAll("[data-output-card]")).map(
       (el) => (el as HTMLElement).dataset.outputCard!,
     );

@@ -118,8 +118,9 @@ function parseLastError(
 // as an opaque blob — the server never applies it itself). Ids in `orderIds`
 // that no longer correspond to an item are ignored; items missing from
 // `orderIds` (never dragged, or created after the order was last saved) keep
-// their original relative order, appended after the explicitly ordered ones.
-function reconcileOrder<T>(
+// their original relative order, appended after the explicitly ordered ones. A drag saves
+// through it too: it knows only the rows drawn, not those of a collapsed group.
+export function reconcileOrder<T>(
   items: T[],
   orderIds: string[] | undefined,
   keyOf: (item: T) => string,
