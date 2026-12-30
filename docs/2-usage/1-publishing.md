@@ -242,8 +242,13 @@ off. In the API these are the pipeline's `video` (a file name, or `null`), `vide
   encoder's format.
 - **Play once** ends with the video: the Switcher puts Main back on air, or Backup when only
   Backup is publishing, by itself. The pipeline log has a `video_ended` line and the Switcher's
-  History "Video slate.mp4 played to its end; switched to main". It is not a crash. A looping
-  video that stops is.
+  History "Video slate.mp4 played to its end; switched to main". It is not a crash. A file
+  that was cut short says "ended early" there.
+- **A crash** resumes the video where it stopped, looped or played once. When it keeps
+  failing (three times in a row, about 10 s) the Switcher puts Main back on air, or Backup when only Backup is publishing, and the pipeline
+  shows the `video-failed` warning for 5 minutes: usually the file is damaged. With neither
+  publishing, the video is played again from its start time and retried until it works. On an SRT
+  pipeline prefer `.ts` or `.mkv`: a damaged `.mp4` stops at the damage there, and the others play on.
 - **While the video is on air** Main and Backup are both standby: their encoders may stop and
   start without an alert, and automatic switching is paused. Changing the video settings then
   restarts the Switcher on the new ones; a new video of another format asks to confirm that

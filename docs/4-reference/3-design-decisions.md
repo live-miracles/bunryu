@@ -2921,7 +2921,7 @@ file in place of the backup input; publisher 640x360 at 25 fps with 44.1 kHz mon
   never goes with `-stream_loop`.
 
 **Implemented** (2026-12-29). The end of a video played once is an exit the Switcher calls the end of
-the work, through one hook added to the Job module (`onCleanExit`, an owner's say on an exit with
+the work, through one hook added to the Job module (now `onOwnExit`, an owner's say on an exit with
 code 0): History gets a `stopped` entry, nothing is retried, and the live input goes back on air.
 Measured with `scripts/test-switch.mjs video` on the test stack (clips in the encoders' format:
 yuv420p H.264 and 48 kHz stereo AAC at 640x360, 25 fps; three copy outputs and a shared encode
@@ -2943,6 +2943,23 @@ on the Switcher stream), 20 of 20 checks:
 The History entry of a video played once also carries FFmpeg's last stderr lines, as a stop does:
 the FLV muxer's "Failed to update header with correct duration" warnings, which are harmless on a
 live stream.
+
+**A video that crashes** (2026-12-30). Before, it was retried from its start time for ever: a crash at
+minute 40 replayed 40 minutes, and a damaged file played up to the damage again and again with a
+live input standing by. FFmpeg was run on copies of a 20 s clip, cut in half or with a tenth of the
+bytes overwritten (system FFmpeg 8.0.1): `.ts` and `.mkv` played on and exited with 0 into FLV and
+MPEG-TS; an `.mp4` played on into FLV, but into MPEG-TS (an SRT pipeline) it failed at the damage
+with code 183, and again at the same place each time it was resumed there. Resuming is therefore
+also the test for a damaged file: the ordinary streak of failures finds it, however long the video
+had played. The rule is one for both modes and all causes
+([Reliability](../3-operations/4-reliability.md#the-switcher-of-a-pipeline-with-backup-on)): resume until three failures and 6 s have passed, then a live input, or the
+start time when there is none. `scripts/test-switch.mjs videocrash` runs it with our own build.
+
+Rejected for it: reading each file through at upload to find damage (GBs of disk reads during an
+event); going to Main when it is not live (a restart of SRS would end a stream that has only a video,
+and nothing is gained over a retry every 16 s); a limit on the retries (no other Job has one); the
+place of the crash in the database; the Job's own failure count (it outlives a restart and a switch,
+so a healthy video could be left at its first crash).
 
 **Considered and rejected:** slides (the operator turns them into a video); converting an upload
 to the input's format (an encode per upload, and the rarely used encodes are not extended); a video

@@ -412,6 +412,7 @@ const NO_SWITCHER: HealthSwitcher = {
   status: () => null,
   restart: () => false,
   leaveMissingVideo: () => false,
+  alerts: () => [],
   requestAutoSwitch: () => ({
     ok: false,
     reason: "backup-off",
@@ -4005,6 +4006,11 @@ describe("pipelines with a backup input: the Switcher stream carries the on-air 
         restarts.push({ id, why });
         return true;
       },
+      // The Switcher's own warnings, set by the test.
+      warnings: [] as ReturnType<HealthSwitcher["alerts"]>,
+      alerts() {
+        return this.warnings;
+      },
       leftVideo: [] as number[],
       // Set by the test: puts a live input on air, as the real one does.
       leaveMissingVideo(id: number) {
@@ -4272,7 +4278,13 @@ describe("pipelines with a backup input: the Switcher stream carries the on-air 
     assert.deepEqual(switcher.autoSwitches, [
       { id: 1, to: "backup", reason: "Main stopped publishing" },
     ]);
-    // The fake Switcher leaves the pipeline on Main; only the warning is under test.
+    // The fake Switcher leaves the pipeline on Main; only the warnings are under test.
+    switcher.warnings.push({
+      severity: "warning",
+      code: "video-failed",
+      message: "Video a.mp4 kept failing",
+    });
+    await tickPoll(t);
     const snap = await getSnapshot(app);
     assert.deepEqual(
       snap.pipelines["1"].alerts.map((a) => [a.code, a.severity, a.message]),
@@ -4282,6 +4294,7 @@ describe("pipelines with a backup input: the Switcher stream carries the on-air 
           "warning",
           "Switched to Backup automatically: Main stopped publishing",
         ],
+        ["video-failed", "warning", "Video a.mp4 kept failing"],
       ],
     );
     service.shutdown();

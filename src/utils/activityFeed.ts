@@ -64,6 +64,7 @@ const PIPELINE_EVENT_SEVERITY: Record<
   offline: "warning",
   switched_auto: "warning",
   video_missing: "warning",
+  video_failed: "warning",
   auto_switch_held: "warning",
   ignored_publisher: "warning",
   keyframe_interval: "warning",

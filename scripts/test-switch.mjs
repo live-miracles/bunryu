@@ -36,14 +36,18 @@
 //             another resolution is refused until confirmRestart, and the outputs restart once
 //             on the switch to it and once on the switch back; a video deleted while on air
 //             puts main back, and a switch to it is refused
+//   videocrash  the video input failing, on a pipeline with both inputs over SRT (where a damaged
+//             .mp4 fails at the damage): a damaged file gives way to main once it keeps failing,
+//             with a warning; a killed Switcher resumes the video where it stopped; with no
+//             encoder live and Goryu down for 12 s, the video is not left and plays again
 //
 // Usage:  scripts/test-stack.sh start
-//         node scripts/test-switch.mjs [switch|mismatch|ignored|srt|srtswap|both|drop|crash|toggle|video|auto|all] [--switches N]
+//         node scripts/test-switch.mjs [switch|mismatch|ignored|srt|srtswap|both|drop|crash|toggle|video|videocrash|auto|all] [--switches N]
 //         scripts/test-stack.sh stop
 //
 // The stack's own pipeline 1 is left alone; this creates its own. Exits 1 if a check fails, 2 if the setup never comes up.
 
-import { spawn } from "node:child_process";
+import { execFileSync, spawn } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
 import {
@@ -1238,6 +1242,114 @@ async function scenarioVideo() {
   await setVideo(null);
 }
 
+// The video input failing, on the SRT pipeline.
+async function scenarioVideoCrash() {
+  console.log("\n== a damaged video over SRT ==");
+  await writeClip("damaged.mp4", { seconds: 12 });
+  await writeClip("long.mp4", { seconds: 90 });
+  const file = path.join(MEDIA, "damaged.mp4");
+  const bytes = fs.readFileSync(file);
+  bytes.fill(0, Math.floor(bytes.length * 0.5), Math.floor(bytes.length * 0.6));
+  fs.writeFileSync(file, bytes);
+  const before = outputSnapshot(await allRunning());
+  await setVideo("damaged.mp4");
+  let since = Date.now();
+  await api("POST", `/api/pipelines/${pipelineId}/switch`, {
+    to: "video",
+    confirmRestart: true,
+  });
+  await waitFor(
+    async () => (await pipelineHealth()).switcher?.onAir === "video",
+    15_000,
+  );
+  const left = await waitFor(async () => {
+    const h = await pipelineHealth();
+    return h.switcher.onAir === "main" &&
+      h.switcher.state === "running" &&
+      h.alerts.some((a) => a.code === "video-failed")
+      ? h
+      : null;
+  }, 45_000);
+  check(
+    "it gives way to main, with a warning",
+    !!left,
+    left?.alerts.find((a) => a.code === "video-failed").message,
+  );
+  check(
+    "main has no failures of its own",
+    left?.switcher.failures === 0 && left.switcher.lastError === null,
+  );
+  const mine = (e) => e.pipelineId === pipelineId;
+  const retried = diagnosticsEvents("switcher-video-retried", since).filter(
+    mine,
+  );
+  check(
+    "it was resumed at the damage first",
+    retried.length >= 2 && retried.every((e) => e.fromSec > 3),
+    retried.map((e) => e.fromSec).join(", "),
+  );
+  await sleep(POLL_WAIT_MS);
+  check(
+    "every output and the shared encode kept the same FFmpeg",
+    sameFfmpegs(before, outputSnapshot(await pipelineHealth())),
+  );
+
+  console.log("\n== the Switcher is killed while a video plays ==");
+  await setVideo("long.mp4", "once");
+  await api("POST", `/api/pipelines/${pipelineId}/switch`, {
+    to: "video",
+    confirmRestart: true,
+  });
+  await carries("video");
+  await sleep(8000);
+  const { pid } = (await pipelineHealth()).switcher;
+  since = Date.now();
+  process.kill(pid, "SIGKILL");
+  const resumed = await waitFor(async () => {
+    const h = await pipelineHealth();
+    return h.switcher.pid && h.switcher.pid !== pid ? h : null;
+  }, 20_000);
+  const [at] = diagnosticsEvents("switcher-video-retried", since).filter(mine);
+  check(
+    "the video resumes where it stopped",
+    resumed?.switcher.onAir === "video" && at?.fromSec > 3,
+    `at ${at?.fromSec} s`,
+  );
+
+  console.log("\n== no encoder live, and Goryu down for 12 s ==");
+  for (const proc of encoders) proc.kill("SIGKILL");
+  await sleep(POLL_WAIT_MS);
+  since = Date.now();
+  const goryu = execFileSync(
+    "lsof",
+    ["-ti", `tcp:${PORTS.GORYU_STATUS_PORT}`, "-sTCP:LISTEN"],
+    { encoding: "utf8" },
+  );
+  process.kill(Number(goryu.trim()), "SIGKILL");
+  await sleep(12_000);
+  execFileSync(path.join(REPO, "scripts/test-stack.sh"), ["serve", "goryu"]);
+  const again = await waitFor(async () => {
+    const h = await pipelineHealth();
+    return h.switcher.state === "running" &&
+      h.switcher.startedAtMs > since + 12_000 &&
+      h.switcher.bitrateKbps > 0
+      ? h
+      : null;
+  }, 40_000);
+  check(
+    "the video is still on air and plays again",
+    again?.switcher.onAir === "video",
+    diagnosticsEvents("switcher-video-retried", since)
+      .filter(mine)
+      .map((e) => `failure ${e.failures}: from ${e.fromSec} s`)
+      .join("; "),
+  );
+  check(
+    "it was never left",
+    !diagnosticsEvents("switcher-video-left", since).some(mine),
+  );
+}
+
 // ── main ────────────────────────────────────────────────────────────────────
 
 // Both inputs over SRT is a pipeline of its own: the pipeline of the other scenarios has an RTMP
@@ -1266,8 +1378,8 @@ async function scenarioSrtSwap() {
   await scenarioSwitch({ label: "SRT", maxGapMs: 5000, srt: true });
 }
 
-let { main, backup } = scenario === "srtswap" ? {} : await setUp();
-if (scenario === "srtswap") await setUp({ srt: true });
+const srtOnly = scenario === "srtswap" || scenario === "videocrash";
+let { main, backup } = await setUp({ srt: srtOnly });
 if (scenario === "switch" || scenario === "all") await scenarioSwitch();
 if (scenario === "mismatch" || scenario === "all")
   backup = await scenarioMismatch(backup);
@@ -1290,6 +1402,7 @@ if (scenario === "auto") await scenarioAuto(main, backup);
 if (scenario === "srtswap")
   await scenarioSwitch({ label: "SRT", maxGapMs: 5000, srt: true });
 if (scenario === "all") await scenarioSrtSwap();
+if (scenario === "videocrash" || scenario === "all") await scenarioVideoCrash();
 console.log(
   `\n${results.filter(Boolean).length} of ${results.length} checks passed`,
 );

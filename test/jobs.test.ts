@@ -13,7 +13,12 @@ import {
   type TestContext,
   test,
 } from "node:test";
-import type { JobDecl, JobOwner, JobRunner } from "../src/services/jobs.ts";
+import type {
+  JobDecl,
+  JobOwner,
+  JobRunner,
+  OwnExit,
+} from "../src/services/jobs.ts";
 import {
   buildFfmpegArgs,
   buildRecordingArgs,
@@ -116,12 +121,12 @@ async function setup(t: TestContext) {
   const upstreams = new Map<string, string>();
   const hooks: {
     onFailed: ((id: string, reason: string) => void) | null;
-    onCleanExit: ((id: string) => string | null) | null;
+    onOwnExit: ((id: string, exit: OwnExit) => string | null) | null;
     planError: string | null;
     historyError: string | null;
   } = {
     onFailed: null,
-    onCleanExit: null,
+    onOwnExit: null,
     planError: null,
     historyError: null,
   };
@@ -153,7 +158,7 @@ async function setup(t: TestContext) {
     },
     eventFields: () => ({}),
     onFailed: (id, reason) => hooks.onFailed?.(id, reason),
-    onCleanExit: (id) => hooks.onCleanExit?.(id) ?? null,
+    onOwnExit: (id, exit) => hooks.onOwnExit?.(id, exit) ?? null,
   };
   const { createJobRunner } = await freshImport<
     typeof import("../src/services/jobs.ts")
@@ -372,13 +377,13 @@ describe("Job ordering", () => {
   });
 });
 
-describe("a Job whose clean exit is the end of its work", () => {
+describe("a Job whose own exit is the end of its work", () => {
   test("is no crash: a 'stopped' record, no failure hook, no retry, and the next spec starts at once", async (t) => {
     const { runner, decls, procs, history, events, hooks } = await setup(t);
     const failed: string[] = [];
     hooks.onFailed = (id) => failed.push(id);
     const order: string[] = [];
-    hooks.onCleanExit = (id) => {
+    hooks.onOwnExit = (id) => {
       // The owner changes what it wants here: the runner reads it only after.
       order.push(`hook sees ${runner.state(id) ?? "no state"}`);
       decls.set(id, decl(id, "rtmp://dest.example/live/next"));
@@ -412,7 +417,7 @@ describe("a Job whose clean exit is the end of its work", () => {
   test("one that keeps finishing at once and is still wanted waits out the back-off, not a failure", async (t) => {
     const { runner, decls, procs, history, events, hooks } = await setup(t);
     const order: string[] = [];
-    hooks.onCleanExit = () => {
+    hooks.onOwnExit = () => {
       order.push(`hook after ${procs.length} starts`);
       return "done";
     };
@@ -443,7 +448,7 @@ describe("a Job whose clean exit is the end of its work", () => {
 
   test("not wanted any more after the hook: nothing starts", async (t) => {
     const { runner, decls, procs, hooks } = await setup(t);
-    hooks.onCleanExit = (id) => {
+    hooks.onOwnExit = (id) => {
       decls.set(id, {
         ...decl(id, "rtmp://dest.example/live/one"),
         wanted: false,
@@ -458,12 +463,12 @@ describe("a Job whose clean exit is the end of its work", () => {
     assert.equal(runner.state("test:a"), null);
   });
 
-  test("a non-zero exit, a null note or a hook that throws is a crash as before", async (t) => {
+  test("a null note or a hook that throws is a crash; the hook hears of each exit", async (t) => {
     const { runner, decls, procs, history, events, hooks } = await setup(t);
-    let calls = 0;
-    hooks.onCleanExit = () => {
-      calls++;
-      return calls === 1 ? null : "done";
+    const seen: OwnExit[] = [];
+    hooks.onOwnExit = (_id, exit) => {
+      seen.push(exit);
+      return null;
     };
     decls.set("test:a", decl("test:a", "rtmp://dest.example/live/one"));
     await runner.start("test:a");
@@ -475,10 +480,13 @@ describe("a Job whose clean exit is the end of its work", () => {
     await sleep(800);
     procs[1].exit(1, null);
     await flush();
-    assert.equal(calls, 1, "not asked about a non-zero exit");
+    assert.deepEqual(seen, [
+      { clean: true, stable: false },
+      { clean: false, stable: false },
+    ]);
     assert.equal(runner.state("test:a"), "retrying");
 
-    hooks.onCleanExit = () => {
+    hooks.onOwnExit = () => {
       throw new Error("owner bug");
     };
     await sleep(1600);
@@ -487,11 +495,34 @@ describe("a Job whose clean exit is the end of its work", () => {
     assert.equal(runner.state("test:a"), "retrying");
     assert.equal(
       events.find((e) => e.event === "job-owner-hook-failed")?.hook,
-      "onCleanExit",
+      "onOwnExit",
     );
     assert.deepEqual(
       history.map((h) => h.kind),
       ["crash", "crash", "crash"],
+    );
+  });
+
+  test("a failing one the owner ends keeps its stderr in the note, and the next work starts at once with no failures", async (t) => {
+    const { runner, decls, procs, history, hooks } = await setup(t);
+    hooks.onOwnExit = () => (procs.length < 2 ? null : "gave up");
+    decls.set("test:a", decl("test:a", "rtmp://dest.example/live/one"));
+    await runner.start("test:a");
+    procs[0].exit(1, null);
+    await sleep(800);
+    assert.equal(runner.stats("test:a").failures, 1);
+    procs[1].stderr.write("Invalid data\n");
+    await flush();
+    procs[1].exit(1, null);
+    await sleep(20);
+    assert.equal(procs.length, 3, "no back-off");
+    assert.equal(runner.stats("test:a").failures, 0);
+    assert.deepEqual(
+      history.map((h) => [h.kind, h.message]),
+      [
+        ["crash", "exit=1"],
+        ["stopped", "gave up\nInvalid data"],
+      ],
     );
   });
 });

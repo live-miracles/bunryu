@@ -150,6 +150,7 @@ export const INPUT_ALERT_CODES = new Set([
   "input-interlaced",
   "input-keyframe-interval",
   "input-auto-switched",
+  "video-failed",
   "switcher-failing",
   // A pipeline's recording (services/recordings.ts).
   "recording-failing",

@@ -61,7 +61,7 @@ check and exit 1 on a failure.
   Docker); without it that part is a SKIP.
 - `passphrase-reset` leaves the stack with a new SRT passphrase, in `$WORK/goryu.json`.
 - **Backup switching** (`scripts/test-switch.mjs <scenario>`) creates its own pipeline. `all` takes
-  about 17 minutes and leaves out `auto`. `video` writes its clips into `$WORK/media`, the stack's
+  about 20 minutes and leaves out `auto`. `video` writes its clips into `$WORK/media`, the stack's
   media folder, in the test encoders' format (yuv420p H.264, 48 kHz stereo AAC, 640x360, 25 fps):
   a clip for the video input must match the main input in codec, profile, size, frame rate and
   audio, or switching to it restarts the outputs. `test-stack.sh publish` sends another format

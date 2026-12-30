@@ -26,6 +26,8 @@ export const INPUT_ALERT_CODES: ReadonlySet<string> = new Set([
   "input-keyframe-interval",
   // A pipeline with backup on was switched to its other input automatically.
   "input-auto-switched",
+  // Its video kept failing and gave way to a live input.
+  "video-failed",
   // The Switcher of a pipeline with backup on keeps failing while its input is live.
   "switcher-failing",
   // A pipeline's recording (services/recordings.ts).

@@ -357,6 +357,7 @@ describe("INPUT_ALERT_CODES", () => {
       "standby-input-dropped",
       "standby-input-failing",
       "switcher-failing",
+      "video-failed",
     ]);
   });
 });

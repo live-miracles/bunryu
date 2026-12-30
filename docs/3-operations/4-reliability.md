@@ -574,7 +574,7 @@ than 3 disconnects remain inside the window. Each disconnect is still its own li
 the pipeline log; the alert is what makes a pattern visible without reading it.
 
 Input alerts (`input-flapping`, `input-low-framerate`, `input-high-framerate`,
-`input-keyframe-interval`, `input-interlaced`, `input-auto-switched`, `switcher-failing`,
+`input-keyframe-interval`, `input-interlaced`, `input-auto-switched`, `video-failed`, `switcher-failing`,
 `recording-failing`, `recording-disk-full`, `standby-input-dropped`, `standby-input-failing`) belong
 to the input itself, so they show on every input, RTMP included: the pipeline's
 status icon and the Inputs table's status and Issues column turn to warning (error for
@@ -703,13 +703,15 @@ touches no output; it raises [an alert](../2-usage/1-publishing.md#a-standby-inp
   [video](../2-usage/1-publishing.md#video-input) on air the Switcher reads a file of the media
   folder in real time (`-re`) instead of an encoder. A video played once ends with FFmpeg's exit
   code 0: the Job module asks the Switcher whether that is the end of the work (the Job owner's
-  `onCleanExit`), which puts Main back on air, or Backup when only Backup publishes, and records a
+  `onOwnExit`), which puts Main back on air, or Backup when only Backup publishes, and records a
   `stopped` History entry "Video slate.mp4 played to its end; switched to main" instead of a crash,
   with no retry and no back-off: the Switcher starts on the live input at once. A Job that
   keeps ending its work like this within a minute of its start (an owner bug) waits out the
   failures' back-off steps from the second time on (`job-finished-restart-delayed` diagnostics
-  event), so it never restarts in a tight loop. Any other exit, a looping video's included, is a crash like a
-  live input's. A video whose file is no longer in the media folder is found by the health poll
+  event), so it never restarts in a tight loop. When the file's length is known and the video stopped more
+  than 5 s before it (a file cut short: a container's length and the last progress report, every
+  3 s, are not exact enough for less), the entry says "ended early, at 00:09:40 of 00:20:00"
+  instead. A video whose file is no longer in the media folder is found by the health poll
   (a `stat` of the chosen file each poll and never a probe: a probe is taken only by a media
   listing, a choice of the video or a switch to it): on air, a
   live input goes back on air (`video_missing` pipeline log line, `switcher-video-left`
@@ -723,6 +725,23 @@ touches no output; it raises [an alert](../2-usage/1-publishing.md#a-standby-inp
   shown in their tabs. The video's probe stands in for the input's when the Switcher's readiness
   is decided, and a video of another format than the live input restarts the outputs on the switch
   to it and on the switch back, as a switch between inputs does.
+- **The video input crashes.** Any other end of the process, looped or played once, is a failure
+  with the usual back-off, and the video resumes where it stopped (a few seconds may repeat: it
+  starts on a keyframe, and a killed process last reported its place up to 3 s earlier). From the third
+  failure in a row, at least 6 s after the first, Main goes on air, or Backup when only Backup can be read, whether or not
+  automatic switching is on: a `video-failed` warning on the pipeline for 5 minutes, a
+  `video_failed` pipeline log line and a `switcher-video-left` event with `why: failed`. Three,
+  because a damaged file fails again at once at the same place, while a kill or a short server
+  outage is over by then. The 6 s let a health poll (every 5 s) look at the inputs again, so a
+  server that failed the video never leaves the pipeline on an input it took down too: until then
+  the video is resumed. The count is the video's own and starts over with its place, below, and
+  after a run of 60 s. With no live input that can be read, the video plays again from its
+  start time instead, and is retried for as long as it is on air, every 12 to 16 s at the longest
+  back-off; each further failure looks for a live input again. So an SRS or Goryu restart never
+  takes the video off air, nor does it end a stream that has only a video. Each retry is a
+  `switcher-video-retried` event with the place it failed at and the one it starts from. The place
+  is kept in memory: a restart of the control plane or of the Switcher, a changed video setting
+  and a new switch to the video play from the start time.
 
 Recovery. The Switcher is a [Job](../adr/0010-one-job-module-runs-every-long-running-ffmpeg.md)
 like an output or a shared encode, owned by its pipeline (`switcher:<pipelineId>`), so it has the

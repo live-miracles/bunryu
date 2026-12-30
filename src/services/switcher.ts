@@ -39,6 +39,8 @@ import {
   srtPublishUrl,
   srtPullUrl,
 } from "../utils/srs.ts";
+import type { RaisedAlert } from "../utils/srtLinkAlerts.ts";
+import { AUTO_SWITCH_ALERT_MS } from "./autoSwitch.ts";
 import type {
   JobDecl,
   JobOwner,
@@ -65,9 +67,11 @@ import type { PipelineInputs } from "./pipelineInputs.ts";
 // The Switcher's third source is the pipeline's video input, a file from the media folder
 // (ADR 0012, ADR 0016). It is published like a live input, over the protocol the Switcher stream
 // carries, and wanted whatever the live inputs do. A video played once ends with exit 0: the
-// Job module asks `onCleanExit`, which puts a live input back on air, so it is no crash. A
+// Job module asks `onOwnExit`, which puts a live input back on air, so it is no crash. A
 // looping video with a start time plays its first pass from there as a run of its own (`-ss`
-// does not go with `-stream_loop`); its clean end restarts the Switcher looping from 0.
+// does not go with `-stream_loop`); its clean end restarts the Switcher looping from 0. A video
+// that crashes resumes where it stopped, in the same way. One that keeps failing gives way to
+// a live input, or with none plays again from its start time.
 
 // The timestamp offset counts from the pipeline's epoch, the start of its first process. The
 // timestamps after it follow the encoder's clock, not this server's: when the last process
@@ -79,8 +83,18 @@ const EPOCH_IDLE_RESET_MS = 60_000;
 // end further ahead than this is an input's broken timestamps, which the next process must not
 // carry on: it returns to the clock.
 const MAX_AHEAD_SEC = 60;
+// When a video is no longer resumed: after this many failures in a row (a damaged file fails
+// again at the same place), and this long after the first of them. The health poll looks at the
+// inputs every 5 s: by then it has seen whether a server that failed the video took them too.
+const VIDEO_FAILURES_TO_LEAVE = 3;
+const VIDEO_FAILING_MS_TO_LEAVE = 6_000;
+// A video played once that ends this much before its length was cut short; less is the
+// rounding of a container's length and of the last progress report.
+const VIDEO_EARLY_END_SEC = 5;
+export const VIDEO_FAILED_ALERT_CODE = "video-failed";
 // The start on a live input after the video on air was found gone as its process started.
 const MISSING_VIDEO_RETRY_MS = 1000;
+const VIDEO_MISSING = "is not in the media folder any more";
 // Probes before a switch when the chosen video changes during each one.
 const VIDEO_CHECK_ATTEMPTS = 3;
 
@@ -150,8 +164,8 @@ export interface SwitcherDeps {
     PipelineInputs,
     "isLive" | "isReady" | "isProbed" | "mismatch" | "probeOf"
   >;
-  // The media folder, for the video input: its path, and its probe before a switch.
-  media: Pick<MediaService, "pathOf" | "probe">;
+  // The media folder, for the video input: its path, its probe before a switch, and its length.
+  media: Pick<MediaService, "pathOf" | "probe" | "peek">;
   urls: SwitcherUrls;
   jobs: JobRunner;
   diagnostics?: DiagnosticsLogger;
@@ -194,6 +208,9 @@ export interface Switcher {
   // input goes back on air, as at the end of a video played once. False when the video is not
   // on air.
   leaveMissingVideo(pipelineId: number): boolean;
+  // The warning for a pipeline whose video lately gave way to a live input because it kept
+  // failing; empty otherwise.
+  alerts(pipelineId: number, now: number): RaisedAlert[];
   // What the Switcher stream carries now; null when the pipeline has no Switcher (backup off).
   stream(pipelineId: number): SwitcherStream | null;
   // Stops the Switcher and waits for its process to exit, and keeps it stopped until
@@ -215,6 +232,9 @@ interface Planned {
   protocol: InputProtocol;
   spec: SwitcherSpec;
   starts: number;
+  // How much media the process had written when it ended; null while it runs, or when it never
+  // reported any.
+  writtenSec: number | null;
 }
 
 // What the Switcher runs on: a live input and its type, or the video input as it is set.
@@ -258,23 +278,19 @@ interface VideoCheck {
 }
 
 // What leaving the video writes to the pipeline log, by why it was left.
-const VIDEO_LEFT: Record<
-  VideoLeft,
-  {
-    event: PipelineLogEvent;
-    text: (video: string | null, to: PipelineInput) => string;
-  }
-> = {
-  ended: {
-    event: "video_ended",
-    text: (video, to) => `Video ${video} played to its end; switched to ${to}`,
-  },
-  missing: {
-    event: "video_missing",
-    text: (video, to) =>
-      `Video ${video} is not in the media folder any more; switched to ${to}`,
-  },
+const VIDEO_LEFT_EVENTS: Record<VideoLeft, PipelineLogEvent> = {
+  ended: "video_ended",
+  missing: "video_missing",
+  failed: "video_failed",
 };
+
+interface Playing {
+  settings: string;
+  // 0 also once a looping video has played its first pass.
+  nextSec: number;
+  failures: number;
+  firstFailureAtMs: number;
+}
 
 // Where the Switcher stream's timestamps had got to, and when.
 interface TimelineEnd {
@@ -298,11 +314,13 @@ export function createSwitcher({
   const retiring = new Set<number>();
   // Pipelines whose current streak of failures has its pipeline log line already.
   const failureLogged = new Set<number>();
-  // Pipelines whose looping video has played its first pass, from its start time: it loops
-  // from 0 now. Kept with the video and start time it was for, so another choice starts over.
-  const firstPassEnded = new Map<number, string>();
-  const passKeyOf = (pipeline: Pipeline) =>
-    `${pipeline.video}\n${pipeline.videoStartSec}`;
+  // The video on air once a process of it has ended: where the next one starts, and its
+  // failures in a row. Kept with the settings it was for, so another choice starts over.
+  const playing = new Map<number, Playing>();
+  const settingsOf = (pipeline: Pipeline) =>
+    `${pipeline.video}\n${pipeline.videoMode}\n${pipeline.videoStartSec}`;
+  // Videos that kept failing and gave way to a live input: the warning, and since when.
+  const gaveWay = new Map<number, { atMs: number; message: string }>();
 
   const labelOf = (input: OnAirInput) => `Switcher (${INPUT_LABELS[input]})`;
 
@@ -313,21 +331,23 @@ export function createSwitcher({
 
   function specOf(pipeline: Pipeline): SwitcherSpec {
     const loop = pipeline.videoMode === "loop";
-    if (pipeline.onAir !== "video" || !loop) firstPassEnded.delete(pipeline.id);
     if (pipeline.onAir !== "video") {
+      playing.delete(pipeline.id);
       return {
         input: pipeline.onAir,
         protocol: inputTypeOf(pipeline, pipeline.onAir),
       };
     }
-    const fromStart =
-      loop && firstPassEnded.get(pipeline.id) === passKeyOf(pipeline);
+    const next = playing.get(pipeline.id);
     return {
       input: "video",
       protocol: streamProtocol(pipeline),
       video: pipeline.video,
       loop,
-      startSec: fromStart ? 0 : pipeline.videoStartSec,
+      startSec:
+        next?.settings === settingsOf(pipeline)
+          ? next.nextSec
+          : pipeline.videoStartSec,
     };
   }
 
@@ -336,19 +356,80 @@ export function createSwitcher({
 
   // Puts a live input back on air in place of the video; the caller restarts the Job, or the
   // Job module starts it. Returns the sentence the pipeline log and History get.
-  function leaveVideo(pipeline: Pipeline, why: VideoLeft): string {
-    const to = liveFallback(pipeline.id);
+  function leaveVideo(
+    pipeline: Pipeline,
+    why: VideoLeft,
+    // What happened to it: "played to its end".
+    how: string,
+    to = liveFallback(pipeline.id),
+  ): string {
     db.setPipelineOnAir(pipeline.id, to);
-    const { event, text: sentence } = VIDEO_LEFT[why];
-    const text = sentence(pipeline.video, to);
+    const text = `Video ${pipeline.video} ${how}; switched to ${to}`;
     diagnostics?.event("switcher-video-left", {
       pipelineId: pipeline.id,
       video: pipeline.video,
       why,
       to,
     });
-    appendPipelineLogSafe(db, pipeline.id, event, text);
+    appendPipelineLogSafe(db, pipeline.id, VIDEO_LEFT_EVENTS[why], text);
     return text;
+  }
+
+  // The place in the file the ended process had got to, `writtenSec` after its start. A
+  // looping one has wrapped at the file's length; unknown, it counts from the beginning.
+  function placeOf(
+    spec: { video: string | null; loop: boolean; startSec: number },
+    writtenSec: number,
+    lengthSec: number | null,
+  ): number {
+    const reached = spec.startSec + Math.max(0, writtenSec);
+    const wraps = spec.loop && spec.startSec === 0;
+    const place = !wraps ? reached : lengthSec ? reached % lengthSec : 0;
+    return Math.round(place * 1000) / 1000;
+  }
+
+  // A video on air whose process failed at `place`: it is resumed there, and once it keeps
+  // failing a live input takes over (the note for the History), or with none to read it plays
+  // again from its start time. Null: it is retried.
+  function videoFailed(
+    pipeline: Pipeline,
+    place: number,
+    stable: boolean,
+  ): string | null {
+    const { id, video } = pipeline;
+    const now = Date.now();
+    const settings = settingsOf(pipeline);
+    const before = playing.get(id);
+    const streak =
+      before?.settings === settings && before.failures > 0 && !stable
+        ? before
+        : { failures: 0, firstFailureAtMs: now };
+    const failures = streak.failures + 1;
+    const { firstFailureAtMs } = streak;
+    const keepsFailing =
+      failures >= VIDEO_FAILURES_TO_LEAVE &&
+      now - firstFailureAtMs >= VIDEO_FAILING_MS_TO_LEAVE;
+    const to = videoFallbackInput((input) => inputs.isReady(id, input));
+    if (keepsFailing && inputs.isReady(id, to)) {
+      const text = leaveVideo(
+        pipeline,
+        "failed",
+        `kept failing at ${clockOf(place)}`,
+        to,
+      );
+      gaveWay.set(id, { atMs: now, message: text });
+      return text;
+    }
+    const nextSec = keepsFailing ? pipeline.videoStartSec : place;
+    playing.set(id, { settings, nextSec, failures, firstFailureAtMs });
+    diagnostics?.event("switcher-video-retried", {
+      pipelineId: id,
+      video,
+      failures,
+      failedAtSec: place,
+      fromSec: nextSec,
+    });
+    return null;
   }
 
   function currentError(
@@ -406,7 +487,7 @@ export function createSwitcher({
     } catch {
       // Not in the media folder: below.
     }
-    leaveVideo(pipeline, "missing");
+    leaveVideo(pipeline, "missing", VIDEO_MISSING);
     jobs.kick(jobId, MISSING_VIDEO_RETRY_MS);
     throw new Error(`Video ${name} is not in the media folder`);
   }
@@ -418,7 +499,14 @@ export function createSwitcher({
     list(): JobDecl[] {
       const pipelines = db.listPipelines();
       const present = new Set(pipelines.map((p) => p.id));
-      for (const map of [planned, epochMs, ends, lastRunningAt]) {
+      for (const map of [
+        planned,
+        epochMs,
+        ends,
+        lastRunningAt,
+        playing,
+        gaveWay,
+      ]) {
         for (const id of map.keys()) if (!present.has(id)) map.delete(id);
       }
       for (const id of retiring) if (!present.has(id)) retiring.delete(id);
@@ -507,8 +595,14 @@ export function createSwitcher({
         protocol,
         spec,
         starts: (planned.get(pipeline.id)?.starts ?? 0) + 1,
+        writtenSec: null,
       });
       if (reads.kind === "file") {
+        // A crash needs the video's length (onOwnExit), which nothing has read yet after a
+        // restart of this server. Cached, and logged by the media service when it fails;
+        // without it a looping video that crashes starts from the beginning.
+        if (spec.input === "video" && spec.video !== null)
+          media.probe(spec.video).catch(() => {});
         return {
           args: buildSwitcherFileArgs(reads, destination, offsetSec),
           inputUrl: `file:${reads.file}`,
@@ -533,16 +627,20 @@ export function createSwitcher({
     },
     eventFields: () => ({}),
     onExit(id, args, reached): void {
-      ends.set(switcherPipelineIdOf(id), {
-        sec: switcherOffsetSec(args) + reached.outTimeUs / 1_000_000,
+      const pipelineId = switcherPipelineIdOf(id);
+      const writtenSec = reached.outTimeUs / 1_000_000;
+      ends.set(pipelineId, {
+        sec: switcherOffsetSec(args) + writtenSec,
         atMs: reached.atMs,
       });
+      const plan = planned.get(pipelineId);
+      if (plan) plan.writtenSec = writtenSec;
     },
     // A video played once ends with exit 0: a live input goes back on air, and the Job module
     // starts the Switcher on it (or nothing, while neither publishes). The first pass of a
     // looping video from its start time ends the same way, and the Switcher loops it from 0.
-    // A looping video, or a live input, that exits otherwise is a crash.
-    onCleanExit(id: string): string | null {
+    // Any other exit of a video is a failure (videoFailed), and any exit of a live input.
+    onOwnExit(id, { clean, stable }): string | null {
       const pipelineId = switcherPipelineIdOf(id);
       const pipeline = db.getPipeline(pipelineId);
       const plan = planned.get(pipelineId);
@@ -553,15 +651,38 @@ export function createSwitcher({
         !sameSpec(plan.spec, specOf(pipeline))
       )
         return null;
-      if (!plan.spec.loop) return leaveVideo(pipeline, "ended");
-      if (plan.spec.startSec === 0) return null;
-      firstPassEnded.set(pipelineId, passKeyOf(pipeline));
+      const { spec, writtenSec } = plan;
+      const lengthSec =
+        (spec.video === null ? null : media.peek(spec.video).probe)
+          ?.durationSec ?? null;
+      const place = placeOf(spec, writtenSec ?? 0, lengthSec);
+      if (!clean || (spec.loop && spec.startSec === 0))
+        return videoFailed(pipeline, place, stable);
+      if (!spec.loop) {
+        const early =
+          writtenSec !== null &&
+          lengthSec !== null &&
+          lengthSec - place > VIDEO_EARLY_END_SEC;
+        return leaveVideo(
+          pipeline,
+          "ended",
+          early
+            ? `ended early, at ${clockOf(place)} of ${clockOf(lengthSec)}`
+            : "played to its end",
+        );
+      }
+      playing.set(pipelineId, {
+        settings: settingsOf(pipeline),
+        nextSec: 0,
+        failures: 0,
+        firstFailureAtMs: 0,
+      });
       diagnostics?.event("switcher-video-looped", {
         pipelineId,
         video: pipeline.video,
-        fromSec: plan.spec.startSec,
+        fromSec: spec.startSec,
       });
-      return `Video ${pipeline.video} played from ${clockOf(plan.spec.startSec)} to its end; looping it from the beginning`;
+      return `Video ${pipeline.video} played from ${clockOf(spec.startSec)} to its end; looping it from the beginning`;
     },
     onFailed(id: string, reason: string): void {
       const pipelineId = switcherPipelineIdOf(id);
@@ -730,8 +851,9 @@ export function createSwitcher({
         true,
       );
     }
-    // A looping video put on air plays its first pass from its start time again.
-    if (to === "video") firstPassEnded.delete(pipelineId);
+    // A video put on air plays from its start time again.
+    if (to === "video") playing.delete(pipelineId);
+    gaveWay.delete(pipelineId);
     db.setPipelineOnAir(pipelineId, to);
     const how =
       automaticReason === null ? "" : ` automatically: ${automaticReason}`;
@@ -813,6 +935,7 @@ export function createSwitcher({
     restart(pipelineId, why) {
       const pipeline = db.getPipeline(pipelineId);
       if (!pipeline?.backup) return false;
+      playing.delete(pipelineId);
       diagnostics?.event("switcher-restarted", {
         pipelineId,
         input: pipeline.onAir,
@@ -833,11 +956,27 @@ export function createSwitcher({
     leaveMissingVideo(pipelineId) {
       const pipeline = db.getPipeline(pipelineId);
       if (!pipeline?.backup || pipeline.onAir !== "video") return false;
-      const text = leaveVideo(pipeline, "missing");
+      const text = leaveVideo(pipeline, "missing", VIDEO_MISSING);
       if (!jobs.restart(switcherJobId(pipelineId), text, "video missing")) {
         nudge(pipelineId);
       }
       return true;
+    },
+
+    alerts(pipelineId, now) {
+      const left = gaveWay.get(pipelineId);
+      if (!left) return [];
+      if (now - left.atMs >= AUTO_SWITCH_ALERT_MS) {
+        gaveWay.delete(pipelineId);
+        return [];
+      }
+      return [
+        {
+          severity: "warning",
+          code: VIDEO_FAILED_ALERT_CODE,
+          message: left.message,
+        },
+      ];
     },
 
     async retire(pipelineId) {

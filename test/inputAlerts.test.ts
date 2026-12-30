@@ -102,6 +102,7 @@ describe("input-level alerts", () => {
       "standby-input-dropped",
       "standby-input-failing",
       "switcher-failing",
+      "video-failed",
     ]);
   });
 });

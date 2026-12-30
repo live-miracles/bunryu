@@ -230,6 +230,10 @@ async function setup(
         if (error) throw error;
         return videos.get(name) ?? null;
       },
+      peek: (name) => ({
+        exists: videos.has(name),
+        probe: videos.get(name) ?? null,
+      }),
     },
     urls: {
       pull: (name, protocol) => `${protocol}://pull/${name}`,
@@ -1176,9 +1180,12 @@ function probeOf(
   } as ProbeResult;
 }
 
-const readable = (probe: ProbeResult = probeOf()): VideoProbe => ({
+const readable = (
+  probe: ProbeResult = probeOf(),
+  durationSec = 60,
+): VideoProbe => ({
   probe,
-  durationSec: 60,
+  durationSec,
   probeError: null,
 });
 
@@ -1236,7 +1243,7 @@ describe("Switcher: the video input", () => {
     const h = await setup(t);
     await h.settle();
     h.setVideo("slate.mp4", "once", 30);
-    h.videos.set("slate.mp4", readable());
+    h.videos.set("slate.mp4", readable(probeOf(), 35));
     await h.switcher.requestSwitch(1, "video", false);
     await h.settle();
     const proc = h.alive()[0];
@@ -1342,6 +1349,185 @@ describe("Switcher: the video input", () => {
     assert.equal(h.onAir(), "video");
     assert.equal(h.status()?.failures, 1);
     assert.equal(h.history().at(-1)?.kind, "crash");
+  });
+
+  // A video on air with its process running, reporting one second of media each second.
+  async function withVideo(
+    t: TestContext,
+    mode: VideoMode,
+    startSec = 0,
+    durationSec = 60,
+  ) {
+    const h = await setup(t);
+    await h.settle();
+    h.setVideo("slate.mp4", mode, startSec);
+    h.videos.set("slate.mp4", readable(probeOf(), durationSec));
+    await h.switcher.requestSwitch(1, "video", false);
+    await h.settle();
+    const seekOf = (p: FakeProc) =>
+      p.args.includes("-ss") ? Number(p.args[p.args.indexOf("-ss") + 1]) : 0;
+    return {
+      ...h,
+      seekOf,
+      // Runs the process for `sec` reports, ends it and waits for the next one.
+      async crashAfter(sec: number, code = 1) {
+        const proc = h.alive()[0];
+        await h.advance(sec * SEC);
+        proc.exit(code);
+        for (let i = 0; i < 20 && h.alive().length === 0; i++)
+          await h.advance(SEC);
+        return h.alive()[0];
+      },
+    };
+  }
+
+  for (const mode of ["once", "loop"] as const) {
+    test(`a crashed video (${mode}) resumes where it stopped`, async (t) => {
+      const h = await withVideo(t, mode, 30);
+      const resumed = await h.crashAfter(4);
+      assert.equal(h.onAir(), "video");
+      assert.equal(h.seekOf(resumed), 34);
+      assert.equal(resumed.args.includes("-stream_loop"), false);
+      assert.equal(h.status()?.failures, 1);
+      // Where the second one stopped counts from where it started.
+      assert.equal(h.seekOf(await h.crashAfter(0)) >= 34, true);
+    });
+
+    test(`a video (${mode}) that keeps failing gives way to a live input, with a warning`, async (t) => {
+      const h = await withVideo(t, mode);
+      h.live.delete("main");
+      await h.crashAfter(4);
+      const since = Date.now();
+      await h.crashAfter(0);
+      // The third is too soon after the first: no poll has looked at the inputs since.
+      await h.crashAfter(0);
+      assert.equal(h.onAir(), "video");
+      const next = await h.crashAfter(0);
+      assert.ok(Date.now() - since < 15 * SEC);
+      assert.equal(h.onAir(), "backup");
+      assert.equal(next.inputUrl, `rtmp://pull/back_${h.key}`);
+      assert.equal(h.status()?.failures, 0);
+      assert.equal(h.status()?.lastError, null);
+      const text =
+        /^Video slate\.mp4 kept failing at 00:00:\d\d; switched to backup$/;
+      assert.match(h.history().at(-1)?.message ?? "", text);
+      const log = h.logs.find((l) => l.event === "video_failed");
+      assert.match(log?.message ?? "", text);
+      const now = Date.now();
+      const [alert] = h.switcher.alerts(1, now);
+      assert.equal(alert.code, "video-failed");
+      assert.match(alert.message, text);
+      assert.deepEqual(h.switcher.alerts(1, now + 5 * 60 * SEC), []);
+      assert.equal(h.db.getPipeline(1)?.video, "slate.mp4", "still chosen");
+    });
+  }
+
+  test("a looping video that crashes after some passes resumes at its place in the file, then loops from the beginning", async (t) => {
+    const h = await withVideo(t, "loop", 0, 10);
+    const resumed = await h.crashAfter(23);
+    assert.equal(h.seekOf(resumed), 3);
+    const looping = await h.crashAfter(7, 0);
+    assert.equal(looping.args.includes("-stream_loop"), true);
+    assert.equal(h.status()?.failures, 0);
+    assert.equal(h.onAir(), "video");
+  });
+
+  test("with no live input that can be read, a video that keeps failing plays again from its start time, and gives way once one is", async (t) => {
+    const h = await withVideo(t, "once", 30);
+    // SRS dies: the inputs still look ready until the next poll finds it unreadable.
+    await h.crashAfter(4);
+    await h.crashAfter(0);
+    await h.crashAfter(0);
+    assert.equal(h.onAir(), "video");
+    h.unreadable.add("main").add("backup");
+    for (let i = 0; i < 2; i++) {
+      assert.equal(h.seekOf(await h.crashAfter(0)), 30);
+      assert.equal(h.onAir(), "video");
+    }
+    // Main is still listed as live, but only Backup's server can be read.
+    h.unreadable.delete("backup");
+    await h.crashAfter(0);
+    assert.equal(h.onAir(), "backup");
+  });
+
+  test("failures of a live input, of another video or from before a restart do not count against a video", async (t) => {
+    const h = await withVideo(t, "once", 0, 600);
+    const failTwice = async () => {
+      await h.crashAfter(4);
+      await h.crashAfter(4);
+    };
+    await failTwice();
+    h.switcher.restart(1, "restarted from the dashboard");
+    await h.settle();
+    await h.crashAfter(10);
+    assert.equal(h.onAir(), "video");
+
+    // The second in a row.
+    await h.crashAfter(4);
+    h.videos.set("other.mp4", readable(probeOf(), 600));
+    h.setVideo("other.mp4", "once");
+    await h.settle();
+    assert.equal(h.seekOf(await h.crashAfter(10)) >= 10, true);
+    assert.equal(h.onAir(), "video");
+
+    await h.switcher.requestSwitch(1, "main", false);
+    await h.settle();
+    await failTwice();
+    await h.switcher.requestSwitch(1, "video", false);
+    await h.settle();
+    await h.crashAfter(10);
+    assert.equal(h.onAir(), "video");
+  });
+
+  test("a video killed by the stall watchdog resumes where it stopped", async (t) => {
+    const h = await withVideo(t, "once", 30);
+    await h.advance(4 * SEC);
+    const proc = h.alive()[0];
+    proc.starved = true;
+    for (let i = 0; i < 20 && h.alive()[0] === proc; i++) await h.advance(SEC);
+    for (let i = 0; i < 20 && h.alive().length === 0; i++) await h.advance(SEC);
+    assert.equal(h.seekOf(h.alive()[0]), 34);
+    assert.equal(h.onAir(), "video");
+  });
+
+  test("a crash after a stable run starts a new streak", async (t) => {
+    const h = await withVideo(t, "once", 0, 600);
+    await h.crashAfter(4);
+    await h.crashAfter(4);
+    const resumed = await h.crashAfter(70);
+    assert.equal(h.onAir(), "video");
+    assert.equal(h.seekOf(resumed) >= 78, true);
+  });
+
+  test("the place of a crash is forgotten by a restart, a changed setting and a new switch to the video", async (t) => {
+    const h = await withVideo(t, "once", 30);
+    assert.equal(h.seekOf(await h.crashAfter(4)), 34);
+    h.switcher.restart(1, "restarted from the dashboard");
+    await h.settle();
+    assert.equal(h.seekOf(h.alive()[0]), 30);
+
+    await h.crashAfter(4);
+    h.setVideo("slate.mp4", "loop", 30);
+    await h.settle();
+    assert.equal(h.seekOf(h.alive()[0]), 30);
+
+    await h.crashAfter(4);
+    await h.switcher.requestSwitch(1, "main", false);
+    await h.switcher.requestSwitch(1, "video", false);
+    await h.settle();
+    assert.equal(h.seekOf(h.alive()[0]), 30);
+  });
+
+  test("a video played once whose file ends before its length says so", async (t) => {
+    const h = await withVideo(t, "once", 30);
+    await h.crashAfter(4, 0);
+    assert.equal(h.onAir(), "main");
+    assert.equal(h.status()?.failures, 0);
+    assert.equal(
+      h.history().at(-1)?.message,
+      "Video slate.mp4 ended early, at 00:00:34 of 00:01:00; switched to main",
+    );
+    assert.deepEqual(h.switcher.alerts(1, Date.now()), []);
   });
 
   test("a video that differs from the input on air needs confirmation with running outputs, both ways", async (t) => {

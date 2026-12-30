@@ -176,7 +176,12 @@ interface SharedEncodeHealth extends Omit<OutputHealth, "renditionId"> {
 // replace its process.
 export type HealthSwitcher = Pick<
   Switcher,
-  "stream" | "status" | "restart" | "requestAutoSwitch" | "leaveMissingVideo"
+  | "stream"
+  | "status"
+  | "restart"
+  | "requestAutoSwitch"
+  | "leaveMissingVideo"
+  | "alerts"
 >;
 
 // The relay block of the video input: a file has no SRT link.
@@ -822,6 +827,7 @@ export function createHealthService({
         ...srtLink.intervalAlerts,
         ...srtLink.legAlerts,
         ...autoSwitch.alerts(pipeline.id, now),
+        ...switcher.alerts(pipeline.id, now),
         ...recordingAlerts(recordingStatus),
         ...(reading.known
           ? switcherAlerts(

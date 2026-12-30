@@ -88,6 +88,8 @@ const ALERT_HINTS: Record<string, string> = {
     "Check the encoder (power, crashes, cabling) and its uplink; the pipeline log lists each disconnect.",
   "input-auto-switched":
     "Find out why the other input went down (encoder, uplink). This one stays on air until you switch back in the other input’s tab.",
+  "video-failed":
+    "The file may be damaged: export or upload it again, or choose another video. An SRT pipeline plays a damaged .ts or .mkv further than an .mp4.",
   "standby-input-dropped":
     "Check that input’s encoder and its uplink. If it was stopped on purpose, this clears by itself in 15 minutes; turn backup off if the pipeline does not need one.",
   "standby-input-failing":

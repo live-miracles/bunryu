@@ -87,6 +87,7 @@ describe("alertHint", () => {
       "input-interlaced",
       "input-flapping",
       "input-auto-switched",
+      "video-failed",
       "standby-input-dropped",
       "standby-input-failing",
     ]) {

@@ -261,12 +261,20 @@ export interface JobOwner {
   // The Job's process ended, however it did: the arguments it ran with, the last media time
   // its -progress reported and when. Not called for a process that reported none.
   onExit?(id: string, args: readonly string[], reached: MediaTime): void;
-  // The Job's process exited with 0 on its own (no stop, no watchdog, not shutdown). A note
-  // says that this is the end of its work, not a failure (a video played to its end): the
-  // History gets a 'stopped' record with the note, nothing is retried, onFailed is not
-  // called, and the Job starts again only if the owner still wants it after this hook. Null
-  // (or no hook, or a hook that throws): a failure like any other exit.
-  onCleanExit?(id: string): string | null;
+  // The Job's process ended on its own or by a watchdog (no stop, not shutdown). A note says
+  // that this is the end of its work, not a failure to retry (a video played to its end, or
+  // one given up after failing again and again): the History gets a 'stopped' record with the
+  // note, nothing is retried, onFailed is not called, the failure count starts over, and the
+  // Job starts again only if the owner still wants it after this hook. Null (or no hook, or a
+  // hook that throws): a failure.
+  onOwnExit?(id: string, exit: OwnExit): string | null;
+}
+
+export interface OwnExit {
+  // Exit code 0, and no watchdog's kill.
+  clean: boolean;
+  // It had run for STABLE_RUN_MS, which ends a streak of failures.
+  stable: boolean;
 }
 
 // FFmpeg's `out_time`, which does not include -output_ts_offset.
@@ -531,7 +539,7 @@ export function createJobRunner(
       // Failed attempts in a row that never stayed up for STABLE_RUN_MS, and
       // how the latest one failed.
       quickFailures: number;
-      // Clean exits in a row that ended their work (JobOwner.onCleanExit) before
+      // Exits in a row that ended their work (JobOwner.onOwnExit) before
       // STABLE_RUN_MS; any other exit ends the streak.
       quickFinishes: number;
       lastFailure: string | null;
@@ -2091,19 +2099,16 @@ export function createJobRunner(
       logEvent("ffmpeg-process-error", id, { error: err.message });
     });
 
-    // The owner's word on a clean exit (JobOwner.onCleanExit). Its error is a failure of the
+    // The owner's word on an exit (JobOwner.onOwnExit). Its error is a failure of the
     // process, not of this handler.
-    function cleanExitNote(id: string): string | null {
-      if (!owner.onCleanExit) return null;
+    function ownExitNote(id: string, exit: OwnExit): string | null {
+      if (!owner.onOwnExit) return null;
       try {
-        return owner.onCleanExit(id);
+        return owner.onOwnExit(id, exit);
       } catch (err) {
-        console.warn(
-          red(`${tag(id)} ${owner.name} clean exit hook failed:`),
-          err,
-        );
+        console.warn(red(`${tag(id)} ${owner.name} exit hook failed:`), err);
         logEvent("job-owner-hook-failed", id, {
-          hook: "onCleanExit",
+          hook: "onOwnExit",
           error: err instanceof Error ? err.message : String(err),
           stack: err instanceof Error ? (err.stack ?? null) : null,
         });
@@ -2139,13 +2144,20 @@ export function createJobRunner(
       }
       // Asked before `wanted` is read below: the hook may change what the owner wants.
       const finishedNote =
-        !wasStop && !wasWatchdog && !shuttingDown && code === 0
-          ? cleanExitNote(id)
+        !wasStop && !shuttingDown
+          ? ownExitNote(id, {
+              clean: code === 0 && !wasWatchdog,
+              stable: ranMs >= STABLE_RUN_MS,
+            })
           : null;
       const finished = finishedNote !== null;
-      if (!finished) {
-        const r = retryState.get(id);
-        if (r) r.quickFinishes = 0;
+      const retry = retryState.get(id);
+      if (retry && finished) {
+        retry.failures = 0;
+        retry.quickFailures = 0;
+        retry.lastFailure = null;
+      } else if (retry) {
+        retry.quickFinishes = 0;
       }
       const status = wasStop || finished ? "stopped" : "failed";
       processes.delete(id);

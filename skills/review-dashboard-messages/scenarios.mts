@@ -488,6 +488,22 @@ export const catalog: Entry[] = [
     },
   },
   {
+    id: "bk-video-failed",
+    section: "Backup input",
+    title: "The video kept failing and gave way to a live input",
+    when: "The video on air failed three times in a row, usually at a damaged place in the file, and a live input took over (the `video-failed` alert, kept for 5 minutes): a yellow warning on the input with a hint.",
+    clears: "5 minutes after the switch, or at the next switch.",
+    shots: [{ kind: "backup-panel" }, { kind: "ov-inputs" }],
+    apply: (c) => {
+      backupOn(c, {});
+      alert(
+        c,
+        "video-failed",
+        "Video slate.mp4 kept failing at 00:09:43; switched to main",
+      );
+    },
+  },
+  {
     id: "bk-switcher-failed",
     section: "Backup input",
     title: "The Switcher is failing and being restarted",

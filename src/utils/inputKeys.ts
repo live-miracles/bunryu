@@ -26,9 +26,9 @@ export const isVideoMode = (value: unknown): value is VideoMode =>
 // The longest start time of a video: 99:59:59, what the dashboard's hh:mm:ss shows.
 export const MAX_VIDEO_START_SEC = 359_999;
 
-// A start time as the dashboard writes it: 3725 as "01:02:05".
+// A place in a video as the dashboard writes a start time: 3725 as "01:02:05".
 export const clockOf = (sec: number): string =>
-  [Math.floor(sec / 3600), Math.floor(sec / 60) % 60, sec % 60]
+  [Math.floor(sec / 3600), Math.floor(sec / 60) % 60, Math.floor(sec) % 60]
     .map((n) => String(n).padStart(2, "0"))
     .join(":");
 

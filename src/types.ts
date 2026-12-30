@@ -12,9 +12,9 @@ export type OnAirInput = PipelineInput | "video";
 // How the video input plays: over and over, or once and then back to a live input.
 export type VideoMode = "loop" | "once";
 
-// Why a live input went back on air in place of the video: it played to its end, or its file
-// left the media folder.
-export type VideoLeft = "ended" | "missing";
+// Why a live input went back on air in place of the video: it played to its end, its file
+// left the media folder, or it kept failing.
+export type VideoLeft = "ended" | "missing" | "failed";
 
 // Why the Switcher refuses a switch (src/services/switcher.ts requestSwitch).
 export type SwitchRefusal =
@@ -124,6 +124,7 @@ export type PipelineLogEvent =
   | "video_changed"
   | "video_ended"
   | "video_missing"
+  | "video_failed"
   | "recording_started"
   | "recording_stopped"
   | "recording_failed"

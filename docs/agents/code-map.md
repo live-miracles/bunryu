@@ -11,7 +11,7 @@ Correct an entry when a change makes it stale; add one only for a new module.
   episodes, History writes and, at startup, ending every FFmpeg a previous instance left. `outputSockets.ts` and `jobSourceDescription.ts` serve its watchdogs.
 - Its owners: `outputs.ts` (one Job per output row; `restart()`, `retire()`), `renditions.ts` (shared
   encodes, derived from the saved outputs, no rows) and `switcher.ts` (the backup input's Switcher,
-  with the video input as its third source; `onCleanExit` ends a video played once) and `recordings.ts`.
+  with the video input as its third source; `onOwnExit` ends a video played once, and resumes or leaves one that crashes) and `recordings.ts`.
 - `recordings.ts` - a pipeline's recording Job, its disk stop, and which files are being written
   (`isRecording`); `utils/recording.ts` has the file name and disk rules, `utils/mediaFolder.ts`
   the media folder's. `public/ts/core/recording.ts` is the header badge.
