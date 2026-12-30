@@ -312,11 +312,16 @@ describe("Pipelines API integration", () => {
       assert.equal(harness.db.getPipeline(p.id)?.name, p.name);
     });
 
-    test("rejects a missing name", async () => {
+    test("a name left out stays, so changing one setting does not undo a rename", async () => {
       const harness = createHarness();
-      const p = harness.db.createPipeline();
-      const res = await harness.request("POST", `/api/pipelines/${p.id}`, {});
-      assert.equal(res.status, 400);
+      const p = harness.db.createPipeline({ name: "Main Stage" });
+      const res = await harness.request("POST", `/api/pipelines/${p.id}`, {
+        record: true,
+      });
+      assert.equal(res.status, 200);
+      const saved = harness.db.getPipeline(p.id);
+      assert.equal(saved?.name, "Main Stage");
+      assert.equal(saved?.record, true);
     });
 
     test("rejects a whitespace-only name", async () => {

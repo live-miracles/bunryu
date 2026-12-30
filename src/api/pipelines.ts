@@ -233,7 +233,12 @@ export function registerPipelineApi(
     const existing = db.getPipeline(id);
     if (!existing) return res.status(404).json({ error: "Pipeline not found" });
 
-    const parsedName = parseName(req.body?.name);
+    // Like every setting here, a name left out stays: a save of something else cannot undo a
+    // rename made meanwhile.
+    const parsedName =
+      req.body?.name === undefined
+        ? { name: existing.name }
+        : parseName(req.body.name);
     if ("error" in parsedName)
       return res.status(400).json({ error: parsedName.error });
     const name = parsedName.name;

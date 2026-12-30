@@ -177,20 +177,14 @@ async function applyPlan(plan: ConfigPastePlan, into?: number): Promise<void> {
       pipelineId = String(created.id);
       result.pipelinesCreated++;
     } else if (item.setGroup !== null) {
-      const grouped = await api.updatePipeline(
-        pipelineId,
-        item.name,
-        groupId(item.setGroup),
-      );
+      const grouped = await api.updatePipeline(pipelineId, {
+        groupId: groupId(item.setGroup),
+      });
       if (grouped) result.pipelinesGrouped++;
       else result.failed++;
     }
     if (item.existingId !== null && item.inputs !== null) {
-      const saved = await api.updatePipelineInputs(
-        pipelineId,
-        item.name,
-        item.inputs,
-      );
+      const saved = await api.updatePipeline(pipelineId, item.inputs);
       if (saved) result.inputsChanged++;
       else result.failed++;
     }

@@ -227,25 +227,22 @@ export const createPipeline = (opts?: {
       : {}),
   });
 
-// `inputs` sets the pipeline's input settings too; the server refuses a change of them
-// while an output is in use, and takes the unchanged ones always.
+// Saves only what is being changed: a setting left out stays, so a save cannot undo a change
+// made elsewhere. The server refuses a change of the input settings while an output is in use,
+// and takes the unchanged ones always.
 export const updatePipeline = (
   id: string,
-  name: string,
-  groupId?: number | null,
-  inputs?: InputSettings,
-  // Only what is being changed, so a save cannot undo a change made elsewhere.
-  recording?: { record?: boolean; recordSplitMinutes?: number },
+  change: Partial<InputSettings> & {
+    name?: string;
+    groupId?: number | null;
+    record?: boolean;
+    recordSplitMinutes?: number;
+  },
 ) =>
   // `audioUpdatedOutputs` counts the outputs whose audio a change of input type rewrote.
   apiRequest<{ audioUpdatedOutputs?: number }>(`/api/pipelines/${id}`, {
     method: "POST",
-    body: {
-      name,
-      ...(groupId !== undefined ? { groupId } : {}),
-      ...inputs,
-      ...recording,
-    },
+    body: change,
   });
 
 export type SwitchAnswer = "switched" | "needs-confirmation" | "refused";
@@ -289,11 +286,9 @@ export const switchInput = (
 // on it.
 export const updatePipelineVideo = (
   id: string,
-  name: string,
   video: Pick<PipelineView, "video" | "videoMode" | "videoStartSec">,
   confirmRestart: boolean,
-) =>
-  requestSwitchover(`/api/pipelines/${id}`, { name, ...video, confirmRestart });
+) => requestSwitchover(`/api/pipelines/${id}`, { ...video, confirmRestart });
 
 export const restartSwitcher = (pipelineId: string) =>
   apiRequest(`/api/pipelines/${pipelineId}/switcher/restart`, {
@@ -309,17 +304,6 @@ export const getSwitcherHistory = (pipelineId: string) =>
   apiRequest<{ history: OutputErrorRecord[] }>(
     `/api/pipelines/${pipelineId}/switcher/history`,
   );
-
-// Sets the pipeline's input settings; the server refuses while an output is in use.
-export const updatePipelineInputs = (
-  id: string,
-  name: string,
-  inputs: InputSettings,
-) =>
-  apiRequest(`/api/pipelines/${id}`, {
-    method: "POST",
-    body: { name, ...inputs },
-  });
 
 export const deletePipeline = (id: string) =>
   apiRequest(`/api/pipelines/${id}`, { method: "DELETE" });

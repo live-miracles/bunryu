@@ -145,12 +145,10 @@ export function readVideoFields(): VideoSettings | null {
   return { video, videoMode, videoStartSec };
 }
 
-// Saves the video settings of a saved pipeline (`name`: its name now, after a rename) when
-// they changed, asking first when the change restarts the outputs (a video of another format
+// Saves the video settings of a saved pipeline when they changed, asking first when the change restarts the outputs (a video of another format
 // on air). False when it was refused or not confirmed: the dialog stays open.
 export async function saveVideoSettings(
   id: string,
-  name: string,
   settings: VideoSettings,
 ): Promise<boolean> {
   const pipeline = state.pipelines.find((p) => p.id === id);
@@ -165,13 +163,13 @@ export async function saveVideoSettings(
     before.videoStartSec === settings.videoStartSec
   )
     return true;
-  const answer = await updatePipelineVideo(id, name, settings, false);
+  const answer = await updatePipelineVideo(id, settings, false);
   if (answer === "switched") return true;
   if (
     answer === "needs-confirmation" &&
     pipeline &&
     (await confirmDialog(videoChangeConfirmation(pipeline)))
   )
-    return (await updatePipelineVideo(id, name, settings, true)) === "switched";
+    return (await updatePipelineVideo(id, settings, true)) === "switched";
   return false;
 }

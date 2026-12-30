@@ -206,7 +206,7 @@ async function persistPipelineDrop(
   if (pipeline) {
     const newGroupId = newGroupKey === "ungrouped" ? null : Number(newGroupKey);
     if (newGroupId !== pipeline.groupId) {
-      await updatePipeline(movedId, pipeline.name, newGroupId);
+      await updatePipeline(movedId, { groupId: newGroupId });
     }
   }
   const { refreshAfterMutation } = await import("./dashboard.ts");

@@ -487,11 +487,7 @@ export async function toggleRecord(
   if (!confirmed) return;
   let saved = false;
   await withBusy(btn, async () => {
-    saved = Boolean(
-      await api.updatePipeline(id, pipeline.name, undefined, undefined, {
-        record: !pipeline.record,
-      }),
-    );
+    saved = Boolean(await api.updatePipeline(id, { record: !pipeline.record }));
   });
   // After withBusy has put the old label back, so the refresh draws the new one.
   if (saved) await refreshAfterMutation();
@@ -553,13 +549,7 @@ export async function submitRecordingSettings(
     return;
   }
   await withBusy(btn, async () => {
-    const saved = await api.updatePipeline(
-      id,
-      pipeline.name,
-      undefined,
-      undefined,
-      { recordSplitMinutes },
-    );
+    const saved = await api.updatePipeline(id, { recordSplitMinutes });
     if (!saved) return;
     recordingModal().close();
     await refreshAfterMutation();
@@ -630,9 +620,9 @@ export async function submitPipelineForm(
       if (!created) return;
       showPage({ pipeline: String(created.id) });
       // The pipeline is saved: a refused video leaves it without one, and the dialog closes.
-      if (video) await saveVideoSettings(String(created.id), name, video);
+      if (video) await saveVideoSettings(String(created.id), video);
     } else {
-      const saved = await api.updatePipeline(id, name, groupId, inputs);
+      const saved = await api.updatePipeline(id, { name, groupId, ...inputs });
       if (!saved) return;
       const count = saved.audioUpdatedOutputs ?? 0;
       if (count > 0)
@@ -640,7 +630,7 @@ export async function submitPipelineForm(
           `Audio updated on ${count} output${count === 1 ? "" : "s"} to suit the input type.`,
           "success",
         );
-      if (video && !(await saveVideoSettings(id, name, video))) {
+      if (video && !(await saveVideoSettings(id, video))) {
         await refreshAfterMutation();
         return;
       }

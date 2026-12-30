@@ -527,12 +527,11 @@ async function returnToMain() {
 
 // Changes the backup input's type, which needs the outputs stopped, and runs them again.
 async function setBackupType(srt) {
-  const { name } = (await api("GET", `/api/pipelines/${pipelineId}`)).body;
   const save = () =>
     api(
       "POST",
       `/api/pipelines/${pipelineId}`,
-      { name, backupType: srt ? "srt" : "rtmp" },
+      { backupType: srt ? "srt" : "rtmp" },
       [409],
     );
   check(
@@ -993,11 +992,10 @@ async function writeClip(name, { seconds, size = "640x360" }) {
 }
 
 async function setVideo(video, videoMode = "loop", videoStartSec = 0) {
-  const { name } = (await api("GET", `/api/pipelines/${pipelineId}`)).body;
   return api(
     "POST",
     `/api/pipelines/${pipelineId}`,
-    { name, video, videoMode, videoStartSec },
+    { video, videoMode, videoStartSec },
     [409],
   );
 }

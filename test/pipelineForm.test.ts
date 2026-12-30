@@ -331,7 +331,7 @@ describe("the Add Pipeline form", () => {
     await click(false, "confirm");
     assert.equal(requests.length, 1);
     assert.equal(requests[0].url, "/api/pipelines/7");
-    assert.deepEqual(requests[0].body, { name: "Hall", record: true });
+    assert.deepEqual(requests[0].body, { record: true });
     assert.equal(modalOpened, 0, "no pipeline dialog");
   });
 
@@ -382,10 +382,7 @@ describe("the Add Pipeline form", () => {
     void editor().submitRecordingSettings();
     await settle();
     assert.equal(requests[0].url, "/api/pipelines/7");
-    assert.deepEqual(requests[0].body, {
-      name: "Hall",
-      recordSplitMinutes: 30,
-    });
+    assert.deepEqual(requests[0].body, { recordSplitMinutes: 30 });
     assert.equal(modalClosed, 1);
   });
 
@@ -550,7 +547,6 @@ describe("the Add Pipeline form", () => {
 
       assert.equal(requests.length, 2);
       assert.deepEqual(requests[1].body, {
-        name: "Hall",
         video: "slate.mp4",
         videoMode: "once",
         videoStartSec: 65,
@@ -582,7 +578,6 @@ describe("the Add Pipeline form", () => {
 
       assert.equal(requests.length, 2);
       assert.deepEqual(requests[1].body, {
-        name: "Hall",
         video: "slate.mp4",
         videoMode: "loop",
         videoStartSec: 30,
