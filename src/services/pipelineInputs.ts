@@ -61,6 +61,9 @@ export interface PipelineInputs {
   // it went away; null when it was never probed. What a switch to or from the video input is
   // compared with.
   probeOf(pipelineId: number, input: PipelineInput): ProbeResult | null;
+  // Whether the format of what the input publishes now is known: probeOf may be an earlier
+  // publisher's until then.
+  isProbed(pipelineId: number, input: PipelineInput): boolean;
   isLive(pipelineId: number, input: PipelineInput): boolean;
   // Live, and the server that carries it can be read: it can be pulled now.
   isReady(pipelineId: number, input: PipelineInput): boolean;
@@ -234,6 +237,8 @@ export function createPipelineInputs({
       currentProbe(pipelineId, input) ??
       lastProbes[input].get(pipelineId) ??
       null,
+
+    isProbed: (pipelineId, input) => currentProbe(pipelineId, input) !== null,
 
     isLive: (pipelineId, input) => publishers[input].has(pipelineId),
 

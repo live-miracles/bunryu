@@ -209,6 +209,8 @@ const switcher = createSwitcher({
       healthService.pipelineInputs.isLive(pipelineId, input),
     isReady: (pipelineId, input) =>
       healthService.pipelineInputs.isReady(pipelineId, input),
+    isProbed: (pipelineId, input) =>
+      healthService.pipelineInputs.isProbed(pipelineId, input),
     mismatch: (pipeline) => healthService.pipelineInputs.mismatch(pipeline),
     probeOf: (pipelineId, input) =>
       healthService.pipelineInputs.probeOf(pipelineId, input),

@@ -2738,7 +2738,8 @@ process: an earlier restart would read the old input and need a second one. The 
 mismatched manual switch with `409 needs-confirmation` until the request says `confirmRestart: true`, and
 health carries the same fact as `inputMismatch`, computed on the server from the two inputs'
 protocol and probes (while the other input publishes, against the on-air input as it last looked
-while it published, so a switch away from a dead input asks too; advice, not a problem, so it is in
+while it published, so a switch away from a dead input asks too; a manual switch to an input
+not probed yet is refused the same way, as it may restart them; advice, not a problem, so it is in
 no verdict and not in the Key Vault status). The input down alert does not carry "Backup is live:
 switch in the Backup tab" as its text: the sentence is the separate `switchHint` notice, which
 is advice about the other input and must not turn the pipeline's alert, status or Problems
@@ -2870,8 +2871,9 @@ the same republish as a switch between main and backup.
 - **The operator uploads the video in the input's exact format.** Nothing is converted. The
   format is checked against the video's own probe: a warning when the video is chosen, and at the
   switch the confirmation a mismatched backup input already asks for (`409 needs-confirmation`, the
-  outputs restart). The warning names what differs, audio included (codec, profile, resolution,
-  frame rate, sample rate, channels, tracks).
+  outputs restart). The warning names what differs, audio included (codec, profile, level,
+  resolution, frame rate, audio profile, sample rate, channels, tracks) and covers everything the
+  restart rule compares, so no switch restarts the outputs unannounced.
 - **Loop or play once, both from a start time.** The start time (`hh:mm:ss`, `-ss` before the
   input) starts on the keyframe at or before it. A loop plays its first pass from there as a run
   of its own, without `-stream_loop` (the trial below); its clean end restarts the Switcher

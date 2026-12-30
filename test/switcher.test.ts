@@ -178,6 +178,8 @@ async function setup(
     backup: null,
   };
   const live = new Set<PipelineInput>(["main", "backup"]);
+  // Inputs whose current publisher was not probed yet.
+  const unprobed = new Set<PipelineInput>();
   // Inputs whose server cannot be read: `live` is then their last known state.
   const unreadable = new Set<PipelineInput>();
   const { createJobRunner } = await freshImport<
@@ -212,6 +214,7 @@ async function setup(
     inputs: {
       isLive: (_id, input) => live.has(input),
       isReady: (_id, input) => live.has(input) && !unreadable.has(input),
+      isProbed: (_id, input) => !unprobed.has(input),
       mismatch: () => mismatch,
       probeOf: (_id, input) => liveProbes[input],
     },
@@ -280,6 +283,7 @@ async function setup(
     procs,
     live,
     unreadable,
+    unprobed,
     warnings,
     advance,
     outputs,
@@ -769,6 +773,27 @@ describe("Switcher: the switch request", () => {
     const result = await same.switcher.requestSwitch(1, "backup", false);
     assert.equal(result.ok && result.outputsRestart, false);
   });
+
+  test("an input whose format is not known yet needs confirmation with running outputs", async (t) => {
+    const h = await setup(t);
+    const o = h.db.createOutput({ pipelineId: 1, name: "O", url: "rtmp://x" });
+    h.unprobed.add("backup");
+    h.db.setOutputDesiredState(o.id, "running");
+    assert.deepEqual(await h.switcher.requestSwitch(1, "backup", false), {
+      ok: false,
+      reason: "needs-confirmation",
+      error:
+        "The format of Backup is not known yet. Switching may restart the running outputs: confirm to switch",
+      outputsRestart: true,
+    });
+    assert.equal(h.onAir(), "main", "nothing changed");
+    assert.equal((await h.switcher.requestSwitch(1, "backup", true)).ok, true);
+    assert.match(h.logs.at(-1)?.message ?? "", /outputs may restart/);
+    // Nothing running: nothing to confirm.
+    h.db.setOutputDesiredState(o.id, "stopped");
+    h.unprobed.add("main");
+    assert.equal((await h.switcher.requestSwitch(1, "main", false)).ok, true);
+  });
 });
 
 describe("Switcher: automatic switches", () => {
@@ -811,6 +836,17 @@ describe("Switcher: automatic switches", () => {
         reason: "Main stopped publishing",
       },
     );
+  });
+
+  test("an automatic switch to an input whose format is not known yet is made without asking", async (t) => {
+    const h = await setup(t);
+    const o = h.db.createOutput({ pipelineId: 1, name: "O", url: "rtmp://x" });
+    h.db.setOutputDesiredState(o.id, "running");
+    h.unprobed.add("backup");
+    await h.settle();
+    const result = h.switcher.requestAutoSwitch(1, "backup", "Main stopped");
+    assert.equal(result.ok, true);
+    assert.equal(h.onAir(), "backup");
   });
 
   test("an operator's switch is not marked automatic", async (t) => {
@@ -1393,6 +1429,29 @@ describe("Switcher: the video input", () => {
       h.events.find((e) => e.event === "switcher-video-check-failed")?.video,
       "slate.mp4",
     );
+  });
+
+  test("a video that differs only in level, or cannot be read any more while on air, needs confirmation too", async (t) => {
+    const h = await setup(t);
+    const o = h.db.createOutput({ pipelineId: 1, name: "O", url: "rtmp://x" });
+    h.db.setOutputDesiredState(o.id, "running");
+    h.liveProbes.main = probeOf();
+    h.setVideo("slate.mp4");
+    h.videos.set("slate.mp4", readable(probeOf({ level: "4.2" })));
+    await h.settle();
+    const to = await h.switcher.requestSwitch(1, "video", false);
+    assert.equal(!to.ok && to.reason, "needs-confirmation");
+    assert.match(!to.ok ? to.error : "", /level \(4\.0 vs 4\.2\)/);
+    await h.switcher.requestSwitch(1, "video", true);
+    await h.settle();
+    h.videos.set("slate.mp4", {
+      probe: null,
+      durationSec: null,
+      probeError: "Invalid data found",
+    });
+    const back = await h.switcher.requestSwitch(1, "main", false);
+    assert.equal(!back.ok && back.reason, "needs-confirmation");
+    assert.match(!back.ok ? back.error : "", /video on air is not known/);
   });
 
   test("a video of the same format needs no confirmation", async (t) => {

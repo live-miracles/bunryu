@@ -149,7 +149,10 @@ export interface SwitcherDeps {
     | "appendPipelineLog"
     | "getJobHistory"
   >;
-  inputs: Pick<PipelineInputs, "isLive" | "isReady" | "mismatch" | "probeOf">;
+  inputs: Pick<
+    PipelineInputs,
+    "isLive" | "isReady" | "isProbed" | "mismatch" | "probeOf"
+  >;
   // The media folder, for the video input: its path, and its probe before a switch.
   media: Pick<MediaService, "pathOf" | "probe">;
   urls: SwitcherUrls;
@@ -620,6 +623,22 @@ export function createSwitcher({
       : `${INPUT_LABELS[to]} differs from the video in ${differences.join(", ")}`;
   }
 
+  // Which side of a switch has a format that is not known, as a sentence, else null: a live input
+  // whose publisher was not probed yet, or a video on air that cannot be read any more. The video
+  // a switch goes to was probed for it.
+  function unknownFormat(
+    pipelineId: number,
+    from: OnAirInput,
+    to: OnAirInput,
+    video: VideoProbe | null,
+  ): string | null {
+    if (to !== "video" && !inputs.isProbed(pipelineId, to))
+      return `The format of ${INPUT_LABELS[to]} is not known yet`;
+    if (from === "video" && !video?.probe)
+      return "The format of the video on air is not known";
+    return null;
+  }
+
   const described = (pipeline: Pipeline, input: OnAirInput): string =>
     input === "video" ? `the video ${pipeline.video}` : input;
 
@@ -705,6 +724,19 @@ export function createSwitcher({
         true,
       );
     }
+    // A format that is not known yet may turn out to differ, which restarts the outputs then
+    // (InputLifecycle.noteProbe).
+    const unknown =
+      differ === null && running
+        ? unknownFormat(pipelineId, from, to, video)
+        : null;
+    if (unknown !== null && !confirmRestart) {
+      return refuse(
+        "needs-confirmation",
+        `${unknown}. Switching may restart the running outputs: confirm to switch`,
+        true,
+      );
+    }
     // A looping video put on air plays its first pass from its start time again.
     if (to === "video") firstPassEnded.delete(pipelineId);
     db.setPipelineOnAir(pipelineId, to);
@@ -712,7 +744,9 @@ export function createSwitcher({
       automaticReason === null ? "" : ` automatically: ${automaticReason}`;
     const restartNote = outputsRestart
       ? `; the running outputs restart. ${differ}`
-      : "";
+      : unknown !== null
+        ? `; the running outputs may restart. ${unknown}`
+        : "";
     const text = `Switched from ${described(pipeline, from)} to ${described(pipeline, to)}${how}${restartNote}`;
     diagnostics?.event("switcher-switched", {
       pipelineId,

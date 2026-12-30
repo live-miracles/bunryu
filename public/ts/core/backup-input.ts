@@ -296,14 +296,14 @@ export function switchConfirmation(
 }
 
 // The question after the server refused with `needs-confirmation`: it found a difference this
-// page had not seen yet.
+// page had not seen yet, or the format of an input is not known yet.
 export function restartConfirmation(
   pipeline: PipelineView,
   to: OnAirInput,
 ): SwitchConfirmation {
   return {
     title: `Switch to ${LABELS[to]}?`,
-    message: `Switching restarts ${outputsText(runningOutputs(pipeline))}.`,
+    message: `The formats differ or are not known yet: switching may restart ${outputsText(runningOutputs(pipeline))}.`,
     confirmLabel: "Switch",
     danger: true,
   };

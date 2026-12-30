@@ -20,7 +20,7 @@ A pipeline with backup on can put one of these videos on air in place of its liv
 or played once: choose it in the pipeline's **Edit** dialog, see
 [Video input](1-publishing.md#video-input). A pipeline that has chosen a video is listed in its
 row. For the outputs to keep running through the switch, export the video in the format of the
-pipeline's encoder (codec, profile, resolution, frame rate, audio sample rate and channels); the
+pipeline's encoder (codec, profile, level, resolution, frame rate, audio profile, sample rate and channels); the
 Video tab says when it differs. A video on air that leaves the folder by other means (over SSH)
 is taken off air within about 10 s and a live input goes back on air
 ([details](1-publishing.md#video-input)).

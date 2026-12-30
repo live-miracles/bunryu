@@ -621,6 +621,7 @@ the new publisher is compared with the last successful one for that pipeline.
   alert covers the first), nor do track tags and PIDs, nor the scan type, which only the
   [interlaced warning](#interlaced-input) reports (ffprobe reads it from SEI data that
   can be absent from one probe and present in the next, which would restart for nothing).
+  A switch to or from the [video input](../2-usage/1-publishing.md#video-input) also counts frame rate and scan type.
 - Every new publisher is probed, however often the encoder reconnects. At most one such
   restart per pipeline per minute, so an encoder that alternates formats cannot start a
   restart storm. A change inside that minute is held back, not dropped: when the minute
@@ -683,7 +684,8 @@ touches no output; it raises [an alert](../2-usage/1-publishing.md#a-standby-inp
   protocol it was started with. Both wait until the Switcher carries the changed input (for an
   encoder that changed format on the same input, a Switcher process older than the change is
   restarted first), and restart only the outputs older than that Switcher process, so each restarts
-  exactly once. The API refuses such a manual switch until the request confirms it (an automatic
+  exactly once. The API refuses such a manual switch, and one to an input whose format is not known
+  yet, until the request confirms it (an automatic
   switch needs no confirmation), and the health field
   `inputMismatch` warns beforehand; it is advice, never a problem or a verdict.
 - **Outputs are not blamed for a missing Switcher.** While the input is live but the Switcher is not

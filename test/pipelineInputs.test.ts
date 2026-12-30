@@ -305,6 +305,23 @@ describe("mismatch between the main and the backup input", () => {
     assert.equal(inputs.mismatch(PIPELINE), null);
   });
 
+  test("an input is probed once its current publisher is, whatever the last one was", () => {
+    const { inputs, backup, poll } = setup();
+    const name = "back_key01_aaaa";
+    poll([live(name)]);
+    assert.equal(inputs.isProbed(1, "backup"), false);
+    backup.statuses.set(1, probeOf(1920));
+    poll([live(name)]);
+    assert.equal(inputs.isProbed(1, "backup"), true);
+    poll([live(name, { publisherId: "another" })]);
+    assert.equal(inputs.isProbed(1, "backup"), false);
+    assert.notEqual(
+      inputs.probeOf(1, "backup"),
+      null,
+      "the last one's is kept",
+    );
+  });
+
   test("a different protocol is named, and says that switching restarts the outputs", () => {
     const { inputs, poll } = setup();
     poll(both({ protocol: "srt" }), mixed);

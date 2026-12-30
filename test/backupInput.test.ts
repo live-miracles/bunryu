@@ -322,7 +322,10 @@ describe("what the switch asks before it goes ahead", () => {
     const p = withOutputs(null, ["running", "running", "running"]);
     const c = restartConfirmation(p, "main");
     assert.equal(c.title, "Switch to Main?");
-    assert.equal(c.message, "Switching restarts 3 outputs.");
+    assert.equal(
+      c.message,
+      "The formats differ or are not known yet: switching may restart 3 outputs.",
+    );
     assert.equal(c.danger, true);
   });
 });

@@ -153,12 +153,13 @@ encoder has been publishing all along, so a switch is not reported as a disconne
 - A switch to the input already on air is a no-op and answers `200` with `switched: false`.
 - `409` with `reason: "not-publishing"` when the other input has no publisher, and
   `"backup-off"` when backup is off. A pipeline that does not exist is `404`.
-- When Main and Backup differ in input type (RTMP and SRT) or in stream format (codec, resolution,
-  frame rate, audio layout, as probed), the outputs cannot follow a switch without a restart, and
+- When Main and Backup differ in input type (RTMP and SRT) or in stream format (codec, profile, level,
+  resolution, audio tracks, as probed), the outputs cannot follow a switch without a restart, and
   the pipeline's health says so in `inputMismatch`. The switch is then refused with `409`,
   `reason: "needs-confirmation"` and `outputsRestart: true`, until the request repeats with
   `"confirmRestart": true`; the running outputs are then restarted once, when the Switcher carries the
-  new input.
+  new input. The switch is refused the same way while the format of the input it goes to is not
+  known yet (an encoder that connected a few seconds ago), because the outputs may have to restart.
   Give both inputs one type and make both encoders send the same format, and `inputMismatch` stays `null`.
 - An SRT input is cut mid-GOP: Goryu keeps no GOP cache, so the first frames after a switch
   can show decoder errors (for example "non-existing PPS") until the next keyframe.
@@ -234,8 +235,8 @@ off. In the API these are the pipeline's `video` (a file name, or `null`), `vide
 `POST /api/pipelines/:id`. Turning backup off clears them.
 
 - **Format.** The outputs follow the video without a restart only when it has the format of
-  the live input it replaces: codec, profile, resolution, frame rate, interlacing and each
-  audio track's codec, sample rate and channels. Otherwise the Video tab warns beforehand
+  the live input it replaces: codec, profile, level, resolution, frame rate, interlacing and each
+  audio track's codec, profile, sample rate and channels. Otherwise the Video tab warns beforehand
   (`videoMismatch` in the pipeline's health), and a switch to the video and the switch back are
   each refused until confirmed, then restart the running outputs once. Export the video in the
   encoder's format.

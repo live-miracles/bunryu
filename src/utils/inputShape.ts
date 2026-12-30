@@ -60,7 +60,8 @@ export function inputDifferences(a: InputShape, b: InputShape): string[] {
 // How a video from the media folder differs from a live input in what copy readers depend on,
 // one phrase for each difference named ("frame rate (50 vs 25 fps)"); empty when nothing
 // known differs. The video input is not converted (ADR 0012), so the operator uploads it in
-// the input's exact format and this says what is off. Wider than inputFormatOf on purpose:
+// the input's exact format and this says what is off. Whatever makes inputFormatOf differ is
+// always named, since that restarts the outputs (InputLifecycle.noteProbe). Wider on purpose:
 // frame rate and interlacing do not break a header, but a player shows a video at another rate
 // or scan as a jump. Protocol is no part of it: a file has none. `a` is the input played now.
 export function formatDifferences(a: ProbeResult, b: ProbeResult): string[] {
@@ -73,6 +74,7 @@ export function formatDifferences(a: ProbeResult, b: ProbeResult): string[] {
   if (va && vb) {
     differ("video codec", va.codec, vb.codec);
     differ("profile", va.profile, vb.profile);
+    differ("level", va.level, vb.level);
     differ(
       "resolution",
       `${va.width}x${va.height}`,
@@ -90,6 +92,7 @@ export function formatDifferences(a: ProbeResult, b: ProbeResult): string[] {
   const count = Math.min(a.audioTracks.length, b.audioTracks.length);
   for (const [name, of] of [
     ["audio codec", (t: AudioTrackInfo) => t.codec],
+    ["audio profile", (t: AudioTrackInfo) => t.profile],
     [
       "sample rate",
       (t: AudioTrackInfo) => (t.sampleRate ? `${t.sampleRate} Hz` : ""),
@@ -110,6 +113,9 @@ export function formatDifferences(a: ProbeResult, b: ProbeResult): string[] {
     String(a.audioTracks.length),
     String(b.audioTracks.length),
   );
+  // A property only one of the two probes has is no difference above, but restarts all the same.
+  if (differences.length === 0)
+    differ("format", inputFormatOf(a), inputFormatOf(b));
   return differences;
 }
 

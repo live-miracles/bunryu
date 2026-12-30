@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { describe, test } from "node:test";
 import type { ProbeResult } from "../src/services/mediaProbe.ts";
-import { formatDifferences } from "../src/utils/inputShape.ts";
+import { formatDifferences, inputFormatOf } from "../src/utils/inputShape.ts";
 
 const track = (sampleRate: number, channels: number, codec = "aac") => ({
   index: 0,
@@ -35,8 +35,37 @@ function probe(
 }
 
 describe("formatDifferences", () => {
-  test("the same format: nothing, whatever the level", () => {
-    assert.deepEqual(formatDifferences(probe(), probe({ level: "4.0" })), []);
+  test("the same format: nothing", () => {
+    assert.deepEqual(formatDifferences(probe(), probe()), []);
+  });
+
+  // The outputs restart on any change of inputFormatOf, so each one must be named beforehand.
+  test("whatever changes the format that restarts the outputs is named", () => {
+    const base = track(48000, 2);
+    const changed: [ProbeResult, string][] = [
+      [probe({ codec: "hevc" }), "video codec (h264 vs hevc)"],
+      [probe({ profile: "Main" }), "profile (High vs Main)"],
+      [probe({ level: "4.0" }), "level (4.2 vs 4.0)"],
+      [probe({ width: 1280 }), "resolution (1920x1080 vs 1280x1080)"],
+      [
+        probe({}, [{ ...base, profile: "HE-AAC" }]),
+        "audio profile (LC vs HE-AAC)",
+      ],
+      [probe({}, [track(44100, 2)]), "sample rate (48000 Hz vs 44100 Hz)"],
+      [probe({}, [track(48000, 1)]), "channels (2 vs 1)"],
+      [probe({}, []), "audio tracks (1 vs 0)"],
+    ];
+    for (const [other, named] of changed) {
+      assert.notEqual(inputFormatOf(probe()), inputFormatOf(other), named);
+      assert.deepEqual(formatDifferences(probe(), other), [named]);
+    }
+    // Known on one side only.
+    for (const other of [
+      probe({ level: "" }),
+      probe({}, [{ ...base, profile: "" }]),
+    ]) {
+      assert.match(formatDifferences(probe(), other).join(), /^format \(/);
+    }
   });
 
   test("names each video difference, the played input first", () => {
