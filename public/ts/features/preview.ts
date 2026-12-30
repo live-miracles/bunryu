@@ -776,12 +776,9 @@ function populatePreviewTrackSelect(tracks: AudioTrackInfo[]): void {
   sel.classList.remove("hidden");
 }
 
-// `input`: the input of a backup pipeline the open tab shows, null for the pipeline's own
-// stream. A preview of the other input is stopped when the tab changes.
-export function renderPreview(
-  pipeline: PipelineView,
-  input: PipelineInput | null,
-): void {
+// `pipeline` as its open tab shows it. A preview of the other input is stopped when the tab
+// changes.
+export function renderPreview(pipeline: PipelineView): void {
   const section = document.getElementById("preview-section");
   if (!section) return;
 
@@ -795,7 +792,10 @@ export function renderPreview(
   section.classList.remove("hidden");
 
   const activePid = previewPipelineId;
-  if (activePid && (activePid !== pipeline.id || previewInput !== input)) {
+  if (
+    activePid &&
+    (activePid !== pipeline.id || previewInput !== openInput(pipeline.id))
+  ) {
     void stopCurrentPreview();
   }
 

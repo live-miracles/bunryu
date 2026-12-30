@@ -163,6 +163,13 @@ export function inputTabView(
   };
 }
 
+// What a window about one input calls it: "Hall (Backup)", or the pipeline's name without backup.
+export const inputTitle = (
+  pipeline: Pick<PipelineView, "name" | "backup">,
+  input: OnAirInput,
+): string =>
+  pipeline.backup ? `${pipeline.name} (${LABELS[input]})` : pipeline.name;
+
 export interface InputLine {
   // The pipeline as this line's input shows it (inputTabView): that input's own media, relay
   // block and verdict. The pipeline itself without backup.

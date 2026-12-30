@@ -141,8 +141,14 @@ describe("the shared Log and History window", () => {
       name: "another History",
       open: () => void editor.showOutputError("p1", "o2"),
     },
-    { name: "the SRT details", open: () => srt.showSrtBondingDetails("p2") },
-    { name: "the SRT input error", open: () => editor.showRelayError("p2") },
+    {
+      name: "the SRT details",
+      open: () => srt.showSrtBondingDetails("p2", "main"),
+    },
+    {
+      name: "the SRT input error",
+      open: () => editor.showRelayError("p2", "main"),
+    },
   ];
 
   for (const view of views) {
@@ -173,4 +179,48 @@ describe("the shared Log and History window", () => {
       assert.equal(shown(), drawn);
     });
   }
+
+  test("the SRT windows show the input whose tab they were opened from, and name it", () => {
+    const { state } =
+      require("../public/ts/core/state.ts") as typeof import("../public/ts/core/state.ts");
+    const relay = (lastError: string, ip: string) => ({
+      lastError,
+      lastErrorAt: null,
+      input: {
+        bonded: false,
+        legs: [{ ip, health: "ok", state: "connected" }],
+      },
+    });
+    const main = relay("main error", "192.0.2.1");
+    const backup = relay("backup error", "192.0.2.2");
+    state.pipelines = [
+      {
+        id: "p1",
+        name: "Hall",
+        backup: true,
+        onAir: "main",
+        streamKey: "key",
+        inputs: { main: {}, backup: {} },
+        input: {},
+        srtBonding: main,
+        inputTabs: {
+          main: { input: {}, srtBonding: main },
+          backup: { input: {}, srtBonding: backup },
+        },
+      },
+    ] as unknown as typeof state.pipelines;
+    const title = () => elements["logs-modal-title"].textContent;
+
+    editor.showRelayError("p1", "backup");
+    assert.match(shown(), /backup error/);
+    assert.match(title(), /Hall \(Backup\)/);
+    editor.showRelayError("p1", "main");
+    assert.match(shown(), /main error/);
+
+    srt.showSrtBondingDetails("p1", "backup");
+    assert.match(shown(), /192\.0\.2\.2/);
+    assert.doesNotMatch(shown(), /192\.0\.2\.1/);
+    assert.match(title(), /Hall \(Backup\)/);
+    state.pipelines = [];
+  });
 });

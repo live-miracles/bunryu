@@ -1333,7 +1333,7 @@ function renderPipelineInfo(selectedId: string | null): void {
   if (bondingDetailsToggle) {
     bondingDetailsToggle.onclick = () =>
       void import("../features/srt-bonding-details.ts").then((ed) =>
-        ed.showSrtBondingDetails(pipeline.id),
+        ed.showSrtBondingDetails(pipeline.id, shown),
       );
   }
   document
@@ -1375,7 +1375,7 @@ function renderPipelineInfo(selectedId: string | null): void {
       bondingHistoryBtn.classList.toggle("text-error", currentError);
       bondingHistoryBtn.onclick = () => {
         void import("../features/editor.ts").then((ed) =>
-          ed.showRelayError(pipeline.id),
+          ed.showRelayError(pipeline.id, shown),
         );
       };
     }
@@ -1385,7 +1385,7 @@ function renderPipelineInfo(selectedId: string | null): void {
     ed.refreshSrtBondingDetailsModal(pipeline.id),
   );
 
-  renderPreview(tabView, pipeline.backup && shown !== "video" ? shown : null);
+  renderPreview(tabView);
   renderOutputsList(pipeline);
 }
 

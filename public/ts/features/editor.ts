@@ -11,6 +11,8 @@ import {
 } from "../core/audio-encoding.ts";
 import {
   backupFormState,
+  inputTabView,
+  inputTitle,
   inputTypesNote,
   inputTypesOf,
   restartConfirmation,
@@ -1551,22 +1553,23 @@ export async function showOutputError(
 // Unlike output errors, the relay only ever carries one lastError/lastErrorAt
 // pair (no persisted history), so this reads straight from the already-loaded
 // health snapshot instead of calling out to an API.
-export function showRelayError(pipelineId: string): void {
+export function showRelayError(pipelineId: string, input: OnAirInput): void {
   const pipeline = state.pipelines.find((p) => p.id === pipelineId);
+  const relay = pipeline && inputTabView(pipeline, input).srtBonding;
   const contentEl = openLogsModal(
-    `History — ${pipeline?.name ?? pipelineId} SRT input`,
+    `History — ${pipeline ? inputTitle(pipeline, input) : pipelineId} SRT input`,
   );
   if (!contentEl) return;
 
-  const message = pipeline?.srtBonding.lastError;
+  const message = relay?.lastError;
   if (!message) {
     contentEl.innerHTML =
       '<p class="text-muted text-sm">No error recorded.</p>';
     return;
   }
 
-  const ts = pipeline?.srtBonding.lastErrorAt
-    ? new Date(pipeline.srtBonding.lastErrorAt).toLocaleString(undefined, {
+  const ts = relay?.lastErrorAt
+    ? new Date(relay.lastErrorAt).toLocaleString(undefined, {
         hour12: false,
       })
     : "";

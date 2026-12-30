@@ -318,7 +318,7 @@ leg does not: the other leg usually delivered the packet. The Overview's SRT lin
 uses the same figures; the dialog's detailed rows (the totals since the stream connected) and graphs are cumulative.
 
 When the SRT server has recorded an error, a **History** button (clock icon, as on an
-output) appears beside the card's title and opens it. The SRT server keeps only its latest
+output) appears beside the card's title and opens it (with backup on, the open tab's input's). The SRT server keeps only its latest
 error per stream, and keeps it across reconnects, so the card shows the error line
 and turns the button red only while it is unresolved: the stream is up and has not
 forwarded a packet since the error. Once packets flow again, or the stream is idle,

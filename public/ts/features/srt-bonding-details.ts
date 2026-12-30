@@ -1,4 +1,5 @@
 import * as api from "../core/api.ts";
+import { inputTabView, inputTitle } from "../core/backup-input.ts";
 import {
   applyChartAction,
   type ChartPoint,
@@ -11,7 +12,7 @@ import { createLegHistory } from "../core/leg-history.ts";
 import { legHealthLabel } from "../core/relay-status.ts";
 import { state } from "../core/state.ts";
 import { escapeHtml, fmtMbpsValue, fmtMs, NO_VALUE } from "../core/utils.ts";
-import type { LegHistorySample } from "../types.ts";
+import type { LegHistorySample, OnAirInput } from "../types.ts";
 import {
   chartControlsHtml,
   chartNow,
@@ -22,6 +23,8 @@ import {
 const legHistory = createLegHistory({ fetch: api.getLegHistory });
 // The range and position of the charts; live again each time the modal opens.
 let chartView = LIVE_CHART_VIEW;
+// The input the open modal is about: the tab it was opened from.
+let shownInput: OnAirInput = "main";
 
 const LEG_COLORS = [
   "#38bdf8",
@@ -247,7 +250,7 @@ function renderSrtStatsSections(pipelineId: string): string {
   const pipeline = state.pipelines.find((p) => p.id === pipelineId);
   if (!pipeline) return '<p class="text-muted text-sm">No SRT input data.</p>';
 
-  const { input } = pipeline.srtBonding;
+  const { input } = inputTabView(pipeline, shownInput).srtBonding;
 
   const inputRows = (
     input.legs.length > 0
@@ -344,7 +347,7 @@ function renderSrtBondingDetailsContent(
 
   const pipeline = state.pipelines.find((p) => p.id === pipelineId);
   if (titleEl)
-    titleEl.textContent = `SRT input details — ${pipeline?.name ?? pipelineId}`;
+    titleEl.textContent = `SRT input details — ${pipeline ? inputTitle(pipeline, shownInput) : pipelineId}`;
   if (!pipeline) {
     contentEl.innerHTML =
       '<p class="text-muted text-sm">No SRT input data.</p>';
@@ -359,7 +362,10 @@ function renderSrtBondingDetailsContent(
   void loadLegHistory(pipelineId);
 }
 
-export function showSrtBondingDetails(pipelineId: string): void {
+export function showSrtBondingDetails(
+  pipelineId: string,
+  input: OnAirInput,
+): void {
   const modal = document.getElementById(
     "logs-modal",
   ) as HTMLDialogElement | null;
@@ -367,6 +373,7 @@ export function showSrtBondingDetails(pipelineId: string): void {
 
   modal.classList.add("srt-details-modal");
   modal.dataset.srtPipelineId = pipelineId;
+  shownInput = input;
   renderSrtBondingDetailsContent(pipelineId);
   fitSrtDetailsDialog(modal);
   modal.showModal();
