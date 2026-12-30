@@ -496,6 +496,22 @@ describe("the Add Pipeline form", () => {
       state.config = before;
     });
 
+    test("with the option off in Settings, a URL naming Media opens the Overview", () => {
+      const { state } =
+        require("../public/ts/core/state.ts") as typeof import("../public/ts/core/state.ts");
+      const { openView } =
+        require("../public/ts/features/navigation.ts") as typeof import("../public/ts/features/navigation.ts");
+      const before = state.config;
+      (globals.window as { location: { search: string } }).location.search =
+        "?view=media";
+
+      state.config = { ...before, backupInputOption: false };
+      assert.equal(openView(), null);
+      state.config = { ...before, backupInputOption: true };
+      assert.equal(openView(), "media");
+      state.config = before;
+    });
+
     test("every input setting is disabled, with the reason, while an output is in use", () => {
       hall({ backup: true, autoSwitch: false }, [
         { desiredState: "running", status: "running" },

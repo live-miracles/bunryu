@@ -114,8 +114,9 @@ export function registerSettingsApi(
     });
   });
 
-  // Temporary: whether the pipeline form offers Backup input. It only changes what the form
-  // shows: a pipeline with backup on keeps it, and the API still accepts it.
+  // Temporary: whether the dashboard offers backup input, recording and Media. It only changes
+  // what the dashboard shows: pipelines with backup or Record on keep them, and the API still
+  // accepts them.
   app.post("/api/settings/backup-input-option", (req, res) => {
     const enabled: unknown = req.body?.enabled;
     if (typeof enabled !== "boolean") {

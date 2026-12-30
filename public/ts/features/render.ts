@@ -1652,6 +1652,14 @@ function overviewHistoryBtn(
 // badge: a red dot and the running time while recording, else what keeps it from recording.
 // The badge is hidden with Record off.
 function renderRecordingBadge(pipeline: PipelineView): void {
+  // With the option off in Settings, only a pipeline with Record on still shows these, so
+  // that it can be stopped.
+  document
+    .getElementById("pipe-recording-controls")
+    ?.classList.toggle(
+      "hidden",
+      state.config.backupInputOption === false && !pipeline.record,
+    );
   const btn = document.getElementById("pipe-record-btn");
   if (btn && btn.dataset.busy !== "1") {
     const on = pipeline.record;
@@ -1695,6 +1703,9 @@ export function renderPipelines(): void {
   const view = openView();
   for (const [name, id] of Object.entries(VIEW_BUTTONS))
     document.getElementById(id)?.classList.toggle("btn-active", view === name);
+  document
+    .getElementById(VIEW_BUTTONS.media)
+    ?.classList.toggle("hidden", state.config.backupInputOption === false);
   renderPipelineList();
   renderRejectedPublishes();
   renderPipelineInfo(selectedId);

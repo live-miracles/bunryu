@@ -48,7 +48,8 @@ export function serverNameOf(db: Pick<Db, "getSetting">): string {
   return db.getSetting("serverName") ?? "Bunryu";
 }
 
-// Temporary: whether the pipeline form offers Backup input (see api/settings.ts). On unless
+// Temporary: whether the dashboard offers backup input, recording and Media (see
+// api/settings.ts). On unless
 // the operator turned it off.
 export const BACKUP_INPUT_OPTION_SETTING = "backupInputOption";
 

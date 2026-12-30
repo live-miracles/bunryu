@@ -1134,7 +1134,10 @@
                 id="pipe-readers-badge"
               ></span>
               <!-- The recording's state, History, button and settings, joined into one group -->
-              <span class="join shrink-0 items-center">
+              <span
+                class="join shrink-0 items-center"
+                id="pipe-recording-controls"
+              >
                 <span
                   class="badge badge-sm badge-soft join-item hidden h-6 shrink-0 gap-1.5 tabular-nums"
                   id="pipe-recording-badge"
@@ -2065,15 +2068,17 @@
               </div>
             </div>
 
-            <!-- Temporary: whether the pipeline form offers Backup input. Saved as it is flipped. -->
+            <!-- Temporary: whether the dashboard offers backup input and recording. Saved as it is flipped. -->
             <label
               class="border-base-content/10 flex cursor-pointer items-start justify-between gap-4 border-t pt-3"
             >
               <span class="flex flex-col gap-0.5">
-                <span class="text-sm font-medium">Backup input option</span>
+                <span class="text-sm font-medium"
+                  >Backup, recording and media</span
+                >
                 <span class="text-xs opacity-70"
-                  >Show Backup input in the pipeline form. Pipelines that
-                  already use it keep it.</span
+                  >Pipelines that already use backup or recording keep
+                  them.</span
                 >
               </span>
               <input
