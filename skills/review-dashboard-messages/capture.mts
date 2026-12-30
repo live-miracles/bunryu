@@ -219,7 +219,7 @@ async function takeShot(
         "switcher-card",
       ];
       const els = ids.map((i) => `document.getElementById('${i}')`);
-      const head = `document.getElementById('pipe-on-backup-badge')?.parentElement`;
+      const head = `document.getElementById('pipe-name')?.parentElement`;
       const r = await rectOf(`${head},${els.join(",")}`);
       if (!r || r.w < 2 || r.h < 2) return null;
       return {

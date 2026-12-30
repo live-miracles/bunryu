@@ -533,26 +533,6 @@
               </p>
             </div>
           </div>
-          <div
-            class="border-base-content/10 flex flex-col gap-1 rounded-lg border p-3"
-          >
-            <div class="text-muted text-xs font-semibold uppercase">
-              Recording
-            </div>
-            <fieldset class="fieldset">
-              <legend class="fieldset-legend">Split every (minutes)</legend>
-              <input
-                id="pipe-record-split"
-                class="input w-32 text-sm tabular-nums"
-                placeholder="No split"
-                inputmode="numeric"
-                autocomplete="off"
-                aria-label="Split recording every (minutes)"
-                data-clear-error="input-error"
-                data-enter="pipe-save-btn"
-              >
-            </fieldset>
-          </div>
         </div>
         <div class="modal-action px-4 max-sm:px-1">
           <form method="dialog">
@@ -598,6 +578,70 @@
               type="button"
               class="btn btn-accent"
               data-click="pipeline-group-form"
+            >
+              Save
+            </button>
+          </form>
+        </div>
+      </div>
+      <form method="dialog" class="modal-backdrop">
+        <button type="submit">close</button>
+      </form>
+    </dialog>
+
+    <!-- Recording settings modal -->
+    <dialog id="recording-modal" class="modal">
+      <div class="modal-box max-w-sm">
+        <input type="hidden" id="recording-pipe-id-input">
+        <div class="mb-3 flex items-center justify-between gap-2">
+          <h2 class="text-xl font-bold">Recording settings</h2>
+          <button
+            id="recording-history-btn"
+            type="button"
+            class="btn btn-sm btn-square btn-ghost hidden"
+            data-click="recording-history"
+            title="Recording history"
+            aria-label="Recording history"
+          >
+            <svg
+              xmlns="http://www.w3.org/2000/svg"
+              width="16"
+              height="16"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              stroke-width="2"
+              stroke-linecap="round"
+              stroke-linejoin="round"
+              aria-hidden="true"
+            >
+              <path d="M3 12a9 9 0 1 0 3-6.7" />
+              <path d="M3 3v6h6" />
+              <path d="M12 7v5l3 2" />
+            </svg>
+          </button>
+        </div>
+        <fieldset class="fieldset">
+          <legend class="fieldset-legend">Split every (minutes)</legend>
+          <input
+            id="recording-split-input"
+            class="input w-32 text-sm tabular-nums"
+            placeholder="No split"
+            inputmode="numeric"
+            autocomplete="off"
+            aria-label="Split recording every (minutes)"
+            data-clear-error="input-error"
+            data-enter="recording-save-btn"
+          >
+        </fieldset>
+        <div class="modal-action">
+          <form method="dialog">
+            <button type="submit" class="btn mx-2">Cancel</button>
+            <button
+              id="recording-save-btn"
+              type="button"
+              class="btn btn-accent"
+              data-click="recording-form"
             >
               Save
             </button>
@@ -1089,11 +1133,20 @@
                 class="badge badge-sm badge-outline hidden shrink-0"
                 id="pipe-readers-badge"
               ></span>
-              <!-- The recording's History, state and button: one item, so a phone wraps them together -->
-              <span class="flex shrink-0 items-center gap-2">
+              <!-- The recording's state, History, button and settings, joined into one group -->
+              <span class="join shrink-0 items-center">
+                <span
+                  class="badge badge-sm badge-soft join-item hidden h-6 shrink-0 gap-1.5 tabular-nums"
+                  id="pipe-recording-badge"
+                  ><span
+                    class="status"
+                    id="pipe-recording-dot"
+                    aria-hidden="true"
+                  ></span><span id="pipe-recording-text"></span></span
+                >
                 <button
                   type="button"
-                  class="btn btn-xs btn-square btn-ghost hidden shrink-0"
+                  class="btn btn-xs btn-square btn-ghost join-item text-error hidden shrink-0"
                   id="pipe-recording-history-btn"
                   data-click="recording-history"
                   title="Recording history"
@@ -1116,28 +1169,42 @@
                     <path d="M12 7v5l3 2" />
                   </svg>
                 </button>
-                <span
-                  class="badge badge-sm badge-soft hidden shrink-0 gap-1.5 tabular-nums"
-                  id="pipe-recording-badge"
-                  ><span
-                    class="status"
-                    id="pipe-recording-dot"
-                    aria-hidden="true"
-                  ></span><span id="pipe-recording-text"></span></span
-                >
                 <button
                   type="button"
-                  class="btn btn-xs hidden shrink-0"
+                  class="btn btn-xs join-item hidden shrink-0"
                   id="pipe-record-btn"
                   data-click="pipeline-record"
                 ></button>
+                <button
+                  type="button"
+                  class="btn btn-xs btn-square btn-ghost join-item shrink-0"
+                  data-click="recording-settings"
+                  title="Recording settings"
+                  aria-label="Recording settings"
+                >
+                  <svg
+                    aria-hidden="true"
+                    xmlns="http://www.w3.org/2000/svg"
+                    width="14"
+                    height="14"
+                    viewBox="0 0 24 24"
+                    fill="none"
+                    stroke="currentColor"
+                    stroke-width="2"
+                  >
+                    <path
+                      stroke-linecap="round"
+                      stroke-linejoin="round"
+                      d="M12 15.5a3.5 3.5 0 1 0 0-7 3.5 3.5 0 0 0 0 7Z"
+                    />
+                    <path
+                      stroke-linecap="round"
+                      stroke-linejoin="round"
+                      d="M19.4 15a1.7 1.7 0 0 0 .3 1.9l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.9-.3 1.7 1.7 0 0 0-1 1.6V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1-1.6 1.7 1.7 0 0 0-1.9.3l-.1.1A2 2 0 1 1 4.2 17l.1-.1a1.7 1.7 0 0 0 .3-1.9 1.7 1.7 0 0 0-1.6-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.6-1 1.7 1.7 0 0 0-.3-1.9L4.2 7A2 2 0 1 1 7 4.2l.1.1a1.7 1.7 0 0 0 1.9.3 1.7 1.7 0 0 0 1-1.6V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.6 1.7 1.7 0 0 0 1.9-.3l.1-.1A2 2 0 1 1 19.8 7l-.1.1a1.7 1.7 0 0 0-.3 1.9 1.7 1.7 0 0 0 1.6 1h.1a2 2 0 1 1 0 4H21a1.7 1.7 0 0 0-1.6 1Z"
+                    />
+                  </svg>
+                </button>
               </span>
-              <span
-                class="badge badge-sm badge-warning hidden shrink-0"
-                id="pipe-on-backup-badge"
-                title="The outputs are fed by the Backup input"
-                >On backup</span
-              >
             </div>
           </div>
 

@@ -87,7 +87,10 @@ describe("the Add Pipeline form", () => {
       "pipe-video-mode": fakeElement("loop"),
       "pipe-video-start": fakeElement(),
       "pipe-video-format": fakeElement(),
-      "pipe-record-split": fakeElement(),
+      "recording-pipe-id-input": fakeElement(),
+      "recording-split-input": fakeElement(),
+      "recording-save-btn": fakeElement(),
+      "recording-history-btn": fakeElement(),
       "error-msg": fakeElement(),
       "error-alert": fakeElement(),
     };
@@ -95,6 +98,10 @@ describe("the Add Pipeline form", () => {
     modalOpened = 0;
     modalClosed = 0;
     elements["edit-pipe-modal"] = Object.assign(fakeElement(), {
+      showModal: () => modalOpened++,
+      close: () => modalClosed++,
+    });
+    elements["recording-modal"] = Object.assign(fakeElement(), {
       showModal: () => modalOpened++,
       close: () => modalClosed++,
     });
@@ -325,36 +332,58 @@ describe("the Add Pipeline form", () => {
     assert.equal(modalOpened, 0, "no pipeline dialog");
   });
 
-  test("Save sends the recording's split only when it changed, and refuses what is not minutes", async () => {
+  test("Recording settings saves the split alone, refuses what is not minutes, and says when it starts a new file", async () => {
     const { state } =
       require("../public/ts/core/state.ts") as typeof import("../public/ts/core/state.ts");
-    state.pipelines = [
-      {
-        id: "7",
-        name: "Hall",
-        groupId: null,
-        recordSplitMinutes: 0,
-        ...PLAIN,
-        outs: [],
-        renditions: [],
-      },
-    ] as unknown as typeof state.pipelines;
-    editor().openEditPipeline("7");
-    elements["pipe-group-select"].value = "";
+    const open = (recording: object | null) => {
+      state.pipelines = [
+        {
+          id: "7",
+          name: "Hall",
+          groupId: 5,
+          recordSplitMinutes: 60,
+          recording,
+          ...PLAIN,
+        },
+      ] as unknown as typeof state.pipelines;
+      editor().openRecordingSettings("7");
+    };
+    const type = (value: string) => {
+      elements["recording-split-input"].value = value;
+      (
+        elements["recording-modal"] as unknown as { oninput: () => void }
+      ).oninput();
+      return elements["recording-save-btn"].textContent;
+    };
 
-    elements["pipe-record-split"].value = "1.5";
-    void editor().submitPipelineForm();
+    open(null);
+    assert.equal(elements["recording-split-input"].value, "60");
+    assert.equal(type("30"), "Save");
+    open({ state: "waiting" });
+    assert.equal(type("30"), "Save", "no file to end");
+    const history = elements["recording-history-btn"].classList;
+    assert.ok(history.contains("hidden"), "no History yet");
+    open({ state: "recording", hasHistory: true });
+    assert.ok(!history.contains("hidden"));
+    assert.equal(type("60"), "Save", "unchanged");
+    assert.equal(type("30"), "Save & restart");
+
+    assert.equal(type("1.5"), "Save");
+    void editor().submitRecordingSettings();
     await settle();
     assert.equal(requests.length, 0);
     assert.match(toast(), /whole minutes/);
+    assert.equal(modalClosed, 0);
 
-    elements["pipe-record-split"].value = "30";
-    void editor().submitPipelineForm();
+    type("30");
+    void editor().submitRecordingSettings();
     await settle();
-    assert.equal(
-      (requests[0].body as { recordSplitMinutes?: number }).recordSplitMinutes,
-      30,
-    );
+    assert.equal(requests[0].url, "/api/pipelines/7");
+    assert.deepEqual(requests[0].body, {
+      name: "Hall",
+      recordSplitMinutes: 30,
+    });
+    assert.equal(modalClosed, 1);
   });
 
   describe("Input settings", () => {

@@ -1695,12 +1695,10 @@ function renderRecordingBadge(pipeline: PipelineView): void {
     btn.setAttribute("aria-label", label);
     btn.textContent = on ? "Stop" : "Record";
   }
-  const history = document.getElementById("pipe-recording-history-btn");
-  history?.classList.toggle("hidden", !pipeline.recording?.hasHistory);
-  history?.classList.toggle(
-    "text-error",
-    (pipeline.recording?.lastError ?? null) !== null,
-  );
+  // Only while there is an error to look up; Recording settings always has the History.
+  document
+    .getElementById("pipe-recording-history-btn")
+    ?.classList.toggle("hidden", !pipeline.recording?.lastError);
   const badge = document.getElementById("pipe-recording-badge");
   if (!badge) return;
   const model = recordingBadge(pipeline.recording, healthNowMs());

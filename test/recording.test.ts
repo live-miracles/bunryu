@@ -126,7 +126,7 @@ describe("the header's recording badge", () => {
   test("says what keeps it from recording, and nothing with Record off", () => {
     assert.equal(
       recordingBadge(view({ state: "waiting" }), 0)?.text,
-      "Record on, waiting",
+      "REC waiting",
     );
     assert.equal(
       recordingBadge(view({ state: "disk-full" }), 0)?.status,

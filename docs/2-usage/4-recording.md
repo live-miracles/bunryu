@@ -12,11 +12,13 @@ run, and it never touches them: a failing recording is the recording's own error
 - The stream the outputs read: the input, or with [backup on](1-publishing.md#backup-input)
   whichever input is on air, switches included.
 - Video and every audio track as they arrive, without re-encoding, so it costs almost no CPU.
-- MPEG-TS, which stays playable up to its last moment even if the server loses power.
+- MPEG-TS, which stays playable up to its last moment even if the server loses power
+  ([why not MP4 or MKV](../4-reference/3-design-decisions.md#recording-copies-what-the-outputs-read-into-mpeg-ts-files)).
 
 By default a recording is not split by length. To split it, set **Split every
-(minutes)** in the pipeline's **Add** or **Edit** dialog, up to 1440 (in the API,
-`recordSplitMinutes`; 0 for no split). Changing it while recording starts a new file. A file
+(minutes)** in **Recording settings**, the gear beside the Record button, up to 1440 (in the API,
+`recordSplitMinutes`; 0 for no split). Changing it while recording starts a new file, and the
+button then reads **Save & restart**; the outputs keep running. A file
 can be downloaded, renamed or deleted only once it is finished, so split a long recording to
 get at it, or free its space, while it runs.
 
@@ -33,11 +35,22 @@ Renaming a pipeline changes the names of later files only.
 The files are in `media/` beside the database (`/var/lib/bunryu/media` on a
 [native install](../1-getting-started/3-install.md)).
 
+## Get an MP4
+
+For an editor or player that does not open `.ts`, [download](3-media.md#actions) the finished file
+and turn it into an MP4 with [FFmpeg](https://ffmpeg.org/download.html). Nothing is re-encoded, so
+it is quick and keeps the quality:
+
+```bash
+ffmpeg -i show.ts -map 0:v -map 0:a -c copy show.mp4
+```
+
 ## What you see
 
-- The pipeline's header shows, beside that button, a red dot and the running time,
+- The pipeline's header shows, joined to that button, a red dot and the running time,
   `REC 01:23:45`, or why it is not recording: waiting for the input, retrying after a failure, or a full disk.
-  Once the recording has a History, its button is beside them, red while there is a current error.
+  While there is a current error, a red History button is beside them.
+- The gear opens **Recording settings**, which also has the recording's **History** while Record is on.
 - The Overview's **Pipeline processes** table has a **Recording** row, with a
   History button while something is wrong. The pipeline's log has a line when a recording starts, stops or fails.
 

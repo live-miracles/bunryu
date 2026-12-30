@@ -15,9 +15,9 @@ const WAITING_TEXT: Record<
   Exclude<RecordingView["state"], "recording">,
   string
 > = {
-  waiting: "Record on, waiting",
-  retrying: "Recording failed, retrying",
-  "disk-full": "Recording stopped: disk full",
+  waiting: "REC waiting",
+  retrying: "REC retrying",
+  "disk-full": "REC disk full",
 };
 
 export interface RecordingBadge {

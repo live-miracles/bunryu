@@ -27,7 +27,7 @@ export interface BackupTabHandlers {
   switchTo(pipelineId: string, to: OnAirInput): void;
 }
 
-// The "On backup" or "On video" badge, in a list or a heading.
+// The "On backup" or "On video" badge, in a list. The pipeline's own page has the tabs instead.
 export function onAirBadgeHtml(
   pipeline: PipelineView,
   classes: string,
@@ -38,21 +38,13 @@ export function onAirBadgeHtml(
     : "";
 }
 
-// The "On backup" or "On video" badge, the tabs, the Switch button and the notices. `shown` is
+// The tabs, the Switch button and the notices. `shown` is
 // the input whose tab is open.
 export function renderBackupHeader(
   pipeline: PipelineView,
   shown: OnAirInput,
   handlers: BackupTabHandlers,
 ): void {
-  const badge = onAirBadge(pipeline);
-  const badgeEl = document.getElementById("pipe-on-backup-badge");
-  if (badgeEl) {
-    badgeEl.classList.toggle("hidden", badge === null);
-    badgeEl.textContent = badge?.text ?? "";
-    badgeEl.title = badge?.title ?? "";
-  }
-
   const tabs = inputTabModels(pipeline);
   const bar = document.getElementById("input-tabs");
   const list = document.getElementById("input-tab-list");

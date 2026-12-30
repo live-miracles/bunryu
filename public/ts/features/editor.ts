@@ -495,13 +495,73 @@ export async function toggleRecord(
   if (saved) await refreshAfterMutation();
 }
 
+const recordingModal = () =>
+  document.getElementById("recording-modal") as HTMLDialogElement;
+const recordingPipeIdField = () =>
+  document.getElementById("recording-pipe-id-input") as HTMLInputElement;
 const splitField = () =>
-  document.getElementById("pipe-record-split") as HTMLInputElement;
+  document.getElementById("recording-split-input") as HTMLInputElement;
 
-function fillSplitField(minutes: number): void {
+// The Save button reads "Save & restart" while the edit would end the file being recorded.
+function refreshRecordingSaveLabel(): void {
+  const id = recordingPipeIdField().value;
+  const saved = state.pipelines.find((p) => p.id === id);
+  const minutes = parseSplitMinutes(splitField().value);
+  const restarts =
+    saved?.recording?.state === "recording" &&
+    minutes !== null &&
+    minutes !== saved.recordSplitMinutes;
+  (
+    document.getElementById("recording-save-btn") as HTMLButtonElement
+  ).textContent = restarts ? "Save & restart" : "Save";
+}
+
+export function openRecordingSettings(id: string): void {
+  const pipeline = state.pipelines.find((p) => p.id === id);
+  if (!pipeline) return;
+  recordingPipeIdField().value = id;
   const field = splitField();
   field.classList.remove("input-error");
-  field.value = minutes > 0 ? String(minutes) : "";
+  field.value =
+    pipeline.recordSplitMinutes > 0 ? String(pipeline.recordSplitMinutes) : "";
+  document
+    .getElementById("recording-history-btn")
+    ?.classList.toggle("hidden", !pipeline.recording?.hasHistory);
+  const modal = recordingModal();
+  modal.oninput = refreshRecordingSaveLabel;
+  refreshRecordingSaveLabel();
+  modal.showModal();
+}
+
+export async function submitRecordingSettings(
+  btn?: HTMLButtonElement,
+): Promise<void> {
+  const id = recordingPipeIdField().value;
+  const pipeline = state.pipelines.find((p) => p.id === id);
+  if (!pipeline) {
+    api.showError("The pipeline no longer exists");
+    return;
+  }
+  const recordSplitMinutes = parseSplitMinutes(splitField().value);
+  if (recordSplitMinutes === null) {
+    splitField().classList.add("input-error");
+    api.showError(
+      "Write the split as whole minutes, up to 1440, or leave it empty",
+    );
+    return;
+  }
+  await withBusy(btn, async () => {
+    const saved = await api.updatePipeline(
+      id,
+      pipeline.name,
+      undefined,
+      undefined,
+      { recordSplitMinutes },
+    );
+    if (!saved) return;
+    recordingModal().close();
+    await refreshAfterMutation();
+  });
 }
 
 // The "+" opens the same dialog as Edit, empty.
@@ -518,7 +578,6 @@ export function openAddPipeline(): void {
     null,
   );
   fillVideoFields(null);
-  fillSplitField(0);
   // No type is chosen for the operator, who would miss that it can be RTMP.
   const { mainType, backupType } = inputFields();
   mainType.value = backupType.value = "";
@@ -539,7 +598,6 @@ export function openEditPipeline(id: string): void {
   populateGroupSelect(pipeline.groupId);
   showInputSettings(pipeline, inputsBusyReason(pipeline));
   fillVideoFields(pipeline);
-  fillSplitField(pipeline.recordSplitMinutes);
   modal.showModal();
 }
 
@@ -564,40 +622,15 @@ export async function submitPipelineForm(
   // The video input needs backup on; turning backup off clears it on the server.
   const video = inputs.backup ? readVideoFields() : undefined;
   if (video === null) return;
-  const recordSplitMinutes = parseSplitMinutes(splitField().value);
-  if (recordSplitMinutes === null) {
-    splitField().classList.add("input-error");
-    api.showError(
-      "Write the split as whole minutes, up to 1440, or leave it empty",
-    );
-    return;
-  }
   await withBusy(btn, async () => {
     if (id === "") {
       const created = await api.createPipeline({ name, groupId, inputs });
       if (!created) return;
       setUrlParam("p", String(created.id));
-      // The pipeline is saved: a refused setting leaves it without one, and the dialog closes.
-      if (recordSplitMinutes > 0)
-        await api.updatePipeline(
-          String(created.id),
-          name,
-          undefined,
-          undefined,
-          { recordSplitMinutes },
-        );
+      // The pipeline is saved: a refused video leaves it without one, and the dialog closes.
       if (video) await saveVideoSettings(String(created.id), name, video);
     } else {
-      const before = state.pipelines.find((p) => p.id === id);
-      const saved = await api.updatePipeline(
-        id,
-        name,
-        groupId,
-        inputs,
-        before && before.recordSplitMinutes !== recordSplitMinutes
-          ? { recordSplitMinutes }
-          : undefined,
-      );
+      const saved = await api.updatePipeline(id, name, groupId, inputs);
       if (!saved) return;
       const count = saved.audioUpdatedOutputs ?? 0;
       if (count > 0)

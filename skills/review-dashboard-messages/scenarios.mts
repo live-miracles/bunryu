@@ -360,7 +360,7 @@ export const catalog: Entry[] = [
     id: "bk-on-backup",
     section: "Backup input",
     title: "On backup",
-    when: "The on-air input is Backup. A yellow “On backup” badge shows in the pipeline header, the sidebar, the Status card and beside the name in the Overview’s Inputs table, whose From column names Backup. It is a badge, not a problem: it changes no status or count.",
+    when: "The on-air input is Backup. A yellow “On backup” badge shows in the sidebar, the Status card and beside the name in the Overview’s Inputs table, whose From column names Backup. It is a badge, not a problem: it changes no status or count.",
     clears: "When Main is switched back on air.",
     shots: [
       { kind: "backup-panel" },

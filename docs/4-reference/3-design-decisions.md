@@ -2989,12 +2989,28 @@ running time, the Overview has a row for the recording, and its History is the J
   and the newest file with the pipeline's name is wrong after a rename or beside a copied file.
 
 **Considered and rejected:** SRS's DVR (RTMP only, while an SRT pipeline's stream is on Goryu, so it
-would be two paths); MP4 or fragmented MP4 (above, and no gain for a file that is mostly played
-back here); choosing the tracks to record (every track costs nothing in copy mode); a configurable
+would be two paths); a choice of MP4 or MKV (below); choosing the tracks to record (every track costs nothing in copy mode); a configurable
 file name (no need yet).
 
+**A choice of MP4 or MKV was rejected** (30 December 2026) after a trial with our FFmpeg n7.1.4 build
+(`-c copy` through the segment muxer, 720p50 H.264 with two AAC tracks, FFmpeg killed mid-file):
+
+- **MP4** is unreadable after a SIGKILL, and that is not only a crash: a stop of the control plane
+  kills every FFmpeg at once, so each update or restart would lose the file being written. So would
+  an input that goes silent, as FFmpeg then outlives the 5 s between SIGTERM and SIGKILL; it closed
+  the file by itself about 20 s after the silence began. Waiting for that at shutdown would delay the
+  return of every output.
+- **Hybrid MP4** (`-movflags +hybrid_fragmented`, fragmented until it is closed) survives a kill, less
+  up to one keyframe interval. But in one of two clips it dropped the 23 ms start offset of the
+  video, so the file read as 49.97 fps, and with `+delay_moov`, which gave 50 fps, the finished
+  file was corrupt. A file cut off stays fragmented, which some editors do not open.
+- **MKV** survives a kill, less up to one keyframe interval and with no length, but refuses an input
+  with a data track. It gains nothing over `.ts` for an editor that wants MP4.
+- **Converting on the server** when a file ends is safe, but needs a job of its own and twice the
+  file's space. The usage page has [the command](../2-usage/4-recording.md#get-an-mp4) instead.
+
 **Revisit when:** recordings fill disks faster than operators clear them (then a retention rule),
-or an operator needs a recording in another container.
+or operators often need MP4 (then a conversion of a finished video on the media page).
 
 ### The media page: chunked uploads, and preview through the HLS preview
 

@@ -94,7 +94,7 @@ stream, a count of consecutive failures when there are any, and **History**. The
 Pipeline processes table has the same process as a row, "Switcher (Backup)", with its CPU, RAM
 and bitrate, and a History button after its name while something is wrong. Restart is only on the card: it asks first,
 restarts no output, and viewers see a short freeze. A pipeline that is on its backup input shows
-an **On backup** badge in its header, in the sidebar, in the Status view and in the Overview's
+an **On backup** badge in the sidebar, in the Status view and in the Overview's
 Inputs table, and one on its video an **On video** badge. There a pipeline with backup on takes
 two rows, **Main** and **Backup** (and a third, **Video**, while a video is chosen), under
 one name; the **Input** column marks the one that is **On air** (and says "—" for a pipeline

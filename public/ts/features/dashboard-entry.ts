@@ -15,6 +15,7 @@ import {
   onSinkKeyPaste,
   openAddOutput,
   openAddPipeline,
+  openRecordingSettings,
   openSettings,
   pasteOutputIntoForm,
   pasteOutputs,
@@ -29,6 +30,7 @@ import {
   submitOutputForm,
   submitPasswordForm,
   submitPipelineForm,
+  submitRecordingSettings,
   syncSrtHostVisibility,
   toggleRecord,
 } from "./editor.ts";
@@ -190,6 +192,11 @@ const CLICK: Record<string, Handler> = {
     const id = getUrlParam("p");
     if (id) void toggleRecord(id, button(el));
   },
+  "recording-settings": () => {
+    const id = getUrlParam("p");
+    if (id) openRecordingSettings(id);
+  },
+  "recording-form": (el) => submitRecordingSettings(button(el)),
   "recording-history": () => {
     const id = getUrlParam("p");
     if (id) void showRecordingHistory(id);
