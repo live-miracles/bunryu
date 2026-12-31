@@ -73,7 +73,7 @@ startup.
 ## Docs
 
 A change updates every page that describes what it alters, and corrects or removes the text it
-makes wrong. Search `docs/` and `README.md` for the feature's name, and check:
+makes wrong. Search `docs/`, `skills/` and `README.md` for the feature's name, and check:
 
 - `docs/1-getting-started/`: capacity, sizing, install steps, pinned components.
 - `docs/2-usage/`: what users see and do.
@@ -85,6 +85,7 @@ makes wrong. Search `docs/` and `README.md` for the feature's name, and check:
 - `docs/4-reference/3-design-decisions.md`: an approach, component or upstream feature chosen or
   rejected, with the reasons, the evidence and when to revisit.
 - `docs/agents/code-map.md`: a new module, or an entry that went stale.
+- `skills/`: the commands, routes and request fields a skill tells an agent to use.
 - `README.md`: only when the pitch, feature list or install steps change.
 
 User pages say what a feature is and how to use it; developer pages record why. Say each thing once
