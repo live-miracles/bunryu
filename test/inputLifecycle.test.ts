@@ -717,7 +717,7 @@ describe("input lifecycle: a pipeline with backup on", () => {
     ...over,
   });
 
-  test("a switch between matching inputs only probes the other encoder: no line, no alert, no output touched", (t) => {
+  test("a switch between matching inputs only probes the two encoders: no line, no alert, no output touched", (t) => {
     const h = setup(t);
     h.observeOn("main", main());
     h.lifecycle.noteProbe(1, "main", probeResult());
@@ -733,7 +733,8 @@ describe("input lifecycle: a pipeline with backup on", () => {
     h.tick(5 * SEC);
     h.observeOn("backup", back());
 
-    assert.deepEqual(h.probeCalls.slice(0, 2), [
+    assert.deepEqual(h.probeCalls.slice(0, 3), [
+      ["suspect", 1, "main", "key01", "rtmp"],
       ["clear", 1, "backup"],
       ["ensure", 1, "backup", "back_key01", "rtmp", 1],
     ]);
@@ -832,10 +833,11 @@ describe("input lifecycle: a pipeline with backup on", () => {
     assert.deepEqual(
       h.probeCalls.map((c) => c.slice(0, 3)),
       [
+        ["suspect", 1, "main"],
         ["clear", 1, "backup"],
         ["ensure", 1, "backup"],
       ],
-      "probed again, and the input that left the air keeps its result",
+      "both probed again, and the input that left the air keeps its result",
     );
     h.lifecycle.noteProbe(1, "main", probeResult(720));
     assert.deepEqual(h.formatRestarts, [], "main is the standby one now");
@@ -906,7 +908,12 @@ describe("input lifecycle: the video input on air", () => {
     ready: true,
     ...over,
   });
-  const onVideo = { id: 1, onAir: "video" as const, video: "slate.mp4" };
+  const onVideo = {
+    ...pipeline,
+    backup: true,
+    onAir: "video" as const,
+    video: "slate.mp4",
+  };
 
   test("a video put on air is a live input: the stopped outputs start and the line names the file", (t) => {
     const h = setup(t);
@@ -939,6 +946,25 @@ describe("input lifecycle: the video input on air", () => {
       h.probeCalls.filter(([kind]) => kind === "suspect"),
       [],
     );
+  });
+
+  test("a live input that leaves the air is probed once more, for the video as for the other input", (t) => {
+    const h = setup(t);
+    const asked = () =>
+      h.probeCalls
+        .splice(0)
+        .filter(([kind]) => kind === "suspect")
+        .map((call) => call.slice(1, 4));
+    h.observeOn("main", stream({ publisherId: "main-1" }));
+    assert.deepEqual(asked(), []);
+    h.observeOn("backup", stream({ publisherId: "backup-1" }));
+    assert.deepEqual(asked(), [[1, "main", "key01"]]);
+    h.observeOn("backup", stream({ publisherId: "backup-1" }));
+    assert.deepEqual(asked(), [], "once per switch");
+    h.lifecycle.observeVideo(onVideo, "rtmp", probeResult(), h.staggers);
+    assert.deepEqual(asked(), [[1, "backup", "back_key01"]]);
+    h.observeOn("main", stream({ publisherId: "main-1" }));
+    assert.deepEqual(asked(), [], "the video has no encoder to probe");
   });
 
   test("a switch to a video that differs restarts the outputs once the Switcher carries it", (t) => {

@@ -266,15 +266,24 @@ export function createInputLifecycle({
   // restarts holds for a live input and for the video alike.
 
   // Another input is on air. A held-back or owed restart stays: the running outputs still
-  // carry the header it is for. The input that left the air keeps its probe result.
-  function noteSwitch(id: number, from: InputProtocol, to: InputProtocol) {
+  // carry the header it is for. A live input that left the air keeps its probe result, and is
+  // probed once more: a quick switch away from an encoder that lost its source comes before any
+  // output reports it stuck, and the input would read as good for as long as it is on standby.
+  function noteSwitch(
+    pipeline: PipelineStreams,
+    from: { onAir: OnAirInput; type: InputProtocol },
+    to: InputProtocol,
+  ) {
+    const id = pipeline.id;
+    if (from.onAir !== "video")
+      probes.suspect(probeSourceOf(pipeline, from.onAir), "left-air");
     publisherCid.delete(id);
     publisherChangedAt.delete(id);
     unprobedPublisherAt.delete(id);
     switchedSinceProbe.set(id, true);
     // The outputs read the Switcher stream over the old input's protocol, which it no
     // longer has.
-    if (from !== to) noteTypeChange(id, from, to);
+    if (from.type !== to) noteTypeChange(id, from.type, to);
   }
 
   // The restarts that waited for this poll: a format change held back by the cooldown, and
@@ -446,7 +455,7 @@ export function createInputLifecycle({
           viaSwitcher: pipeline.backup,
         });
         if (switched) {
-          noteSwitch(id, before.type, type);
+          noteSwitch(pipeline, before, type);
           // Probed again now that the restart rule goes by it (see noteProbe).
           probes.clear(id, input);
           if (before.onAir === "video") videoSwitchSinceProbe.set(id, true);
@@ -491,7 +500,7 @@ export function createInputLifecycle({
         // An output found this input stuck: probe its media again if the last
         // probe passed (the scheduler bounds how often).
         if (outputService.takeInputFault(id)) {
-          probes.suspect(source);
+          probes.suspect(source, "output-watchdog");
         }
         makeDueRestarts(id);
       } else if (!nowConnected) {
@@ -534,7 +543,7 @@ export function createInputLifecycle({
     // the on-air probe, so nothing probes the Switcher stream and an output's stuck-input
     // report asks for no probe.
     observeVideo(
-      pipeline: Pick<Pipeline, "id" | "onAir" | "video">,
+      pipeline: PipelineStreams & Pick<Pipeline, "onAir" | "video">,
       type: InputProtocol,
       probe: ProbeResult | null,
       staggers: PollStaggers,
@@ -552,7 +561,7 @@ export function createInputLifecycle({
         viaSwitcher: true,
       });
       if (switched) {
-        noteSwitch(id, before.type, type);
+        noteSwitch(pipeline, before, type);
         videoSwitchSinceProbe.set(id, true);
       }
       outputService.takeInputFault(id);

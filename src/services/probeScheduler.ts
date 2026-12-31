@@ -64,6 +64,8 @@ export interface ProbeStatus {
   failingSince: number | null;
 }
 
+export type SuspectReason = "output-watchdog" | "left-air";
+
 export type KeyframeResult = KeyframeStats & { checkedAt: number };
 
 // An input to probe: whose it is, and how to read it.
@@ -116,12 +118,13 @@ export interface ProbeScheduler {
   // when one is already queued or running, which will refresh the result anyway,
   // or after shutdown. The keyframe check is not repeated: it runs once per publisher.
   reprobe(source: ProbeSource): boolean;
-  // An output's watchdog found its input stuck. Probes the publisher again now when its
+  // An output's watchdog found its input stuck, or the input left the air in a switch, which can
+  // be because it is stuck and no output has said so yet. Probes the publisher again now when its
   // last probe passed, at most once per SUSPECT_REPROBE_COOLDOWN_MS; a failing result
   // then shows on the input, and the 30 s retry above watches for its recovery. Does
   // nothing (false) when the input is not probed yet or is already failing (the retry
   // covers it), when a probe is running, or inside the cooldown.
-  suspect(source: ProbeSource): boolean;
+  suspect(source: ProbeSource, reason: SuspectReason): boolean;
   // The publisher changed, the input went away or the pipeline was removed:
   // cancels its timers and kills its ffprobe children, drops its results, and
   // makes anything still in flight discard its result when it lands.
@@ -490,7 +493,7 @@ export function createProbeScheduler({
       return true;
     },
 
-    suspect(source) {
+    suspect(source, reason) {
       const key = sourceKey(source);
       if (stopped || timers.has(key) || inFlight.has(key)) return false;
       if (!results.get(key)?.ok) return false;
@@ -503,7 +506,7 @@ export function createProbeScheduler({
         pipelineId,
         input,
         protocol,
-        reason: "output-watchdog",
+        reason,
       });
       scheduleFfprobe(source, 0);
       return true;
