@@ -1230,7 +1230,7 @@ the dashboard, and no cost model for individual machine families.
 
 **Evidence:** production since the move to an `n2d-highcpu-2` (AMD EPYC Milan, Ubuntu 24.04, our own
 FFmpeg 7.1.4 build), read from the per-minute health snapshots of 26-27 and 30-31 December 2026 and
-grouped by which inputs and outputs were running. Host is the app's own figure. Kernel is
+grouped by which inputs and outputs were running. Host is the app's own figure at the time. Kernel is
 `/proc/stat` as the Ops Agent recorded it, over the same phases:
 
 | Running                                       | Minutes | Goryu |  SRS | Outputs (vCPU each)                           | Host | Kernel (softirq) |
@@ -1241,8 +1241,8 @@ grouped by which inputs and outputs were running. Host is the app's own figure. 
 | 15 RTMP inputs, 133 Mbps, a copy of each      |     970 |  0.02 | 0.13 | copy 0.009 (11 Mbps) and 0.011 (8 Mbps)       | 0.28 |      0.41 (0.14) |
 | The same and a bonded 9 Mbps, audio re-encode |     349 |  0.10 | 0.13 | copy 0.010 and 0.011, audio 0.127             | 0.49 |      0.63 (0.19) |
 
-(The third row's kernel figure is over 1923 minutes, to the end of 27 December UTC.) The app reads
-Node's `os.cpus()`, which has no softirq field, so its host figure misses 0.08 to 0.19 vCPU of network
+(The third row's kernel figure is over 1923 minutes, to the end of 27 December UTC.) The app then
+read Node's `os.cpus()`, which has no softirq field, so its host figure missed 0.08 to 0.19 vCPU of network
 work here. The estimate is therefore set against the kernel's figure: a copy output counts 0.02 and an
 audio re-encode 0.15, more than their FFmpeg uses, to carry their share of SRS and softirq.
 

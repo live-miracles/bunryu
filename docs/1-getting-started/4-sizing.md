@@ -33,8 +33,8 @@ One `n2d-highcpu-2` (2 vCPUs, 2 GB) with three loads, every output to YouTube:
 
 The whole server is the kernel's own count. The rows add up to a little more, because network work
 done while a process runs can be counted in both.
-**The dashboard's host CPU is lower** (0.28, 0.49 and 0.71 here), because it leaves out softirq,
-the kernel's work for network packets. No UDP packets were dropped.
+**The dashboard of version 3.3.0 and older shows a lower host CPU** (0.28, 0.49 and 0.71 here),
+because it leaves out softirq, the kernel's work for network packets. No UDP packets were dropped.
 
 ## Costs
 

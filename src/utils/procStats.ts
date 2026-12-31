@@ -130,6 +130,46 @@ export function readNetCounters(): NetCounters | null {
   }
 }
 
+// Cumulative time of one core, in clock ticks.
+export interface CpuTimes {
+  busy: number;
+  idle: number;
+}
+
+// Every core's times, from /proc/stat text. Not os.cpus(): it has no softirq, the kernel's
+// network work, which was a fifth to a third of the CPU in use on production.
+export function parseCpuTimes(text: string): CpuTimes[] {
+  const cores: CpuTimes[] = [];
+  for (const line of text.split("\n")) {
+    if (!/^cpu\d/.test(line)) continue;
+    // The two guest fields after steal are already counted in user and nice.
+    const [
+      user = 0,
+      nice = 0,
+      system = 0,
+      idle = 0,
+      iowait = 0,
+      irq = 0,
+      softirq = 0,
+      steal = 0,
+    ] = line.trim().split(/\s+/).slice(1).map(Number);
+    cores.push({
+      busy: user + nice + system + irq + softirq + steal,
+      idle: idle + iowait,
+    });
+  }
+  return cores;
+}
+
+// Empty where /proc/stat does not exist (not Linux).
+export function readCpuTimes(): CpuTimes[] {
+  try {
+    return parseCpuTimes(fs.readFileSync("/proc/stat", "utf8"));
+  } catch {
+    return [];
+  }
+}
+
 export interface UdpBufferCeilings {
   // The kernel silently caps a socket's requested buffer at these (see the
   // UDP buffer ceiling section of the configuration docs); null if unreadable.

@@ -2,11 +2,13 @@ import os from "node:os";
 import path from "node:path";
 import { readAppConfig } from "../utils/appConfig.ts";
 import {
+  type CpuTimes,
   createProcCpuTracker,
   type DiskUsage,
   type HostMemory,
   type NetCounters,
   type ProcCpuTracker,
+  readCpuTimes,
   readDiskUsage,
   readHostMemory,
   readNetCounters,
@@ -67,8 +69,8 @@ export interface SystemMetrics {
 
 export interface ResourceUsageReaders {
   now(): number;
-  // Cumulative CPU times of every core (os.cpus().map((c) => c.times)).
-  cpuTimes(): Record<string, number>[];
+  // Cumulative times of every core.
+  cpuTimes(): CpuTimes[];
   totalMemory(): number;
   freeMemory(): number;
   hostMemory(): HostMemory | null;
@@ -86,7 +88,7 @@ export interface ResourceUsageReaders {
 
 const hostReaders: ResourceUsageReaders = {
   now: () => Date.now(),
-  cpuTimes: () => os.cpus().map((c) => c.times),
+  cpuTimes: readCpuTimes,
   totalMemory: () => os.totalmem(),
   freeMemory: () => os.freemem(),
   hostMemory: readHostMemory,
@@ -133,18 +135,19 @@ export function createResourceUsage(
   let prevCpu = readers.cpuTimes();
   function cpuPercent(): number {
     const curr = readers.cpuTimes();
-    let totalIdle = 0;
+    let totalBusy = 0;
     let totalTick = 0;
     for (let i = 0; i < curr.length; i++) {
       const prev = prevCpu[i] ?? curr[i];
       const cur = curr[i];
-      totalIdle += cur.idle - prev.idle;
-      totalTick +=
-        Object.values(cur).reduce((a, b) => a + b, 0) -
-        Object.values(prev).reduce((a, b) => a + b, 0);
+      totalBusy += cur.busy - prev.busy;
+      totalTick += cur.busy + cur.idle - prev.busy - prev.idle;
     }
     prevCpu = curr;
-    return totalTick === 0 ? 0 : Math.round((1 - totalIdle / totalTick) * 100);
+    if (totalTick <= 0) return 0;
+    // The kernel's iowait can go backwards, so the share is kept within 0 to 100.
+    const percent = Math.round((totalBusy / totalTick) * 100);
+    return Math.min(100, Math.max(0, percent));
   }
 
   // The same filesystems the host disk alert watches, so the figure on the dashboard and

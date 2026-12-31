@@ -6,6 +6,7 @@ import {
   createProcCpuTracker,
   findPidsByExecutable,
   formatMb,
+  parseCpuTimes,
   parseNetDev,
   readCpuPressure,
   readDiskUsage,
@@ -588,6 +589,26 @@ describe("watchedFilesystems", () => {
       found.map((f) => f.dir),
       ["/"],
     );
+  });
+});
+
+describe("parseCpuTimes", () => {
+  test("counts softirq and steal as busy, iowait as idle and guest time once", () => {
+    const text = [
+      "cpu  30 0 0 0 0 0 0 0 0 0",
+      "cpu0 100 2 30 500 40 5 60 7 9 1",
+      "cpu1 1 0 0 9 0 0 0 0 0 0",
+      "intr 12345 0 0",
+      "",
+    ].join("\n");
+    assert.deepEqual(parseCpuTimes(text), [
+      { busy: 204, idle: 540 },
+      { busy: 1, idle: 9 },
+    ]);
+  });
+
+  test("has no cores for text without any", () => {
+    assert.deepEqual(parseCpuTimes(""), []);
   });
 });
 

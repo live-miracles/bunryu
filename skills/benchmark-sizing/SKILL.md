@@ -92,9 +92,9 @@ It is read-only (the database is opened with `mode=ro`) and prints aggregates on
 vCPU, RAM and bitrate per output class, and the totals for busy snapshots. Pass the
 diagnostics file dates (the host's local date) for an event or a quiet day. Compare
 the vCPU-per-output rows with the per-item costs in the sizing page to check the
-sending term, and use the busy-snapshot rows to sanity-check an estimate. The snapshots'
-host CPU leaves out softirq (0.1 to 0.2 vCPU on production), so take the whole server
-from `/proc/stat` or the Ops Agent's `cpu/utilization` metric.
+sending term, and use the busy-snapshot rows to sanity-check an estimate. The snapshots of
+version 3.3.0 and older leave softirq out of the host CPU (0.1 to 0.2 vCPU
+on production), so take the whole server from `/proc/stat` or the Ops Agent's `cpu/utilization` metric.
 
 ## After measuring
 

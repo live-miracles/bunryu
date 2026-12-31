@@ -284,9 +284,9 @@ are the record that survives a restart).
 | Memory        | 70% / 90% of total memory used                              | under 65% / 85%          | `host-memory-high`, `host-memory-critical`, `host-memory-recovered` |
 | Disk          | 70% / 90% of the filesystem used                            | under 65% / 85%          | `host-disk-high`, `host-disk-critical`, `host-disk-recovered`       |
 
-- **CPU** has two signals. _Busy_ is the share of the machine in use, what the top bar
-  shows and what the 65% target is measured against. _Pressure_ is the share of the last
-  10 s in which a runnable task waited for a CPU (`/proc/pressure/cpu`, "some"): it
+- **CPU** has two signals. _Busy_ is the share of the machine in use, the kernel's network
+  work (softirq) included: what the top bar shows and what the 65% target is measured
+  against. _Pressure_ is the share of the last 10 s in which a runnable task waited for a CPU (`/proc/pressure/cpu`, "some"): it
   measures starvation and stays low until the machine is full, so it is the error that
   says work is already being held back. The start event names the busiest managed
   processes (SRS, the control plane, the outputs' FFmpeg); the end event has the peak and

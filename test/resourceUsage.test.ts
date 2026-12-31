@@ -7,6 +7,7 @@ import {
   type ResourceUsageReaders,
 } from "../src/services/resourceUsage.ts";
 import type {
+  CpuTimes,
   DiskUsage,
   HostMemory,
   NetCounters,
@@ -16,13 +17,7 @@ const flush = () => new Promise<void>((resolve) => setImmediate(resolve));
 
 // One core's cumulative times; `busy` and `idle` are what it has spent so far.
 const cores = (...perCore: [busy: number, idle: number][]) =>
-  perCore.map(([busy, idle]) => ({
-    user: busy,
-    nice: 0,
-    sys: 0,
-    idle,
-    irq: 0,
-  }));
+  perCore.map(([busy, idle]) => ({ busy, idle }));
 
 const disk = (device: number, total: number, available: number): DiskUsage => ({
   device,
@@ -32,7 +27,7 @@ const disk = (device: number, total: number, available: number): DiskUsage => ({
 
 // What the fake readers answer with; the test changes it between ticks.
 interface World {
-  cpu: Record<string, number>[];
+  cpu: CpuTimes[];
   totalMemory: number;
   freeMemory: number;
   hostMemory: HostMemory | null;
@@ -151,6 +146,14 @@ describe("CPU", () => {
     assert.equal(resourceUsage.system().cpu.percent, 25);
     assert.equal(resourceUsage.system().cpu.cores, 2);
     w.cpu = cores([150, 50], [100, 100]);
+    tick(5000);
+    assert.equal(resourceUsage.system().cpu.percent, 100);
+  });
+
+  test("stays within 0 to 100 when a core's idle time goes backwards", (t) => {
+    const { w, resourceUsage, tick } = setup(t, { cpu: cores([0, 100]) });
+    resourceUsage.start();
+    w.cpu = cores([50, 90]);
     tick(5000);
     assert.equal(resourceUsage.system().cpu.percent, 100);
   });
