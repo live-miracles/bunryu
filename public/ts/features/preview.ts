@@ -37,6 +37,9 @@ let previewInput: PipelineInput | null = null;
 let previewStarting = false;
 let previewHlsUrl: string | null = null;
 let hlsInstance: HlsLike | null = null;
+// The audio track chosen in the dropdown, and what it was chosen for: a player starts on it,
+// and another input or video starts on Track 1.
+let chosenTrack = { source: "", index: 0 };
 
 // ── Audio meter (peak meter ported from live-gallery) ─────────────────────────
 
@@ -538,7 +541,8 @@ export function setPreviewFile(target: typeof fileTarget): void {
   void stopCurrentPreview();
   fileTarget = target;
   syncPreviewControls(false);
-  if (target) populatePreviewTrackSelect(target.audioTracks);
+  if (target)
+    populatePreviewTrackSelect(filePreviewId(target.name), target.audioTracks);
 }
 
 // A new start time replaces the running preview.
@@ -577,12 +581,21 @@ function startPlayback(video: HTMLVideoElement, hlsUrl: string): void {
       loadSource(u: string): void;
       attachMedia(v: HTMLVideoElement): void;
       on(e: string, cb: (...args: unknown[]) => void): void;
-      Events: { MANIFEST_PARSED: string; FRAG_LOADED: string; ERROR: string };
+      Events: {
+        MANIFEST_PARSED: string;
+        AUDIO_TRACKS_UPDATED: string;
+        FRAG_LOADED: string;
+        ERROR: string;
+      };
     };
     hls.loadSource(hlsUrl);
     hls.attachMedia(video);
     hls.on(Hls.Events.MANIFEST_PARSED as string, () =>
       playOrFail(video, numAudioChannels),
+    );
+    // A new player starts on Track 1.
+    hls.on(Hls.Events.AUDIO_TRACKS_UPDATED as string, () =>
+      setPreviewAudioTrack(hls, chosenTrack.index),
     );
     hls.on(Hls.Events.FRAG_LOADED as string, () => {
       recoveries = 0;
@@ -634,24 +647,22 @@ export function reloadPreview(): void {
 
 // ── Audio track selection (native hls.js rendition switch, no backend restart) ─
 
-function setPreviewAudioTrack(trackIndex: number): void {
-  if (!hlsInstance) return;
+function setPreviewAudioTrack(hls: HlsLike, trackIndex: number): void {
   // hls.js switches the active audio rendition in place; the meter follows the
   // newly decoded track automatically through the same media element.
-  if (trackIndex >= 0 && trackIndex < hlsInstance.audioTracks.length) {
-    hlsInstance.audioTrack = trackIndex;
+  if (trackIndex >= 0 && trackIndex < hls.audioTracks.length) {
+    hls.audioTrack = trackIndex;
   }
 }
 
 export function previewTrackChange(): void {
-  if (!previewPipelineId) return;
   const sel = document.getElementById(
     "preview-audio-select",
   ) as HTMLSelectElement | null;
   if (!sel) return;
-  const trackIndex =
+  chosenTrack.index =
     sel.value === "" ? 0 : Math.max(0, parseInt(sel.value, 10));
-  setPreviewAudioTrack(trackIndex);
+  if (hlsInstance) setPreviewAudioTrack(hlsInstance, chosenTrack.index);
 }
 
 // ── Player controls ───────────────────────────────────
@@ -753,7 +764,12 @@ document.addEventListener("keydown", (e) => {
     setPreviewMaximized(false);
 });
 
-function populatePreviewTrackSelect(tracks: AudioTrackInfo[]): void {
+// `source` is the input or video the tracks are of.
+function populatePreviewTrackSelect(
+  source: string,
+  tracks: AudioTrackInfo[],
+): void {
+  if (chosenTrack.source !== source) chosenTrack = { source, index: 0 };
   const sel = document.getElementById(
     "preview-audio-select",
   ) as HTMLSelectElement | null;
@@ -763,7 +779,6 @@ function populatePreviewTrackSelect(tracks: AudioTrackInfo[]): void {
     sel.innerHTML = "";
     return;
   }
-  const prev = sel.value;
   const opts: string[] = [];
   for (const t of tracks) {
     const label = escapeHtml([t.language, t.title].filter(Boolean).join(" "));
@@ -772,7 +787,8 @@ function populatePreviewTrackSelect(tracks: AudioTrackInfo[]): void {
     );
   }
   sel.innerHTML = opts.join("");
-  if (prev && tracks.some((t) => String(t.index) === prev)) sel.value = prev;
+  if (tracks.some((t) => t.index === chosenTrack.index))
+    sel.value = String(chosenTrack.index);
   sel.classList.remove("hidden");
 }
 
@@ -799,6 +815,9 @@ export function renderPreview(pipeline: PipelineView): void {
     void stopCurrentPreview();
   }
 
-  populatePreviewTrackSelect(pipeline.input.audioTracks);
+  populatePreviewTrackSelect(
+    `${pipeline.id}:${openInput(pipeline.id) ?? ""}`,
+    pipeline.input.audioTracks,
+  );
   if (!previewStarting) syncPreviewControls(previewPipelineId === pipeline.id);
 }
