@@ -254,7 +254,7 @@ describe("shared encode owner", () => {
       h.inputState.setReadable(down, true);
     }
     // What its recheck does within 5 s.
-    await h.jobs.start(JOB);
+    h.jobs.start(JOB);
     assert.equal(h.procs.length, 1);
 
     h.inputState.setReadable("rtmp", false);

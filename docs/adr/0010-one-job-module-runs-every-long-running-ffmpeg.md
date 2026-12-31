@@ -12,7 +12,7 @@ The rules:
 - **One retry policy:** 1, 2, 4, 8, 16 s with 25% jitter, reset by a 60 s stable run, never giving up. (Since 2026-12-30 an owner may also end a failing Job's work through `onOwnExit`, which starts the count over: the Switcher does when a video keeps failing, [ADR 0012](0012-a-backup-pipelines-outputs-read-the-switcher-stream.md).)
 - **One source gate:** a Job starts only while its source stream is live. That is SRS state for a stream an encoder publishes, and the upstream Job being ready (progress shows bytes) for a stream a Job publishes.
 - **Watchdogs follow the spec, not the kind:** the stall watchdog and the timestamp and speed warnings for every Job, the memory limit by encoding, and the socket watchdog for remote destinations only.
-- **States:** waiting, starting, running, retrying, stopping. The verdict and colour still come from the server ([ADR 0006](0006-the-server-decides-status.md)).
+- **States:** waiting, running, retrying, stopping. (Until 2026-12-31 also starting, with a lock per Job. A start is synchronous up to the spawn, so nothing could see that state or need the lock.) The verdict and colour still come from the server ([ADR 0006](0006-the-server-decides-status.md)).
 - **History** is one stored table keyed by Job id and capped per Job. It replaces the outputs' `last_error` column and the Switcher's in-memory list.
 - **Owners recompute** on a 1 s tick and immediately after events (an edit, an input going live or away, a switch).
 

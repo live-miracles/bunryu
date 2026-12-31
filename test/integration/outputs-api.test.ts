@@ -41,7 +41,7 @@ function makeFakeOutputService() {
         cpuPercent: null,
       };
     },
-    async start(id: number) {
+    start(id: number) {
       if (failNextStart) {
         failNextStart = false;
         throw new Error("boom: could not start");
@@ -1021,7 +1021,7 @@ describe("Outputs API integration", () => {
       });
       // A process still running while the output is no longer wanted: the runner
       // stops it, it does not restart it.
-      await harness.outputService.start(o.id);
+      harness.outputService.start(o.id);
 
       const res = await harness.request(
         "POST",
@@ -1069,7 +1069,7 @@ describe("Outputs API integration", () => {
           audioEncoding: "0",
         });
         harness.db.setOutputDesiredState(o.id, "running");
-        void harness.outputService.start(o.id);
+        harness.outputService.start(o.id);
         return { harness, p, o };
       };
 
@@ -1162,7 +1162,7 @@ describe("Outputs API integration", () => {
           name: "X",
           url: "rtmp://x",
         });
-        await harness.outputService.start(o.id);
+        harness.outputService.start(o.id);
 
         const res = await harness.request(
           "POST",
@@ -1264,7 +1264,7 @@ describe("Outputs API integration", () => {
         url: "rtmp://x",
       });
       harness.db.setOutputDesiredState(o.id, "running");
-      await harness.outputService.start(o.id);
+      harness.outputService.start(o.id);
 
       const res = await harness.request(
         "DELETE",
@@ -1384,7 +1384,7 @@ describe("Outputs API integration", () => {
         url: "rtmp://x",
       });
       harness.db.setOutputDesiredState(o.id, "running");
-      await harness.outputService.start(o.id);
+      harness.outputService.start(o.id);
 
       const res = await harness.request(
         "POST",
@@ -1424,7 +1424,7 @@ describe("Outputs API integration", () => {
         name: "X",
         url: "rtmp://x",
       });
-      await harness.outputService.start(o.id);
+      harness.outputService.start(o.id);
       harness.outputService.restart = () => false;
 
       const res = await harness.request(
@@ -1456,8 +1456,8 @@ describe("Outputs API integration", () => {
         name: "B",
         url: "rtmp://b",
       });
-      await harness.outputService.start(a.id);
-      await harness.outputService.start(b.id);
+      harness.outputService.start(a.id);
+      harness.outputService.start(b.id);
       const restart = (o: Output) =>
         harness.request(
           "POST",
@@ -1513,7 +1513,7 @@ describe("Outputs API integration", () => {
         url: "rtmp://x",
       });
       harness.db.setOutputDesiredState(o.id, "running");
-      await harness.outputService.start(o.id);
+      harness.outputService.start(o.id);
 
       const res = await harness.request(
         "POST",

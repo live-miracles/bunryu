@@ -12,15 +12,15 @@ import type { SharedEncodes } from "./renditions.ts";
 // Desired-running, then start. If the start throws (an invalid URL, an output that is gone)
 // the output goes back to desired-stopped and the error is rethrown, so nothing is left
 // "running" that no retry loop owns.
-export async function wantRunning(
+export function wantRunning(
   db: Pick<Db, "setOutputDesiredState">,
   outputService: Pick<OutputService, "start">,
   outputId: number,
   options?: { byUser?: boolean },
-): Promise<void> {
+): void {
   db.setOutputDesiredState(outputId, "running");
   try {
-    await outputService.start(outputId, options);
+    outputService.start(outputId, options);
   } catch (err) {
     try {
       db.setOutputDesiredState(outputId, "stopped");

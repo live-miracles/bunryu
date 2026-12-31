@@ -69,7 +69,7 @@ at random, so outputs that fail together (a platform ingest blip) do not respawn
 in lockstep.
 
 Every second the Job runner's reconcile pass starts (staggered) any output that
-should be running but has no process, no pending retry and no start in progress,
+should be running but has no process and no pending retry,
 except one whose start threw. Every 30 s a backstop also looks for outputs in
 that state on a live input and starts them (with an
 `job-restarted-by-backstop` diagnostics event); an output has to look that

@@ -49,7 +49,7 @@ export interface OutputStats extends Omit<JobStats, "upstream"> {
 export interface OutputService {
   getStats(outputId: number): OutputStats;
   // `byUser`: a person pressed Start; the History gets a 'started' record.
-  start(outputId: number, options?: { byUser?: boolean }): Promise<void>;
+  start(outputId: number, options?: { byUser?: boolean }): void;
   stop(outputId: number): void;
   // Stops a running output and starts it again, recording the restart in its
   // History as a deliberate stop (not a failure). False when it is not running.
@@ -66,8 +66,8 @@ export interface OutputService {
     startedBeforeMs: number,
   ): number;
   restartPipelineOutputs(pipelineId: number, staggerBase?: number): number;
-  // What the output's Job is doing (see JobState); null when it has no process,
-  // no start in progress and no retry pending.
+  // What the output's Job is doing (see JobState); null when it has no process
+  // and no retry pending.
   state(outputId: number): JobState | null;
   // Applies the owners' declarations now instead of at the runner's next tick (after
   // an edit). A failure is logged, never thrown: the tick applies it a second later.
@@ -208,16 +208,13 @@ export function createOutputService(
       };
     },
 
-    async start(
-      outputId: number,
-      options?: { byUser?: boolean },
-    ): Promise<void> {
+    start(outputId: number, options?: { byUser?: boolean }): void {
       const jobId = outputJobId(outputId);
       if (jobs.isRunning(jobId)) return;
       const output = db.getOutput(outputId);
       if (!output) throw new Error("Output not found");
       if (!validateOutputUrl(output.url)) throw new Error("Invalid output URL");
-      await jobs.start(jobId, options);
+      jobs.start(jobId, options);
     },
 
     stop(outputId: number): void {

@@ -310,29 +310,26 @@ export function registerOutputApi(
     return res.json(db.getJobHistory(outputJobId(output.id)));
   });
 
-  app.post(
-    "/api/pipelines/:pipelineId/outputs/:outId/start",
-    async (req, res) => {
-      const { pipelineId, outId } = req.params;
-      const output = ownedOutput(db, pipelineId, outId);
-      if (!output) {
-        return res.status(404).json({ error: "Output not found" });
-      }
+  app.post("/api/pipelines/:pipelineId/outputs/:outId/start", (req, res) => {
+    const { pipelineId, outId } = req.params;
+    const output = ownedOutput(db, pipelineId, outId);
+    if (!output) {
+      return res.status(404).json({ error: "Output not found" });
+    }
 
-      console.log(
-        cyan(
-          `[outputs] user start requested: ${output.pipelineId}-${output.id} (${output.name})`,
-        ),
-      );
-      try {
-        await wantRunning(db, outputService, output.id, { byUser: true });
-        const stats = outputService.getStats(output.id);
-        return res.json({ ok: true, status: stats });
-      } catch (err) {
-        return res.status(400).json({ error: (err as Error).message });
-      }
-    },
-  );
+    console.log(
+      cyan(
+        `[outputs] user start requested: ${output.pipelineId}-${output.id} (${output.name})`,
+      ),
+    );
+    try {
+      wantRunning(db, outputService, output.id, { byUser: true });
+      const stats = outputService.getStats(output.id);
+      return res.json({ ok: true, status: stats });
+    } catch (err) {
+      return res.status(400).json({ error: (err as Error).message });
+    }
+  });
 
   // A double click (or two operators) must not restart the same output twice in a
   // row: every restart interrupts the destination. In-memory is enough, the

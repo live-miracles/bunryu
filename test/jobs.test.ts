@@ -213,7 +213,7 @@ describe("a Job that reads its own stream", () => {
     flags.inputReady = false;
     flags.direct = true;
     decls.set("test:a", decl("test:a", "rtmp://dest.example/live/one"));
-    await runner.start("test:a");
+    runner.start("test:a");
     assert.equal(procs.length, 1, "that readiness does not gate it");
     assert.equal(runner.state("test:a"), "running");
   });
@@ -222,7 +222,7 @@ describe("a Job that reads its own stream", () => {
     const { runner, decls, procs, flags } = await setup(t);
     flags.inputReady = false;
     decls.set("test:a", decl("test:a", "rtmp://dest.example/live/one"));
-    await runner.start("test:a");
+    runner.start("test:a");
     assert.equal(procs.length, 0);
     assert.equal(runner.state("test:a"), "waiting");
   });
@@ -232,7 +232,7 @@ describe("Job ordering", () => {
   test("a spec change restarts the Job only after its old process has exited", async (t) => {
     const { runner, decls, procs, history } = await setup(t);
     decls.set("test:a", decl("test:a", "rtmp://dest.example/live/one"));
-    await runner.start("test:a");
+    runner.start("test:a");
     assert.equal(procs.length, 1);
 
     decls.set("test:a", decl("test:a", "rtmp://dest.example/live/two"));
@@ -256,7 +256,7 @@ describe("Job ordering", () => {
   test("repeated passes during a spec change's stop restart the Job exactly once", async (t) => {
     const { runner, decls, procs } = await setup(t);
     decls.set("test:a", decl("test:a", "rtmp://dest.example/live/one"));
-    await runner.start("test:a");
+    runner.start("test:a");
 
     decls.set("test:a", decl("test:a", "rtmp://dest.example/live/two"));
     runner.reconcile();
@@ -275,7 +275,7 @@ describe("Job ordering", () => {
   test("a label change renames the Job without restarting it", async (t) => {
     const { runner, decls, procs } = await setup(t);
     decls.set("test:a", decl("test:a", "rtmp://dest.example/live/one", "Old"));
-    await runner.start("test:a");
+    runner.start("test:a");
 
     decls.set("test:a", decl("test:a", "rtmp://dest.example/live/one", "New"));
     runner.reconcile();
@@ -289,13 +289,13 @@ describe("Job ordering", () => {
     const { runner, decls, procs, liveOn } = await setup(t);
     const url = "rtmp://dest.example/live/shared-key";
     decls.set("test:a", decl("test:a", url));
-    await runner.start("test:a");
+    runner.start("test:a");
 
     // A is being stopped but its process has not exited yet when B starts.
     decls.set("test:a", { ...decl("test:a", url), wanted: false });
     runner.stop("test:a");
     decls.set("test:b", decl("test:b", url));
-    await runner.start("test:b");
+    runner.start("test:b");
     assert.equal(procs.length, 1, "B does not spawn while A still publishes");
     assert.equal(runner.state("test:b"), "waiting");
     assert.equal(liveOn(url), 1);
@@ -310,7 +310,7 @@ describe("Job ordering", () => {
   test("a deliberate stop is not a failure: no retry, no crash record", async (t) => {
     const { runner, decls, procs, history, events } = await setup(t);
     decls.set("test:a", decl("test:a", "rtmp://dest.example/live/one"));
-    await runner.start("test:a");
+    runner.start("test:a");
 
     decls.set("test:a", {
       ...decl("test:a", "rtmp://dest.example/live/one"),
@@ -335,7 +335,7 @@ describe("Job ordering", () => {
       throw new Error("owner bug");
     };
     decls.set("test:a", decl("test:a", "rtmp://dest.example/live/one"));
-    await runner.start("test:a");
+    runner.start("test:a");
 
     procs[0].exit(1, null);
     await flush();
@@ -348,7 +348,7 @@ describe("Job ordering", () => {
   test("a History write that fails is logged and the Job is still retried", async (t) => {
     const { runner, decls, procs, events, hooks } = await setup(t);
     decls.set("test:a", decl("test:a", "rtmp://dest.example/live/one"));
-    await runner.start("test:a");
+    runner.start("test:a");
 
     hooks.historyError = "disk I/O error";
     procs[0].exit(1, null);
@@ -363,7 +363,7 @@ describe("Job ordering", () => {
   test("a Job removed while it waits to retry is stopped and not retried", async (t) => {
     const { runner, decls, procs } = await setup(t);
     decls.set("test:a", decl("test:a", "rtmp://dest.example/live/one"));
-    await runner.start("test:a");
+    runner.start("test:a");
 
     procs[0].exit(1, null);
     await flush();
@@ -390,7 +390,7 @@ describe("a Job whose own exit is the end of its work", () => {
       return "Video played to its end";
     };
     decls.set("test:a", decl("test:a", "rtmp://dest.example/live/one"));
-    await runner.start("test:a");
+    runner.start("test:a");
 
     procs[0].exit(0, null);
     await sleep(20);
@@ -422,7 +422,7 @@ describe("a Job whose own exit is the end of its work", () => {
       return "done";
     };
     decls.set("test:a", decl("test:a", "rtmp://dest.example/live/one"));
-    await runner.start("test:a");
+    runner.start("test:a");
 
     procs[0].exit(0, null);
     await sleep(20);
@@ -456,7 +456,7 @@ describe("a Job whose own exit is the end of its work", () => {
       return "done";
     };
     decls.set("test:a", decl("test:a", "rtmp://dest.example/live/one"));
-    await runner.start("test:a");
+    runner.start("test:a");
     procs[0].exit(0, null);
     await sleep(20);
     assert.equal(procs.length, 1);
@@ -471,7 +471,7 @@ describe("a Job whose own exit is the end of its work", () => {
       return null;
     };
     decls.set("test:a", decl("test:a", "rtmp://dest.example/live/one"));
-    await runner.start("test:a");
+    runner.start("test:a");
 
     procs[0].exit(0, null);
     await flush();
@@ -507,7 +507,7 @@ describe("a Job whose own exit is the end of its work", () => {
     const { runner, decls, procs, history, hooks } = await setup(t);
     hooks.onOwnExit = () => (procs.length < 2 ? null : "gave up");
     decls.set("test:a", decl("test:a", "rtmp://dest.example/live/one"));
-    await runner.start("test:a");
+    runner.start("test:a");
     procs[0].exit(1, null);
     await sleep(800);
     assert.equal(runner.stats("test:a").failures, 1);
@@ -533,7 +533,7 @@ describe("Job exit", () => {
   test("a stop between a process's exit and its close still completes", async (t) => {
     const { runner, decls, procs } = await setup(t);
     decls.set("test:a", decl("test:a", "rtmp://dest.example/live/one"));
-    await runner.start("test:a");
+    runner.start("test:a");
 
     procs[0].emit("exit", 0, null);
     decls.set("test:a", {
@@ -550,7 +550,7 @@ describe("Job exit", () => {
   test("retire drops the restart that the stopped process's close scheduled", async (t) => {
     const { runner, decls, procs } = await setup(t);
     decls.set("test:a", decl("test:a", "rtmp://dest.example/live/one"));
-    await runner.start("test:a");
+    runner.start("test:a");
 
     // Still declared wanted when the process closes: retire must still win.
     const retired = runner.retire("test:a");
@@ -570,10 +570,10 @@ describe("a Job that reads another Job", () => {
     decls.set("test:enc", decl("test:enc", "rtmp://127.0.0.1/rendition/e"));
     decls.set("test:r", decl("test:r", "rtmp://dest.example/live/r"));
     upstreams.set("test:r", "test:enc");
-    await runner.start("test:enc");
+    runner.start("test:enc");
     procs[0].stdout.write("total_size=1000\n");
     await flush();
-    await runner.start("test:r");
+    runner.start("test:r");
     assert.equal(procs.length, 2);
 
     // As SharedEncodes.restart: the reader first, then its upstream. SRS keeps
@@ -640,7 +640,7 @@ describe("recovery of a Job that reports no total_size", () => {
     const d = decl("test:a", "file:/media/a.ts");
     d.currentErrorAtMs = 500_000;
     decls.set("test:a", d);
-    await runner.start("test:a");
+    runner.start("test:a");
     procs[0].stdout.write("total_size=N/A\nout_time_ms=N/A\n");
     // Under the stall limit, then past the stable run.
     t.mock.timers.tick(40_000);
@@ -660,7 +660,7 @@ describe("output position warning", () => {
     const { decls, procs, history, events, runner, flags } = await setup(t);
     flags.direct = true;
     decls.set("test:a", decl("test:a", "x"));
-    await runner.start("test:a");
+    runner.start("test:a");
     const report = async (size: number, outTimeUs: number) => {
       procs[0].stdout.write(`total_size=${size}\nout_time_ms=${outTimeUs}\n`);
       await sleep(40);

@@ -343,7 +343,7 @@ describe("output watchdog", () => {
 
     service.jobs.shutdown();
     // A Start request or a health restart landing in the flush window.
-    await service.start(1);
+    service.start(1);
     service.restartPipelineOutputs(1, 0);
     await sleep(700);
 
@@ -357,7 +357,7 @@ describe("output watchdog", () => {
     const createOutputService = await loadOutputService(t, proc);
     const service = createOutputService(db, makeReadyInputState());
 
-    await service.start(1);
+    service.start(1);
     proc.stdout.write(
       "total_size=4096\nout_time_ms=1000000\nbitrate=3200.0kbits/s\n",
     );
@@ -394,7 +394,7 @@ describe("output watchdog", () => {
       ...makeReadyInputState(),
       isReady: () => ready,
     });
-    await service.start(1);
+    service.start(1);
     proc.stdout.write("total_size=4096\nout_time_ms=1000000\n");
     await sleep(30);
     ready = false;
@@ -417,7 +417,7 @@ describe("output watchdog", () => {
       ...makeReadyInputState(),
       isReady: () => ready,
     });
-    await service.start(1);
+    service.start(1);
     proc.stdout.write("total_size=4096\nout_time_ms=1000000\n");
     for (let i = 0; i < 8 && proc.killSignals.length === 0; i++) {
       await sleep(80);
@@ -440,7 +440,7 @@ describe("output watchdog", () => {
       queueMicrotask(() => (args.at(-1) as ExecFileCallback)(null, "", ""));
     });
     const service = createOutputService(makeDb(), makeReadyInputState());
-    await service.start(1);
+    service.start(1);
     // The loop logs the failure and ticks again.
     const until = Date.now() + 5000;
     while (calls < 3 && Date.now() < until) await sleep(10);
@@ -454,7 +454,7 @@ describe("output watchdog", () => {
     const createOutputService = await loadOutputService(t, proc);
     const service = createOutputService(db, makeReadyInputState());
 
-    await service.start(1);
+    service.start(1);
     proc.stdout.write("total_size=4096\nout_time_ms=1000000\n");
     await sleep(15);
     proc.stdout.write("total_size=8192\nout_time_ms=2000000\n");
@@ -479,7 +479,7 @@ describe("output watchdog", () => {
     const createOutputService = await loadOutputService(t, proc);
     const service = createOutputService(db, makeReadyInputState());
 
-    await service.start(1);
+    service.start(1);
     proc.stdout.write("total_size=4096\nout_time_ms=1000000\n");
 
     await sleep(80);
@@ -511,7 +511,7 @@ describe("output watchdog", () => {
     );
     const service = createOutputService(db, makeReadyInputState());
 
-    await service.start(1);
+    service.start(1);
     await sleep(60);
 
     assert.equal(service.getStats(1).status, "running");
@@ -544,7 +544,7 @@ describe("output watchdog", () => {
     );
     const service = createOutputService(db, makeReadyInputState());
 
-    await service.start(1);
+    service.start(1);
     await sleep(40);
     assert.match(service.getStats(1).warningReason || "", /High memory usage/);
 
@@ -580,7 +580,7 @@ describe("output watchdog", () => {
       makeReadyInputState({ highRes: true }),
     );
 
-    await service.start(1);
+    service.start(1);
     await sleep(60);
 
     assert.equal(service.getStats(1).status, "running");
@@ -604,7 +604,7 @@ describe("output watchdog", () => {
     });
     const service = createOutputService(db, makeReadyInputState());
 
-    await service.start(1);
+    service.start(1);
     proc.stdout.write(
       "total_size=4096\nout_time_ms=1000000\nbitrate=3200.0kbits/s\n",
     );
@@ -628,7 +628,7 @@ describe("output watchdog", () => {
     });
     const service = createOutputService(db, makeReadyInputState());
 
-    await service.start(1);
+    service.start(1);
     proc.stdout.write(
       "total_size=4096\nout_time_ms=1000000\nbitrate=3200.0kbits/s\n",
     );
@@ -654,7 +654,7 @@ describe("output watchdog", () => {
     });
     const service = createOutputService(db, makeReadyInputState());
 
-    await service.start(1);
+    service.start(1);
     proc.stdout.write(
       "total_size=4096\nout_time_ms=1000000\nbitrate=3200.0kbits/s\n",
     );
@@ -682,7 +682,7 @@ describe("output watchdog", () => {
     });
     const service = createOutputService(db, makeReadyInputState());
 
-    await service.start(1);
+    service.start(1);
     proc.stdout.write(
       "total_size=4096\nout_time_ms=1000000\nbitrate=3200.0kbits/s\n",
     );
@@ -750,7 +750,7 @@ describe("output watchdog", () => {
     });
     const service = createOutputService(db, makeReadyInputState(), diagnostics);
 
-    await service.start(1);
+    service.start(1);
     await sleep(100);
 
     assert.deepEqual(proc.killSignals, ["SIGTERM"]);
@@ -826,7 +826,7 @@ describe("output watchdog", () => {
     });
     const service = createOutputService(db, makeReadyInputState(), diagnostics);
 
-    await service.start(1);
+    service.start(1);
     await sleep(100);
 
     assert.match(
@@ -873,7 +873,7 @@ describe("output watchdog", () => {
     });
     const service = createOutputService(db, makeReadyInputState());
 
-    await service.start(1);
+    service.start(1);
     await sleep(100);
 
     assert.match(String(db.lastError), /srs_readers: 13 playing/);
@@ -897,7 +897,7 @@ describe("output watchdog", () => {
     });
     const service = createOutputService(db, makeReadyInputState());
 
-    await service.start(1);
+    service.start(1);
     await sleep(100);
 
     assert.deepEqual(proc.killSignals, ["SIGTERM"]);
@@ -944,8 +944,8 @@ describe("output watchdog", () => {
     );
     const service = createOutputService(db, makeReadyInputState());
 
-    await service.start(1);
-    await service.start(2);
+    service.start(1);
+    service.start(2);
     await sleep(150);
 
     assert.deepEqual(procs[0].killSignals, ["SIGTERM"]);
@@ -966,7 +966,7 @@ describe("output watchdog", () => {
     });
     const service = createOutputService(db, makeReadyInputState());
 
-    await service.start(1);
+    service.start(1);
     proc.stdout.write(
       "total_size=4096\nout_time_ms=1000000\nbitrate=3200.0kbits/s\n",
     );
@@ -999,7 +999,7 @@ describe("output watchdog", () => {
     });
     const service = createOutputService(db, makeReadyInputState(), diagnostics);
 
-    await service.start(1);
+    service.start(1);
     await sleep(100);
     assert.deepEqual(proc.killSignals, [], "waits for SRS first");
 
@@ -1040,7 +1040,7 @@ describe("output watchdog", () => {
         makeReadyInputState(),
         diagnostics,
       );
-      await service.start(1);
+      service.start(1);
       await sleep(100);
       service.jobs.shutdown();
       t.mock.restoreAll();
@@ -1083,7 +1083,7 @@ describe("output watchdog", () => {
     });
     const service = createOutputService(db, makeReadyInputState());
 
-    await service.start(1);
+    service.start(1);
     await sleep(80);
     rowOf(db, 1).desiredState = "stopped";
     await service.jobs.retire("output:1");
@@ -1104,7 +1104,7 @@ describe("output watchdog", () => {
     });
     const service = createOutputService(db, makeReadyInputState());
 
-    await service.start(1);
+    service.start(1);
     proc.stdout.write(
       "total_size=4096\nout_time_ms=1000000\nbitrate=3200.0kbits/s\n",
     );
@@ -1139,7 +1139,7 @@ describe("output watchdog", () => {
       false,
       "nothing before a watchdog fires",
     );
-    await service.start(1);
+    service.start(1);
     await sleep(100);
 
     assert.deepEqual(proc.killSignals, ["SIGTERM"]);
@@ -1155,7 +1155,7 @@ describe("output watchdog", () => {
     const createOutputService = await loadOutputService(t, proc);
     const service = createOutputService(makeDb(), makeReadyInputState());
 
-    await service.start(1);
+    service.start(1);
     proc.stdout.write(
       "total_size=4096\nout_time_ms=1000000\nbitrate=3200.0kbits/s\n",
     );
@@ -1178,7 +1178,7 @@ describe("output watchdog", () => {
     });
     const service = createOutputService(makeDb(), makeReadyInputState());
 
-    await service.start(1);
+    service.start(1);
     proc.stdout.write(
       "total_size=4096\nout_time_ms=1000000\nbitrate=3200.0kbits/s\n",
     );
@@ -1195,7 +1195,7 @@ describe("output watchdog", () => {
     const createOutputService = await loadOutputService(t, proc);
     const service = createOutputService(makeDb(), makeReadyInputState());
 
-    await service.start(1);
+    service.start(1);
     proc.stdout.write(
       "total_size=4096\nout_time_ms=1000000\nbitrate=3200.0kbits/s\n",
     );
@@ -1221,7 +1221,7 @@ describe("output watchdog", () => {
     });
     const service = createOutputService(db, makeReadyInputState());
 
-    await service.start(1);
+    service.start(1);
     proc.stdout.write(
       "total_size=4096\nout_time_ms=1000000\nbitrate=3200.0kbits/s\n",
     );
@@ -1248,7 +1248,7 @@ describe("output watchdog", () => {
     });
     const service = createOutputService(db, makeReadyInputState());
 
-    await service.start(1);
+    service.start(1);
     proc.stdout.write(
       "total_size=4096\nout_time_ms=1000000\nbitrate=3200.0kbits/s\n",
     );
@@ -1274,7 +1274,7 @@ describe("output watchdog", () => {
     });
     const service = createOutputService(db, makeReadyInputState());
 
-    await service.start(1);
+    service.start(1);
     proc.stdout.write(
       "total_size=4096\nout_time_ms=1000000\nbitrate=3200.0kbits/s\n",
     );
@@ -1309,7 +1309,7 @@ describe("output ffmpeg environment", () => {
     });
     const service = createOutputService(makeDb(), makeReadyInputState());
 
-    await service.start(1);
+    service.start(1);
 
     const env = lastSpawnOptions?.env;
     assert.ok(env, "ffmpeg must be spawned with an explicit environment");
@@ -1344,7 +1344,7 @@ describe("output stop/start race", () => {
     });
     const service = createOutputService(db, makeReadyInputState());
 
-    await service.start(1);
+    service.start(1);
     assert.equal(procs.length, 1);
     assert.equal(service.getStats(1).status, "running");
 
@@ -1358,7 +1358,7 @@ describe("output stop/start race", () => {
     // Operator clicks Start again before ffmpeg finishes dying. start()
     // still sees status 'running' and returns without spawning.
     output.desiredState = "running";
-    await service.start(1);
+    service.start(1);
     assert.equal(procs.length, 1);
 
     // The old process now exits from the SIGTERM. The requested-stop exit
@@ -1392,7 +1392,7 @@ describe("output stop/start race", () => {
     });
     const service = createOutputService(db, makeReadyInputState());
 
-    await service.start(1);
+    service.start(1);
     output.desiredState = "stopped";
     service.stop(1);
     procs[0].exit();
@@ -1414,7 +1414,7 @@ describe("output stop/start race", () => {
     });
     const service = createOutputService(db, makeReadyInputState());
 
-    await service.start(1);
+    service.start(1);
     // Simulate ffmpeg crashing on its own (not via kill()) — the close
     // handler records a 'crash' entry, clears `processes`, and schedules
     // a retry a second or two out. No SIGTERM was sent, so this differs
@@ -1462,7 +1462,7 @@ describe("output stop/start race", () => {
         makeReadyInputState(),
         diagnostics,
       );
-      await service.start(1);
+      service.start(1);
       proc.stderr.write(block.join(""));
       await sleep(10);
       service.jobs.shutdown();
@@ -1490,7 +1490,7 @@ describe("output stop/start race", () => {
     });
     const service = createOutputService(db, makeReadyInputState());
 
-    await service.start(1);
+    service.start(1);
     for (let i = 0; i < 5; i++) {
       proc.stderr.write(
         "Connection to tcp://youtube.example:1935 failed: Connection refused\n",
@@ -1525,7 +1525,7 @@ describe("output stop/start race", () => {
     });
     const service = createOutputService(db, makeReadyInputState());
 
-    await service.start(1);
+    service.start(1);
     for (let i = 0; i < 4; i++) {
       proc.emit("close", 1, null);
     }
@@ -1560,7 +1560,7 @@ describe("output stop/start race", () => {
     const settle = () => new Promise((resolve) => setImmediate(resolve));
     const service = createOutputService(db, makeReadyInputState());
 
-    await service.start(1);
+    service.start(1);
     for (const delayMs of [1000, 2000, 4000, 8000]) {
       lastOf(procs).emit("close", 1, null);
       t.mock.timers.tick(delayMs);
@@ -1601,7 +1601,7 @@ describe("output stop/start race", () => {
     const db = makeDb();
     const service = createOutputService(db, makeReadyInputState());
 
-    await service.start(1);
+    service.start(1);
     assert.equal(service.getStats(1).nextRetryAtMs, null);
 
     lastOf(procs).emit("close", 1, null);
@@ -1641,7 +1641,7 @@ describe("output stop/start race", () => {
       diagnostics,
     );
 
-    await service.start(1);
+    service.start(1);
     // Five quick failures walk the back-off up to its 16 s cap...
     for (const delayMs of [1000, 2000, 4000, 8000, 16000]) {
       lastOf(procs).emit("close", 1, null);
@@ -1687,7 +1687,7 @@ describe("output stop/start race", () => {
       diagnostics,
     );
 
-    await service.start(1);
+    service.start(1);
     proc.emit("close", 1, null);
 
     const retry = diagnostics.events.find(
@@ -1714,7 +1714,7 @@ describe("output stop/start race", () => {
     );
     const service = createOutputService(db, makeReadyInputState(), diagnostics);
 
-    await service.start(1);
+    service.start(1);
     // The retry's start throws (a transient DB error), which leaves the
     // output desired-running with no process and no timer.
     const getPipeline = db.getPipeline;
@@ -1756,7 +1756,7 @@ describe("output stop/start race", () => {
     const watchdog = () =>
       db.errorRecords.filter((r) => /^Watchdog: /.test(r.message));
 
-    await service.start(1);
+    service.start(1);
     const getPipeline = db.getPipeline;
     db.getPipeline = () => {
       throw new Error("database is locked");
@@ -1815,7 +1815,7 @@ describe("output stop/start race", () => {
     const settle = () => new Promise((resolve) => setImmediate(resolve));
     const service = createOutputService(db, makeReadyInputState());
 
-    await service.start(1);
+    service.start(1);
     for (const delayMs of [1000, 2000, 4000, 8000]) {
       lastOf(procs).stderr.write("Connection refused\n");
       await settle();
@@ -1869,7 +1869,7 @@ describe("output stop/start race", () => {
     const settle = () => new Promise((resolve) => setImmediate(resolve));
     const service = createOutputService(db, makeReadyInputState());
 
-    await service.start(1);
+    service.start(1);
     for (const delayMs of [1000, 2000, 4000, 8000, 16_000]) {
       lastOf(procs).emit("close", 1, null);
       t.mock.timers.tick(delayMs);
@@ -1901,7 +1901,7 @@ describe("output stop/start race", () => {
     });
     const service = createOutputService(db, makeReadyInputState());
 
-    await service.start(1);
+    service.start(1);
     proc.stderr.write("Connection stuck, retrying handshake...\n");
     await sleep(15);
 
@@ -1926,7 +1926,7 @@ describe("output stop/start race", () => {
     });
     const service = createOutputService(db, makeReadyInputState());
 
-    await service.start(1);
+    service.start(1);
     await sleep(15);
 
     output.desiredState = "stopped";
@@ -1951,7 +1951,7 @@ describe("output stop/start race", () => {
     });
     const service = createOutputService(db, makeReadyInputState());
 
-    await service.start(1);
+    service.start(1);
     proc.stderr.write("some routine warning\n");
     await sleep(15);
 
@@ -1995,7 +1995,7 @@ describe("output service control surface", () => {
     );
     const service = createOutputService(db, makeReadyInputState(), diagnostics);
 
-    await service.start(1);
+    service.start(1);
     await sleep(40);
     assert.match(service.getStats(1).warningReason || "", /High memory usage/);
     assert.equal(
@@ -2053,7 +2053,7 @@ describe("output service control surface", () => {
     });
     const service = createOutputService(db, makeReadyInputState(), diagnostics);
 
-    await service.start(1);
+    service.start(1);
     await sleep(80);
     assert.match(String(service.getStats(1).warningReason), /CLOSE-WAIT/);
     assert.equal(db.errorRecords.length, 0);
@@ -2086,7 +2086,7 @@ describe("output service control surface", () => {
     });
     const service = createOutputService(db, makeReadyInputState(), diagnostics);
 
-    await service.start(1);
+    service.start(1);
     let outTimeUs = 1_000_000;
     const progress = async (wallMs: number, mediaUs: number) => {
       clock.now += wallMs;
@@ -2120,7 +2120,7 @@ describe("output service control surface", () => {
     });
     const service = createOutputService(makeDb("srt"), makeReadyInputState());
 
-    await service.start(1);
+    service.start(1);
     const bitrate = async (value: number | string) => {
       proc.stdout.write(`bitrate=${value}\n`);
       await sleep(10);
@@ -2141,7 +2141,7 @@ describe("output service control surface", () => {
     const createOutputService = await loadOutputService(t, proc);
     const service = createOutputService(db, makeReadyInputState());
 
-    await service.start(1);
+    service.start(1);
     proc.stdout.write("total_size=8192\nout_time_ms=1000000\n");
     proc.stdout.write("total_size=4096\ntotal_size=N/A\nout_time_ms=500000\n");
 
@@ -2169,7 +2169,7 @@ describe("output service control surface", () => {
     });
     const service = createOutputService(makeDb("srt"), makeReadyInputState());
 
-    await service.start(1);
+    service.start(1);
     proc.stdout.write("out_time_ms=1000000\n");
     await sleep(10);
     clock.now += 14_000;
@@ -2214,7 +2214,7 @@ describe("output service control surface", () => {
     const service = createOutputService(makeDb("srt"), makeReadyInputState());
     const reason = () => service.getStats(1).warningReason;
 
-    await service.start(1);
+    service.start(1);
     proc.stdout.write("total_size=4096\n");
     let outTimeUs = 1_000_000;
     const progress = async (wallMs: number, mediaUs: number) => {
@@ -2273,7 +2273,7 @@ describe("output service control surface", () => {
         makeReadyInputState(),
         diagnostics,
       );
-      await service.start(1);
+      service.start(1);
       let outTimeUs = 1_000_000;
       const progress = async (wallMs: number, mediaUs: number) => {
         clock.now += wallMs;
@@ -2401,7 +2401,7 @@ describe("output service control surface", () => {
     });
     const service = createOutputService(db, makeReadyInputState());
 
-    await assert.rejects(() => service.start(99), /Output not found/);
+    assert.throws(() => service.start(99), /Output not found/);
     assert.equal(service.getStats(99).status, "stopped");
 
     service.jobs.shutdown();
@@ -2416,7 +2416,7 @@ describe("output service control surface", () => {
     });
     const service = createOutputService(db, makeReadyInputState());
 
-    await assert.rejects(() => service.start(1), /Invalid output URL/);
+    assert.throws(() => service.start(1), /Invalid output URL/);
     assert.equal(service.getStats(1).status, "stopped");
 
     service.jobs.shutdown();
@@ -2434,7 +2434,7 @@ describe("output service control surface", () => {
     } as unknown as InputState;
     const service = createOutputService(db, notReady);
 
-    await service.start(1);
+    service.start(1);
 
     assert.equal(service.getStats(1).status, "stopped");
     assert.equal(service.getStats(1).pid, null);
@@ -2442,7 +2442,7 @@ describe("output service control surface", () => {
     service.jobs.shutdown();
   });
 
-  test("a second concurrent start() while one is already running does not spawn twice", async (t) => {
+  test("a second start() while one is already running does not spawn twice", async (t) => {
     let spawnCount = 0;
     const proc = new FakeFfmpeg();
     const db = makeDb();
@@ -2452,7 +2452,8 @@ describe("output service control surface", () => {
     });
     const service = createOutputService(db, makeReadyInputState());
 
-    await Promise.all([service.start(1), service.start(1)]);
+    service.start(1);
+    service.start(1);
 
     assert.equal(spawnCount, 1);
     assert.equal(service.getStats(1).status, "running");
@@ -2507,7 +2508,7 @@ describe("output service control surface", () => {
       { progressStallMs: 60_000 },
     );
     const service = createOutputService(db, makeReadyInputState());
-    await service.start(1);
+    service.start(1);
     const desiredAtKill: string[] = [];
     const realKill = proc.kill.bind(proc);
     proc.kill = (signal) => {
@@ -2544,7 +2545,7 @@ describe("output service control surface", () => {
     });
     const service = createOutputService(db, makeReadyInputState());
 
-    await service.start(1);
+    service.start(1);
     // Crash: schedules a retry ~1s out via RETRY_DELAYS_MS[0].
     proc.emit("close", 1, null);
     assert.equal(service.getStats(1).status, "failed");
@@ -2669,7 +2670,7 @@ describe("restartPipelineOutputs", () => {
     const db = makeMultiDb([makeOutput(1, { desiredState: "running" })]);
     const service = createOutputService(db, makeReadyInputState());
 
-    await service.start(1);
+    service.start(1);
     assert.equal(spawned.length, 1);
 
     const scheduled = service.restartPipelineOutputs(1, 0);
@@ -2704,7 +2705,7 @@ describe("restartPipelineOutputs", () => {
 
     // Give 'a' a prior failure (simulating an earlier crash, not a
     // deliberate stop) so we can confirm the restart resets its counter.
-    await service.start(1);
+    service.start(1);
     spawned[0].emit("close", 1, null);
     assert.equal(service.getStats(1).status, "failed");
     assert.equal(service.getStats(1).failures, 1);
@@ -2774,7 +2775,7 @@ describe("output diagnostics events", () => {
     const createOutputService = await loadOutputService(t, proc);
     const service = createOutputService(db, makeReadyInputState(), diagnostics);
 
-    await service.start(1);
+    service.start(1);
     proc.stdout.write(
       "total_size=4096\nout_time_ms=1000000\nbitrate=3200.0kbits/s\n",
     );
@@ -2839,7 +2840,7 @@ describe("output diagnostics events", () => {
     });
     const service = createOutputService(db, makeReadyInputState(), diagnostics);
 
-    await service.start(7);
+    service.start(7);
     proc.emit("close", 1, null);
     await sleep(30);
 
@@ -2863,7 +2864,7 @@ describe("output diagnostics events", () => {
       diagnostics,
     );
 
-    await service.start(1);
+    service.start(1);
     proc.stdout.write(
       "total_size=4096\nout_time_ms=1000000\nbitrate=3200.0kbits/s\n",
     );
@@ -2898,7 +2899,7 @@ describe("output diagnostics events", () => {
       diagnostics,
     );
 
-    await service.start(1);
+    service.start(1);
     proc.stderr.write("[vost#0:0/copy @ 0x5c4063a05240] Non-monoton");
     await sleep(5);
     proc.stderr.write(
@@ -2938,7 +2939,7 @@ describe("output diagnostics events", () => {
       diagnostics,
     );
 
-    await service.start(1);
+    service.start(1);
     for (const [delayMs, line] of [
       [1000, "Connection refused"],
       [2000, "Connection refused"],
@@ -2974,7 +2975,7 @@ describe("output diagnostics events", () => {
     });
     const service = createOutputService(db, makeReadyInputState(), diagnostics);
 
-    await service.start(1);
+    service.start(1);
     proc.stdout.write("total_size=4096\nout_time_ms=1000000\n");
     await sleep(15);
     proc.stdout.write("total_size=8192\nout_time_ms=2000000\n");
@@ -2997,7 +2998,7 @@ describe("output diagnostics events", () => {
     });
     const service = createOutputService(db, makeReadyInputState(), diagnostics);
 
-    await service.start(1);
+    service.start(1);
     proc.stderr.write("Connection reset by peer\n");
     await sleep(15);
 
@@ -3043,7 +3044,7 @@ describe("output diagnostics events", () => {
         diagnostics,
       );
 
-      await service.start(1);
+      service.start(1);
       proc.stderr.write(flood(200));
       await sleep(25);
 
@@ -3151,7 +3152,7 @@ describe("output diagnostics events", () => {
         await sleep(40);
       };
 
-      await service.start(1);
+      service.start(1);
       await fault(procs[0], { gap: false });
       assert.deepEqual(procs[0].killSignals, [], "only a warning");
       assert.match(
@@ -3193,7 +3194,7 @@ describe("output diagnostics events", () => {
         diagnostics,
       );
 
-      await service.start(1);
+      service.start(1);
       proc.stderr.write(
         "[h264 @ 0x580060534940] non-existing PPS 0 referenced\n[h264 @ 0x580060534940] decode_slice_header error\n",
       );
@@ -3246,7 +3247,7 @@ describe("output diagnostics events", () => {
       );
       const noise = "[h264 @ 0x580060534940] non-existing PPS 0 referenced\n";
 
-      await service.start(1);
+      service.start(1);
       proc.stderr.write(noise);
       await sleep(25);
       clock.now += 31_000;
@@ -3283,7 +3284,7 @@ describe("output diagnostics events", () => {
         makeDiagnosticsSpy(),
       );
 
-      await service.start(1);
+      service.start(1);
       proc.stderr.write(flood(50));
       await sleep(25);
       assert.equal(
@@ -3320,7 +3321,7 @@ describe("output diagnostics events", () => {
         makeDiagnosticsSpy(),
       );
 
-      await service.start(1);
+      service.start(1);
       proc.stderr.write(flood(5));
       await sleep(25);
       clock.now += 31_000;
@@ -3359,7 +3360,7 @@ describe("output diagnostics events", () => {
         makeDiagnosticsSpy(),
       );
 
-      await service.start(1);
+      service.start(1);
       proc.stderr.write(flood(5));
       await sleep(25);
       await service.jobs.retire("output:1");
@@ -3387,7 +3388,7 @@ describe("output diagnostics events", () => {
         diagnostics,
       );
 
-      await service.start(1);
+      service.start(1);
       proc.stderr.write(flood(1));
       await sleep(25);
       await service.jobs.retire("output:1");
@@ -3562,7 +3563,7 @@ describe("shared renditions", async () => {
       const service = fleet.createOutputService(db, makeReadyInputState());
       const srtService = fleet.createOutputService(db, makeReadyInputState());
 
-      await service.start(1);
+      service.start(1);
       db.mainType = "srt";
       await srtService.start(2);
 
@@ -3649,11 +3650,11 @@ describe("shared renditions", async () => {
       const fleet = await makeFleet(t);
       const db = makeFleetDb();
       const service = fleet.createOutputService(db, makeReadyInputState());
-      await service.jobs.start(ENCODE_JOB);
+      service.jobs.start(ENCODE_JOB);
       markReady(fleet.procFor(RENDITION_URL));
       await flush();
 
-      await service.start(2);
+      service.start(2);
 
       assert.deepEqual(
         fleet.spawnsTo(YOUTUBE)[0].args,
@@ -3688,11 +3689,11 @@ describe("shared renditions", async () => {
         },
       ]);
       const service = fleet.createOutputService(db, makeReadyInputState());
-      await service.jobs.start(ENCODE_JOB);
+      service.jobs.start(ENCODE_JOB);
       markReady(fleet.procFor(RENDITION_URL));
       await flush();
 
-      await service.start(2);
+      service.start(2);
 
       assert.deepEqual(
         fleet.spawnsTo(srtDest)[0].args,
@@ -3707,7 +3708,7 @@ describe("shared renditions", async () => {
       db.mainType = "srt";
       const service = fleet.createOutputService(db, makeReadyInputState());
 
-      await service.jobs.start(ENCODE_JOB);
+      service.jobs.start(ENCODE_JOB);
 
       const args = fleet.spawnsTo(RENDITION_URL)[0].args;
       assert.deepEqual(
@@ -3732,7 +3733,7 @@ describe("shared renditions", async () => {
       const service = fleet.createOutputService(db, makeReadyInputState());
       t.mock.timers.enable({ apis: ["setTimeout"] });
 
-      await service.start(2);
+      service.start(2);
       assert.equal(
         fleet.spawned.length,
         0,
@@ -3743,7 +3744,7 @@ describe("shared renditions", async () => {
       assert.equal(fleet.spawned.length, 0);
 
       // Rendition process is up but has not written anything: still not ready.
-      await service.jobs.start(ENCODE_JOB);
+      service.jobs.start(ENCODE_JOB);
       assert.equal(fleet.spawned.length, 1);
       t.mock.timers.tick(1000);
       await flush();
@@ -3772,7 +3773,7 @@ describe("shared renditions", async () => {
         makeFleetDb(),
         makeReadyInputState(),
       );
-      await service.jobs.start(ENCODE_JOB);
+      service.jobs.start(ENCODE_JOB);
 
       fleet.procFor(RENDITION_URL).stdout.write("total_size=0\n");
       await flush();
@@ -3786,12 +3787,12 @@ describe("shared renditions", async () => {
       let ready = true;
       const inputState = { ...makeReadyInputState(), isReady: () => ready };
       const service = fleet.createOutputService(makeFleetDb(), inputState);
-      await service.jobs.start(ENCODE_JOB);
+      service.jobs.start(ENCODE_JOB);
       markReady(fleet.procFor(RENDITION_URL));
       await flush();
       ready = false;
 
-      await service.start(2);
+      service.start(2);
 
       assert.equal(fleet.spawnsTo(YOUTUBE).length, 0);
       service.jobs.shutdown();
@@ -3807,7 +3808,7 @@ describe("shared renditions", async () => {
       });
       t.mock.timers.enable({ apis: ["setTimeout"] });
 
-      await service.start(1);
+      service.start(1);
       ready = true;
       t.mock.timers.tick(4999);
       await flush();
@@ -3859,12 +3860,12 @@ describe("shared renditions", async () => {
         makeReadyInputState(),
         diagnostics,
       );
-      await service.jobs.start(ENCODE_JOB);
-      await service.jobs.start(OTHER_ENCODE_JOB);
+      service.jobs.start(ENCODE_JOB);
+      service.jobs.start(OTHER_ENCODE_JOB);
       markReady(fleet.procFor(RENDITION_URL));
       markReady(fleet.procFor("rtmp://127.0.0.1:1935/internal/r1_copy_a0"));
       await flush();
-      for (const id of [2, 3, 4, 5, 7]) await service.start(id);
+      for (const id of [2, 3, 4, 5, 7]) service.start(id);
       assert.equal(service.getStats(2).status, "running");
       assert.equal(service.getStats(5).status, "running");
       return { fleet, db, diagnostics, service };
@@ -3974,10 +3975,10 @@ describe("shared renditions", async () => {
       const fleet = await makeFleet(t, { progressStallMs: FLEET_STALL_MS });
       const db = makeFleetDb();
       const service = fleet.createOutputService(db, makeReadyInputState());
-      await service.jobs.start(ENCODE_JOB);
+      service.jobs.start(ENCODE_JOB);
       markReady(fleet.procFor(RENDITION_URL));
       await flush();
-      await service.start(2);
+      service.start(2);
       fleet.procFor(YOUTUBE).stdout.write("total_size=10\n");
       // The rendition now stops making output progress; the dependent keeps going.
       const keepAlive = setInterval(
@@ -4005,10 +4006,10 @@ describe("shared renditions", async () => {
       const fleet = await makeFleet(t, { progressStallMs: FLEET_STALL_MS });
       const db = makeFleetDb();
       const service = fleet.createOutputService(db, makeReadyInputState());
-      await service.jobs.start(ENCODE_JOB);
+      service.jobs.start(ENCODE_JOB);
       markReady(fleet.procFor(RENDITION_URL));
       await flush();
-      await service.start(2);
+      service.start(2);
       fleet.procFor(YOUTUBE).stdout.write("total_size=10\n");
       // Rendition goes away deliberately: not ready from now on.
       await service.jobs.retire(ENCODE_JOB);
@@ -4035,7 +4036,7 @@ describe("shared renditions", async () => {
       const fleet = await makeFleet(t, { progressStallMs: FLEET_STALL_MS });
       const db = makeFleetDb();
       const service = fleet.createOutputService(db, makeReadyInputState());
-      await service.jobs.start(ENCODE_JOB);
+      service.jobs.start(ENCODE_JOB);
       markReady(fleet.procFor(RENDITION_URL));
       const keepAlive = setInterval(
         () =>
@@ -4046,7 +4047,7 @@ describe("shared renditions", async () => {
       );
       t.after(() => clearInterval(keepAlive));
       await flush();
-      await service.start(2);
+      service.start(2);
       fleet.procFor(YOUTUBE).stdout.write("total_size=10\n");
 
       await sleep(4 * FLEET_STALL_MS);
@@ -4062,7 +4063,7 @@ describe("shared renditions", async () => {
         ...makeReadyInputState(),
         isReady: () => ready,
       });
-      await service.jobs.start(ENCODE_JOB);
+      service.jobs.start(ENCODE_JOB);
       markReady(fleet.procFor(RENDITION_URL));
       const keepAlive = setInterval(
         () =>
@@ -4073,7 +4074,7 @@ describe("shared renditions", async () => {
       );
       t.after(() => clearInterval(keepAlive));
       await flush();
-      await service.start(2);
+      service.start(2);
       fleet.procFor(YOUTUBE).stdout.write("total_size=10\n");
       ready = false;
 
@@ -4097,10 +4098,10 @@ describe("shared renditions", async () => {
         },
       );
       const service = fleet.createOutputService(db, makeReadyInputState());
-      await service.jobs.start(ENCODE_JOB);
+      service.jobs.start(ENCODE_JOB);
       markReady(fleet.procFor(RENDITION_URL));
       await flush();
-      await service.start(2);
+      service.start(2);
 
       await sleep(60);
 
@@ -4131,7 +4132,7 @@ describe("shared renditions", async () => {
       const fleet = await makeFleet(t);
       const db = makeFleetDb([{ id: 1, name: "plain", url: YOUTUBE }]);
       const service = fleet.createOutputService(db, makeReadyInputState());
-      await service.start(1);
+      service.start(1);
       t.mock.timers.enable({ apis: ["setTimeout"] });
 
       assert.equal(service.restart(1), true);
@@ -4157,11 +4158,11 @@ describe("shared renditions", async () => {
       const fleet = await makeFleet(t);
       const db = makeFleetDb();
       const service = fleet.createOutputService(db, makeReadyInputState());
-      await service.jobs.start(ENCODE_JOB);
+      service.jobs.start(ENCODE_JOB);
       markReady(fleet.procFor(RENDITION_URL));
       await flush();
-      await service.start(2);
-      await service.start(3);
+      service.start(2);
+      service.start(3);
       const order: number[] = [];
       for (const [id, dest] of [
         [1, RENDITION_URL],
@@ -4233,8 +4234,8 @@ describe("shared renditions", async () => {
         { id: 3, name: "c", url: OTHER, desiredState: "stopped" },
       ]);
       const service = fleet.createOutputService(db, makeReadyInputState());
-      await service.start(1);
-      await service.start(2);
+      service.start(1);
+      service.start(2);
       t.mock.timers.enable({ apis: ["setTimeout"] });
 
       assert.equal(
@@ -4267,7 +4268,7 @@ describe("shared renditions", async () => {
       const fleet = await makeFleet(t);
       const db = makeFleetDb([{ id: 1, name: "a", url: YOUTUBE }]);
       const service = fleet.createOutputService(db, makeReadyInputState());
-      await service.start(1);
+      service.start(1);
       t.mock.timers.enable({ apis: ["setTimeout"] });
 
       assert.equal(service.restartRunningOutputs(1, WHY, 0), 0);
@@ -4281,11 +4282,11 @@ describe("shared renditions", async () => {
       const fleet = await makeFleet(t);
       const db = makeFleetDb();
       const service = fleet.createOutputService(db, makeReadyInputState());
-      await service.jobs.start(ENCODE_JOB);
+      service.jobs.start(ENCODE_JOB);
       markReady(fleet.procFor(RENDITION_URL));
       await flush();
-      await service.start(2);
-      await service.start(3);
+      service.start(2);
+      service.start(3);
       t.mock.timers.enable({ apis: ["setTimeout"] });
 
       assert.equal(
@@ -4319,10 +4320,10 @@ describe("shared renditions", async () => {
 
       assert.equal(service.getStats(2).renditionId, null);
 
-      await service.jobs.start(ENCODE_JOB);
+      service.jobs.start(ENCODE_JOB);
       markReady(fleet.procFor(RENDITION_URL));
       await flush();
-      await service.start(2);
+      service.start(2);
 
       assert.equal(service.encodes.getStats(ENCODE).ready, true);
       assert.equal(service.getStats(2).renditionId, ENCODE);
@@ -4344,10 +4345,10 @@ describe("shared renditions", async () => {
         makeReadyInputState(),
         diagnostics,
       );
-      await service.jobs.start(ENCODE_JOB);
+      service.jobs.start(ENCODE_JOB);
       markReady(fleet.procFor(RENDITION_URL));
       await flush();
-      await service.start(2);
+      service.start(2);
       const keepAlive = setInterval(
         () =>
           fleet
@@ -4404,7 +4405,7 @@ describe("shared renditions", async () => {
         makeReadyInputState(),
       );
 
-      await service.start(2);
+      service.start(2);
 
       assert.deepEqual(
         fleet.spawnsTo(YOUTUBE)[0].args,
@@ -4428,7 +4429,7 @@ describe("shared renditions", async () => {
       });
       t.mock.timers.enable({ apis: ["setTimeout"] });
 
-      await service.start(2);
+      service.start(2);
       ready = true;
       t.mock.timers.tick(1000);
       await flush();
@@ -4443,7 +4444,7 @@ describe("shared renditions", async () => {
       const fleet = await makeFleet(t);
       const db = makeFleetDb(SOLO);
       const service = fleet.createOutputService(db, makeReadyInputState());
-      await service.start(2);
+      service.start(2);
       const direct = fleet.procFor(YOUTUBE);
 
       // Second output with the same recipe, and the encode the reconciler adds.
@@ -4454,11 +4455,11 @@ describe("shared renditions", async () => {
         url: TWITCH,
         desiredState: "stopped",
       });
-      await service.jobs.start(ENCODE_JOB);
+      service.jobs.start(ENCODE_JOB);
       markReady(fleet.procFor(RENDITION_URL));
       await flush();
       rowOf(db, 3).desiredState = "running";
-      await service.start(3);
+      service.start(3);
 
       assert.deepEqual(
         direct.killSignals,
@@ -4485,7 +4486,7 @@ describe("shared renditions", async () => {
       const db = makeFleetDb();
       const service = fleet.createOutputService(db, makeReadyInputState());
       t.mock.timers.enable({ apis: ["setTimeout"] });
-      await service.start(2); // waits: the encode is not running
+      service.start(2); // waits: the encode is not running
       assert.equal(fleet.spawned.length, 0);
 
       db.outputs.delete(3); // its only partner goes away
@@ -4510,11 +4511,11 @@ describe("shared renditions", async () => {
       const db = makeFleetDb();
       const service = fleet.createOutputService(db, makeReadyInputState());
       assert.equal(service.encodes.readersOf(ENCODE), 0);
-      await service.jobs.start(ENCODE_JOB);
+      service.jobs.start(ENCODE_JOB);
       markReady(fleet.procFor(RENDITION_URL));
       await flush();
-      await service.start(2);
-      await service.start(3);
+      service.start(2);
+      service.start(3);
       assert.equal(service.encodes.readersOf(ENCODE), 2);
 
       await service.jobs.retire("output:2");
@@ -4532,12 +4533,12 @@ describe("shared renditions", async () => {
       const service = fleet.createOutputService(db, makeReadyInputState());
       // output 2 starts while it is the only output with the recipe, so it runs direct.
       db.outputs.delete(3);
-      await service.start(2);
+      service.start(2);
       db.outputs.set(3, twitch);
-      await service.jobs.start(ENCODE_JOB);
+      service.jobs.start(ENCODE_JOB);
       markReady(fleet.procFor(RENDITION_URL));
       await flush();
-      await service.start(3); // now shared: reads the encode
+      service.start(3); // now shared: reads the encode
       assert.equal(service.getStats(2).renditionId, null);
       assert.equal(service.getStats(3).renditionId, ENCODE);
 
@@ -4568,10 +4569,10 @@ describe("shared renditions", async () => {
       const db = makeFleetDb();
       const service = fleet.createOutputService(db, makeReadyInputState());
       t.mock.timers.enable({ apis: ["setTimeout"] });
-      await service.jobs.start(ENCODE_JOB);
+      service.jobs.start(ENCODE_JOB);
       markReady(fleet.procFor(RENDITION_URL));
       await flush();
-      await service.start(2); // reads the encode
+      service.start(2); // reads the encode
       db.outputs.delete(3); // now alone: no longer "shared" by the rule
 
       assert.equal(service.encodes.restart(ENCODE), true);
@@ -4604,7 +4605,7 @@ describe("manual start", () => {
     });
     const service = createOutputService(db, makeReadyInputState(), diagnostics);
 
-    await service.start(1, { byUser: true });
+    service.start(1, { byUser: true });
 
     assert.deepEqual(db.errorRecords, [
       {
@@ -4635,7 +4636,7 @@ describe("manual start", () => {
     });
     const service = createOutputService(db, makeReadyInputState(), diagnostics);
 
-    await service.start(1);
+    service.start(1);
 
     assert.deepEqual(db.errorRecords, []);
     assert.equal(
@@ -4654,8 +4655,8 @@ describe("manual start", () => {
     });
     const service = createOutputService(db, makeReadyInputState());
 
-    await service.start(1);
-    await service.start(1, { byUser: true });
+    service.start(1);
+    service.start(1, { byUser: true });
 
     assert.deepEqual(db.errorRecords, []);
 
@@ -4671,7 +4672,7 @@ describe("manual start", () => {
     const input = { ...makeReadyInputState(), isReady: () => false };
     const service = createOutputService(db, input);
 
-    await service.start(1, { byUser: true });
+    service.start(1, { byUser: true });
 
     assert.equal(
       db.errorRecords[0].message,
@@ -4706,7 +4707,7 @@ describe("failures before a long run that a restart ended", () => {
       await settle();
     };
     const service = createOutputService(db, makeReadyInputState());
-    await service.start(1);
+    service.start(1);
     for (const delay of [1000, 2000, 4000, 8000, 16000]) {
       lastOf(procs).stderr.write("Connection refused\n");
       await settle();
@@ -4769,7 +4770,7 @@ describe("recovery from a crash", () => {
     });
     const service = createOutputService(db, makeReadyInputState(), diagnostics);
 
-    await service.start(1);
+    service.start(1);
     proc.emit("close", 1, null);
     assert.equal(service.getStats(1).failures, 1);
     await sleep(1100); // the retry starts it again
@@ -4814,7 +4815,7 @@ describe("recovery from a crash", () => {
     });
     const service = createOutputService(db, makeReadyInputState());
 
-    await service.start(1);
+    service.start(1);
     writeData(proc);
     const realNow = Date.now;
     let now = realNow();
@@ -4836,7 +4837,7 @@ describe("recovery from a crash", () => {
     });
     const service = createOutputService(db, makeReadyInputState());
 
-    await service.start(1);
+    service.start(1);
     const realNow = Date.now;
     let now = realNow();
     t.mock.method(Date, "now", () => now);

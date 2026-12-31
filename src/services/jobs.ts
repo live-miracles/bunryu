@@ -284,14 +284,9 @@ export interface MediaTime {
 }
 
 // waiting: wanted, held back by its source or by an exiting process on its
-// destination; starting: a start is in progress; running: its process runs;
-// retrying: a retry after a failure is due; stopping: its process is being killed.
-export type JobState =
-  | "waiting"
-  | "starting"
-  | "running"
-  | "retrying"
-  | "stopping";
+// destination; running: its process runs; retrying: a retry after a failure is due;
+// stopping: its process is being killed. A start is synchronous, so it has no state.
+export type JobState = "waiting" | "running" | "retrying" | "stopping";
 
 export interface JobStats {
   status: "running" | "stopped" | "failed";
@@ -322,7 +317,7 @@ export interface JobStats {
 export interface JobRunner {
   register(owner: JobOwner): void;
   // `byUser`: a person pressed Start; the History gets a 'started' record.
-  start(id: string, options?: { byUser?: boolean }): Promise<void>;
+  start(id: string, options?: { byUser?: boolean }): void;
   // A deliberate stop: no failure, no retry, a 'stopped' History record.
   stop(id: string): void;
   // Stops a running Job deliberately and starts it again once its process has
@@ -529,7 +524,6 @@ export function createJobRunner(
   // Jobs whose start waits for another Job's process on the same destination
   // to exit (see startJob).
   const waitingOnExit = new Set<string>();
-  const startLocks = new Set<string>();
   let shuttingDown = false;
   const retryState = new Map<
     string,
@@ -978,14 +972,12 @@ export function createJobRunner(
     r.timer = setTimeout(() => {
       r.timer = null;
       r.retryAtMs = null;
-      void tryStart(id);
+      tryStart(id);
     }, delayMs);
     r.timer.unref?.();
   }
 
-  async function tryStart(id: string): Promise<void> {
-    if (startLocks.has(id)) return;
-    startLocks.add(id);
+  function tryStart(id: string): void {
     try {
       const decl = ownerOf(id).get(id);
       if (!decl?.wanted) return;
@@ -996,7 +988,7 @@ export function createJobRunner(
         scheduleTryStart(id, gate.recheckMs);
         return;
       }
-      await startJob(decl);
+      startJob(decl);
     } catch (err) {
       // Not retried from here: the next input edge or manual start, or
       // else the backstop (startOrphanedJobs), tries again.
@@ -1004,8 +996,6 @@ export function createJobRunner(
       const error = err instanceof Error ? err.message : String(err);
       logEvent("job-start-failed", id, { error });
       noteStartProblem(id, "startFailure", `Start failed: ${error}`);
-    } finally {
-      startLocks.delete(id);
     }
   }
 
@@ -1669,12 +1659,11 @@ export function createJobRunner(
     return true;
   }
 
-  // A Job in any state but idle: it has a process, a start in progress, a
-  // pending retry or re-check, or waits for another process to exit.
+  // A Job in any state but idle: it has a process, a pending retry or re-check, or
+  // waits for another process to exit.
   function isActive(id: string): boolean {
     return (
       processes.has(id) ||
-      startLocks.has(id) ||
       waitingOnExit.has(id) ||
       Boolean(retryState.get(id)?.timer)
     );
@@ -1683,16 +1672,14 @@ export function createJobRunner(
   function activeIds(): string[] {
     const known = new Set([
       ...processes.keys(),
-      ...startLocks.keys(),
       ...waitingOnExit,
       ...retryState.keys(),
     ]);
     return [...known].filter(isActive);
   }
 
-  // Jobs that should be running but have no process, no pending retry or
-  // re-check and no start in progress. Every normal path leaves one of those
-  // behind, so this only catches bugs and unexpected throws (see tryStart).
+  // Jobs that should be running but have no process and no pending retry or
+  // re-check. Every normal path leaves one of those behind, so this only catches bugs and unexpected throws (see tryStart).
   // A Job must look orphaned on two passes in a row, so Jobs about to be
   // started by the health poll's staggered restart are left to it.
   let orphansSeen = new Set<string>();
@@ -1955,7 +1942,9 @@ export function createJobRunner(
     return null;
   }
 
-  async function startJob(decl: JobDecl): Promise<void> {
+  // Synchronous from the check for a running process to the spawn, so no other start,
+  // stop or exit can come between them. Keep it so: an await here needs a lock per Job.
+  function startJob(decl: JobDecl): void {
     const id = decl.id;
     // shutdown() has killed every process and the kill sweep will not run again, so
     // a child spawned now would outlive the server. Not an error: the desired state
@@ -1968,8 +1957,7 @@ export function createJobRunner(
     const plan = owner.plan(decl);
 
     // The one place that spawns, so the one place that can promise a single
-    // ffmpeg per Job whichever caller got here (start(), tryStart(), the
-    // backstop) and however the checks before it interleave. A second spawn
+    // ffmpeg per Job whichever caller got here (start() or tryStart()). A second spawn
     // would overwrite the map entry and leave the first process orphaned.
     if (processes.has(id)) {
       console.warn(
@@ -2338,8 +2326,7 @@ export function createJobRunner(
   // retrying that is no longer wanted is stopped (a deliberate stop); a running
   // Job whose spec changed is restarted (its new process starts after the old
   // one has exited); a label change only renames it; a wanted Job that is idle
-  // (no process, no pending retry or re-check, no start in progress) is started,
-  // staggered, through tryStart and startJob's single-process guard. The first
+  // (no process, no pending retry or re-check) is started, staggered, through tryStart and startJob's single-process guard. The first
   // pass only learns the declarations, so a boot does not spawn everything at
   // once (the health poll's staggered start does that). A Job whose start failed
   // before spawning is left to the backstop, so a start that keeps failing is
@@ -2389,10 +2376,8 @@ export function createJobRunner(
     },
 
     // The status check below is the cheap early exit. What guarantees a single
-    // ffmpeg per Job is the processes check inside startJob(), right before
-    // the spawn, so it holds even if an await is added before it.
-    async start(id: string, options?: { byUser?: boolean }): Promise<void> {
-      if (startLocks.has(id)) return;
+    // ffmpeg per Job is the processes check inside startJob().
+    start(id: string, options?: { byUser?: boolean }): void {
       if (statuses.get(id)?.status === "running") return;
       const decl = ownerOf(id).get(id);
       if (!decl) throw new Error("Job not found");
@@ -2406,7 +2391,7 @@ export function createJobRunner(
         scheduleTryStart(id, gate.recheckMs);
         return;
       }
-      await startJob(decl);
+      startJob(decl);
     },
 
     stop,
@@ -2454,7 +2439,6 @@ export function createJobRunner(
           ? "stopping"
           : "running";
       }
-      if (startLocks.has(id)) return "starting";
       if (waitingOnExit.has(id)) return "waiting";
       const r = retryState.get(id);
       if (r?.timer) return r.retryAtMs !== null ? "retrying" : "waiting";
