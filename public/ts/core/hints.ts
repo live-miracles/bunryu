@@ -62,6 +62,8 @@ export function errorHint(message: string | null | undefined): string | null {
 
 // Alerts whose message does not already say what to do. Keyed by alert code.
 const ALERT_HINTS: Record<string, string> = {
+  "input-unreadable":
+    "The encoder is connected but sends no usable video: check its source signal and that the signal’s format matches the encoder’s settings.",
   "srt-packets-dropped":
     "The link cannot keep up: raise the SRT latency on the encoder or lower its bitrate.",
   "srt-packet-loss":

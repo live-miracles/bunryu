@@ -155,6 +155,7 @@ function ownHealth(
         {
           severity: "error",
           message: inputStatusMessage(input),
+          code: "input-unreadable",
           ...(input.mediaFailingSince
             ? { sinceMs: input.mediaFailingSince }
             : {}),

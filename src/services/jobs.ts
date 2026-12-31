@@ -520,7 +520,7 @@ export function createJobRunner(
   const watchdogKills = new Set<string>();
   // Jobs whose watchdog restart is waiting for the input source's state.
   const watchdogRestarting = new Set<string>();
-  // When a watchdog last found each pipeline's input stuck (see takeInputFault).
+  // When a pipeline's input last looked stuck from its Jobs (see takeInputFault).
   const inputFaultAt = new Map<number, number>();
   // Why a watchdog killed a process; explains the failure to an owner's
   // onFailed and goes on the ffmpeg-exited event.
@@ -1261,6 +1261,7 @@ export function createJobRunner(
 
   function updatePositionWarning(
     id: string,
+    pipelineId: number,
     p: JobProgress,
     now: number,
   ): void {
@@ -1269,6 +1270,7 @@ export function createJobRunner(
       warningEnded(id, "position", "cleared");
     } else if (now - p.lastOutputProgressAtMs < POSITION_STALL_DATA_MS) {
       warningStarted(id, "position", POSITION_STALL_WARNING);
+      inputFaultAt.set(pipelineId, now);
     }
   }
 
@@ -1781,7 +1783,7 @@ export function createJobRunner(
       const startedAtMs = startTimes.get(id);
       const p = progress.get(id);
       if (!startedAtMs || !p || !plan) continue;
-      updatePositionWarning(id, p, now);
+      updatePositionWarning(id, decl.pipelineId, p, now);
       if (inputDown(decl)) {
         // A Switcher that was away for a while is not this Job's stall: it is given the
         // whole stall time to get data again once the Switcher is back.

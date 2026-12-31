@@ -48,7 +48,8 @@
 //   video-stops
 //              10 healthy outputs next to an RTMP and an SRT input whose video stops for
 //              60 s while the audio goes on: their outputs warn that they stopped moving
-//              forward, are not restarted, and the warning clears when the video is back
+//              forward, are not restarted, their inputs turn red, and both
+//              clear when the video is back
 //   contention 50 healthy outputs while CPU burners saturate the host for
 //              --burn-seconds N (default 90): the watchdogs must not fire on a
 //              slow but healthy host
@@ -63,12 +64,13 @@
 // the 10-output scenarios). Exits 1 if any check fails; each check is printed as
 // PASS or FAIL.
 
-import { execFileSync, spawn } from "node:child_process";
+import { execFile, execFileSync, spawn } from "node:child_process";
 import dgram from "node:dgram";
 import fs from "node:fs";
 import net from "node:net";
 import os from "node:os";
 import path from "node:path";
+import { promisify } from "node:util";
 import {
   APP,
   diagnosticsEvents as allEvents,
@@ -1830,10 +1832,11 @@ async function srtFaults(ctx) {
 // A clip whose video stops between these seconds while its audio goes on.
 const GAP_CLIP = { seconds: 180, from: 45, to: 105 };
 
-function makeGapClip() {
+// Not execFileSync: the seconds it blocks leave the API connection stale, and the next call fails.
+async function makeGapClip() {
   const clip = path.join(WORK, "video-stops.mkv");
   const { seconds, from, to } = GAP_CLIP;
-  execFileSync(path.join(REPO, "objs/ffmpeg"), [
+  await promisify(execFile)(path.join(REPO, "objs/ffmpeg"), [
     ...["-nostdin", "-loglevel", "error", "-y"],
     ...["-f", "lavfi", "-i"],
     `testsrc=size=640x360:rate=25:duration=${seconds}`,
@@ -1848,7 +1851,7 @@ function makeGapClip() {
 }
 
 async function videoStops({ healthyIds }) {
-  const clip = makeGapClip();
+  const clip = await makeGapClip();
   // The muxer of the replay must not hold the audio back while it waits for video.
   const replay = [
     ...["-nostdin", "-nostats", "-loglevel", "warning", "-re", "-i", clip],
@@ -1872,7 +1875,11 @@ async function videoStops({ healthyIds }) {
         },
       ],
     });
-    startEncoder(kind, streamKey, undefined, replay);
+    // Padded to a constant bitrate, as SDI encoders do: only the media shows the fault.
+    startEncoder(kind, streamKey, undefined, [
+      ...replay,
+      ...(kind === "srt" ? ["-muxrate", "2M"] : []),
+    ]);
     pipelines.push({ id, kind, outputId: output.id });
   }
   for (const { id } of pipelines)
@@ -1883,6 +1890,8 @@ async function videoStops({ healthyIds }) {
 
   const healthOf = async ({ id, outputId }) =>
     (await api("GET", "/api/health")).pipelines[id]?.outputs[outputId];
+  const inputVerdict = async ({ id }) =>
+    (await api("GET", "/api/health")).verdicts.inputs[id];
   const warned = (o) => /Stopped moving forward/.test(o?.warningReason ?? "");
   await Promise.all(
     pipelines.map(async (pipeline) => {
@@ -1901,6 +1910,19 @@ async function videoStops({ healthyIds }) {
         !!warning && warning.startedAtMs === startedAtMs,
         warning ? "" : "no warning",
       );
+      const inputProblem = await waitFor(
+        `${kind} input error`,
+        async () => {
+          const verdict = await inputVerdict(pipeline);
+          return verdict?.status === "error" ? verdict : null;
+        },
+        30_000,
+      );
+      check(
+        `the ${kind} input turns red while its video is gone`,
+        !!inputProblem,
+        inputProblem ? inputProblem.issues[0]?.message : "not red",
+      );
       const ended = await waitFor(
         `${kind} warning ends`,
         async () =>
@@ -1916,6 +1938,12 @@ async function videoStops({ healthyIds }) {
           ? `after ${Math.round(ended.durationMs / 1000)} s, ${ended.reason}`
           : "still on",
       );
+      const recovered = await waitFor(
+        `${kind} input good`,
+        async () => (await inputVerdict(pipeline))?.status === "good",
+        60_000,
+      );
+      check(`the ${kind} input is good again after that`, !!recovered);
     }),
   );
   const healthyWarnings = diagnosticsEvents(

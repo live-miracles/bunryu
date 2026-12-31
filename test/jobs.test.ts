@@ -672,12 +672,14 @@ describe("output position warning", () => {
     t.mock.timers.tick(31_000);
     await sleep(40);
     assert.equal(reason(), null);
+    assert.equal(runner.takeInputFault(1), false);
 
     // A trickle of data with the position where it was.
     await report(1100, 1_000_000);
     assert.match(String(reason()), /Stopped moving forward/);
     assert.equal(runner.stats("test:a").warningSinceMs, 1_000_000);
     assert.equal(procs.length, 1, "a warning only, no restart");
+    assert.equal(runner.takeInputFault(1), true, "the input is probed again");
 
     await report(2000, 2_000_000);
     assert.equal(reason(), null);

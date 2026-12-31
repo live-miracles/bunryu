@@ -2554,11 +2554,16 @@ and it would detect within seconds, but only for SRT inputs, and what this encod
 signal loss is not known yet); gating output starts on the probe (a probe that fails on a
 good input would leave an output that should be running down).
 
+**Extended (December 2026)** to an output that
+[stands still while it still writes data](#warn-when-an-outputs-position-stands-still-while-it-still-writes-data).
+On 2026-12-31 an encoder set to 1080p50 was given 1080i59.94 when the programme ended. For
+24 minutes it sent the same 9.1 Mbps with silent audio and no video. No watchdog fired, so the input
+stayed green.
+
 **Limits:** it needs a running output, so an input with none stays green; a stall caused by
 the destination also triggers one probe, which passes and changes nothing.
 
-**Revisit when:** a source is found that loses its payload while its outputs keep making
-progress, or detection after about one watchdog window (50 to 60 s) is too slow.
+**Revisit when:** detection after about one watchdog window (50 to 60 s) is too slow.
 
 ### Warn about interlaced input, do not convert or refuse it
 

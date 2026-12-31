@@ -73,10 +73,11 @@ export interface OutputService {
   // Applies the owners' declarations now instead of at the runner's next tick (after
   // an edit). A failure is logged, never thrown: the tick applies it a second later.
   reconcile(): void;
-  // Whether a watchdog killed one of this pipeline's outputs for getting no data from its
-  // input, or for an output that stopped progressing, within the last 30 s. Reading it
-  // clears it. The health poll uses it to look at the input's media again, since an
-  // encoder that lost its source keeps sending and looks fine until then.
+  // Whether, within the last 30 s, a watchdog killed one of this pipeline's outputs for
+  // getting no data from its input or for no progress, or one stood still while it still
+  // sent data. Reading it clears it. The health poll uses it to look at the input's
+  // media again, since an encoder that lost its source keeps sending and looks fine
+  // until then.
   takeInputFault(pipelineId: number): boolean;
   // Stops the output for good, ahead of deleting its row: marks it
   // desired-stopped first (or its close handler respawns it), waits for the

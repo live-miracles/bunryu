@@ -405,8 +405,8 @@ export function createInputLifecycle({
         if (probes.ensure(id, streamName, type, staggers.ffprobe)) {
           staggers.ffprobe++;
         }
-        // An output's watchdog found this input stuck: probe its media again if
-        // the last probe passed (the scheduler bounds how often).
+        // An output found this input stuck: probe its media again if the last
+        // probe passed (the scheduler bounds how often).
         if (outputService.takeInputFault(id)) {
           probes.suspect(id, streamName, type);
         }
