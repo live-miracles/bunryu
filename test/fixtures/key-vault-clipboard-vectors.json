@@ -39,21 +39,18 @@
           "name": "Hindi YouTube",
           "videoEncoding": "copy",
           "url": "rtmp://a.rtmp.youtube.com/live2/fake-0000-0000",
-          "audioEncoding": "copy",
           "watchUrl": "https://youtu.be/fake"
         },
         {
           "name": "Hindi Facebook",
           "videoEncoding": "copy",
           "url": "rtmps://live-api-s.facebook.com:443/rtmp/FB-0-fake?s_bl=1&a=Fake",
-          "audioEncoding": "copy",
           "watchUrl": ""
         },
         {
           "name": "Hindi Custom",
           "videoEncoding": "copy",
           "url": "rtmp://live.example.test/app/fake_key",
-          "audioEncoding": "copy",
           "watchUrl": ""
         }
       ]
@@ -83,7 +80,6 @@
           "name": "Hindi YouTube",
           "videoEncoding": "copy",
           "url": "rtmp://b.rtmp.youtube.com/live2?backup=1/fake-0000-0000",
-          "audioEncoding": "copy",
           "watchUrl": ""
         }
       ]
