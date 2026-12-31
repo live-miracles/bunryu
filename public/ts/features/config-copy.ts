@@ -4,6 +4,7 @@ import {
   type ConfigPasteResult,
   type ConfigPayload,
   configPasteMessage,
+  configPasteSummary,
   configToCopy,
   type ExistingPipeline,
   groupPasteSummary,
@@ -84,7 +85,7 @@ function showNothingToDo(plan: ConfigPastePlan): void {
 // Adds what the clipboard has and this instance lacks; nothing that exists is changed except
 // that a pipeline with no group gets the pasted one and an idle pipeline gets the pasted
 // input settings, so it works while outputs run (a pipeline whose outputs are in use keeps its
-// settings, and the message says so).
+// settings, and the message says so). It asks first, with the counts.
 export async function pasteConfig(btn: HTMLButtonElement): Promise<void> {
   const config = await readConfig();
   if (!config) return;
@@ -100,7 +101,12 @@ export async function pasteConfig(btn: HTMLButtonElement): Promise<void> {
     showNothingToDo(plan);
     return;
   }
-  await withBusy(btn, () => applyPlan(plan));
+  const confirmed = await confirmDialog({
+    title: "Paste configuration?",
+    message: configPasteSummary(plan),
+    confirmLabel: "Paste",
+  });
+  if (confirmed) await withBusy(btn, () => applyPlan(plan));
 }
 
 // The sidebar is drawn again at every poll, which gives a group's Paste button back while a

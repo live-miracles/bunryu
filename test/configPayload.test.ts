@@ -6,6 +6,7 @@ import type {
 } from "../public/ts/core/config-payload.ts";
 import {
   configPasteMessage,
+  configPasteSummary,
   configToCopy,
   groupPasteSummary,
   groupToCopy,
@@ -500,6 +501,36 @@ describe("planConfigPaste", () => {
 });
 
 describe("planHasWork and configPasteMessage", () => {
+  test("Settings' Paste asks with what it adds and changes, and nothing else", () => {
+    const pasted = (name: string, group: string | null, urls: string[]) => ({
+      name,
+      group,
+      ...plainInputs,
+      outputs: urls.map((url) => out(url)),
+    });
+    const config = {
+      groups: ["Day"],
+      pipelines: [
+        pasted("New", "Day", ["rtmp://h/1", "rtmp://h/2"]),
+        pasted("Here", "Day", ["rtmp://h/3"]),
+      ],
+    };
+    const here = existing("1", "Here", { urls: ["rtmp://h/3"], backup: true });
+    assert.equal(
+      configPasteSummary(planOf(config, { groups: [], pipelines: [here] })),
+      "Add 1 group, 1 pipeline, 2 outputs.\nPut 1 pipeline in a group.\nChange the input settings of 1 pipeline.",
+    );
+    assert.equal(
+      configPasteSummary(
+        planOf(
+          { groups: [], pipelines: [pasted("Here", null, ["rtmp://h/4"])] },
+          { groups: [], pipelines: [existing("1", "Here")] },
+        ),
+      ),
+      "Add 1 output.",
+    );
+  });
+
   test("a paste of what is already here has no work", () => {
     const plan = planOf(
       {

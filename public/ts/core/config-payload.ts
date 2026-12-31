@@ -465,6 +465,33 @@ export function groupPasteSummary(plan: ConfigPastePlan): string {
   return lines.join("\n");
 }
 
+function n(count: number, noun: string): string {
+  return `${count} ${noun}${count === 1 ? "" : "s"}`;
+}
+
+// What Settings' Paste asks before doing it: counts, as it can hold every pipeline of a server.
+export function configPasteSummary(plan: ConfigPastePlan): string {
+  const existing = plan.pipelines.filter((p) => p.existingId !== null);
+  const added = [
+    { count: plan.newGroups.length, noun: "group" },
+    { count: plan.pipelines.length - existing.length, noun: "pipeline" },
+    {
+      count: plan.pipelines.reduce((sum, p) => sum + p.outputs.length, 0),
+      noun: "output",
+    },
+  ]
+    .filter(({ count }) => count > 0)
+    .map(({ count, noun }) => n(count, noun));
+  const grouped = existing.filter((p) => p.setGroup !== null).length;
+  const changed = existing.filter((p) => p.inputs !== null).length;
+  const lines: string[] = [];
+  if (added.length > 0) lines.push(`Add ${added.join(", ")}.`);
+  if (grouped > 0) lines.push(`Put ${n(grouped, "pipeline")} in a group.`);
+  if (changed > 0)
+    lines.push(`Change the input settings of ${n(changed, "pipeline")}.`);
+  return lines.join("\n");
+}
+
 export interface ConfigPasteResult {
   groupsCreated: number;
   pipelinesCreated: number;
@@ -485,8 +512,6 @@ export function configPasteMessage(r: ConfigPasteResult): {
   text: string;
   tone: "success" | "warning";
 } {
-  const n = (count: number, noun: string) =>
-    `${count} ${noun}${count === 1 ? "" : "s"}`;
   const done: string[] = [];
   if (r.pipelinesCreated > 0)
     done.push(`created ${n(r.pipelinesCreated, "pipeline")}`);

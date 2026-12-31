@@ -384,7 +384,8 @@ this server and add them to another one, to set up a second Bunryu without retyp
 - **Copy configuration** puts the groups, each pipeline with its group, its input
   settings (`mainType`, `backup`, `backupType`, `autoSwitch`; not which input is on air) and its
   outputs on the clipboard. Stream keys and the [Record](4-recording.md) setting are not copied: every pipeline gets its own where it is created.
-- **Paste configuration** adds what the clipboard has and this server lacks. Groups and
+- **Paste configuration** adds what the clipboard has and this server lacks, after asking with
+  the number of groups, pipelines and outputs. Groups and
   pipelines are matched by name, ignoring case. A pipeline that exists gets the pasted
   outputs it does not have yet (an output whose destination it already uses is skipped, as
   when pasting outputs) and, only if it is in no group, the pasted group; one that is in a
