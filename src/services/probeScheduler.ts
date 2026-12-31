@@ -1,6 +1,18 @@
 import type { ChildProcess } from "node:child_process";
-import type { Db, InputProtocol, PipelineLogEvent } from "../types.ts";
+import type {
+  Db,
+  InputProtocol,
+  Pipeline,
+  PipelineInput,
+  PipelineLogEvent,
+} from "../types.ts";
 import type { DiagnosticsLogger } from "../utils/diagnostics.ts";
+import {
+  INPUT_LABELS,
+  inputStreamName,
+  inputTypeOf,
+  PIPELINE_INPUTS,
+} from "../utils/inputKeys.ts";
 import { appendPipelineLogSafe } from "../utils/pipelineLog.ts";
 import { inputPullUrl } from "./inputState.ts";
 import {
@@ -36,7 +48,7 @@ const KEYFRAME_DELAY_MS = 60_000;
 // An output's watchdog found its input stuck while the input's one probe still says it is
 // fine: an encoder whose source is gone keeps sending at the same bitrate with nothing
 // decodable in it, which only a new probe shows. A destination that hangs (not the input)
-// gets the same watchdog, so this is bounded: at most one such probe per pipeline per window,
+// gets the same watchdog, so this is bounded: at most one such probe per input per window,
 // however many of its outputs retry.
 const SUSPECT_REPROBE_COOLDOWN_MS = 5 * 60_000;
 
@@ -54,49 +66,75 @@ export interface ProbeStatus {
 
 export type KeyframeResult = KeyframeStats & { checkedAt: number };
 
+// An input to probe: whose it is, and how to read it.
+export interface ProbeSource {
+  pipelineId: number;
+  input: PipelineInput;
+  streamName: string;
+  protocol: InputProtocol;
+  // Put before the input's pipeline log lines: its name with backup on, else empty.
+  logPrefix: string;
+}
+
+export function probeSourceOf(
+  pipeline: Pick<
+    Pipeline,
+    "id" | "streamKey" | "backup" | "mainType" | "backupType"
+  >,
+  input: PipelineInput,
+): ProbeSource {
+  return {
+    pipelineId: pipeline.id,
+    input,
+    streamName: inputStreamName(pipeline.streamKey, input),
+    protocol: inputTypeOf(pipeline, input),
+    logPrefix: pipeline.backup ? `${INPUT_LABELS[input]} input: ` : "",
+  };
+}
+
+export type UsableProbeListener = (
+  pipelineId: number,
+  input: PipelineInput,
+  result: ProbeResult,
+) => void;
+
+// The ffprobe results of every input, one per (pipeline, input), whichever of them is on air:
+// the input lifecycle and PipelineInputs both ask for probes here and read the same result.
 export interface ProbeScheduler {
   // Called every poll for a connected input. Probes the publisher once; if that
   // probe fails, retries every FFPROBE_FAILED_REFRESH_MS until it succeeds, then
   // stops (avoids repeated SRT play/teardown cycles once the input is known
   // healthy). `stagger` spaces the launches of one poll apart; the result says
   // whether this call scheduled an ffprobe, so the caller advances the stagger only
-  // then. A keyframe check is queued once, KEYFRAME_DELAY_MS after the first
-  // successful probe.
-  ensure(
-    pipelineId: number,
-    streamKey: string,
-    protocol: InputProtocol,
-    stagger: number,
-  ): boolean;
+  // then. Asking again for the same input does nothing.
+  ensure(source: ProbeSource, stagger: number): boolean;
+  // Called every poll for a connected input that is on air: queues its keyframe check once,
+  // KEYFRAME_DELAY_MS after the first successful probe.
+  ensureKeyframes(source: ProbeSource): void;
   // A user asked for a fresh ffprobe of the connected publisher. Starts it now
   // (no stagger) and keeps the last result on show until the new one lands. False
   // when one is already queued or running, which will refresh the result anyway,
   // or after shutdown. The keyframe check is not repeated: it runs once per publisher.
-  reprobe(
-    pipelineId: number,
-    streamKey: string,
-    protocol: InputProtocol,
-  ): boolean;
+  reprobe(source: ProbeSource): boolean;
   // An output's watchdog found its input stuck. Probes the publisher again now when its
   // last probe passed, at most once per SUSPECT_REPROBE_COOLDOWN_MS; a failing result
   // then shows on the input, and the 30 s retry above watches for its recovery. Does
   // nothing (false) when the input is not probed yet or is already failing (the retry
   // covers it), when a probe is running, or inside the cooldown.
-  suspect(
-    pipelineId: number,
-    streamKey: string,
-    protocol: InputProtocol,
-  ): boolean;
+  suspect(source: ProbeSource): boolean;
   // The publisher changed, the input went away or the pipeline was removed:
   // cancels its timers and kills its ffprobe children, drops its results, and
   // makes anything still in flight discard its result when it lands.
-  clear(pipelineId: number): void;
+  clear(pipelineId: number, input: PipelineInput): void;
   // Clears every pipeline that is not in the set.
   keepOnly(activePipelineIds: Set<number>): void;
-  status(pipelineId: number): ProbeStatus | null;
-  keyframes(pipelineId: number): KeyframeResult | null;
+  status(pipelineId: number, input: PipelineInput): ProbeStatus | null;
+  keyframes(pipelineId: number, input: PipelineInput): KeyframeResult | null;
   // When the probe running now started, else null.
-  inFlightSince(pipelineId: number): number | null;
+  inFlightSince(pipelineId: number, input: PipelineInput): number | null;
+  // Sets who is told of every successful probe, of an input on air or not, before its outcome
+  // is recorded.
+  onUsableProbe(listener: UsableProbeListener): void;
   // No new probe starts after this; kills the running ones. Results stay readable.
   shutdown(): void;
 }
@@ -104,11 +142,6 @@ export interface ProbeScheduler {
 export interface ProbeSchedulerDeps {
   db: Pick<Db, "appendPipelineLog">;
   diagnostics?: DiagnosticsLogger;
-  // Called with every successful probe, before its outcome is recorded.
-  onUsableProbe: (pipelineId: number, result: ProbeResult) => void;
-  // False for a scheduler that only needs to know whether an input is usable (a standby
-  // input): it never starts the 12 s keyframe check.
-  keyframeChecks: boolean;
   // The ffprobe runners; tests script them instead of spawning ffprobe.
   runners?: {
     runFfprobe: typeof runFfprobe;
@@ -124,30 +157,32 @@ function killIfRunning(child: ChildProcess | undefined): void {
 export function createProbeScheduler({
   db,
   diagnostics,
-  onUsableProbe,
-  keyframeChecks,
   runners = { runFfprobe, runKeyframeProbe },
 }: ProbeSchedulerDeps): ProbeScheduler {
-  const results = new Map<number, ProbeStatus>();
-  const timers = new Map<number, NodeJS.Timeout>();
-  const inFlight = new Set<number>();
-  const startedAt = new Map<number, number>();
-  const children = new Map<number, ChildProcess>();
+  let usableProbe: UsableProbeListener = () => {};
+  // Everything below is kept per input, under this key.
+  const keyOf = (pipelineId: number, input: PipelineInput): string =>
+    `${pipelineId}:${input}`;
+  const sourceKey = (source: ProbeSource): string =>
+    keyOf(source.pipelineId, source.input);
+  const results = new Map<string, ProbeStatus>();
+  const timers = new Map<string, NodeJS.Timeout>();
+  const inFlight = new Set<string>();
+  const startedAt = new Map<string, number>();
+  const children = new Map<string, ChildProcess>();
   // Bumped by clear(): a probe or queued keyframe check that started under an
   // older generation belongs to a publisher that is gone and drops its result.
-  const generations = new Map<number, number>();
-  // When each pipeline's last suspect() probe was requested, for its cooldown.
-  const suspectedAt = new Map<number, number>();
-  // Keyframe check per pipeline: once per publisher, KEYFRAME_DELAY_MS after its first successful probe.
-  const keyframeResults = new Map<number, KeyframeResult>();
-  // Pipelines whose current publisher has had its check queued (it runs once, so
+  const generations = new Map<string, number>();
+  // When each input's last suspect() probe was requested, for its cooldown.
+  const suspectedAt = new Map<string, number>();
+  // Keyframe check per input: once per publisher, KEYFRAME_DELAY_MS after its first successful probe.
+  const keyframeResults = new Map<string, KeyframeResult>();
+  // Inputs whose current publisher has had its check queued (it runs once, so
   // this stays set after it finishes, or fails, until the publisher changes).
-  const keyframeScheduled = new Set<number>();
-  const keyframeChildren = new Map<number, ChildProcess>();
+  const keyframeScheduled = new Set<string>();
+  const keyframeChildren = new Map<string, ChildProcess>();
   interface KeyframeJob {
-    pipelineId: number;
-    url: string;
-    protocol: InputProtocol;
+    source: ProbeSource;
     generation: number;
   }
   const keyframeQueue: KeyframeJob[] = [];
@@ -155,33 +190,32 @@ export function createProbeScheduler({
   // Set by shutdown(): a probe still in flight must not start a keyframe check.
   let stopped = false;
 
-  const generationOf = (pipelineId: number): number =>
-    generations.get(pipelineId) ?? 0;
+  const generationOf = (key: string): number => generations.get(key) ?? 0;
 
-  function clear(pipelineId: number): void {
+  function clearKey(key: string): void {
     if (
-      !timers.has(pipelineId) &&
-      !inFlight.has(pipelineId) &&
-      !results.has(pipelineId) &&
-      !keyframeScheduled.has(pipelineId) &&
-      !keyframeResults.has(pipelineId)
+      !timers.has(key) &&
+      !inFlight.has(key) &&
+      !results.has(key) &&
+      !keyframeScheduled.has(key) &&
+      !keyframeResults.has(key)
     ) {
       return;
     }
-    const timer = timers.get(pipelineId);
+    const timer = timers.get(key);
     if (timer) clearTimeout(timer);
-    timers.delete(pipelineId);
-    inFlight.delete(pipelineId);
-    startedAt.delete(pipelineId);
-    killIfRunning(children.get(pipelineId));
-    children.delete(pipelineId);
-    results.delete(pipelineId);
-    killIfRunning(keyframeChildren.get(pipelineId));
-    keyframeChildren.delete(pipelineId);
-    keyframeScheduled.delete(pipelineId);
-    keyframeResults.delete(pipelineId);
-    suspectedAt.delete(pipelineId);
-    generations.set(pipelineId, generationOf(pipelineId) + 1);
+    timers.delete(key);
+    inFlight.delete(key);
+    startedAt.delete(key);
+    killIfRunning(children.get(key));
+    children.delete(key);
+    results.delete(key);
+    killIfRunning(keyframeChildren.get(key));
+    keyframeChildren.delete(key);
+    keyframeScheduled.delete(key);
+    keyframeResults.delete(key);
+    suspectedAt.delete(key);
+    generations.set(key, generationOf(key) + 1);
   }
 
   // Failed probes leave the dashboard error as the only trace unless they are
@@ -190,8 +224,7 @@ export function createProbeScheduler({
   // first failure and the recovery per publisher so a persistently bad input
   // cannot flood it.
   function recordProbeOutcome(
-    pipelineId: number,
-    protocol: InputProtocol,
+    source: ProbeSource,
     outcome: {
       ok: boolean;
       previousFailures: number;
@@ -200,6 +233,7 @@ export function createProbeScheduler({
       elapsedMs: number;
     },
   ): void {
+    const { pipelineId, input, protocol, logPrefix } = source;
     const { ok, previousFailures, error, failure, elapsedMs } = outcome;
     if (ok && previousFailures === 0) return;
     let pipelineLogEvent: PipelineLogEvent | null = null;
@@ -209,6 +243,7 @@ export function createProbeScheduler({
       pipelineLogMessage = `ffprobe validated the input after ${previousFailures} failed ${previousFailures === 1 ? "attempt" : "attempts"}`;
       diagnostics?.event("media-probe-recovered", {
         pipelineId,
+        input,
         protocol,
         failedAttempts: previousFailures,
         elapsedMs,
@@ -224,6 +259,7 @@ export function createProbeScheduler({
       }
       diagnostics?.event("media-probe-failed", {
         pipelineId,
+        input,
         protocol,
         reason,
         attempt: previousFailures + 1,
@@ -234,7 +270,7 @@ export function createProbeScheduler({
         stderrTail: failure?.stderrTail ?? "",
       });
       console.warn(
-        `[probe] pipeline ${pipelineId} (${protocol}) attempt ${previousFailures + 1} failed: ${reason} after ${elapsedMs}ms`,
+        `[probe] pipeline ${pipelineId} ${input} (${protocol}) attempt ${previousFailures + 1} failed: ${reason} after ${elapsedMs}ms`,
       );
     }
     if (pipelineLogEvent) {
@@ -242,7 +278,7 @@ export function createProbeScheduler({
         db,
         pipelineId,
         pipelineLogEvent,
-        pipelineLogMessage,
+        `${logPrefix}${pipelineLogMessage}`,
       );
     }
   }
@@ -251,7 +287,7 @@ export function createProbeScheduler({
   // probe. Reporting only: a failed check is a diagnostics event, not a retry
   // loop and not a media error, and the result is dropped with the publisher.
   function queueKeyframeProbe(job: KeyframeJob): void {
-    keyframeScheduled.add(job.pipelineId);
+    keyframeScheduled.add(sourceKey(job.source));
     keyframeQueue.push(job);
     pumpKeyframeQueue();
   }
@@ -264,7 +300,7 @@ export function createProbeScheduler({
     ) {
       const job = keyframeQueue.shift()!;
       // The publisher changed or the pipeline went away while it waited.
-      if (generationOf(job.pipelineId) !== job.generation) continue;
+      if (generationOf(sourceKey(job.source)) !== job.generation) continue;
       keyframeRunning++;
       void runKeyframeProbeJob(job).finally(() => {
         keyframeRunning--;
@@ -274,16 +310,17 @@ export function createProbeScheduler({
   }
 
   async function runKeyframeProbeJob(job: KeyframeJob): Promise<void> {
-    const { pipelineId, url, protocol, generation } = job;
-    const current = (): boolean =>
-      !stopped && generationOf(pipelineId) === generation;
+    const { source, generation } = job;
+    const { pipelineId, input, protocol } = source;
+    const key = sourceKey(source);
+    const current = (): boolean => !stopped && generationOf(key) === generation;
     const jobStartedAt = Date.now();
     try {
       let failure: ProbeFailure | null = null;
       const stats = await runners.runKeyframeProbe(
-        url,
+        inputPullUrl(source.streamName, protocol),
         (child) => {
-          keyframeChildren.set(pipelineId, child);
+          keyframeChildren.set(key, child);
         },
         (info) => {
           failure = info;
@@ -295,6 +332,7 @@ export function createProbeScheduler({
         const info = failure as ProbeFailure | null;
         diagnostics?.event("keyframe-probe-failed", {
           pipelineId,
+          input,
           protocol,
           reason: info?.reason ?? "unknown",
           elapsedMs,
@@ -303,14 +341,15 @@ export function createProbeScheduler({
           stderrTail: info?.stderrTail ?? "",
         });
         console.warn(
-          `[probe] pipeline ${pipelineId} (${protocol}) keyframe check failed: ${info?.reason ?? "unknown"} after ${elapsedMs}ms; no keyframe interval for this publisher`,
+          `[probe] pipeline ${pipelineId} ${input} (${protocol}) keyframe check failed: ${info?.reason ?? "unknown"} after ${elapsedMs}ms; no keyframe interval for this publisher`,
         );
         return;
       }
-      keyframeResults.set(pipelineId, { ...stats, checkedAt: Date.now() });
+      keyframeResults.set(key, { ...stats, checkedAt: Date.now() });
       const tooLong = keyframeIntervalTooLong(stats);
       diagnostics?.event("keyframe-interval", {
         pipelineId,
+        input,
         protocol,
         keyframes: stats.keyframes,
         meanGapSec: stats.meanGapSec,
@@ -325,48 +364,48 @@ export function createProbeScheduler({
           db,
           pipelineId,
           "keyframe_interval",
-          `Keyframes are too far apart: ${keyframeSummary(stats)}`,
+          `${source.logPrefix}Keyframes are too far apart: ${keyframeSummary(stats)}`,
         );
       }
     } catch (err) {
       // This runs detached, so a rejection would have no handler.
       console.error(
-        `[probe] pipeline ${pipelineId} (${protocol}) keyframe check handling failed: ${err instanceof Error ? err.message : String(err)}`,
+        `[probe] pipeline ${pipelineId} ${input} (${protocol}) keyframe check handling failed: ${err instanceof Error ? err.message : String(err)}`,
       );
     } finally {
       // Only this publisher's child: a new publisher may already have its own.
-      if (current()) keyframeChildren.delete(pipelineId);
+      if (current()) keyframeChildren.delete(key);
     }
   }
 
   async function runScheduledFfprobe(
-    pipelineId: number,
-    url: string,
-    protocol: InputProtocol,
+    source: ProbeSource,
     generation: number,
   ): Promise<void> {
-    timers.delete(pipelineId);
-    inFlight.add(pipelineId);
+    const { pipelineId, input, protocol } = source;
+    const key = sourceKey(source);
+    timers.delete(key);
+    inFlight.add(key);
     const probeStartedAt = Date.now();
-    startedAt.set(pipelineId, probeStartedAt);
+    startedAt.set(key, probeStartedAt);
     try {
       let failure: ProbeFailure | null = null;
       const result = await runners.runFfprobe(
-        url,
+        inputPullUrl(source.streamName, protocol),
         (child) => {
-          children.set(pipelineId, child);
+          children.set(key, child);
         },
         (info) => {
           failure = info;
         },
       );
-      if (generationOf(pipelineId) !== generation) return;
+      if (generationOf(key) !== generation) return;
       const ok = isProbeUsable(result);
       const checkedAt = Date.now();
-      const previous = results.get(pipelineId);
+      const previous = results.get(key);
       const previousFailures = previous?.failedAttempts ?? 0;
       const error = ok ? null : probeError(result);
-      results.set(pipelineId, {
+      results.set(key, {
         result,
         startedAt: probeStartedAt,
         checkedAt,
@@ -375,8 +414,8 @@ export function createProbeScheduler({
         failedAttempts: ok ? 0 : previousFailures + 1,
         failingSince: ok ? null : (previous?.failingSince ?? checkedAt),
       });
-      if (ok && result) onUsableProbe(pipelineId, result);
-      recordProbeOutcome(pipelineId, protocol, {
+      if (ok && result) usableProbe(pipelineId, input, result);
+      recordProbeOutcome(source, {
         ok,
         previousFailures,
         error,
@@ -387,116 +426,121 @@ export function createProbeScheduler({
       // This runs from a timer, so a rejection would have no handler
       // and would crash the process.
       console.error(
-        `[probe] pipeline ${pipelineId} (${protocol}) probe handling failed: ${err instanceof Error ? err.message : String(err)}`,
+        `[probe] pipeline ${pipelineId} ${input} (${protocol}) probe handling failed: ${err instanceof Error ? err.message : String(err)}`,
       );
     } finally {
       // A probe that clear() replaced must leave the new one's entries alone.
-      if (generationOf(pipelineId) === generation) {
-        inFlight.delete(pipelineId);
-        startedAt.delete(pipelineId);
-        children.delete(pipelineId);
+      if (generationOf(key) === generation) {
+        inFlight.delete(key);
+        startedAt.delete(key);
+        children.delete(key);
       }
     }
   }
 
-  function scheduleFfprobe(
-    pipelineId: number,
-    streamKey: string,
-    protocol: InputProtocol,
-    delayMs: number,
-  ): void {
-    const url = inputPullUrl(streamKey, protocol);
-    const generation = generationOf(pipelineId);
+  function scheduleFfprobe(source: ProbeSource, delayMs: number): void {
+    const key = sourceKey(source);
+    const generation = generationOf(key);
     const timer = setTimeout(
-      () => void runScheduledFfprobe(pipelineId, url, protocol, generation),
+      () => void runScheduledFfprobe(source, generation),
       delayMs,
     );
-    timers.set(pipelineId, timer);
+    timers.set(key, timer);
     timer.unref?.();
   }
 
   return {
-    ensure(pipelineId, streamKey, protocol, stagger) {
-      if (stopped) return false;
-      const status = results.get(pipelineId);
-      let scheduled = false;
+    ensure(source, stagger) {
+      const key = sourceKey(source);
+      const status = results.get(key);
       if (
-        !timers.has(pipelineId) &&
-        !inFlight.has(pipelineId) &&
-        !status?.ok &&
-        !(status && Date.now() - status.checkedAt < FFPROBE_FAILED_REFRESH_MS)
-      ) {
-        scheduleFfprobe(
-          pipelineId,
-          streamKey,
-          protocol,
-          stagger * FFPROBE_STAGGER_MS,
-        );
-        scheduled = true;
-      }
-      // Queues the keyframe check once the first successful probe is old enough.
-      if (
-        keyframeChecks &&
-        !keyframeScheduled.has(pipelineId) &&
-        status?.ok &&
-        Date.now() - status.checkedAt >= KEYFRAME_DELAY_MS
-      ) {
-        queueKeyframeProbe({
-          pipelineId,
-          url: inputPullUrl(streamKey, protocol),
-          protocol,
-          generation: generationOf(pipelineId),
-        });
-      }
-      return scheduled;
-    },
-
-    reprobe(pipelineId, streamKey, protocol) {
-      if (stopped || timers.has(pipelineId) || inFlight.has(pipelineId))
+        stopped ||
+        timers.has(key) ||
+        inFlight.has(key) ||
+        status?.ok ||
+        (status && Date.now() - status.checkedAt < FFPROBE_FAILED_REFRESH_MS)
+      )
         return false;
-      diagnostics?.event("media-probe-requested", { pipelineId, protocol });
-      scheduleFfprobe(pipelineId, streamKey, protocol, 0);
+      scheduleFfprobe(source, stagger * FFPROBE_STAGGER_MS);
       return true;
     },
 
-    suspect(pipelineId, streamKey, protocol) {
-      if (stopped || timers.has(pipelineId) || inFlight.has(pipelineId))
-        return false;
-      if (!results.get(pipelineId)?.ok) return false;
-      const last = suspectedAt.get(pipelineId);
-      if (last !== undefined && Date.now() - last < SUSPECT_REPROBE_COOLDOWN_MS)
-        return false;
-      suspectedAt.set(pipelineId, Date.now());
+    ensureKeyframes(source) {
+      const key = sourceKey(source);
+      const status = results.get(key);
+      if (
+        !stopped &&
+        !keyframeScheduled.has(key) &&
+        status?.ok &&
+        Date.now() - status.checkedAt >= KEYFRAME_DELAY_MS
+      )
+        queueKeyframeProbe({ source, generation: generationOf(key) });
+    },
+
+    reprobe(source) {
+      const key = sourceKey(source);
+      if (stopped || timers.has(key) || inFlight.has(key)) return false;
+      const { pipelineId, input, protocol } = source;
       diagnostics?.event("media-probe-requested", {
         pipelineId,
+        input,
+        protocol,
+      });
+      scheduleFfprobe(source, 0);
+      return true;
+    },
+
+    suspect(source) {
+      const key = sourceKey(source);
+      if (stopped || timers.has(key) || inFlight.has(key)) return false;
+      if (!results.get(key)?.ok) return false;
+      const last = suspectedAt.get(key);
+      if (last !== undefined && Date.now() - last < SUSPECT_REPROBE_COOLDOWN_MS)
+        return false;
+      suspectedAt.set(key, Date.now());
+      const { pipelineId, input, protocol } = source;
+      diagnostics?.event("media-probe-requested", {
+        pipelineId,
+        input,
         protocol,
         reason: "output-watchdog",
       });
-      scheduleFfprobe(pipelineId, streamKey, protocol, 0);
+      scheduleFfprobe(source, 0);
       return true;
     },
 
-    clear,
+    clear: (pipelineId, input) => clearKey(keyOf(pipelineId, input)),
 
     keepOnly(activePipelineIds) {
-      const known = new Set<number>([
+      const active = new Set(
+        [...activePipelineIds].flatMap((id) =>
+          PIPELINE_INPUTS.map((input) => keyOf(id, input)),
+        ),
+      );
+      const known = new Set([
         ...results.keys(),
         ...timers.keys(),
         ...inFlight,
         ...keyframeScheduled,
         ...keyframeResults.keys(),
       ]);
-      for (const pipelineId of known) {
-        if (!activePipelineIds.has(pipelineId)) clear(pipelineId);
-      }
+      for (const key of known) if (!active.has(key)) clearKey(key);
     },
 
-    status: (pipelineId) => results.get(pipelineId) ?? null,
+    status: (pipelineId, input) =>
+      results.get(keyOf(pipelineId, input)) ?? null,
 
-    keyframes: (pipelineId) => keyframeResults.get(pipelineId) ?? null,
+    keyframes: (pipelineId, input) =>
+      keyframeResults.get(keyOf(pipelineId, input)) ?? null,
 
-    inFlightSince: (pipelineId) =>
-      inFlight.has(pipelineId) ? (startedAt.get(pipelineId) ?? null) : null,
+    inFlightSince(pipelineId, input) {
+      const key = keyOf(pipelineId, input);
+      return inFlight.has(key) ? (startedAt.get(key) ?? null) : null;
+    },
+
+    onUsableProbe(listener) {
+      usableProbe = listener;
+    },
 
     shutdown() {
       stopped = true;

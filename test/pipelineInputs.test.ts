@@ -3,10 +3,7 @@ import { describe, test } from "node:test";
 import type { LiveStream } from "../src/services/liveStreams.ts";
 import type { ProbeResult } from "../src/services/mediaProbe.ts";
 import { createPipelineInputs } from "../src/services/pipelineInputs.ts";
-import type {
-  ProbeScheduler,
-  ProbeStatus,
-} from "../src/services/probeScheduler.ts";
+import type { ProbeStatus } from "../src/services/probeScheduler.ts";
 import type { InputProtocol, PipelineInput } from "../src/types.ts";
 
 const PIPELINE = {
@@ -39,38 +36,25 @@ function live(
 }
 
 // A probe scheduler that records what it is asked and answers with scripted statuses.
-function fakeProbes() {
-  const calls: string[] = [];
-  const statuses = new Map<number, ProbeStatus>();
-  const probes: Pick<
-    ProbeScheduler,
-    "ensure" | "clear" | "keepOnly" | "status" | "reprobe" | "shutdown"
-  > = {
-    ensure: (id, key, protocol) => {
-      calls.push(`ensure ${id} ${key} ${protocol}`);
-      return true;
-    },
-    reprobe: (id, key, protocol) => {
-      calls.push(`reprobe ${id} ${key} ${protocol}`);
-      return true;
-    },
-    clear: (id) => {
-      calls.push(`clear ${id}`);
-      statuses.delete(id);
-    },
-    keepOnly: (ids) => calls.push(`keepOnly ${[...ids].join(",")}`),
-    status: (id) => statuses.get(id) ?? null,
-    shutdown: () => calls.push("shutdown"),
-  };
-  return { probes, calls, statuses };
-}
-
 function setup() {
-  const main = fakeProbes();
-  const backup = fakeProbes();
+  const calls: string[] = [];
+  const statuses: Record<PipelineInput, ProbeStatus | null> = {
+    main: null,
+    backup: null,
+  };
   const events: ({ event: string } & Record<string, unknown>)[] = [];
   const inputs = createPipelineInputs({
-    probes: { main: main.probes, backup: backup.probes },
+    probes: {
+      ensure: ({ pipelineId, input, streamName, protocol }) => {
+        calls.push(`ensure ${pipelineId} ${input} ${streamName} ${protocol}`);
+        return true;
+      },
+      clear: (id, input) => {
+        calls.push(`clear ${id} ${input}`);
+        statuses[input] = null;
+      },
+      status: (_id, input) => statuses[input],
+    },
     diagnostics: {
       event: (event, fields = {}) => events.push({ event, ...fields }),
       close: async () => {},
@@ -90,7 +74,7 @@ function setup() {
     );
     return staggers;
   };
-  return { inputs, main, backup, events, poll };
+  return { inputs, calls, statuses, events, poll };
 }
 
 describe("pipeline inputs (main and backup)", () => {
@@ -125,7 +109,7 @@ describe("pipeline inputs (main and backup)", () => {
   });
 
   test("each input is asked of the server of its own type, and probed over it", () => {
-    const { inputs, main, backup } = setup();
+    const { inputs, calls } = setup();
     const asked: string[] = [];
     inputs.observe(
       { ...PIPELINE, backupType: "srt" },
@@ -138,86 +122,82 @@ describe("pipeline inputs (main and backup)", () => {
       { ffprobe: 0 },
     );
     assert.deepEqual(asked, ["key01_aaaa rtmp", "back_key01_aaaa srt"]);
-    assert.deepEqual(main.calls, ["ensure 1 key01_aaaa rtmp"]);
-    assert.deepEqual(backup.calls, ["ensure 1 back_key01_aaaa srt"]);
+    assert.deepEqual(calls, [
+      "ensure 1 main key01_aaaa rtmp",
+      "ensure 1 backup back_key01_aaaa srt",
+    ]);
   });
 
   test("an input whose type was changed is forgotten, the other one is not", () => {
-    const { inputs, main, backup, poll } = setup();
+    const { inputs, calls, poll } = setup();
     poll([live("key01_aaaa"), live("back_key01_aaaa")]);
-    main.calls.length = 0;
-    backup.calls.length = 0;
+    calls.length = 0;
     inputs.forgetInput(1, "backup");
     assert.equal(inputs.isLive(1, "backup"), false);
     assert.equal(inputs.isLive(1, "main"), true);
-    assert.deepEqual([main.calls, backup.calls], [[], ["clear 1"]]);
+    assert.deepEqual(calls, ["clear 1 backup"]);
   });
 
-  test("a live input is probed on its own stream name and only its own scheduler is asked", () => {
-    const { main, backup, poll } = setup();
+  test("a live input is probed on its own stream name and the other one is not", () => {
+    const { calls, poll } = setup();
     const staggers = poll([live("back_key01_aaaa")]);
-    assert.deepEqual(backup.calls, ["ensure 1 back_key01_aaaa rtmp"]);
-    assert.deepEqual(main.calls, []);
+    assert.deepEqual(calls, ["ensure 1 backup back_key01_aaaa rtmp"]);
     assert.equal(staggers.ffprobe, 1, "the poll's ffprobe stagger moves on");
   });
 
   test("a pipeline with backup off is not probed and forgets what it held", () => {
-    const { inputs, main, backup, poll } = setup();
+    const { inputs, calls, poll } = setup();
     poll([live("key01_aaaa")]);
     assert.equal(inputs.isLive(1, "main"), true);
-    main.calls.length = 0;
-    backup.calls.length = 0;
+    calls.length = 0;
     const staggers = poll([live("key01_aaaa")], {
       ...PIPELINE,
       backup: false,
     });
     assert.equal(inputs.isLive(1, "main"), false);
-    assert.deepEqual(main.calls, ["clear 1"]);
-    assert.deepEqual(backup.calls, [], "nothing was held for the backup input");
+    assert.deepEqual(
+      calls,
+      ["clear 1 backup"],
+      "main's probe is still the input lifecycle's",
+    );
     assert.equal(staggers.ffprobe, 0);
-
-    // Nothing is held any more: another poll asks nothing.
-    main.calls.length = 0;
-    backup.calls.length = 0;
-    poll([], { ...PIPELINE, backup: false });
-    assert.deepEqual([...main.calls, ...backup.calls], []);
   });
 
   test("an input that disconnects drops its probe result", () => {
-    const { inputs, main, poll } = setup();
+    const { inputs, calls, poll } = setup();
     poll([live("key01_aaaa")]);
-    main.calls.length = 0;
+    calls.length = 0;
     poll([]);
     assert.equal(inputs.isLive(1, "main"), false);
-    assert.deepEqual(main.calls, ["clear 1"]);
+    assert.deepEqual(calls, ["clear 1 main"]);
   });
 
   test("a new publisher on an input drops the probe of the old one", () => {
-    const { main, poll } = setup();
+    const { calls, poll } = setup();
     poll([live("key01_aaaa")]);
-    main.calls.length = 0;
+    calls.length = 0;
     poll([live("key01_aaaa", { publisherId: "other" })]);
-    assert.deepEqual(main.calls, ["clear 1", "ensure 1 key01_aaaa rtmp"]);
+    assert.deepEqual(calls, ["clear 1 main", "ensure 1 main key01_aaaa rtmp"]);
   });
 
   test("an input whose server cannot be read keeps its last state, asks no probe and is not ready", () => {
-    const { inputs, main, poll } = setup();
+    const { inputs, calls, poll } = setup();
     poll([live("key01_aaaa")]);
     assert.equal(inputs.isReady(1, "main"), true);
-    main.calls.length = 0;
+    calls.length = 0;
     poll([], PIPELINE, false);
     assert.equal(inputs.isLive(1, "main"), true);
     assert.equal(inputs.isReady(1, "main"), false);
     assert.equal(inputs.status(PIPELINE, "main").known, false);
-    assert.deepEqual(main.calls, []);
+    assert.deepEqual(calls, []);
   });
 
   test("an input's status carries its protocol and its probe", () => {
-    const { inputs, main, poll } = setup();
+    const { inputs, statuses, poll } = setup();
     const srtMain = { ...PIPELINE, mainType: "srt" as const };
     poll([live("key01_aaaa", { protocol: "srt" })], srtMain);
     const probe = { ok: true } as unknown as ProbeStatus;
-    main.statuses.set(1, probe);
+    statuses.main = probe;
     const status = inputs.status(srtMain, "main");
     assert.equal(status.live, true);
     assert.equal(status.protocol, "srt");
@@ -244,16 +224,11 @@ describe("pipeline inputs (main and backup)", () => {
     assert.equal(events[0].protocol, "srt");
   });
 
-  test("keepOnly forgets a deleted pipeline everywhere, shutdown stops both schedulers", () => {
-    const { inputs, main, backup, poll } = setup();
+  test("keepOnly forgets a deleted pipeline", () => {
+    const { inputs, poll } = setup();
     poll([live("key01_aaaa")]);
     inputs.keepOnly(new Set([2]));
     assert.equal(inputs.isLive(1, "main"), false);
-    assert.ok(main.calls.includes("keepOnly 2"));
-    assert.ok(backup.calls.includes("keepOnly 2"));
-    inputs.shutdown();
-    assert.ok(main.calls.includes("shutdown"));
-    assert.ok(backup.calls.includes("shutdown"));
   });
 });
 
@@ -298,19 +273,19 @@ describe("mismatch between the main and the backup input", () => {
   ];
 
   test("inputs that publish the same way and probe alike do not differ", () => {
-    const { inputs, main, backup, poll } = setup();
+    const { inputs, statuses, poll } = setup();
     poll(both());
-    main.statuses.set(1, probeOf(1920));
-    backup.statuses.set(1, probeOf(1920));
+    statuses.main = probeOf(1920);
+    statuses.backup = probeOf(1920);
     assert.equal(inputs.mismatch(PIPELINE), null);
   });
 
   test("an input is probed once its current publisher is, whatever the last one was", () => {
-    const { inputs, backup, poll } = setup();
+    const { inputs, statuses, poll } = setup();
     const name = "back_key01_aaaa";
     poll([live(name)]);
     assert.equal(inputs.isProbed(1, "backup"), false);
-    backup.statuses.set(1, probeOf(1920));
+    statuses.backup = probeOf(1920);
     poll([live(name)]);
     assert.equal(inputs.isProbed(1, "backup"), true);
     poll([live(name, { publisherId: "another" })]);
@@ -332,10 +307,10 @@ describe("mismatch between the main and the backup input", () => {
   });
 
   test("a different format is named with both formats", () => {
-    const { inputs, main, backup, poll } = setup();
+    const { inputs, statuses, poll } = setup();
     poll(both());
-    main.statuses.set(1, probeOf(1920));
-    backup.statuses.set(1, probeOf(1280, 44100));
+    statuses.main = probeOf(1920);
+    statuses.backup = probeOf(1280, 44100);
     assert.match(
       inputs.mismatch(PIPELINE) ?? "",
       /^Main and Backup differ in format \(h264 High 4\.0 1920x1080, 1 audio track \(aac LC 48000 Hz 2ch\) vs h264 High 4\.0 1280x1080, 1 audio track \(aac LC 44100 Hz 2ch\)\): switching between them restarts the outputs$/,
@@ -343,10 +318,10 @@ describe("mismatch between the main and the backup input", () => {
   });
 
   test("protocol and format together are one sentence", () => {
-    const { inputs, main, backup, poll } = setup();
+    const { inputs, statuses, poll } = setup();
     poll(both({ protocol: "srt" }), mixed);
-    main.statuses.set(1, probeOf(1920));
-    backup.statuses.set(1, probeOf(1280));
+    statuses.main = probeOf(1920);
+    statuses.backup = probeOf(1280);
     assert.match(
       inputs.mismatch(mixed) ?? "",
       /differ in protocol \(.*\) and format \(/,
@@ -354,10 +329,10 @@ describe("mismatch between the main and the backup input", () => {
   });
 
   test("with the on-air input down, the other is compared with how the on-air one last looked", () => {
-    const { inputs, main, backup, poll } = setup();
+    const { inputs, statuses, poll } = setup();
     poll(both());
-    main.statuses.set(1, probeOf(1920));
-    backup.statuses.set(1, probeOf(1280));
+    statuses.main = probeOf(1920);
+    statuses.backup = probeOf(1280);
     poll(both());
     assert.match(inputs.mismatch(PIPELINE) ?? "", /differ in format/);
 
@@ -376,10 +351,10 @@ describe("mismatch between the main and the backup input", () => {
   });
 
   test("turning backup off forgets how the inputs looked", () => {
-    const { inputs, main, backup, poll } = setup();
+    const { inputs, statuses, poll } = setup();
     poll(both());
-    main.statuses.set(1, probeOf(1920));
-    backup.statuses.set(1, probeOf(1280));
+    statuses.main = probeOf(1920);
+    statuses.backup = probeOf(1280);
     poll(both());
     poll([], { ...PIPELINE, backup: false });
     poll([live("back_key01_aaaa")]);
@@ -387,13 +362,13 @@ describe("mismatch between the main and the backup input", () => {
   });
 
   test("nothing is said while an input is down or not probed yet", () => {
-    const { inputs, main, backup, poll } = setup();
+    const { inputs, statuses, poll } = setup();
     poll([live("key01_aaaa")]);
     assert.equal(inputs.mismatch(PIPELINE), null);
     poll(both());
-    main.statuses.set(1, probeOf(1920));
+    statuses.main = probeOf(1920);
     assert.equal(inputs.mismatch(PIPELINE), null, "backup not probed");
-    backup.statuses.set(1, { ...probeOf(1280), ok: false, result: null });
+    statuses.backup = { ...probeOf(1280), ok: false, result: null };
     assert.equal(inputs.mismatch(PIPELINE), null, "backup probe failed");
   });
 });

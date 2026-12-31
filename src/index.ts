@@ -46,12 +46,10 @@ import { createKeyVaultReporter } from "./services/keyVaultReporter.ts";
 import { createMediaService } from "./services/media.ts";
 import { mediaUsage } from "./services/mediaUsage.ts";
 import { createOutputService } from "./services/outputs.ts";
-import {
-  createPipelineInputs,
-  createStandbyProbes,
-} from "./services/pipelineInputs.ts";
+import { createPipelineInputs } from "./services/pipelineInputs.ts";
 import { createPipelineSource } from "./services/pipelineSource.ts";
 import { createPreviewService } from "./services/preview.ts";
+import { createProbeScheduler } from "./services/probeScheduler.ts";
 import { createRecordings } from "./services/recordings.ts";
 import { createRejectedPublishes } from "./services/rejectedPublishes.ts";
 import { createSharedEncodes } from "./services/renditions.ts";
@@ -196,9 +194,10 @@ const media = createMediaService({
   diagnostics,
   usage: mediaUsage(db, recordings),
 });
+const probes = createProbeScheduler({ db, diagnostics });
 // Written by the health poll, read by it and the Switchers.
 const pipelineInputs = createPipelineInputs({
-  probes: createStandbyProbes(diagnostics),
+  probes,
   diagnostics,
 });
 const switcher = createSwitcher({
@@ -214,6 +213,7 @@ const healthService = createHealthService({
   outputService,
   srtRelayService,
   inputState,
+  probes,
   pipelineInputs,
   diagnostics,
   getProcessUsage: resourceUsage.processUsage,

@@ -80,7 +80,11 @@ import {
 } from "./mediaProbe.ts";
 import type { OutputService, OutputStats } from "./outputs.ts";
 import type { PipelineInputs } from "./pipelineInputs.ts";
-import { createProbeScheduler, type ProbeStatus } from "./probeScheduler.ts";
+import {
+  type ProbeScheduler,
+  type ProbeStatus,
+  probeSourceOf,
+} from "./probeScheduler.ts";
 import type { RecordingStatus, Recordings } from "./recordings.ts";
 import type { SharedEncodes } from "./renditions.ts";
 import type { ProcessUsages } from "./resourceUsage.ts";
@@ -354,7 +358,9 @@ export interface HealthServiceDeps {
   outputService: OutputService;
   srtRelayService: SrtRelayService;
   inputState: InputState;
-  // The poll is its only writer (see createStandbyProbes for its probes).
+  // The ffprobe checks of every input; `pipelineInputs` is made with the same one.
+  probes: ProbeScheduler;
+  // The poll is its only writer.
   pipelineInputs: PipelineInputs;
   diagnostics?: DiagnosticsLogger;
   getProcessUsage?: () => ProcessUsages;
@@ -370,6 +376,7 @@ export function createHealthService({
   outputService,
   srtRelayService,
   inputState,
+  probes,
   pipelineInputs,
   diagnostics,
   getProcessUsage,
@@ -427,15 +434,6 @@ export function createHealthService({
   });
   // The publisher whose source address was logged last. See utils/publisherLog.ts.
   const loggedPublishers = pipelineMaps.map<string>();
-  // The ffprobe checks of each connected publisher. A format that differs from the
-  // previous publisher's restarts the outputs that were already running.
-  const probes = createProbeScheduler({
-    db,
-    diagnostics,
-    onUsableProbe: (pipelineId, result) =>
-      inputLifecycle.noteProbe(pipelineId, result),
-    keyframeChecks: true,
-  });
   const inputLifecycle = createInputLifecycle({
     db,
     outputService,
@@ -445,6 +443,7 @@ export function createHealthService({
     recordings,
     diagnostics,
   });
+  probes.onUsableProbe(inputLifecycle.noteProbe);
   const ignoredPublishers = createIgnoredPublishers({ db, diagnostics });
   const autoSwitch = createAutoSwitch({
     db,
@@ -746,9 +745,11 @@ export function createHealthService({
       }
 
       const srtStream = displayConnected && nowSrtInput;
-      const mediaProbe = videoOnAir
-        ? videoProbeStatus(video?.probe ?? null)
-        : probes.status(pipeline.id);
+      const onAirInput = onAirLiveInput(pipeline);
+      const mediaProbe =
+        onAirInput === null
+          ? videoProbeStatus(video?.probe ?? null)
+          : probes.status(pipeline.id, onAirInput);
       const { probed: probedMedia, video: displayVideo } = displayedMedia(
         mediaProbe,
         live?.srs ?? null,
@@ -759,7 +760,6 @@ export function createHealthService({
         displayConnected ? (displayVideo?.height ?? null) : null,
       );
       const now = Date.now();
-      const onAirInput = onAirLiveInput(pipeline);
       // The live input the video replaces: the one on air, or while the video is on air the
       // one it would give way to.
       const videoComparedWith =
@@ -771,7 +771,7 @@ export function createHealthService({
         onAirInput === null
           ? NO_SRT_LINK
           : srtLinkOf(pipeline, onAirInput, reading.known, now);
-      const keyframes = videoOnAir ? null : probes.keyframes(pipeline.id);
+      const keyframes = onAirInput && probes.keyframes(pipeline.id, onAirInput);
       // The frame rate is RTMP only: an SRT input's frames are counted in larger
       // batches, and its link quality comes from the relay's loss/drop alerts.
       const alerts = inputLifecycle.alerts(
@@ -837,7 +837,8 @@ export function createHealthService({
           : null,
         probe: {
           status: mediaProbe,
-          inFlightSince: videoOnAir ? null : probes.inFlightSince(pipeline.id),
+          inFlightSince:
+            onAirInput && probes.inFlightSince(pipeline.id, onAirInput),
           keyframes,
         },
         relay: srtLink,
@@ -1090,24 +1091,24 @@ export function createHealthService({
         res.status(404).json({ error: "Pipeline not found" });
         return;
       }
-      if (pipeline.backup && pipeline.onAir === "video") {
+      const input = onAirLiveInput(pipeline);
+      if (input === null) {
         // The video's probe is the media folder's, read again when its file changes.
         res.status(409).json({ error: "The video is on air" });
         return;
       }
-      const protocol = onAirInputType(pipeline);
       if (!inputState.isLive(pipelineId)) {
         res.status(409).json({ error: "Input is not connected" });
         return;
       }
-      if (!probes.reprobe(pipelineId, onAirStreamName(pipeline), protocol)) {
+      if (!probes.reprobe(probeSourceOf(pipeline, input))) {
         res
           .status(409)
           .json({ error: "An ffprobe is already running for this input" });
         return;
       }
       console.log(
-        `[probe] user reprobe requested: pipeline ${pipelineId} (${protocol})`,
+        `[probe] user reprobe requested: pipeline ${pipelineId} ${input}`,
       );
       res.json({ ok: true });
     });
@@ -1141,7 +1142,6 @@ export function createHealthService({
     // No poll after the kill sweep: one could restart outputs the sweep just killed.
     clearInterval(pollTimer);
     probes.shutdown();
-    pipelineInputs.shutdown();
   }
 
   return {

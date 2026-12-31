@@ -23,11 +23,9 @@ import type { InputState } from "../src/services/inputState.ts";
 import { createInputState } from "../src/services/inputState.ts";
 import type { ProbeResult } from "../src/services/mediaProbe.ts";
 import type { OutputService } from "../src/services/outputs.ts";
-import {
-  createPipelineInputs,
-  createStandbyProbes,
-} from "../src/services/pipelineInputs.ts";
+import { createPipelineInputs } from "../src/services/pipelineInputs.ts";
 import { createPipelineSource } from "../src/services/pipelineSource.ts";
+import { createProbeScheduler } from "../src/services/probeScheduler.ts";
 import type { RecordingStatus } from "../src/services/recordings.ts";
 import type {
   SrtRelayInputStatus,
@@ -448,11 +446,15 @@ const NO_RECORDINGS: HealthServiceDeps["recordings"] = {
 function healthDeps(
   given: Pick<HealthServiceDeps, "db"> & Partial<HealthServiceDeps>,
 ): HealthServiceDeps {
+  const probes =
+    given.probes ??
+    createProbeScheduler({ db: given.db, diagnostics: given.diagnostics });
   return {
+    probes,
     outputService: makeFakeOutputService(),
     srtRelayService: makeFakeSrtRelay(),
     inputState: makeFakeInputState(),
-    pipelineInputs: createPipelineInputs({ probes: createStandbyProbes() }),
+    pipelineInputs: createPipelineInputs({ probes }),
     switcher: NO_SWITCHER,
     sharedEncodes: NO_SHARED_ENCODES,
     recordings: NO_RECORDINGS,
@@ -872,12 +874,12 @@ describe("createHealthService poll orchestration", () => {
       },
       { id: 2, name: "Off", streamKey: "key02_b", backup: false },
     ]);
-    const pipelineInputs = createPipelineInputs({
-      probes: createStandbyProbes(),
-    });
+    const probes = createProbeScheduler({ db });
+    const pipelineInputs = createPipelineInputs({ probes });
     const service = createHealthService(
       healthDeps({
         db,
+        probes,
         pipelineInputs,
         srs: fakeSrs({
           streams: [
@@ -4034,10 +4036,12 @@ describe("pipelines with a backup input: the Switcher stream carries the on-air 
     srs: ReturnType<typeof fakeSrs>,
     pipelines: Array<Partial<Pipeline>>,
     media: HealthServiceDeps["media"] = NO_MEDIA,
+    execFile?: Parameters<typeof mockExecFile>[0],
   ) {
     t.mock.method(console, "warn", () => {});
     t.mock.method(console, "log", () => {});
     const createHealthService = await loadHealthService(t);
+    if (execFile) mockExecFile(execFile);
     const db = makeFakeDb(pipelines);
     const diagnostics = makeDiagnosticsSpy();
     const switcher = fakeSwitcher();
@@ -4307,6 +4311,109 @@ describe("pipelines with a backup input: the Switcher stream carries the on-air 
       ],
     );
     service.shutdown();
+  });
+
+  // Main on air and Backup publishing, each probed as what `media` says it carries (its height;
+  // null: nothing decodable).
+  async function probedRun(t: TestContext) {
+    const media: Record<PipelineInput, number | null> = {
+      main: 1080,
+      backup: 1080,
+    };
+    const srs = fakeSrs({
+      streams: [
+        plainStream(),
+        plainStream({
+          id: "s11b",
+          name: "back_key11",
+          publish: { active: true, cid: "pub-11b" },
+        }),
+      ],
+      clients: [],
+    });
+    const execFile: Parameters<typeof mockExecFile>[0] = (
+      _cmd,
+      args,
+      _opts,
+      cb,
+    ) => {
+      const height =
+        media[args.at(-1)?.includes("back_key11") ? "backup" : "main"];
+      const video = {
+        codec_type: "video",
+        codec_name: "h264",
+        width: 1920,
+        height,
+        r_frame_rate: "50/1",
+      };
+      const streams = height === null ? [] : [video];
+      queueMicrotask(() => cb(null, JSON.stringify({ streams }), ""));
+      return { kill() {} };
+    };
+    const h = await run(t, srs, [{ ...pipeline }], NO_MEDIA, execFile);
+    // The second probe of a poll starts 200 ms after the first.
+    await sleep(500);
+    await tickPoll(t);
+    const listed = h.db.listPipelines()[0];
+    return {
+      ...h,
+      media,
+      async reprobe() {
+        const answer = await dispatch(
+          h.app,
+          "POST",
+          "/api/pipelines/1/reprobe",
+        );
+        assert.equal(answer.status, 200);
+        await sleep(50);
+        await tickPoll(t);
+      },
+      // The operator's switch, seen by the next poll.
+      async switchTo(input: PipelineInput) {
+        listed.onAir = input;
+        h.switcher.carried.input = input;
+        await tickPoll(t);
+        await sleep(500);
+        await tickPoll(t);
+      },
+      health: async () => (await getSnapshot(h.app)).pipelines["1"],
+    };
+  }
+
+  test("an input found dead on air stays dead after a switch away from it", async (t) => {
+    const h = await probedRun(t);
+    h.media.main = null;
+    await h.reprobe();
+    assert.equal((await h.health()).input.mediaOk, false);
+
+    await h.switchTo("backup");
+    const health = await h.health();
+    assert.equal(health.input.mediaOk, true, "backup is on air");
+    assert.equal(health.inputs?.main.input.mediaOk, false);
+    assert.deepEqual(
+      health.alerts.map((a) => a.code),
+      ["standby-input-failing"],
+    );
+    assert.ok(
+      h.db.logs.some(
+        (l) =>
+          l.event === "probe_failed" && l.message.startsWith("Main input: "),
+      ),
+      "the log names the input",
+    );
+    h.service.shutdown();
+  });
+
+  test("a format change found by a repeated probe is a mismatch of the two inputs", async (t) => {
+    const h = await probedRun(t);
+    assert.equal((await h.health()).inputMismatch, null);
+    h.media.main = 720;
+    await h.reprobe();
+    assert.match(
+      (await h.health()).inputMismatch ?? "",
+      /1920x720.* vs .*1920x1080/,
+    );
+    h.service.shutdown();
   });
 
   test("with auto-switch off, the same state switches nothing", async (t) => {

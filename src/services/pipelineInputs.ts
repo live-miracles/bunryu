@@ -18,9 +18,9 @@ import type { PollStaggers } from "./inputLifecycle.ts";
 import type { LiveStreams } from "./liveStreams.ts";
 import type { ProbeResult } from "./mediaProbe.ts";
 import {
-  createProbeScheduler,
   type ProbeScheduler,
   type ProbeStatus,
+  probeSourceOf,
 } from "./probeScheduler.ts";
 
 const formatOf = (probe: ProbeResult | null): string | null =>
@@ -79,39 +79,12 @@ export interface PipelineInputs {
   forgetInput(pipelineId: number, input: PipelineInput): void;
   // Forgets every pipeline that is not in the set (the ones that were deleted).
   keepOnly(activePipelineIds: Set<number>): void;
-  // Stops the probes; results stay readable.
-  shutdown(): void;
 }
-
-export type InputProbes = Pick<
-  ProbeScheduler,
-  "ensure" | "clear" | "keepOnly" | "status" | "shutdown"
->;
 
 export interface PipelineInputsDeps {
-  // One scheduler per input: each keys its results by pipeline id.
-  probes: Record<PipelineInput, InputProbes>;
+  // The probes the input lifecycle uses too, so an input has one result on air and on standby.
+  probes: Pick<ProbeScheduler, "ensure" | "clear" | "status">;
   diagnostics?: DiagnosticsLogger;
-}
-
-// The probes of the main and backup inputs. They only say whether an input is usable: they write
-// no pipeline log line, run no keyframe check and feed no restart rule, which stay with the
-// health poll's probes of the on-air input.
-export function createStandbyProbes(
-  diagnostics?: DiagnosticsLogger,
-): PipelineInputsDeps["probes"] {
-  const probesOf = (input: PipelineInput) =>
-    createProbeScheduler({
-      db: { appendPipelineLog: () => 0 },
-      diagnostics: diagnostics && {
-        event: (event, fields = {}) =>
-          diagnostics.event(event, { ...fields, input }),
-        close: () => diagnostics.close(),
-      },
-      onUsableProbe: () => {},
-      keyframeChecks: false,
-    });
-  return { main: probesOf("main"), backup: probesOf("backup") };
 }
 
 interface Publisher {
@@ -150,12 +123,12 @@ export function createPipelineInputs({
 
   function forget(pipelineId: number, input: PipelineInput): void {
     publishers[input].delete(pipelineId);
-    probes[input].clear(pipelineId);
+    probes.clear(pipelineId, input);
   }
 
   // The input's probe now; null while it is not publishing or not probed.
   function currentProbe(id: number, input: PipelineInput): ProbeResult | null {
-    const probe = publishers[input].has(id) ? probes[input].status(id) : null;
+    const probe = publishers[input].has(id) ? probes.status(id, input) : null;
     return probe?.ok && probe.result ? probe.result : null;
   }
 
@@ -172,10 +145,10 @@ export function createPipelineInputs({
           lastProbes[input].delete(id);
           known[input].delete(id);
           droppedAt[input].delete(id);
-          if (publishers[input].has(id) || probes[input].status(id)) {
-            forget(id, input);
-          }
+          publishers[input].delete(id);
         }
+        // The main input is still the pipeline's, and its probe the lifecycle's.
+        probes.clear(id, "backup");
         return;
       }
       for (const input of PIPELINE_INPUTS) {
@@ -208,7 +181,7 @@ export function createPipelineInputs({
           cid !== null &&
           previous.cid !== null &&
           cid !== previous.cid;
-        if (publisherChanged) probes[input].clear(id);
+        if (publisherChanged) probes.clear(id, input);
         if (!previous) {
           diagnostics?.event("pipeline-input-transition", {
             pipelineId: id,
@@ -224,7 +197,7 @@ export function createPipelineInputs({
           protocol: type,
           sinceMs: previous?.sinceMs ?? Date.now(),
         });
-        if (probes[input].ensure(id, name, type, staggers.ffprobe)) {
+        if (probes.ensure(probeSourceOf(pipeline, input), staggers.ffprobe)) {
           staggers.ffprobe++;
         }
         const probe = currentProbe(id, input);
@@ -278,7 +251,7 @@ export function createPipelineInputs({
         protocol: publisher?.protocol ?? null,
         liveSinceMs: publisher?.sinceMs ?? null,
         droppedAtMs: droppedAt[input].get(pipeline.id) ?? null,
-        probe: probes[input].status(pipeline.id),
+        probe: probes.status(pipeline.id, input),
       };
     },
 
@@ -288,15 +261,6 @@ export function createPipelineInputs({
       droppedAt[input].delete(pipelineId);
     },
 
-    keepOnly(activePipelineIds) {
-      pipelineMaps.keepOnly(activePipelineIds);
-      for (const input of PIPELINE_INPUTS) {
-        probes[input].keepOnly(activePipelineIds);
-      }
-    },
-
-    shutdown() {
-      for (const input of PIPELINE_INPUTS) probes[input].shutdown();
-    },
+    keepOnly: pipelineMaps.keepOnly,
   };
 }

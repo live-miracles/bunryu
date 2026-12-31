@@ -90,6 +90,11 @@ SRT link included, [is a warning of the pipeline](../2-usage/1-publishing.md#a-s
 but a burst of loss or drops that lasts only seconds is not, and the SRT details window shows
 the on-air input's figures. Workaround: watch the input's own tab, which has its SRT links.
 
+A standby input that loses its video while its encoder stays connected keeps showing its last good
+probe: no output reads it, so nothing notices. (One that failed on air does stay red on standby.) It
+is probed again when it is put on air. Workaround: look at a [preview](../2-usage/1-publishing.md) of
+the standby input before switching to it.
+
 ## A stream can be accepted by SRS and still deliver nothing to readers
 
 SRS can list a stream as publishing at its normal rate while sending **no media to

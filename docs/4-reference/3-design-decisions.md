@@ -2532,7 +2532,7 @@ reconnect.
 one of its outputs is killed by the "no input data" or "output progress stalled"
 watchdog while the input's last probe passed. The output service records the kill
 (`takeInputFault`), the health poll takes it, and the probe scheduler runs one ffprobe at
-once (`suspect()`), at most once per pipeline per 5 minutes. A failing result turns the
+once (`suspect()`), at most once per input per 5 minutes. A failing result turns the
 input red (`probe_failed` in the pipeline log, `media-probe-failed` and a
 `media-probe-requested` event with `reason: "output-watchdog"`), and the ordinary 30 s
 retry then watches for its recovery. Outputs are not gated on the result: they keep
@@ -2683,12 +2683,21 @@ one whose outputs run alone, saying so. Turning backup off leaves the backup enc
 connected, unread, as deleting a pipeline does; it is refused at its next connect.
 
 **Why a module of its own for the inputs' state:** `pipelineInputs.ts` holds per (pipeline,
-input) what the on-air input has in `inputState`, `inputLifecycle` and the probe scheduler,
-instead of adding an input dimension to them. Those three drive output restarts, verdicts and
-the input alerts, and a change there would touch what every running event depends on; a separate
-module has no path to an output. The cost is a second small set of probe schedulers (no keyframe
-check, no pipeline log, only for pipelines with backup on, so the poll's ffprobe cost does not grow
-for pipelines without it).
+input) what the on-air input has in `inputState` and `inputLifecycle`, instead of adding an input
+dimension to them. Those two drive output restarts, verdicts and the input alerts, and a change
+there would touch what every running event depends on; a separate module has no path to an output.
+
+**One probe result per input (31 December 2026).** The module first had probe schedulers of its own,
+so the on-air input was probed twice into two results. A repeated probe (the watchdog's or the
+Reprobe button's) reached only one: a main input that lost its video on air turned red, and green
+again as soon as the operator switched to backup, with the automatic switch free to go back to it. A
+format change found by such a probe did not reach `inputMismatch` either. There is now one probe
+scheduler, keyed by pipeline and input, which both modules read. What keeps a standby input away from
+the outputs is `inputLifecycle.noteProbe`: only the input the last poll followed as on air reaches the
+restart rule. An input a switch puts on air is probed again rather than taken on its standby result,
+which can be hours old, and so that the restart rule runs after the switch. Rejected: keeping
+the separate schedulers and sending each repeated probe to all of them, which the next change to
+probing can miss again.
 
 **Known limit:** loopback is not an identity: a local restream also arrives from loopback,
 so a publish hook cannot tell the Switcher from it on `swch_<key>`. An outside encoder is

@@ -147,15 +147,23 @@ function setup(t: TestContext) {
       },
     },
     probes: {
-      ensure: (...args: Parameters<ProbeScheduler["ensure"]>) => {
-        probeCalls.push(["ensure", ...args]);
+      ensure: ({ pipelineId, input, streamName, protocol }, stagger) => {
+        probeCalls.push([
+          "ensure",
+          pipelineId,
+          input,
+          streamName,
+          protocol,
+          stagger,
+        ]);
         return launches.next;
       },
-      clear: (id: number) => {
-        probeCalls.push(["clear", id]);
+      ensureKeyframes: () => {},
+      clear: (...args: Parameters<ProbeScheduler["clear"]>) => {
+        probeCalls.push(["clear", ...args]);
       },
-      suspect: (...args: Parameters<ProbeScheduler["suspect"]>) => {
-        probeCalls.push(["suspect", ...args]);
+      suspect: ({ pipelineId, input, streamName, protocol }) => {
+        probeCalls.push(["suspect", pipelineId, input, streamName, protocol]);
         return true;
       },
     },
@@ -241,7 +249,7 @@ describe("input lifecycle: transitions", () => {
       },
     ]);
     assert.equal(events[0].event, "input-transition");
-    assert.deepEqual(probeCalls, [["ensure", 1, "key01", "rtmp", 0]]);
+    assert.deepEqual(probeCalls, [["ensure", 1, "main", "key01", "rtmp", 0]]);
     assert.deepEqual(restarts, [{ id: 1, base: 0 }]);
     assert.deepEqual(staggers, { ffprobe: 1, restart: 2 });
     assert.equal(inputState.isLive(1), true);
@@ -281,7 +289,7 @@ describe("input lifecycle: transitions", () => {
       logs.at(-1)?.message ?? "",
       /^Input disconnected \(was live for 1m 30s\)$/,
     );
-    assert.deepEqual(probeCalls.at(-1), ["clear", 1]);
+    assert.deepEqual(probeCalls.at(-1), ["clear", 1, "main"]);
     assert.equal(inputState.isLive(1), false);
   });
 
@@ -364,7 +372,7 @@ describe("input lifecycle: output watchdog faults", () => {
         ["suspect", 1],
       ],
     );
-    assert.deepEqual(probeCalls[1], ["suspect", 1, "key01", "rtmp"]);
+    assert.deepEqual(probeCalls[1], ["suspect", 1, "main", "key01", "rtmp"]);
 
     probeCalls.length = 0;
     observe(stream());
@@ -528,14 +536,14 @@ describe("input lifecycle: format changes", () => {
   test("the first probe records a format; a different one later restarts the running outputs", (t) => {
     const { lifecycle, observe, formatRestarts, logs, events, tick } = setup(t);
     observe(stream());
-    lifecycle.noteProbe(1, probeResult(1920));
+    lifecycle.noteProbe(1, "main", probeResult(1920));
     assert.deepEqual(formatRestarts, []);
     tick(10 * SEC);
-    lifecycle.noteProbe(1, probeResult(1920)); // same format: nothing
+    lifecycle.noteProbe(1, "main", probeResult(1920)); // same format: nothing
     assert.deepEqual(formatRestarts, []);
 
     tick(10 * SEC);
-    lifecycle.noteProbe(1, probeResult(1280));
+    lifecycle.noteProbe(1, "main", probeResult(1280));
     assert.equal(formatRestarts.length, 1);
     // assert.deepEqual above narrowed the array to never[]; read it as declared.
     const [restart] = formatRestarts as FormatRestart[];
@@ -577,9 +585,10 @@ describe("input lifecycle: format changes", () => {
       observe(stream());
       lifecycle.noteProbe(
         1,
+        "main",
         probeResult(1920, name === "one of ten audio tracks" ? 10 : 1),
       );
-      lifecycle.noteProbe(1, changed);
+      lifecycle.noteProbe(1, "main", changed);
       assert.equal(formatRestarts.length, 1);
     });
   }
@@ -587,10 +596,11 @@ describe("input lifecycle: format changes", () => {
   test("a new probe with the same video and audio parameters restarts nothing", (t) => {
     const { lifecycle, observe, formatRestarts } = setup(t);
     observe(stream());
-    lifecycle.noteProbe(1, probeResult(1920, 10));
+    lifecycle.noteProbe(1, "main", probeResult(1920, 10));
     // Language and title tags and the PID are no part of the codec header.
     lifecycle.noteProbe(
       1,
+      "main",
       probeResult(1920, 10, { track: { language: "eng", pid: 256 } }),
     );
     assert.deepEqual(formatRestarts, []);
@@ -600,17 +610,17 @@ describe("input lifecycle: format changes", () => {
     const { lifecycle, observe, formatRestarts, logs, events, tick } = setup(t);
     const publisher = (cid: string) => stream({ publisherId: cid });
     observe(publisher("cid-1"));
-    lifecycle.noteProbe(1, probeResult(1920));
+    lifecycle.noteProbe(1, "main", probeResult(1920));
     tick(10 * SEC);
     observe(publisher("cid-2"));
-    lifecycle.noteProbe(1, probeResult(1280));
+    lifecycle.noteProbe(1, "main", probeResult(1280));
     assert.equal(formatRestarts.length, 1);
 
     // The encoder reconnects again, back on the first format, 20 s after the restart:
     // the outputs it restarted now carry the 1280 header.
     tick(20 * SEC);
     observe(publisher("cid-3"));
-    lifecycle.noteProbe(1, probeResult(1920));
+    lifecycle.noteProbe(1, "main", probeResult(1920));
     assert.equal(formatRestarts.length, 1);
     assert.match(
       logs.at(-1)?.message ?? "",
@@ -642,10 +652,10 @@ describe("input lifecycle: format changes", () => {
   test("a held-back format restart is dropped when the input disconnects", (t) => {
     const { lifecycle, observe, formatRestarts, tick } = setup(t);
     observe(stream());
-    lifecycle.noteProbe(1, probeResult(1920));
-    lifecycle.noteProbe(1, probeResult(1280));
+    lifecycle.noteProbe(1, "main", probeResult(1920));
+    lifecycle.noteProbe(1, "main", probeResult(1280));
     tick(30 * SEC);
-    lifecycle.noteProbe(1, probeResult(1920));
+    lifecycle.noteProbe(1, "main", probeResult(1920));
     // Going live again restarts every output (restartPipelineOutputs).
     observe(null);
     tick(40 * SEC);
@@ -654,9 +664,10 @@ describe("input lifecycle: format changes", () => {
   });
 
   test("a change with no known publisher start restarts nothing", (t) => {
-    const { lifecycle, formatRestarts, events } = setup(t);
-    lifecycle.noteProbe(1, probeResult(1920));
-    lifecycle.noteProbe(1, probeResult(1280));
+    const { lifecycle, observe, formatRestarts, events } = setup(t);
+    observe(null);
+    lifecycle.noteProbe(1, "main", probeResult(1920));
+    lifecycle.noteProbe(1, "main", probeResult(1280));
     assert.deepEqual(formatRestarts, []);
     assert.equal(
       events.find((e) => e.event === "input-format-changed")?.outputsRestarted,
@@ -689,7 +700,7 @@ describe("input lifecycle: a pipeline with backup on", () => {
   test("a switch between matching inputs only probes the other encoder: no line, no alert, no output touched", (t) => {
     const h = setup(t);
     h.observeOn("main", main());
-    h.lifecycle.noteProbe(1, probeResult());
+    h.lifecycle.noteProbe(1, "main", probeResult());
     h.restarts.length = 0;
     h.logs.length = 0;
     h.events.length = 0;
@@ -698,13 +709,13 @@ describe("input lifecycle: a pipeline with backup on", () => {
     h.tick(5 * SEC);
     h.switcher.stream = carrying("backup", Date.now() - SEC);
     assert.equal(h.observeOn("backup", back()).connected, true);
-    h.lifecycle.noteProbe(1, probeResult());
+    h.lifecycle.noteProbe(1, "backup", probeResult());
     h.tick(5 * SEC);
     h.observeOn("backup", back());
 
     assert.deepEqual(h.probeCalls.slice(0, 2), [
-      ["clear", 1],
-      ["ensure", 1, "back_key01", "rtmp", 1],
+      ["clear", 1, "backup"],
+      ["ensure", 1, "backup", "back_key01", "rtmp", 1],
     ]);
     assert.deepEqual(h.logs, []);
     assert.deepEqual(h.events, []);
@@ -716,14 +727,14 @@ describe("input lifecycle: a pipeline with backup on", () => {
   test("the on-air input going down is a disconnect, and the switch away from it an input that is back", (t) => {
     const h = setup(t);
     h.observeOn("main", main());
-    h.lifecycle.noteProbe(1, probeResult());
+    h.lifecycle.noteProbe(1, "main", probeResult());
     h.observeOn("main", null);
     assert.equal(h.logs.at(-1)?.event, "offline");
     h.restarts.length = 0;
 
     h.switcher.stream = carrying("backup", Date.now());
     h.observeOn("backup", back());
-    h.lifecycle.noteProbe(1, probeResult());
+    h.lifecycle.noteProbe(1, "backup", probeResult());
     assert.equal(h.logs.at(-1)?.event, "online");
     // Starts the outputs that stopped; one still running is not restarted.
     assert.equal(h.restarts.length, 1);
@@ -734,7 +745,7 @@ describe("input lifecycle: a pipeline with backup on", () => {
     const h = setup(t);
     h.switcher.stream = carrying("main", START);
     h.observeOn("main", main());
-    h.lifecycle.noteProbe(1, probeResult(1920));
+    h.lifecycle.noteProbe(1, "main", probeResult(1920));
 
     // The Switcher is still being replaced, then starts, then publishes.
     h.tick(5 * SEC);
@@ -744,7 +755,7 @@ describe("input lifecycle: a pipeline with backup on", () => {
       protocol: "srt",
       ready: false,
     });
-    h.lifecycle.noteProbe(1, probeResult(1280));
+    h.lifecycle.noteProbe(1, "backup", probeResult(1280));
     assert.deepEqual(h.formatRestarts, []);
     assert.match(
       h.logs.at(-1)?.message ?? "",
@@ -772,7 +783,7 @@ describe("input lifecycle: a pipeline with backup on", () => {
     const h = setup(t);
     h.switcher.stream = carrying("main", START);
     h.observeOn("main", main());
-    h.lifecycle.noteProbe(1, probeResult(1920));
+    h.lifecycle.noteProbe(1, "main", probeResult(1920));
     for (const [input, s, width] of [
       ["backup", back(), 1280],
       ["main", main(), 1920],
@@ -780,9 +791,36 @@ describe("input lifecycle: a pipeline with backup on", () => {
       h.tick(10 * SEC);
       h.switcher.stream = carrying(input, Date.now());
       h.observeOn(input, s);
-      h.lifecycle.noteProbe(1, probeResult(width));
+      h.lifecycle.noteProbe(1, input, probeResult(width));
     }
     assert.equal(h.formatRestarts.length, 2);
+  });
+
+  test("a standby input's probe restarts nothing, nor does the new input's before a poll saw the switch", (t) => {
+    const h = setup(t);
+    h.switcher.stream = carrying("main", START);
+    h.observeOn("main", main());
+    h.lifecycle.noteProbe(1, "main", probeResult(1920));
+    h.tick(5 * SEC);
+    // Backup differs. It is on standby, or was put on air since the last poll.
+    h.lifecycle.noteProbe(1, "backup", probeResult(1280));
+    assert.deepEqual([h.formatRestarts, h.switcher.restarts], [[], []]);
+
+    h.switcher.stream = carrying("backup", Date.now());
+    h.probeCalls.length = 0;
+    h.observeOn("backup", back());
+    assert.deepEqual(
+      h.probeCalls.map((c) => c.slice(0, 3)),
+      [
+        ["clear", 1, "backup"],
+        ["ensure", 1, "backup"],
+      ],
+      "probed again, and the input that left the air keeps its result",
+    );
+    h.lifecycle.noteProbe(1, "main", probeResult(720));
+    assert.deepEqual(h.formatRestarts, [], "main is the standby one now");
+    h.lifecycle.noteProbe(1, "backup", probeResult(1280));
+    assert.equal(h.formatRestarts.length, 1);
   });
 
   test("outputs still attached after a dead input restart when the other one has another protocol", (t) => {
@@ -799,11 +837,11 @@ describe("input lifecycle: a pipeline with backup on", () => {
     const h = setup(t);
     h.switcher.stream = carrying("main", START);
     h.observeOn("main", main());
-    h.lifecycle.noteProbe(1, probeResult(1920));
+    h.lifecycle.noteProbe(1, "main", probeResult(1920));
     h.tick(5 * SEC);
     const again = main({ publisherId: "main-2" });
     h.observeOn("main", again);
-    h.lifecycle.noteProbe(1, probeResult(1280));
+    h.lifecycle.noteProbe(1, "main", probeResult(1280));
     assert.equal(h.switcher.restarts.length, 1);
     assert.deepEqual(h.formatRestarts, [], "the old process has old headers");
 
@@ -819,14 +857,14 @@ describe("input lifecycle: the input's settings changed", () => {
   test("a forgotten input is neither a disconnect nor a reconnect: it goes live like a first connect", (t) => {
     const h = setup(t);
     h.observe(stream());
-    h.lifecycle.noteProbe(1, probeResult(1920));
+    h.lifecycle.noteProbe(1, "main", probeResult(1920));
     const before = h.logs.length;
     h.lifecycle.forget(1);
     assert.equal(h.inputState.isLive(1), false);
     assert.equal(h.logs.length, before);
 
     h.observe(stream({ protocol: "srt", publisherId: "cid-2" }));
-    h.lifecycle.noteProbe(1, probeResult(1280));
+    h.lifecycle.noteProbe(1, "main", probeResult(1280));
     assert.deepEqual(
       h.logs.slice(before).map((l) => l.event),
       ["online"],
@@ -887,7 +925,7 @@ describe("input lifecycle: the video input on air", () => {
     const h = setup(t);
     h.switcher.stream = carrying("main", START);
     h.observeOn("main", stream({ publisherId: "main-1" }));
-    h.lifecycle.noteProbe(1, probeResult(1920));
+    h.lifecycle.noteProbe(1, "main", probeResult(1920));
 
     h.tick(5 * SEC);
     const videoStart = Date.now();
@@ -902,7 +940,7 @@ describe("input lifecycle: the video input on air", () => {
     const h = setup(t);
     h.switcher.stream = carrying("main", START);
     h.observeOn("main", stream({ publisherId: "main-1" }));
-    h.lifecycle.noteProbe(1, probeResult(1920));
+    h.lifecycle.noteProbe(1, "main", probeResult(1920));
     h.tick(5 * SEC);
     h.switcher.stream = carrying("video", Date.now());
     h.lifecycle.observeVideo(onVideo, "rtmp", probeResult(1280), h.staggers);
@@ -911,7 +949,7 @@ describe("input lifecycle: the video input on air", () => {
     h.tick(5 * SEC);
     h.switcher.stream = carrying("main", Date.now());
     h.observeOn("main", stream({ publisherId: "main-1" }));
-    h.lifecycle.noteProbe(1, probeResult(1920));
+    h.lifecycle.noteProbe(1, "main", probeResult(1920));
     h.tick(SEC);
     h.observeOn("main", stream({ publisherId: "main-1" }));
     assert.equal(h.formatRestarts.length, 2);
@@ -921,7 +959,7 @@ describe("input lifecycle: the video input on air", () => {
     const h = setup(t);
     h.switcher.stream = carrying("main", START);
     h.observeOn("main", stream({ publisherId: "main-1" }));
-    h.lifecycle.noteProbe(1, probeResult(1920));
+    h.lifecycle.noteProbe(1, "main", probeResult(1920));
     h.tick(5 * SEC);
     h.switcher.stream = carrying("video", Date.now());
     h.lifecycle.observeVideo(onVideo, "rtmp", probeResult(1920), h.staggers);
@@ -936,16 +974,16 @@ describe("input lifecycle: the video input on air", () => {
       h.lifecycle.observeVideo(onVideo, "rtmp", probeResult(1920), h.staggers);
     h.switcher.stream = carrying("main", START);
     h.observeOn("main", stream({ publisherId: "main-1" }));
-    h.lifecycle.noteProbe(1, probeResult(1920));
+    h.lifecycle.noteProbe(1, "main", probeResult(1920));
     h.tick(5 * SEC);
     h.observeOn("main", stream({ publisherId: "main-2" }));
     h.switcher.stream = carrying("main", Date.now());
-    h.lifecycle.noteProbe(1, probeResult(1280));
+    h.lifecycle.noteProbe(1, "main", probeResult(1280));
     assert.equal(h.formatRestarts.length, 1);
     // The encoder is back on the first format, while the outputs carry the 1280 header.
     h.tick(10 * SEC);
     h.observeOn("main", stream({ publisherId: "main-3" }));
-    h.lifecycle.noteProbe(1, probeResult(1920));
+    h.lifecycle.noteProbe(1, "main", probeResult(1920));
     assert.equal(h.formatRestarts.length, 1, "held back");
 
     h.tick(5 * SEC);

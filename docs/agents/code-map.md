@@ -34,10 +34,10 @@ Correct an entry when a change makes it stale; add one only for a new module.
   - `liveStreams.ts` - whether an input is live, from the server of its type (SRS for RTMP, Goryu for
     SRT through `srtRelay.ts`).
   - `inputLifecycle.ts` - the on-air input's transitions, and the restart of outputs when its format
-    or type changes. `inputState.ts` has its readiness and pull URLs, `probeScheduler.ts` its ffprobe
-    (`mediaProbe.ts` runs it).
+    or type changes. `inputState.ts` has its readiness and pull URLs, `probeScheduler.ts` the
+    ffprobe result of every input, on air or on standby (`mediaProbe.ts` runs it).
   - `pipelineInputs.ts` - both inputs of a pipeline with backup on, and their `mismatch`. Separate on
-    purpose: it restarts nothing and sets no verdict.
+    purpose: it restarts nothing and sets no verdict. It shares only the probe results.
   - `autoSwitch.ts` - the automatic switch's rules. `ignoredPublishers.ts` - encoders on the protocol
     that is not the input's type.
   - `srtLinks.ts` - all that is kept about each input's SRT link between polls, the standby input's

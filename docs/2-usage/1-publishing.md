@@ -189,6 +189,8 @@ from.
 - It never switches only because the other input came back: an on-air input that is fine stays.
   When both inputs are down nothing is switched, and the input shows its usual "not
   connected" state.
+- It never switches to an input whose last probe failed, such as one you switched away from because
+  it lost its video. That input is probed again every 30 s, and the switch is made once a probe passes.
 - At most one automatic switch (or failed attempt) per pipeline per minute. When the on-air
   input drops again inside the minute, the switch waits for the minute to end. A switch you make
   yourself is always allowed and is not counted. The bound is kept in memory only: a restart of
@@ -494,7 +496,8 @@ preview starts late. Set the encoder's keyframe interval to 2 s (the commands ab
 do). **Preview** plays the input in the dashboard.
 
 The input is probed once when the publisher connects (and again every 30 s while
-the probe fails). After changing something on the encoder without reconnecting it,
+the probe fails). With backup on both inputs are probed this way, and an input is probed again
+when a switch puts it on air. After changing something on the encoder without reconnecting it,
 press the refresh button next to **probed ... ago** to read the input again. The
 keyframe interval is measured only once per publisher, so the button does not repeat it.
 
