@@ -70,10 +70,9 @@ export function filePreviewKey(name: string): string {
   return `file-${crypto.createHash("sha256").update(name).digest("hex").slice(0, 32)}`;
 }
 
-// The preview an HLS directory belongs to: a pipeline's directory is its id, a video's has
-// a number after its key.
+// The preview an HLS directory belongs to: its key, before the number of the start.
 export function previewKeyOfDir(dir: string): string {
-  return dir.replace(/^(file-[0-9a-f]+)-\d+$/, "$1");
+  return dir.replace(/-\d+$/, "");
 }
 
 export interface FilePreviewRequest {
@@ -134,17 +133,13 @@ export function createPreviewService(
   const ttlMs = options.ttlMs ?? KEEPALIVE_TTL_MS;
   const reapIntervalMs = options.reapIntervalMs ?? REAP_INTERVAL_MS;
   const killDelayMs = options.killDelayMs ?? KILL_DELAY_MS;
-  let videoStarts = 0;
+  let starts = 0;
 
-  // A video's directories are numbered per start, so ones a previous run left would stay.
+  // The directories are numbered per start, so ones a previous run left would stay.
   try {
-    for (const dir of fs.readdirSync(baseDir)) {
-      if (dir.startsWith("file-")) removeDir(path.join(baseDir, dir));
-    }
+    fs.rmSync(baseDir, { recursive: true, force: true });
   } catch (err) {
-    if ((err as NodeJS.ErrnoException).code !== "ENOENT") {
-      console.warn(`[preview] could not clean ${baseDir}:`, err);
-    }
+    console.warn(`[preview] could not clean ${baseDir}:`, err);
   }
 
   // Reap previews whose dashboard client went away without stopping them
@@ -302,13 +297,12 @@ export function createPreviewService(
     );
     const multiTrack = audioTrackCount > 1;
     const playlistName = multiTrack ? "master.m3u8" : "index.m3u8";
-    // A video's ffmpeg gets a directory of its own: the one it replaces still writes its
-    // last playlist while it stops, which the new start would take for its own.
-    const dirName = endsByItself ? `${key}-${++videoStarts}` : key;
+    // Each ffmpeg gets a directory of its own: the one it replaces still writes its last
+    // playlist while it stops, which the new start would take for its own.
+    const dirName = `${key}-${++starts}`;
     const hlsUrl = `/hls/${dirName}/${playlistName}`;
 
     const outDir = path.join(baseDir, dirName);
-    fs.rmSync(outDir, { recursive: true, force: true });
     fs.mkdirSync(outDir, { recursive: true });
 
     // Copy the video as-is: re-encoding it to a 480p rendition took ~80% of
@@ -443,9 +437,7 @@ export function createPreviewService(
       exitReason ??=
         "Preview FFmpeg exited — no active input stream on this pipeline";
       if (previews.get(key) === entry) previews.delete(key);
-      // Clean up the HLS dir unless a newer preview now owns it
-      // (covers both a user stop, which clears the map entry first, and a crash).
-      if (previews.get(key)?.outDir !== outDir) removeDir(outDir);
+      removeDir(outDir);
       if (code && code !== 0 && signal !== "SIGTERM" && signal !== "SIGKILL") {
         console.warn(
           `[preview] ${key} ffmpeg exited code=${code}:\n${stderrTail.trim()}`,

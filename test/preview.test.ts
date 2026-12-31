@@ -11,7 +11,10 @@ import {
   createPipelineSource,
   type PipelineSource,
 } from "../src/services/pipelineSource.ts";
-import type { PreviewService } from "../src/services/preview.ts";
+import {
+  type PreviewService,
+  previewKeyOfDir,
+} from "../src/services/preview.ts";
 import type { Db, InputProtocol, PipelineInput } from "../src/types.ts";
 import { freshImport } from "./helpers/freshImport.ts";
 
@@ -122,6 +125,15 @@ async function loadPreviewService(
   ).createPreviewService;
 }
 
+// Every start has a directory of its own: `<id>-<start>`.
+function newestHlsDir(pipelineId: number): string {
+  const starts = fs
+    .readdirSync(path.join(tempDir, "hls"))
+    .filter((dir) => dir.startsWith(`${pipelineId}-`))
+    .map((dir) => Number(dir.split("-")[1]));
+  return path.join(tempDir, "hls", `${pipelineId}-${Math.max(...starts)}`);
+}
+
 // start() resolves only once the playlist exists with a segment reference, so
 // write it shortly after the (mocked) ffmpeg is spawned.
 async function startWithPlaylist(
@@ -131,12 +143,15 @@ async function startWithPlaylist(
   input: PipelineInput | null = null,
 ) {
   const startPromise = service.start(pipelineId, audioTrackCount, input);
-  const playlist =
-    audioTrackCount > 1
-      ? path.join(tempDir, "hls", String(pipelineId), "v0.m3u8")
-      : path.join(tempDir, "hls", String(pipelineId), "index.m3u8");
   await sleep(20);
-  fs.writeFileSync(playlist, "#EXTM3U\nseg0.ts\n", "utf8");
+  fs.writeFileSync(
+    path.join(
+      newestHlsDir(pipelineId),
+      audioTrackCount > 1 ? "v0.m3u8" : "index.m3u8",
+    ),
+    "#EXTM3U\nseg0.ts\n",
+    "utf8",
+  );
   return startPromise;
 }
 
@@ -163,7 +178,7 @@ describe("preview lifecycle", () => {
 
     const { hlsUrl } = await startWithPlaylist(service, 1, 1);
 
-    assert.equal(hlsUrl, "/hls/1/index.m3u8");
+    assert.equal(hlsUrl, "/hls/1-1/index.m3u8");
     assert.ok(spawnArgs);
     const rwIdx = spawnArgs.indexOf("-rw_timeout");
     const inIdx = spawnArgs.indexOf("-i");
@@ -212,7 +227,7 @@ describe("preview lifecycle", () => {
 
     const { hlsUrl } = await startWithPlaylist(service, 1, 2);
 
-    assert.equal(hlsUrl, "/hls/1/master.m3u8");
+    assert.equal(hlsUrl, "/hls/1-1/master.m3u8");
     assert.ok(spawnArgs);
     assert.equal(spawnArgs[spawnArgs.indexOf("-c:v") + 1], "copy");
     assert.ok(!spawnArgs.includes("libx264"), "video must not be re-encoded");
@@ -292,13 +307,13 @@ describe("preview lifecycle", () => {
     const service = createPreviewService(makeDb(), makePipelineSource());
 
     const first = await startWithPlaylist(service, 1, 1);
-    assert.equal(first.hlsUrl, "/hls/1/index.m3u8");
+    assert.equal(first.hlsUrl, "/hls/1-1/index.m3u8");
 
     // A second client asks for a multi-track preview while the single-track
     // one is still running: it must get the playlist the running ffmpeg
     // actually writes, and no second process may be spawned.
     const second = await service.start(1, 3, null);
-    assert.equal(second.hlsUrl, "/hls/1/index.m3u8");
+    assert.equal(second.hlsUrl, "/hls/1-1/index.m3u8");
     assert.equal(spawnCount, 1);
 
     service.shutdown();
@@ -342,6 +357,39 @@ describe("preview lifecycle", () => {
     await startWithPlaylist(service, 1, 1, null);
     assert.match(inputOf(spawned[2]), /^srt:\/\/.*swch_stream-key/);
 
+    service.shutdown();
+  });
+
+  test("a replaced preview's last playlist is not taken for the new one's", async (t) => {
+    const procs: { proc: FakeFfmpeg; playlist: string }[] = [];
+    const createPreviewService = await loadPreviewService(t, (_cmd, args) => {
+      const proc = new FakeFfmpeg();
+      proc.ignoreSigterm = true;
+      procs.push({ proc, playlist: args.at(-1) ?? "" });
+      return proc;
+    });
+    fs.mkdirSync(path.join(tempDir, "hls", "9-9"), { recursive: true });
+    const service = createPreviewService(makeDb(), makePipelineSource());
+    assert.equal(
+      fs.existsSync(path.join(tempDir, "hls", "9-9")),
+      false,
+      "a directory of the last run is removed",
+    );
+    const first = await startWithPlaylist(service, 1, 1);
+    service.stop(1);
+    let ready = false;
+    const second = service.start(1, 1, null).then((started) => {
+      ready = true;
+      return started;
+    });
+    // The stopping ffmpeg still writes.
+    fs.writeFileSync(procs[0].playlist, "#EXTM3U\nold.ts\n", "utf8");
+    await sleep(300);
+    assert.equal(ready, false);
+    fs.writeFileSync(procs[1].playlist, "#EXTM3U\nnew.ts\n", "utf8");
+    const { hlsUrl } = await second;
+    assert.notEqual(hlsUrl, first.hlsUrl);
+    assert.equal(previewKeyOfDir(hlsUrl.split("/")[2]), "1");
     service.shutdown();
   });
 
@@ -491,7 +539,7 @@ describe("preview lifecycle", () => {
     const service = createPreviewService(makeDb(), makePipelineSource());
 
     await startWithPlaylist(service, 1, 1);
-    const outDir = path.join(tempDir, "hls", "1");
+    const outDir = newestHlsDir(1);
     assert.ok(fs.existsSync(outDir));
 
     // Simulate ffmpeg dying on its own (nonzero exit, no signal) rather
@@ -534,7 +582,7 @@ describe("preview lifecycle", () => {
 
     assert.equal(service.keepalive(1), false);
     assert.equal(service.keepalive(2), true);
-    assert.equal(fs.existsSync(path.join(tempDir, "hls", "2")), true);
+    assert.equal(fs.existsSync(newestHlsDir(2)), true);
 
     service.shutdown();
   });
