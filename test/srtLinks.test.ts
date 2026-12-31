@@ -89,7 +89,7 @@ function setup({ backup = true } = {}) {
   const poll = (
     input: PipelineInput,
     status: SrtRelayStreamStatus,
-    { times = 1, known = true } = {},
+    { times = 1, known = true, publisherId = "1" } = {},
   ) => {
     let link: ReturnType<typeof links.observe> | null = null;
     for (let i = 0; i < times; i++) {
@@ -97,7 +97,7 @@ function setup({ backup = true } = {}) {
       link = links.observe(
         { id: 1, backup },
         input,
-        { status, recvKbps: null, known },
+        { status, publisherId, recvKbps: null, known },
         now,
       );
     }
@@ -157,12 +157,28 @@ describe("the SRT links of a pipeline's inputs", () => {
     assert.match(lines[0], /^Bonded input connected with 2 legs/);
   });
 
-  test("a group stands as last known while Goryu cannot be read, and is formed anew by another Goryu", () => {
-    const { links, poll } = setup();
+  test("a group stands as last known while Goryu cannot be read, and is formed anew by another connection", () => {
+    const { poll } = setup();
     poll("backup", stream(BOTH), { times: 5 });
+    const one = stream(BOTH.slice(0, 1));
     assert.equal(poll("backup", stream([]), { known: false }).expectedLegs, 2);
-    links.forgetGroups();
-    assert.equal(poll("backup", stream(BOTH.slice(0, 1))).expectedLegs, 1);
+    assert.equal(poll("backup", one).expectedLegs, 2);
+    assert.equal(poll("backup", one, { publisherId: "2" }).expectedLegs, 1);
+  });
+
+  test("a poll that cannot read Goryu keeps the ten-minute counts and the held alerts", () => {
+    const { poll, codes } = setup();
+    const counts = (received: number, lost: number) =>
+      stream(BOTH, { recvUniquePacketsTotal: received, recvLossTotal: lost });
+    poll("main", counts(1000, 0));
+    const before = poll("main", counts(2000, 50));
+    const unread = poll("main", stream([]), { known: false });
+    assert.equal(unread.recent.input, null);
+    const after = poll("main", counts(3000, 50));
+    assert.equal(before.recent.input?.loss, 50);
+    assert.equal(after.recent.input?.loss, 50);
+    assert.equal(after.recent.input?.packets, 2000);
+    assert.deepEqual(codes(after.intervalAlerts), ["srt-packet-loss"]);
   });
 
   test("an interval alert compares two polls of one connection, stays for its hold and goes with the input", () => {

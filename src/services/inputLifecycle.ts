@@ -114,6 +114,8 @@ export function createInputLifecycle({
   const liveStartMs = pipelineMaps.map<number>();
   const publisherCid = pipelineMaps.map<string>();
   const publisherChangedAt = pipelineMaps.map<number>();
+  // When a new publisher connected, until its first successful probe, however late that is.
+  const unprobedPublisherAt = pipelineMaps.map<number>();
   // Each pipeline's last successful probe, kept across reconnects so a different format on the
   // next publisher is noticed.
   const lastProbes = pipelineMaps.map<ProbeResult>();
@@ -123,8 +125,7 @@ export function createInputLifecycle({
   const lastFormatRestartAt = pipelineMaps.map<number>();
   // A format change the cooldown held back: why, and the start of the publisher that
   // brought it (outputs started since then already read it). The first poll after the
-  // cooldown restarts the outputs; an input that disconnects drops it, since going live
-  // again restarts every output.
+  // cooldown restarts the outputs. It outlives a disconnect, which a running output can too.
   const heldFormatRestart = pipelineMaps.map<{
     why: string;
     startedBeforeMs: number;
@@ -269,6 +270,7 @@ export function createInputLifecycle({
   function noteSwitch(id: number, from: InputProtocol, to: InputProtocol) {
     publisherCid.delete(id);
     publisherChangedAt.delete(id);
+    unprobedPublisherAt.delete(id);
     switchedSinceProbe.set(id, true);
     // The outputs read the Switcher stream over the old input's protocol, which it no
     // longer has.
@@ -350,6 +352,8 @@ export function createInputLifecycle({
     const videoSwitch = videoSwitchSinceProbe.delete(pipelineId);
     const previousProbe = lastProbes.get(pipelineId);
     lastProbes.set(pipelineId, result);
+    const newPublisherAt = unprobedPublisherAt.get(pipelineId) ?? 0;
+    unprobedPublisherAt.delete(pipelineId);
     if (!previousProbe) return;
     const previous = inputFormatOf(previousProbe);
     // A switch to or from the video also counts a frame rate or a scan type that differ
@@ -362,7 +366,7 @@ export function createInputLifecycle({
     // Outputs that started after the new publisher connected already read the
     // new format.
     const publisherStartedAt = Math.max(
-      publisherChangedAt.get(pipelineId) ?? 0,
+      newPublisherAt,
       liveStartMs.get(pipelineId) ?? 0,
     );
     const sinceLastRestartMs =
@@ -458,6 +462,7 @@ export function createInputLifecycle({
       if (publisherChanged) {
         probes.clear(id, input);
         publisherChangedAt.set(id, Date.now());
+        unprobedPublisherAt.set(id, Date.now());
         recordings.restartIfOlder(id, "the encoder reconnected", Date.now());
         diagnostics?.event("input-publisher-transition", {
           pipelineId: id,
@@ -504,7 +509,6 @@ export function createInputLifecycle({
         publisherCid.delete(id);
         inputState.clearPipeline(id);
         liveStartMs.delete(id);
-        heldFormatRestart.delete(id);
         probes.clear(id, input);
         appendPipelineLogSafe(
           db,

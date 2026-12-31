@@ -2388,8 +2388,8 @@ describe("createHealthService diagnostics and bonded-leg alerts", () => {
       expectedLegs: 2,
     });
 
-    // Another Goryu process has none of the old one's groups.
-    server = { status: "running", startedAtMs: 2000 };
+    // The encoder connected anew: its group has none of the old one's legs.
+    relay.getPublisher = () => ({ id: "another", recvKbps: null });
     relay.setStatus(withLegs("203.0.113.10"));
     await tickPoll(t);
     assert.deepEqual(await legDownAlert(), {

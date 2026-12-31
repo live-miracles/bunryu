@@ -425,8 +425,7 @@ export function createLegTracker(options: LegTrackerOptions) {
       };
     },
 
-    // The pipeline's next group starts from the legs it has: another Goryu process
-    // serves it.
+    // The pipeline's next group starts from the legs it has: the encoder connected anew.
     forgetGroup,
 
     // The per-link history of a pipeline, for the SRT details chart.

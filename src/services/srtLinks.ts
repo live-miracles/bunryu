@@ -33,8 +33,11 @@ import type { SrtRelayStreamStatus } from "./srtRelay.ts";
 // What Goryu says about an input's stream at this poll.
 export interface SrtLinkReading {
   status: SrtRelayStreamStatus;
+  // The encoder connection (SrtPublisher.id). Another one forms its bonded group anew.
+  publisherId: string | null;
   recvKbps: number | null;
-  // False while Goryu cannot be read: the bonded group stands as last known.
+  // False while Goryu cannot be read: the bonded group stands as last known, and the counts
+  // and held alerts go on from there at the next poll that can.
   known: boolean;
 }
 
@@ -61,8 +64,6 @@ export interface SrtLinks {
     reading: SrtLinkReading,
     now: number,
   ): SrtLink;
-  // Another Goryu process serves the streams: every bonded group is formed anew.
-  forgetGroups(): void;
   // The history of each leg, of the main input and then of the backup.
   history(pipelineId: number): InputLegHistory[];
   // Forgets the pipelines that are not listed, and the backup of one that has it off.
@@ -86,10 +87,6 @@ export function createSrtLinks(deps: SrtLinksDeps): SrtLinks {
   return {
     observe: (pipeline, input, reading, now) =>
       links[input].observe(pipeline, reading, now),
-    forgetGroups() {
-      links.main.forgetGroups();
-      links.backup.forgetGroups();
-    },
     history: (pipelineId) => [
       ...links.main.history(pipelineId),
       ...links.backup.history(pipelineId),
@@ -113,6 +110,7 @@ function createInputLinks(
   const maps = createPipelineMaps();
   const samples = maps.map<RelayInputSample>();
   const holds = maps.map<AlertHold>();
+  const publishers = maps.map<string | null>();
   // What the pipeline's log lines about this input start with: only a pipeline with two inputs
   // has to say which one.
   const linePrefixes = maps.map<string>();
@@ -200,12 +198,23 @@ function createInputLinks(
       reading: SrtLinkReading,
       now: number,
     ): SrtLink {
-      const { status, known } = reading;
+      const { status, publisherId, known } = reading;
+      if (!known) {
+        const group = legs.lastKnown(id);
+        return {
+          status,
+          expectedLegs: group.expectedLegs,
+          legHealth: group.legHealth,
+          recent: { input: null, legs: new Map() },
+          intervalAlerts: [],
+          legAlerts: group.alerts,
+        };
+      }
       linePrefixes.set(id, backup ? `${INPUT_LABELS[input]} input: ` : "");
+      if (publishers.get(id) !== publisherId) legs.forgetGroup(id);
+      publishers.set(id, publisherId);
       const interval = intervalAlerts(id, reading);
-      const group = known
-        ? legs.observe(id, status.input, status.inputActive, now)
-        : legs.lastKnown(id);
+      const group = legs.observe(id, status.input, status.inputActive, now);
       recordError(id, now, status);
       return {
         status,
@@ -215,10 +224,6 @@ function createInputLinks(
         intervalAlerts: interval,
         legAlerts: group.alerts,
       };
-    },
-
-    forgetGroups(): void {
-      for (const id of samples.keys()) legs.forgetGroup(id);
     },
 
     history: (pipelineId: number): InputLegHistory[] =>

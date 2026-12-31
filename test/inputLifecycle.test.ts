@@ -649,18 +649,38 @@ describe("input lifecycle: format changes", () => {
     assert.equal(formatRestarts.length, 2);
   });
 
-  test("a held-back format restart is dropped when the input disconnects", (t) => {
+  test("a held-back format restart outlives a disconnect: the outputs that ran through it still need it", (t) => {
     const { lifecycle, observe, formatRestarts, tick } = setup(t);
     observe(stream());
     lifecycle.noteProbe(1, "main", probeResult(1920));
     lifecycle.noteProbe(1, "main", probeResult(1280));
     tick(30 * SEC);
     lifecycle.noteProbe(1, "main", probeResult(1920));
-    // Going live again restarts every output (restartPipelineOutputs).
     observe(null);
     tick(40 * SEC);
     observe(stream());
-    assert.equal(formatRestarts.length, 1);
+    assert.equal(formatRestarts.length, 2);
+    assert.equal((formatRestarts as FormatRestart[])[1].since, START);
+  });
+
+  test("a new publisher's format counts however late its first successful probe is", (t) => {
+    const { lifecycle, observe, alerts, formatRestarts, tick } = setup(t);
+    observe(stream());
+    lifecycle.noteProbe(1, "main", probeResult(1920));
+    tick(10 * SEC);
+    observe(stream({ publisherId: "cid-2" }));
+    // Its first probe fails, and the reconnect alert ends before the next one.
+    tick(40 * SEC);
+    observe(stream({ publisherId: "cid-2" }));
+    assert.deepEqual(alerts(), []);
+    lifecycle.noteProbe(1, "main", probeResult(1280));
+    const cutoffs = () =>
+      (formatRestarts as FormatRestart[]).map((r) => r.since);
+    assert.deepEqual(cutoffs(), [START + 10 * SEC]);
+    // A later probe of the same connection says nothing about outputs older than it.
+    tick(70 * SEC);
+    lifecycle.noteProbe(1, "main", probeResult(1920));
+    assert.deepEqual(cutoffs(), [START + 10 * SEC, START]);
   });
 
   test("a change with no known publisher start restarts nothing", (t) => {

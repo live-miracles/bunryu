@@ -184,8 +184,8 @@ inputs. The rules, the same for both servers (`services/liveStreams.ts`):
   other server says never changes what is read or restarts an output. While that server cannot be read, the
   input keeps its last known state: no disconnect line, no restart, no automatic switch. The
   dashboard shows it as not connected, and nothing that reads it is started; what runs is left to
-  its watchdogs, which pause. A bonded input's lost legs stay counted too, until Goryu can be
-  read again (or a restarted Goryu forms the group anew).
+  its watchdogs, which pause. A bonded input's lost legs stay counted too, until the encoder
+  connects anew and forms another group.
 - **The other server's inputs are unaffected.** With SRS down an SRT input stays live and its
   direct outputs run and start; with Goryu down RTMP inputs do.
 - **A shared encode of an SRT input needs both**, as do the outputs that read it: it pulls from
@@ -628,8 +628,7 @@ the new publisher is compared with the last successful one for that pipeline.
   restart per pipeline per minute, so an encoder that alternates formats cannot start a
   restart storm. A change inside that minute is held back, not dropped: when the minute
   is over, the outputs that started before its publisher are restarted, so they never stay
-  on a stale header. An input that disconnects meanwhile drops it, since going live again
-  restarts every output.
+  on a stale header, also when the input disconnected meanwhile.
 - Each change is an `input-format-changed` diagnostics event (outputs restarted,
   `suppressed`), and a held-back restart an `input-format-deferred-restart` event when it
   runs; each is a line in the pipeline log, and a "Restarted: input format changed

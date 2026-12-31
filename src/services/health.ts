@@ -408,8 +408,6 @@ export function createHealthService({
   // Only 'failed' is worth a "down" event: 'stopped' is the moment after a start of the app
   // in which Goryu is not up yet.
   let prevRelayFailed = false;
-  // The start of the Goryu process that was read last.
-  let relayStartedAtMs: number | null = null;
   let lastDiagnosticsSnapshotAt = 0;
   let lastRcvbufErrors: number | null = null;
   let clientsUnavailable = false;
@@ -610,11 +608,6 @@ export function createHealthService({
       console.log("[relay] reachable again");
     }
     prevRelayFailed = relayFailed;
-    // Another Goryu process: the bonded groups are formed anew.
-    if (relayStats.status === "running") {
-      if (relayStats.startedAtMs !== relayStartedAtMs) srtLinks.forgetGroups();
-      relayStartedAtMs = relayStats.startedAtMs;
-    }
     hostMonitor.check();
     recordings.checkDisk();
 
@@ -637,12 +630,14 @@ export function createHealthService({
     ): SrtLink => {
       const name = inputStreamName(pipeline.streamKey, which);
       const type = inputTypeOf(pipeline, which);
+      const publisher = srtRelayService.getPublisher(name);
       return srtLinks.observe(
         pipeline,
         which,
         {
           status: inputStreamStatus(srtRelayService, name, type),
-          recvKbps: srtRelayService.getPublisher(name)?.recvKbps ?? null,
+          publisherId: publisher?.id ?? null,
+          recvKbps: publisher?.recvKbps ?? null,
           known: known || type === "rtmp",
         },
         now,
