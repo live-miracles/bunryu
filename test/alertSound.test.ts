@@ -2,11 +2,15 @@ import assert from "node:assert/strict";
 import { describe, test } from "node:test";
 
 import {
+  ALERT_SLIDER_MAX,
+  ALERT_VOLUME_MAX,
   type AttentionSnapshot,
   type AttentionState,
+  alertVolumeAtSlider,
   CRASH_EPISODE_MS,
   clampAlertVolume,
   newAttention,
+  sliderAtAlertVolume,
 } from "../public/ts/core/alert-sound.ts";
 import type { PipelineView } from "../public/ts/types.ts";
 
@@ -196,4 +200,12 @@ describe("clampAlertVolume", () => {
     assert.equal(clampAlertVolume(900), 500);
     assert.equal(clampAlertVolume(Number.NaN), 100);
   });
+});
+
+test("the volume slider puts 100% at a third and every position keeps its level", () => {
+  assert.equal(alertVolumeAtSlider(0), 0);
+  assert.equal(alertVolumeAtSlider(ALERT_SLIDER_MAX / 3), 100);
+  assert.equal(alertVolumeAtSlider(ALERT_SLIDER_MAX), ALERT_VOLUME_MAX);
+  for (let position = 0; position <= ALERT_SLIDER_MAX; position++)
+    assert.equal(sliderAtAlertVolume(alertVolumeAtSlider(position)), position);
 });

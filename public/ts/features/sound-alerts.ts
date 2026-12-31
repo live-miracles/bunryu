@@ -2,8 +2,10 @@ import {
   ALERT_VOLUME_DEFAULT,
   type AttentionSnapshot,
   type AttentionState,
+  alertVolumeAtSlider,
   clampAlertVolume,
   newAttention,
+  sliderAtAlertVolume,
 } from "../core/alert-sound.ts";
 
 // The navbar's alert sound control and the beeps it plays. Works like a video
@@ -70,10 +72,9 @@ function syncControl(): void {
   const label = on
     ? `Alert beeps at ${volume}% (click to mute)`
     : "Alert beeps muted (click to unmute)";
-  button.title = label;
   button.setAttribute("aria-label", label);
-  slider.value = String(enabled ? volume : 0);
-  slider.title = `Alert volume ${enabled ? volume : 0}%`;
+  slider.value = String(on ? sliderAtAlertVolume(volume) : 0);
+  slider.setAttribute("aria-valuetext", on ? `${volume}%` : "Muted");
 }
 
 function beep(): void {
@@ -158,7 +159,7 @@ export function initSoundAlerts(): void {
     "alert-volume",
   ) as HTMLInputElement | null;
   slider?.addEventListener("input", () => {
-    volume = clampAlertVolume(Number(slider.value));
+    volume = alertVolumeAtSlider(Number(slider.value));
     enabled = volume > 0;
     if (!enabled) stopBeeping();
     syncControl();

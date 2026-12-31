@@ -95,3 +95,22 @@ export function clampAlertVolume(value: number): number {
   if (!Number.isFinite(value)) return ALERT_VOLUME_DEFAULT;
   return Math.max(0, Math.min(ALERT_VOLUME_MAX, Math.round(value)));
 }
+
+// The slider is not linear: the first third covers 0–100% in steps of 5, the rest 100–500% in
+// steps of 10, so the usual levels get room. The max is also in index.html.
+export const ALERT_SLIDER_MAX = 60;
+const SLIDER_AT_100 = 20;
+
+export function alertVolumeAtSlider(position: number): number {
+  return clampAlertVolume(
+    position <= SLIDER_AT_100
+      ? position * 5
+      : 100 + (position - SLIDER_AT_100) * 10,
+  );
+}
+
+export function sliderAtAlertVolume(volume: number): number {
+  return Math.round(
+    volume <= 100 ? volume / 5 : SLIDER_AT_100 + (volume - 100) / 10,
+  );
+}

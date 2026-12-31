@@ -43,7 +43,7 @@
     <!-- Navbar: the pages on the left; the host's figures and the tools on the right. Under xl
          the figures take a row of their own, and on a phone the pages do too. -->
     <div
-      class="navbar shrink-0 flex-wrap gap-x-4 gap-y-1 border-b max-lg:sticky max-lg:top-0 max-lg:z-30"
+      class="navbar z-30 shrink-0 flex-wrap gap-x-4 gap-y-1 border-b max-lg:sticky max-lg:top-0"
     >
       <button
         type="button"
@@ -134,24 +134,34 @@
           title="Switch theme"
           aria-label="Switch theme"
         ></button>
-        <div class="group flex items-center" id="alert-sound-control">
+        <div class="group relative" id="alert-sound-control">
           <button
             type="button"
             id="alert-sound-btn"
             class="btn btn-square btn-sm btn-ghost opacity-70"
-            title="Alert beeps"
             aria-label="Alert beeps"
           ></button>
-          <input
-            id="alert-volume"
-            class="range range-xs w-0 opacity-0 transition-all duration-150 group-focus-within:mx-1 group-focus-within:w-20 group-focus-within:opacity-100 group-hover:mx-1 group-hover:w-20 group-hover:opacity-100"
-            type="range"
-            min="0"
-            max="500"
-            step="10"
-            value="100"
-            aria-label="Alert volume"
+          <!-- Floats, so opening it moves nothing. The top padding keeps the hover from the bell to the box.
+               Plain :hover, not group-hover: a tap must open it on touch screens too. -->
+          <div
+            id="alert-volume-popover"
+            class="invisible absolute top-full right-0 z-40 pt-1 group-active:visible group-has-focus-visible:visible [.group:hover_&]:visible"
           >
+            <div
+              class="bg-base-200 border-base-content/15 rounded-field flex items-center border px-3 py-2 shadow-lg"
+            >
+              <input
+                id="alert-volume"
+                class="range range-xs w-28"
+                type="range"
+                min="0"
+                max="60"
+                step="1"
+                value="20"
+                aria-label="Alert volume"
+              >
+            </div>
+          </div>
         </div>
       </div>
     </div>
@@ -1701,58 +1711,57 @@
           class="panel mt-4 hidden scroll-mt-28 overflow-y-auto p-4 md:max-xl:shrink-0 md:max-xl:overflow-visible xl:col-span-2"
           id="srs-logs-col"
         >
-          <div class="flex items-center justify-between gap-3">
+          <div
+            class="flex flex-wrap items-center justify-between gap-x-3 gap-y-2"
+          >
             <h2 class="page-title">Server Logs</h2>
-            <button
-              id="srs-logs-refresh"
-              type="button"
-              class="btn btn-sm btn-ghost btn-square inline-flex items-center justify-center leading-none"
-              data-click="refresh-logs"
-              title="Refresh server logs"
-              aria-label="Refresh server logs"
-            >
-              <svg
-                xmlns="http://www.w3.org/2000/svg"
-                viewBox="0 0 20 20"
-                class="block h-4 w-4 shrink-0 fill-current"
-                aria-hidden="true"
+            <div class="flex items-center gap-2">
+              <button
+                id="support-bundle-btn"
+                type="button"
+                class="btn btn-sm btn-outline"
+                data-click="download-support-bundle"
+                aria-describedby="support-bundle-warning"
               >
-                <path
-                  d="M10 3a7 7 0 0 1 6.56 4.57.75.75 0 1 1-1.4.53A5.5 5.5 0 1 0 14.5 13H12a.75.75 0 0 1 0-1.5h4.25A.75.75 0 0 1 17 12.25v4.25a.75.75 0 0 1-1.5 0v-1.77A7 7 0 1 1 10 3Z"
-                />
-              </svg>
-            </button>
-          </div>
-          <div class="mt-3 flex flex-wrap items-center gap-x-3 gap-y-2">
-            <button
-              id="support-bundle-btn"
-              type="button"
-              class="btn btn-sm btn-accent"
-              data-click="download-support-bundle"
-              aria-describedby="support-bundle-warning"
-            >
-              <svg
-                viewBox="0 0 20 20"
-                class="block h-4 w-4 shrink-0 fill-current"
-                aria-hidden="true"
+                <svg
+                  viewBox="0 0 20 20"
+                  class="block h-4 w-4 shrink-0 fill-current"
+                  aria-hidden="true"
+                >
+                  <path
+                    d="M10.75 2.75a.75.75 0 0 0-1.5 0v8.614L6.295 8.235a.75.75 0 1 0-1.09 1.03l4.25 4.5a.75.75 0 0 0 1.09 0l4.25-4.5a.75.75 0 0 0-1.09-1.03l-2.955 3.129V2.75Z"
+                  />
+                  <path
+                    d="M3.5 12.75a.75.75 0 0 0-1.5 0v2.5A2.75 2.75 0 0 0 4.75 18h10.5A2.75 2.75 0 0 0 18 15.25v-2.5a.75.75 0 0 0-1.5 0v2.5c0 .69-.56 1.25-1.25 1.25H4.75c-.69 0-1.25-.56-1.25-1.25v-2.5Z"
+                  />
+                </svg>
+                <span id="support-bundle-label">Download support bundle</span>
+              </button>
+              <button
+                id="srs-logs-refresh"
+                type="button"
+                class="btn btn-sm btn-ghost btn-square inline-flex items-center justify-center leading-none"
+                data-click="refresh-logs"
+                title="Refresh server logs"
+                aria-label="Refresh server logs"
               >
-                <path
-                  d="M10.75 2.75a.75.75 0 0 0-1.5 0v8.614L6.295 8.235a.75.75 0 1 0-1.09 1.03l4.25 4.5a.75.75 0 0 0 1.09 0l4.25-4.5a.75.75 0 0 0-1.09-1.03l-2.955 3.129V2.75Z"
-                />
-                <path
-                  d="M3.5 12.75a.75.75 0 0 0-1.5 0v2.5A2.75 2.75 0 0 0 4.75 18h10.5A2.75 2.75 0 0 0 18 15.25v-2.5a.75.75 0 0 0-1.5 0v2.5c0 .69-.56 1.25-1.25 1.25H4.75c-.69 0-1.25-.56-1.25-1.25v-2.5Z"
-                />
-              </svg>
-              <span id="support-bundle-label">Download support bundle</span>
-            </button>
-            <p
-              id="support-bundle-warning"
-              class="min-w-0 flex-1 basis-64 text-xs"
-            >
-              Contains stream keys and passwords. Send it privately to the
-              developers, never post it publicly.
-            </p>
+                <svg
+                  xmlns="http://www.w3.org/2000/svg"
+                  viewBox="0 0 20 20"
+                  class="block h-4 w-4 shrink-0 fill-current"
+                  aria-hidden="true"
+                >
+                  <path
+                    d="M10 3a7 7 0 0 1 6.56 4.57.75.75 0 1 1-1.4.53A5.5 5.5 0 1 0 14.5 13H12a.75.75 0 0 1 0-1.5h4.25A.75.75 0 0 1 17 12.25v4.25a.75.75 0 0 1-1.5 0v-1.77A7 7 0 1 1 10 3Z"
+                  />
+                </svg>
+              </button>
+            </div>
           </div>
+          <p id="support-bundle-warning" class="text-muted mt-2 text-xs">
+            The bundle contains stream keys and passwords: send it only to the
+            developers, privately.
+          </p>
           <div
             id="srs-logs-content"
             class="mt-4 space-y-1 font-mono text-xs"
