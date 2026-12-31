@@ -30,7 +30,7 @@ is taken off air within about 10 s and a live input goes back on air
 - **Upload** one video. The browser sends it in 32 MB pieces, so it passes through a
   [Cloudflare Tunnel](../3-operations/2-remote-access.md), and retries a piece that fails. Keep
   the page open until it ends: an upload cannot be continued after the page is closed or the
-  server restarts. A name already on the server is refused, so delete or rename that file first.
+  server restarts, and what the server has of it is removed about an hour later. A name already on the server is refused, so delete or rename that file first.
   Uploads are also refused while the disk is 95% full or more.
 - **Download**, except while the file is being recorded.
 - **Rename**. A video keeps a video extension, and pipelines that use it follow the new name.
@@ -46,7 +46,8 @@ is taken off air within about 10 s and a live input goes back on air
 
 For a large file, or a slow browser connection, copy it to the server yourself. Write it under a
 name that starts with a dot and rename it when the copy is complete, so a half-copied file is
-never offered. Do not end that name in `.part`: the server removes such files when it starts.
+never offered. Do not end that name in `.part`: the server takes such a file for an
+abandoned upload and removes it.
 
 ```bash
 scp show.mp4 you@server:/tmp/show.mp4

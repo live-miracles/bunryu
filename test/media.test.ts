@@ -293,6 +293,22 @@ describe("upload", () => {
     assert.ok(events.includes("media-uploaded"));
   });
 
+  test("an upload without a chunk for an hour is removed", async (t) => {
+    t.mock.timers.enable({ apis: ["setInterval"] });
+    const service = media();
+    await service.upload("a.mp4", 0, 6, chunk("abc"));
+    await service.upload("b.mp4", 0, 6, chunk("abc"));
+    const at = new Date(Date.now() - 61 * 60_000);
+    fs.utimesSync(path.join(dir, ".a.mp4.part"), at, at);
+    t.mock.timers.tick(10 * 60_000);
+    assert.deepEqual(fs.readdirSync(dir), [".b.mp4.part"]);
+    // Its page is still open after all: told to start again.
+    await assert.rejects(
+      service.upload("a.mp4", 3, 6, chunk("def")),
+      (err: unknown) => err instanceof MediaError && err.offset === 0,
+    );
+  });
+
   test("offset 0 starts again, and cancel removes the part", async () => {
     const service = media();
     await service.upload("a.mp4", 0, 6, chunk("abc"));

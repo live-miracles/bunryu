@@ -128,6 +128,10 @@ interface FileStat {
   mtimeMs: number;
 }
 
+// An upload whose page was closed gets no more chunks, and its part would hold disk space.
+const ABANDONED_UPLOAD_MS = 60 * 60 * 1000;
+const ABANDONED_UPLOAD_CHECK_MS = 10 * 60 * 1000;
+
 // A probe stays good while the file keeps its size and modification time.
 const probeKey = (stat: FileStat): string => `${stat.size}:${stat.mtimeMs}`;
 
@@ -160,19 +164,35 @@ export function createMediaService({
   let probing = 0;
   const probeQueue: (() => void)[] = [];
 
+  // Removes what is left of the uploads whose last chunk came before this time (Unix ms).
+  function removeUploadParts(before: number): void {
+    try {
+      const parts = fs.readdirSync(dir).filter((name) => {
+        const stat = isUploadPartName(name) && statFile(path.join(dir, name));
+        return stat && stat.mtimeMs < before;
+      });
+      for (const part of parts) fs.rmSync(path.join(dir, part));
+      if (parts.length > 0) {
+        diagnostics.event("media-upload-parts-removed", { parts });
+      }
+    } catch (err) {
+      console.error(`[media] cannot remove old uploads in ${dir}:`, err);
+    }
+  }
+
   // Nothing here may stop the server: without the folder the media page shows the error.
   try {
     fs.mkdirSync(dir, { recursive: true });
     // An upload cannot be resumed after a restart.
-    const parts = fs.readdirSync(dir).filter(isUploadPartName);
-    for (const part of parts) fs.rmSync(path.join(dir, part), { force: true });
-    if (parts.length > 0) {
-      diagnostics.event("media-upload-parts-removed", { parts });
-    }
+    removeUploadParts(Infinity);
   } catch (err) {
     console.error(`[media] cannot prepare ${dir}:`, err);
     diagnostics.event("media-folder-failed", { dir, error: String(err) });
   }
+  setInterval(
+    () => removeUploadParts(Date.now() - ABANDONED_UPLOAD_MS),
+    ABANDONED_UPLOAD_CHECK_MS,
+  ).unref();
 
   // The path of a name inside the folder. Every file access goes through here.
   function inside(name: string): string {

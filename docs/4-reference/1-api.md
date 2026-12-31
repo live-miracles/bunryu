@@ -95,7 +95,7 @@ file, the same in every request. `offset=0` starts the upload again. A chunk tha
 continue the server's copy is a `409` with its size in `offset`, so a client whose answer got
 lost knows whether the chunk arrived. An upload is refused with `409` when the name exists, `400`
 when it is not a video name, and `507` when the disk is 95% full or more. An unfinished upload
-is removed when the server restarts.
+is removed when the server restarts, or about an hour after its last chunk.
 
 ## Outputs in use
 
