@@ -325,7 +325,6 @@ export interface JobRunner {
   start(id: string, options?: { byUser?: boolean }): Promise<void>;
   // A deliberate stop: no failure, no retry, a 'stopped' History record.
   stop(id: string): void;
-  stopAndWait(id: string): Promise<void>;
   // Stops a running Job deliberately and starts it again once its process has
   // exited. `note` is the 'stopped' record, `reason` the event's, `how` ends
   // the console line (default "(<reason>)"). False when it is not running.
@@ -2413,7 +2412,7 @@ export function createJobRunner(
     stop,
     restart,
 
-    async stopAndWait(id: string): Promise<void> {
+    async retire(id: string): Promise<void> {
       clearRetry(id);
       const proc = processes.get(id);
       if (!proc) {
@@ -2421,13 +2420,8 @@ export function createJobRunner(
         return;
       }
       await killProcess(id, proc);
-    },
-
-    async retire(id: string): Promise<void> {
-      await runner.stopAndWait(id);
-      // stopAndWait resolves after the process's close handler has run, which
-      // schedules a prompt restart if the owner still declared the Job wanted
-      // at that moment; drop it.
+      // The process's close handler has run by now, which schedules a prompt restart if
+      // the owner still declared the Job wanted at that moment; drop it.
       clearRetry(id);
     },
 

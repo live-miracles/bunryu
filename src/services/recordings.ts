@@ -94,7 +94,6 @@ export interface Recordings {
   // The names of the files in the media folder that are being written now: one look at the
   // processes' open files for each call.
   recordingFiles(): Set<string>;
-  isRecording(name: string): boolean;
   // Stops the recording, waits for its process to exit and keeps it stopped until `resume`:
   // the caller deletes the pipeline next (see Switcher.retire).
   retire(pipelineId: number): Promise<void>;
@@ -396,7 +395,6 @@ export function createRecordings({
     },
 
     recordingFiles,
-    isRecording: (name) => recordingFiles().has(name),
 
     async retire(pipelineId) {
       retiring.add(pipelineId);

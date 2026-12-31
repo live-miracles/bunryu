@@ -51,9 +51,6 @@ function makeFakeOutputService() {
     stop(id: number) {
       statuses.set(id, "stopped");
     },
-    async stopAndWait(id: number) {
-      statuses.set(id, "stopped");
-    },
     retired: [] as number[],
     async retire(id: number) {
       this.retired.push(id);

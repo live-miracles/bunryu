@@ -51,7 +51,6 @@ export interface OutputService {
   // `byUser`: a person pressed Start; the History gets a 'started' record.
   start(outputId: number, options?: { byUser?: boolean }): Promise<void>;
   stop(outputId: number): void;
-  stopAndWait(outputId: number): Promise<void>;
   // Stops a running output and starts it again, recording the restart in its
   // History as a deliberate stop (not a failure). False when it is not running.
   restart(outputId: number, why?: string): boolean;
@@ -230,10 +229,6 @@ export function createOutputService(
       if (!db.getOutput(outputId) || jobs.state(jobId) !== "running")
         return false;
       return jobs.restart(jobId, ...restartWording(why));
-    },
-
-    stopAndWait(outputId: number): Promise<void> {
-      return jobs.stopAndWait(outputJobId(outputId));
     },
 
     restartRunningOutputs(

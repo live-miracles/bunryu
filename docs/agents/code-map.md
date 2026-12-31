@@ -13,7 +13,7 @@ Correct an entry when a change makes it stale; add one only for a new module.
   encodes, derived from the saved outputs, no rows) and `switcher.ts` (the backup input's Switcher,
   with the video input as its third source; `onOwnExit` ends a video played once, and resumes or leaves one that crashes) and `recordings.ts`.
 - `recordings.ts` - a pipeline's recording Job, its disk stop, and which files are being written
-  (`isRecording`); `utils/recording.ts` has the file name and disk rules, `utils/mediaFolder.ts`
+  (`recordingFiles`); `utils/recording.ts` has the file name and disk rules, `utils/mediaFolder.ts`
   the media folder's. `public/ts/core/recording.ts` is the header badge.
 - `outputDesiredState.ts` - the one place that changes whether an output should run, and the one "in
   use" rule behind every route that refuses a change (its dashboard twin is `outputInUse` in

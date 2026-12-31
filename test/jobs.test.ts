@@ -540,7 +540,7 @@ describe("Job exit", () => {
       ...decl("test:a", "rtmp://dest.example/live/one"),
       wanted: false,
     });
-    const stopped = runner.stopAndWait("test:a").then(() => "stopped");
+    const stopped = runner.retire("test:a").then(() => "stopped");
     await flush();
     procs[0].emit("close", 0, null);
     const result = await Promise.race([stopped, sleep(200).then(() => "hung")]);
