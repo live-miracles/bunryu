@@ -1,7 +1,7 @@
 import type { ShownIgnoredPublisher } from "../services/ignoredPublishers.ts";
 import { otherProtocol } from "./inputKeys.ts";
 import type { ReportedStatus } from "./outputStatus.ts";
-import type { PipelineAlert } from "./srtLinkAlerts.ts";
+import { isLinkAlert, type PipelineAlert } from "./srtLinkAlerts.ts";
 
 // The state of a pipeline's input and why: the one place these rules live. The verdict they
 // give (dot colour, Issues text) goes to the dashboard in /api/health (healthVerdicts.ts),
@@ -13,30 +13,6 @@ import type { PipelineAlert } from "./srtLinkAlerts.ts";
 // INPUT_BITRATE_STATS_WARMUP_MS in public/ts/core/status.ts) for the bitrate it shows.
 const LOW_BITRATE_KBPS = 200;
 const INPUT_BITRATE_STATS_WARMUP_MS = 30_000;
-
-// Alerts about the input itself, which belong to its status; every other pipeline alert
-// is about the SRT relay link. The dashboard repeats this list (INPUT_ALERT_CODES in
-// public/ts/core/pipeline.ts) to sort alerts into the input's and the relay's.
-export const INPUT_ALERT_CODES: ReadonlySet<string> = new Set([
-  "input-flapping",
-  "publisher-reconnected",
-  "input-low-framerate",
-  "input-high-framerate",
-  "input-interlaced",
-  "input-keyframe-interval",
-  // A pipeline with backup on was switched to its other input automatically.
-  "input-auto-switched",
-  // Its video kept failing and gave way to a live input.
-  "video-failed",
-  // The Switcher of a pipeline with backup on keeps failing while its input is live.
-  "switcher-failing",
-  // A pipeline's recording (services/recordings.ts).
-  "recording-failing",
-  "recording-disk-full",
-  // The standby input of a pipeline with backup on (standbyInput.ts).
-  "standby-input-dropped",
-  "standby-input-failing",
-]);
 
 export type InputStatus = "good" | "warn" | "error" | "off";
 
@@ -199,7 +175,7 @@ function ownHealth(
     });
   }
   for (const alert of alerts) {
-    if (!INPUT_ALERT_CODES.has(alert.code)) continue;
+    if (isLinkAlert(alert.code)) continue;
     issues.push({
       severity: alert.severity,
       message: alert.message,

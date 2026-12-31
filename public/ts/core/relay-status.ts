@@ -1,6 +1,6 @@
 import type { PipelineView, SrtBondingLeg } from "../types.ts";
 import { alertHint } from "./hints.ts";
-import { INPUT_ALERT_CODES } from "./pipeline.ts";
+import { isLinkAlert } from "./pipeline.ts";
 import type { OutStatus, StatusIssue } from "./status.ts";
 import {
   STATUS_COLOR_ERROR,
@@ -21,7 +21,7 @@ export interface RelayHealth {
 }
 
 // An alert raises the status to its own severity: the SRT interval alerts (dropped
-// packets, loss, retransmissions, latency, a bitrate collapse) and a leg's alerts are about
+// packets, loss, retransmissions, latency) and a leg's alerts are about
 // the link from the encoder. The server holds an interval alert for 30 s, so the status
 // does not blink.
 const alertStatus = (severity: StatusIssue["severity"]): OutStatus =>
@@ -53,7 +53,7 @@ export function relayHealth(
       continue;
     }
     // Input alerts are shown with the input (see the input's verdict).
-    if (INPUT_ALERT_CODES.has(alert.code)) continue;
+    if (!isLinkAlert(alert.code)) continue;
     // A status that is off stays off: while the SRT server cannot be read, the server
     // keeps the alert about lost legs as last known.
     if (status !== "off") status = worseOf(status, alertStatus(alert.severity));

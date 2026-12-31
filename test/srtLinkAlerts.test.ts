@@ -20,7 +20,6 @@ const sample = (over: Partial<RelayInputSample> = {}): RelayInputSample => ({
   retransTotal: 0,
   belatedTotal: 0,
   latencyMs: 200,
-  recvBitrateKbps: 6000,
   ...over,
 });
 // One interval: 1000 packets received, unless the test says otherwise.
@@ -185,21 +184,6 @@ describe("srtIntervalAlerts", () => {
     assert.deepEqual(interval({ latencyMs: null }), []);
   });
 
-  test("a bitrate collapse needs a real bitrate before it and 60% or less after", () => {
-    const alerts = interval({ recvBitrateKbps: 3600 });
-    assert.deepEqual(codes(alerts), ["input-bitrate-collapse"]);
-    assert.equal(
-      alerts[0].message,
-      "Input bitrate dropped from 6 Mb/s to 3.6 Mb/s.",
-    );
-    assert.deepEqual(interval({ recvBitrateKbps: 3601 }), []);
-    assert.deepEqual(
-      interval({ recvBitrateKbps: 100 }, { recvBitrateKbps: 400 }),
-      [],
-    );
-    assert.deepEqual(interval({ recvBitrateKbps: null }), []);
-  });
-
   test("counters that restarted are read as growth from zero, not a negative interval", () => {
     const alerts = interval(
       { recvDropTotal: 4, recvUniquePacketsTotal: 500 },
@@ -358,17 +342,6 @@ describe("srtIntervalAlerts severity", () => {
     );
     assert.equal(
       severityOf(interval({ recvLossTotal: 100 }), "srt-packet-loss"),
-      "error",
-    );
-  });
-
-  test("a bitrate collapse is an error from a fifth of the previous rate or less", () => {
-    assert.equal(
-      severityOf(interval({ recvBitrateKbps: 3000 }), "input-bitrate-collapse"),
-      "warning",
-    );
-    assert.equal(
-      severityOf(interval({ recvBitrateKbps: 1200 }), "input-bitrate-collapse"),
       "error",
     );
   });

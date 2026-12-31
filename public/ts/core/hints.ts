@@ -74,8 +74,6 @@ const ALERT_HINTS: Record<string, string> = {
     "Packets arrive too late for the latency window: raise the encoder’s SRT latency.",
   "srt-high-latency":
     "This is the latency the encoder asked for, so every picture is that late. About four times the round-trip time is enough: lower it on the encoder unless the link really needs it.",
-  "input-bitrate-collapse":
-    "The encoder’s bitrate dropped sharply: check the encoder and its uplink.",
   "input-low-framerate":
     "The encoder is dropping frames: check its CPU load and its uplink.",
   "input-high-framerate":

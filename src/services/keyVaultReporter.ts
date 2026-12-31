@@ -13,6 +13,7 @@ import {
   BUILD_FAILURE_PROBLEM,
   describeReportFailure,
   type KeyVaultStatus,
+  STALE_HEALTH_PROBLEM,
 } from "../utils/keyVaultStatus.ts";
 import type { HealthSnapshot } from "./health.ts";
 
@@ -29,6 +30,9 @@ export interface KeyVaultReporterOptions {
   heartbeatMs: number;
   // After a send, a status change waits until this much time has passed.
   minChangeIntervalMs: number;
+  // No report is sent from a health poll older than this: it would repeat the last state as if
+  // it were current. Key Vault takes the silence for a server that is down.
+  staleHealthMs: number;
   // One request; a report that takes longer is given up.
   timeoutMs: number;
 }
@@ -36,6 +40,7 @@ export interface KeyVaultReporterOptions {
 export const DEFAULT_REPORTER_OPTIONS: KeyVaultReporterOptions = {
   heartbeatMs: 60_000,
   minChangeIntervalMs: 10_000,
+  staleHealthMs: 60_000,
   timeoutMs: 10_000,
 };
 
@@ -95,7 +100,9 @@ export function createKeyVaultReporter(deps: KeyVaultReporterDeps) {
 
   let started = false;
   let stopped = false;
-  let snapshotSeen = false;
+  // When the last health poll finished; null before the first.
+  let lastSnapshotAtMs: number | null = null;
+  let healthStale = false;
   let inFlight = false;
   let resendRequested = false;
   let lastAttemptAtMs: number | null = null;
@@ -315,7 +322,12 @@ export function createKeyVaultReporter(deps: KeyVaultReporterDeps) {
   async function send(reason: SendReason): Promise<void> {
     if (stopped || !config) return;
     // Nothing true to say before the first health poll; the poll itself triggers the first report.
-    if (!snapshotSeen) {
+    if (lastSnapshotAtMs === null) {
+      scheduleHeartbeat();
+      return;
+    }
+    if (now() - lastSnapshotAtMs > options.staleHealthMs) {
+      noteStaleHealth(now() - lastSnapshotAtMs);
       scheduleHeartbeat();
       return;
     }
@@ -368,6 +380,18 @@ export function createKeyVaultReporter(deps: KeyVaultReporterDeps) {
     }
   }
 
+  // The next health poll sends a report at once (onSnapshot), which ends it.
+  function noteStaleHealth(ageMs: number): void {
+    noteProblem(STALE_HEALTH_PROBLEM);
+    lastSignature = null;
+    if (healthStale) return;
+    healthStale = true;
+    console.error(
+      `[key-vault] no health poll for ${Math.round(ageMs / 1000)} s: no reports until the next one`,
+    );
+    diagnostics?.event("key-vault-health-stale", { ageMs });
+  }
+
   function reportBuildFailure(err: unknown): void {
     noteProblem(BUILD_FAILURE_PROBLEM);
     if (buildFailing) return;
@@ -400,7 +424,11 @@ export function createKeyVaultReporter(deps: KeyVaultReporterDeps) {
 
   function onSnapshot(): void {
     if (stopped) return;
-    snapshotSeen = true;
+    lastSnapshotAtMs = now();
+    if (healthStale) {
+      healthStale = false;
+      diagnostics?.event("key-vault-health-recovered", {});
+    }
     if (!config) return;
     try {
       if (inFlight) return;

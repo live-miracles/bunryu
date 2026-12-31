@@ -80,7 +80,6 @@ describe("alertHint", () => {
       "srt-retransmissions",
       "srt-belated-packets",
       "srt-high-latency",
-      "input-bitrate-collapse",
       "input-low-framerate",
       "input-no-audio",
       "input-keyframe-interval",

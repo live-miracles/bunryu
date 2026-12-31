@@ -97,7 +97,7 @@ function setup({ backup = true } = {}) {
       link = links.observe(
         { id: 1, backup },
         input,
-        { status, publisherId, recvKbps: null, known },
+        { status, publisherId, known },
         now,
       );
     }

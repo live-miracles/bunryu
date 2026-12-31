@@ -1729,7 +1729,7 @@ costing CPU, SRT to RTMP with copy audio). It does not tint the card, colour the
 (which stays the server's verdict) or count in the pipeline list, the Overview, the Status view
 or Problems. An operator may mean them (the same destination on two pipelines is a primary and
 its backup), and amber on every other view for something intended would teach people to ignore
-amber, the reason Key Vault leaves advice out. The dashboard repeats three values for display: the input alert codes, the
+amber, the reason Key Vault leaves advice out. The dashboard repeats three values for display: the prefixes of the SRT link alert codes, the
 200 kb/s floor and the 30 s warm-up for SRS's zero bitrate; `test/statusConstants.test.ts` pins
 them to the server's.
 
@@ -1906,7 +1906,7 @@ dot, minus the advice (see
   otherwise read as a problem. The cost is that before an event, with outputs set to run
   and no encoder connected yet, every input reads "Not arriving"; Bunryu runs during events
   and this is the state somebody wants to know about, so it was accepted. Alerts count only
-  when they are about the input (`INPUT_ALERT_CODES`); the SRT link alerts do not. A standby input's
+  when they are about the input (every code without the `srt-` or `bonded-` prefix); the SRT link alerts do not. A standby input's
   trouble is a warning with a fixed text, since its own can hold an encoder's address. The report carries no `hint`: Key Vault writes its own advice for the media team
   (see [Hints are a dashboard lookup, not an API field](#hints-are-a-dashboard-lookup-not-an-api-field)).
 
@@ -2101,7 +2101,8 @@ a throw as `step-failed` and carries on. Requests answer errors in JSON.
 - **A server error must not look like a lost connection.** Express's default 500 is
   HTML; the dashboard failed to parse it and showed the connection banner. Errors are
   JSON. A 5xx that is not JSON comes from a proxy or tunnel that cannot reach the server, and
-  that does show the banner (amended December 2026: it was a "HTTP 502" message, with no
+  that does show the banner, as does a redirect, which is an ended Cloudflare Access login and
+  says "Signed out" (amended December 2026: it was a "HTTP 502" message, with no
   banner and no sound while the server was down).
 
 **Evidence:** before this, nothing listened for errors on the diagnostics
@@ -2539,6 +2540,10 @@ input red (`probe_failed` in the pipeline log, `media-probe-failed` and a
 `media-probe-requested` event with `reason: "output-watchdog"`), and the ordinary 30 s
 retry then watches for its recovery. Outputs are not gated on the result: they keep
 retrying as before, so they come back on their own as soon as the input does.
+Since December 2026 a live input that a switch takes off the air is probed the same way
+(`reason: "left-air"`): an operator who switches quickly does it before any output has reported
+the input stuck, and it would then stay green, as a safe input to switch back to, for as long as
+it is on standby.
 
 **Why:** an SDI encoder whose source is switched off keeps sending constant-bitrate SRT
 with nothing decodable in it. On 2026-11-24 the Tamil input stayed green (`mediaOk: true`

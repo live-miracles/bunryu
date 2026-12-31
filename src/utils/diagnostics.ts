@@ -235,7 +235,12 @@ export function createDiagnosticsLogger(
 export function createLoopFailureReporter(
   name: string,
   diagnostics?: DiagnosticsLogger,
+  // Which one of several it is, added to its log lines and events.
+  fields: Record<string, string | number> = {},
 ): { failed(err: unknown): void; succeeded(): void } {
+  const tag = [name, ...Object.entries(fields).map((f) => f.join("="))].join(
+    " ",
+  );
   let failures = 0;
   let lastError = "";
   return {
@@ -244,8 +249,9 @@ export function createLoopFailureReporter(
         err instanceof Error ? (err.stack ?? err.message) : String(err);
       failures += 1;
       if (failures === 1 || error !== lastError) {
-        console.error(`[${name}] tick failed (loop keeps running): ${error}`);
+        console.error(`[${tag}] tick failed (loop keeps running): ${error}`);
         diagnostics?.event(`${name}-failed`, {
+          ...fields,
           error,
           consecutiveFailures: failures,
         });
@@ -254,8 +260,12 @@ export function createLoopFailureReporter(
     },
     succeeded(): void {
       if (failures === 0) return;
-      console.log(`[${name}] recovered after ${failures} failed ticks`);
-      diagnostics?.event(`${name}-recovered`, { failures, lastError });
+      console.log(`[${tag}] recovered after ${failures} failed ticks`);
+      diagnostics?.event(`${name}-recovered`, {
+        ...fields,
+        failures,
+        lastError,
+      });
       failures = 0;
       lastError = "";
     },

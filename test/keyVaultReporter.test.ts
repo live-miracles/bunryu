@@ -658,6 +658,26 @@ describe("Key Vault reporter", () => {
     );
   });
 
+  test("sends nothing while the health poll stands still, says so once, and reports at the next one", async () => {
+    const { calls, fetchFn } = recordingFetch();
+    const h = setup({ fetchFn, options: { ...FAST, staleHealthMs: 200 } });
+    h.reporter.start();
+    h.emit();
+    await waitFor(() => calls.length === 1);
+    await wait(FAST.heartbeatMs * 2.5);
+    assert.equal(calls.length, 1, "the old state is not repeated");
+    assert.equal(statusOf(h).state, "failing");
+    assert.match(statusOf(h).problem ?? "", /cannot check its own state/);
+    assert.equal(
+      h.events.filter((e) => e.event === "key-vault-health-stale").length,
+      1,
+    );
+
+    h.emit();
+    await waitFor(() => statusOf(h).state === "ok");
+    assert.equal(calls.length, 2);
+  });
+
   test("keeps tokens, secrets and destinations out of the log", async () => {
     const { fetchFn } = recordingFetch(() => Promise.reject(new Error("boom")));
     const h = setup({ fetchFn });

@@ -771,6 +771,23 @@ export const catalog: Entry[] = [
       alert(c, "input-interlaced", "Input is interlaced (1080i50tff)."),
   },
   {
+    id: "in-unchecked",
+    section: "Input alerts",
+    title: "The server could not check this input",
+    when: "The health poll failed for this pipeline alone (an unexpected error). Its outputs are still shown as they are. Error. Alert code pipeline-unchecked.",
+    clears: "At the next poll that can check it (every 5 s).",
+    shots: [{ kind: "ov-inputs" }, { kind: "status-dot", dot: "input" }],
+    apply: (c) => {
+      alert(
+        c,
+        "pipeline-unchecked",
+        "The server could not check this input: what is shown is out of date. See the server log",
+        5000,
+        "error",
+      );
+    },
+  },
+  {
     id: "in-flapping",
     section: "Input alerts",
     title: "Input disconnected N times in the last 5 minutes.",
@@ -1002,24 +1019,6 @@ export const catalog: Entry[] = [
     },
   },
   {
-    id: "relay-alert-bitrate-error",
-    section: "SRT input alerts",
-    title: "Input bitrate dropped (error: to 20 % or less)",
-    when: "The input bitrate fell to a fifth of its previous value or less. Error.",
-    clears: "30 s after the last interval that raised it.",
-    shots: [{ kind: "ov-relay" }],
-    apply: (c) => {
-      relay(c);
-      alert(
-        c,
-        "input-bitrate-collapse",
-        "Input bitrate dropped from 8.2 Mb/s to 0.4 Mb/s.",
-        5000,
-        "error",
-      );
-    },
-  },
-  {
     id: "relay-alert-loss",
     section: "SRT input alerts",
     title: "SRT input packet loss is N% in the last health interval.",
@@ -1084,23 +1083,6 @@ export const catalog: Entry[] = [
         c,
         "srt-high-latency",
         "SRT latency is 6000 ms, above 5000 ms.",
-        5000,
-      );
-    },
-  },
-  {
-    id: "relay-alert-bitrate",
-    section: "SRT input alerts",
-    title: "Input bitrate dropped from X to Y.",
-    when: "Between two polls the input bitrate fell to 60 % or less of the previous value, and the previous value was at least 500 kb/s. Warning; an error when it fell to 20 % or less. Raises the SRT link’s status.",
-    clears: "30 s after the last interval that raised it.",
-    shots: [{ kind: "ov-relay" }],
-    apply: (c) => {
-      relay(c);
-      alert(
-        c,
-        "input-bitrate-collapse",
-        "Input bitrate dropped from 8.2 Mb/s to 2.1 Mb/s.",
         5000,
       );
     },

@@ -5,7 +5,6 @@ import assert from "node:assert/strict";
 import { describe, test } from "node:test";
 import type { InputStatusEntry } from "../src/utils/inputStatus.ts";
 import {
-  INPUT_ALERT_CODES,
   inputHealth,
   NO_SIGNAL_MESSAGE,
   reportedInputState,
@@ -339,25 +338,5 @@ describe("reportedInputState: the status Key Vault gets", () => {
       status: "stopped",
       message: "",
     });
-  });
-});
-
-describe("INPUT_ALERT_CODES", () => {
-  test("is the alerts about the input itself", () => {
-    assert.deepEqual([...INPUT_ALERT_CODES].sort(), [
-      "input-auto-switched",
-      "input-flapping",
-      "input-high-framerate",
-      "input-interlaced",
-      "input-keyframe-interval",
-      "input-low-framerate",
-      "publisher-reconnected",
-      "recording-disk-full",
-      "recording-failing",
-      "standby-input-dropped",
-      "standby-input-failing",
-      "switcher-failing",
-      "video-failed",
-    ]);
   });
 });

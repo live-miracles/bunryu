@@ -41,5 +41,7 @@ export function describeReportFailure(
   return `Could not reach Key Vault (${error}).`;
 }
 
+export const STALE_HEALTH_PROBLEM =
+  "Bunryu cannot check its own state, so it sends no reports. See the server log.";
 export const BUILD_FAILURE_PROBLEM =
   "Bunryu could not build the report (a database error). See the server log.";

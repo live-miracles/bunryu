@@ -202,6 +202,9 @@ export const SWITCHER_FAILING_CODE = "switcher-failing";
 const SWITCHER_FAILURES_TO_ALERT = 2;
 const SWITCHER_SILENT_MS = 20_000;
 
+// The alert of a pipeline whose part of the poll failed (doPoll).
+const PIPELINE_UNCHECKED_CODE = "pipeline-unchecked";
+
 // How a pipeline's video differs from the live input `input` (VideoMismatch in the snapshot).
 function videoMismatch(
   input: PipelineInput,
@@ -430,6 +433,11 @@ export function createHealthService({
     healthWindowMs: LEG_HEALTH_WINDOW_MS,
     diagnostics,
   });
+  // The pipelines whose part of the poll throws, and since when.
+  const pipelineFailures = pipelineMaps.map<{
+    sinceMs: number;
+    reporter: ReturnType<typeof createLoopFailureReporter>;
+  }>();
   // The publisher whose source address was logged last. See utils/publisherLog.ts.
   const loggedPublishers = pipelineMaps.map<string>();
   const inputLifecycle = createInputLifecycle({
@@ -637,7 +645,6 @@ export function createHealthService({
         {
           status: inputStreamStatus(srtRelayService, name, type),
           publisherId: publisher?.id ?? null,
-          recvKbps: publisher?.recvKbps ?? null,
           known: known || type === "rtmp",
         },
         now,
@@ -673,9 +680,38 @@ export function createHealthService({
         relay,
       });
     };
-    const pipelinesHealth: Record<string, PipelineHealth> = {};
+    // What the pipeline's own processes are doing.
+    const processesOf = (
+      pipelineId: number,
+    ): Pick<PipelineHealth, "outputs" | "sharedEncodes"> => {
+      const outputsHealth: Record<string, OutputHealth> = {};
+      for (const outId of outputsByPipeline.get(pipelineId) ?? []) {
+        outputsHealth[outId] = {
+          ...outputService.getStats(outId),
+          lastError: lastErrorById.get(outId) ?? null,
+          hasErrorHistory: hasErrorHistoryById.get(outId) ?? false,
+        };
+      }
+      const sharedEncodesHealth: Record<string, SharedEncodeHealth> = {};
+      for (const encode of encodesByPipeline.get(pipelineId) ?? []) {
+        const stats = sharedEncodes.getStats(encode.id);
+        // Internal streams never feed pipeline liveness (that looks up the
+        // on-air input only); they are read here, for the encode's readers.
+        const stream = liveByPath.get(`${RENDITION_APP}/${encode.streamName}`);
+        sharedEncodesHealth[encode.id] = {
+          ...stats,
+          name: encode.name,
+          videoEncoding: encode.videoEncoding,
+          audioEncoding: encode.audioEncoding,
+          wanted: encode.wanted,
+          readers: Math.max(0, (stream?.clients ?? 1) - 1),
+        };
+      }
+      return { outputs: outputsHealth, sharedEncodes: sharedEncodesHealth };
+    };
     const staggers: PollStaggers = { ffprobe: 0, restart: 0 };
-    for (const listed of pipelines) {
+    // Follows one pipeline's inputs for this poll and says how it is.
+    const pollPipeline = (listed: Pipeline): PipelineHealth => {
       pipelineInputs.observe(listed, liveStreams, staggers);
       // Before the input lifecycle: a switch puts the other input on air, which the rest of
       // this poll then follows.
@@ -714,30 +750,6 @@ export function createHealthService({
           )
         : inputLifecycle.observe(pipeline, reading, staggers);
       const ignored = ignoredPublishers.observe(pipeline, liveStreams);
-
-      const outputsHealth: Record<string, OutputHealth> = {};
-      for (const outId of outputsByPipeline.get(pipeline.id) ?? []) {
-        outputsHealth[outId] = {
-          ...outputService.getStats(outId),
-          lastError: lastErrorById.get(outId) ?? null,
-          hasErrorHistory: hasErrorHistoryById.get(outId) ?? false,
-        };
-      }
-      const sharedEncodesHealth: Record<string, SharedEncodeHealth> = {};
-      for (const encode of encodesByPipeline.get(pipeline.id) ?? []) {
-        const stats = sharedEncodes.getStats(encode.id);
-        // Internal streams never feed pipeline liveness (that looks up the
-        // on-air input only); they are read here, for the encode's readers.
-        const stream = liveByPath.get(`${RENDITION_APP}/${encode.streamName}`);
-        sharedEncodesHealth[encode.id] = {
-          ...stats,
-          name: encode.name,
-          videoEncoding: encode.videoEncoding,
-          audioEncoding: encode.audioEncoding,
-          wanted: encode.wanted,
-          readers: Math.max(0, (stream?.clients ?? 1) - 1),
-        };
-      }
 
       const srtStream = displayConnected && nowSrtInput;
       const onAirInput = onAirLiveInput(pipeline);
@@ -879,10 +891,9 @@ export function createHealthService({
           );
         }
       }
-      pipelinesHealth[String(pipeline.id)] = {
+      return {
         input,
-        outputs: outputsHealth,
-        sharedEncodes: sharedEncodesHealth,
+        ...processesOf(pipeline.id),
         alerts: alertEpisodes.track(pipeline.id, alerts, now),
         switcher: switcherStatus && {
           ...switcherStatus,
@@ -913,6 +924,41 @@ export function createHealthService({
         videoProbe: video?.probe ?? null,
         srtBonding,
       };
+    };
+    const pipelinesHealth: Record<string, PipelineHealth> = {};
+    for (const listed of pipelines) {
+      const { id } = listed;
+      try {
+        pipelinesHealth[id] = pollPipeline(listed);
+        pipelineFailures.get(id)?.reporter.succeeded();
+        pipelineFailures.delete(id);
+      } catch (err) {
+        // The other pipelines go on. This one keeps its last known input, marked as such.
+        const failure = pipelineFailures.get(id) ?? {
+          sinceMs: Date.now(),
+          reporter: createLoopFailureReporter("pipeline-poll", diagnostics, {
+            pipelineId: id,
+          }),
+        };
+        pipelineFailures.set(id, failure);
+        failure.reporter.failed(err);
+        const last = snapshot.pipelines[id];
+        if (!last) continue;
+        pipelinesHealth[id] = {
+          ...last,
+          ...processesOf(id),
+          alerts: [
+            ...last.alerts.filter((a) => a.code !== PIPELINE_UNCHECKED_CODE),
+            {
+              severity: "error",
+              code: PIPELINE_UNCHECKED_CODE,
+              message:
+                "The server could not check this input: what is shown is out of date. See the server log",
+              sinceMs: failure.sinceMs,
+            },
+          ],
+        };
+      }
     }
 
     snapshot = {

@@ -327,7 +327,7 @@ export interface InputHealth {
   video: VideoInfo | null;
   audio: AudioInfo | null;
   audioTracks: AudioTrackInfo[];
-  // Alerts about the input itself (see INPUT_ALERT_CODES in core/pipeline.ts).
+  // Alerts about the input itself (see isLinkAlert in core/pipeline.ts).
   alerts?: PipelineAlert[];
   // An encoder connected over the protocol that is not the input's type: it is not read.
   ignoredPublisher: {

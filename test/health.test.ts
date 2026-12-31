@@ -1175,7 +1175,7 @@ describe("createHealthService diagnostics and bonded-leg alerts", () => {
     };
   }
 
-  test("surfaces packet-drop, retransmission, belated, latency and bitrate-collapse alerts once a relay baseline exists", async (t) => {
+  test("surfaces packet-drop, retransmission, belated and latency alerts once a relay baseline exists", async (t) => {
     const createHealthService = await loadHealthService(t);
     const before = makeBondingStatus({
       input: {
@@ -1234,14 +1234,64 @@ describe("createHealthService diagnostics and bonded-leg alerts", () => {
         "srt-retransmissions",
         "srt-belated-packets",
         "srt-high-latency",
-        "input-bitrate-collapse",
       ],
     );
-    assert.equal(
-      alerts.find((a) => a.code === "input-bitrate-collapse")?.message,
-      "Input bitrate dropped from 1 Mb/s to 300 kb/s.",
+
+    service.shutdown();
+  });
+
+  test("one pipeline whose poll throws is marked, the others go on, and it recovers", async (t) => {
+    const createHealthService = await loadHealthService(t);
+    const relay = makeFakeSrtRelayMutable(makeBondingStatus());
+    const getStreamStatus = relay.getStreamStatus;
+    let broken = false;
+    relay.getStreamStatus = (name) => {
+      if (broken && name === "key01") throw new Error("bad data");
+      return getStreamStatus(name);
+    };
+    const diagnostics = makeDiagnosticsSpy();
+    const service = createHealthService(
+      healthDeps({
+        db: makeFakeDb([
+          { id: 1, name: "P1", streamKey: "key01", mainType: "srt" },
+          { id: 2, name: "P2", streamKey: "key02", mainType: "srt" },
+        ]),
+        srtRelayService: relay,
+        diagnostics,
+        srs: fakeSrs(),
+      }),
+    );
+    const app = express();
+    service.registerRoutes(app);
+    const codes = async (id: string) =>
+      (await getSnapshot(app)).pipelines[id].alerts.map((a) => a.code);
+
+    t.mock.timers.enable({ apis: ["setInterval"] });
+    service.start();
+    await settlePoll();
+    assert.deepEqual(await codes("1"), []);
+    const before = (await getSnapshot(app)).generatedAt;
+
+    broken = true;
+    await tickPoll(t);
+    await tickPoll(t);
+    assert.deepEqual(await codes("1"), ["pipeline-unchecked"]);
+    assert.deepEqual(await codes("2"), []);
+    assert.notEqual((await getSnapshot(app)).generatedAt, before);
+    const failed = diagnostics.events.filter(
+      (e) => e.event === "pipeline-poll-failed",
+    );
+    assert.deepEqual(
+      failed.map((e) => e.pipelineId),
+      [1],
     );
 
+    broken = false;
+    await tickPoll(t);
+    assert.deepEqual(await codes("1"), []);
+    assert.ok(
+      diagnostics.events.some((e) => e.event === "pipeline-poll-recovered"),
+    );
     service.shutdown();
   });
 

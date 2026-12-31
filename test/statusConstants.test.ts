@@ -4,19 +4,20 @@
 
 import assert from "node:assert/strict";
 import { describe, test } from "node:test";
-import { INPUT_ALERT_CODES as dashboardAlertCodes } from "../public/ts/core/pipeline.ts";
+import { isLinkAlert as dashboardIsLinkAlert } from "../public/ts/core/pipeline.ts";
 import {
   summarizeOutputError as dashboardSummarize,
   displayInputBitrateKbps,
 } from "../public/ts/core/status.ts";
 import { LOW_BITRATE_KBPS } from "../public/ts/core/utils.ts";
 import type { AudioTrackInfo, InputHealth } from "../public/ts/types.ts";
-import { INPUT_ALERT_CODES, inputHealth } from "../src/utils/inputStatus.ts";
+import { inputHealth } from "../src/utils/inputStatus.ts";
 import {
   type OutputStatusView,
   outputHealth,
   summarizeOutputError,
 } from "../src/utils/outputStatus.ts";
+import { isLinkAlert } from "../src/utils/srtLinkAlerts.ts";
 
 // A live, probed input that has been up for `uptimeMs`, with one audio track. The dashboard's
 // InputHealth also satisfies the server's InputStatusEntry, so both sides judge the same value.
@@ -78,11 +79,15 @@ function runningOutput(bitrateKbps: number): OutputStatusView {
 }
 
 describe("what the dashboard repeats from the server", () => {
-  test("the alerts that belong to the input", () => {
-    assert.deepEqual(
-      [...dashboardAlertCodes].sort(),
-      [...INPUT_ALERT_CODES].sort(),
-    );
+  test("which alerts are about the SRT link and which about the input", () => {
+    for (const code of ["srt-packet-loss", "bonded-leg-down"]) {
+      assert.equal(isLinkAlert(code), true, code);
+      assert.equal(dashboardIsLinkAlert(code), true, code);
+    }
+    for (const code of ["input-flapping", "publisher-reconnected"]) {
+      assert.equal(isLinkAlert(code), false, code);
+      assert.equal(dashboardIsLinkAlert(code), false, code);
+    }
   });
 
   test("the low bitrate floor: the dashboard flags the same bitrates as the server", () => {

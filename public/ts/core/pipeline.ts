@@ -135,26 +135,11 @@ export function reconcileOrder<T>(
   return ordered;
 }
 
-// Alerts about the input itself. They belong to the input's own status and Issues
-// (so a plain RTMP input shows them too); every other pipeline alert is about the
-// SRT relay link and is shown by the relay views.
-export const INPUT_ALERT_CODES = new Set([
-  "input-flapping",
-  "publisher-reconnected",
-  "input-low-framerate",
-  "input-high-framerate",
-  "input-interlaced",
-  "input-keyframe-interval",
-  "input-auto-switched",
-  "video-failed",
-  "switcher-failing",
-  // A pipeline's recording (services/recordings.ts).
-  "recording-failing",
-  "recording-disk-full",
-  // The standby input of a pipeline with backup on (standbyInput.ts).
-  "standby-input-dropped",
-  "standby-input-failing",
-]);
+// Whether an alert is about the SRT link, which the relay views show. Every other pipeline alert
+// is about the input itself: its own status and Issues (so a plain RTMP input shows them too).
+// The server's rule (isLinkAlert in src/utils/srtLinkAlerts.ts).
+export const isLinkAlert = (code: string): boolean =>
+  /^(srt|bonded)-/.test(code);
 
 // The shared encodes the saved outputs call for (their `sharedEncodeId`) that the server's
 // health does not list, because none of those outputs is started: shown grey, so it is visible
@@ -205,7 +190,7 @@ export function parsePipelines(
     const ph = pipelinesHealth[String(p.id)];
     const input: InputHealth & { verdict: StatusVerdict } = {
       ...(ph?.input ?? EMPTY_INPUT),
-      alerts: (ph?.alerts ?? []).filter((a) => INPUT_ALERT_CODES.has(a.code)),
+      alerts: (ph?.alerts ?? []).filter((a) => !isLinkAlert(a.code)),
       verdict: toStatusVerdict(health.verdicts?.inputs[String(p.id)]),
     };
 

@@ -1,9 +1,6 @@
 import assert from "node:assert/strict";
 import { describe, test } from "node:test";
-import {
-  INPUT_ALERT_CODES,
-  parsePipelines,
-} from "../public/ts/core/pipeline.ts";
+import { parsePipelines } from "../public/ts/core/pipeline.ts";
 import type {
   ConfigData,
   HealthData,
@@ -85,23 +82,5 @@ describe("input-level alerts", () => {
       fakeHealth({ pipelines: {} }),
     );
     assert.deepEqual(p.input.alerts, []);
-  });
-
-  test("the code list names exactly the input alerts", () => {
-    assert.deepEqual([...INPUT_ALERT_CODES].sort(), [
-      "input-auto-switched",
-      "input-flapping",
-      "input-high-framerate",
-      "input-interlaced",
-      "input-keyframe-interval",
-      "input-low-framerate",
-      "publisher-reconnected",
-      "recording-disk-full",
-      "recording-failing",
-      "standby-input-dropped",
-      "standby-input-failing",
-      "switcher-failing",
-      "video-failed",
-    ]);
   });
 });

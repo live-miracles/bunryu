@@ -10,6 +10,12 @@ export interface PipelineAlert {
 // An alert as a rule raises it, before alertEpisodes gives it its episode's start.
 export type RaisedAlert = Omit<PipelineAlert, "sinceMs">;
 
+// Whether an alert is about the SRT link, by its code's prefix. Every other pipeline alert is
+// about the input itself and belongs to its status. The dashboard has the same rule
+// (isLinkAlert in public/ts/core/pipeline.ts).
+export const isLinkAlert = (code: string): boolean =>
+  /^(srt|bonded)-/.test(code);
+
 // One health interval of an SRT input, as Goryu reports it: counters since the
 // encoder connected (they only grow, and restart from zero when it does).
 export interface RelayInputSample {
@@ -19,7 +25,6 @@ export interface RelayInputSample {
   retransTotal: number | null;
   belatedTotal: number | null;
   latencyMs: number | null;
-  recvBitrateKbps: number | null;
 }
 
 // The latency Goryu reports is the one negotiated for the connection: the encoder's
@@ -36,10 +41,9 @@ const SRT_BELATED_WARN_RATIO = 0.03;
 const SRT_BELATED_MIN_PACKETS = 10;
 
 // An interval is an error rather than a warning from this many dropped packets (or 5 % of
-// those received, the leg rule below), this loss ratio, or this collapse of the bitrate.
+// those received, the leg rule below) or this loss ratio.
 const SRT_DROPPED_ERROR_PACKETS = 1000;
 const SRT_LOSS_ERROR_RATIO = 0.1;
-const BITRATE_COLLAPSE_ERROR_FRACTION = 0.2;
 
 // How much a counter grew since the last sample. A counter that went down was
 // reset (the encoder reconnected), so its new value is the growth.
@@ -105,14 +109,8 @@ function formatPercent(percent: number): string {
     : percent.toFixed(1);
 }
 
-function formatKbps(kbps: number): string {
-  return kbps >= 1000
-    ? `${Number((kbps / 1000).toFixed(1))} Mb/s`
-    : `${Math.round(kbps)} kb/s`;
-}
-
 // The alerts for what an SRT input did between two health polls: packets dropped
-// or lost, retransmissions, belated packets, a latency spike and a collapsing bitrate.
+// or lost, retransmissions, belated packets and a high latency.
 // Pure, so every threshold can be tested with two samples. Call it only while the input
 // is active.
 export function srtIntervalAlerts(
@@ -191,23 +189,6 @@ export function srtIntervalAlerts(
       severity: "warning",
       code: "srt-high-latency",
       message: `SRT latency is ${Math.round(current.latencyMs)} ms, above ${SRT_HIGH_LATENCY_WARN_MS} ms.`,
-    });
-  }
-  if (
-    current.recvBitrateKbps !== null &&
-    previous.recvBitrateKbps !== null &&
-    previous.recvBitrateKbps >= 500 &&
-    current.recvBitrateKbps <= previous.recvBitrateKbps * 0.6
-  ) {
-    alerts.push({
-      // Down to a fifth or less of what it was: close to no media left.
-      severity:
-        current.recvBitrateKbps <=
-        previous.recvBitrateKbps * BITRATE_COLLAPSE_ERROR_FRACTION
-          ? "error"
-          : "warning",
-      code: "input-bitrate-collapse",
-      message: `Input bitrate dropped from ${formatKbps(previous.recvBitrateKbps)} to ${formatKbps(current.recvBitrateKbps)}.`,
     });
   }
   return alerts;

@@ -35,7 +35,6 @@ export interface SrtLinkReading {
   status: SrtRelayStreamStatus;
   // The encoder connection (SrtPublisher.id). Another one forms its bonded group anew.
   publisherId: string | null;
-  recvKbps: number | null;
   // False while Goryu cannot be read: the bonded group stands as last known, and the counts
   // and held alerts go on from there at the next poll that can.
   known: boolean;
@@ -170,7 +169,7 @@ function createInputLinks(
   // What the counters did since the previous poll.
   function intervalAlerts(
     pipelineId: number,
-    { status, recvKbps }: SrtLinkReading,
+    { status }: SrtLinkReading,
   ): RaisedAlert[] {
     const previous = samples.get(pipelineId);
     const current: RelayInputSample = {
@@ -180,7 +179,6 @@ function createInputLinks(
       retransTotal: status.input.retransTotal,
       belatedTotal: status.input.belatedTotal,
       latencyMs: status.input.latencyMs,
-      recvBitrateKbps: recvKbps,
     };
     samples.set(pipelineId, current);
     const hold = holds.get(pipelineId) ?? createAlertHold();
