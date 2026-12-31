@@ -2,12 +2,7 @@ import type { Db, Pipeline, PipelineInput } from "../types.ts";
 import { type AlertHold, createAlertHold } from "../utils/alertHold.ts";
 import type { DiagnosticsLogger } from "../utils/diagnostics.ts";
 import { INPUT_LABELS } from "../utils/inputKeys.ts";
-import {
-  appendPipelineLogSafe,
-  writePipelineLog,
-} from "../utils/pipelineLog.ts";
 import { createPipelineMaps } from "../utils/pipelineMaps.ts";
-import { createRelayErrorLog } from "../utils/relayErrorLog.ts";
 import {
   type RaisedAlert,
   type RelayInputSample,
@@ -25,8 +20,8 @@ import {
 import type { SrtRelayStreamStatus } from "./srtRelay.ts";
 
 // What is kept about the SRT link of each input between polls, and what it says now: the legs
-// a bonded group has had, each leg's health and history, the counts of the last ten minutes, the
-// alerts of the last interval and Goryu's last error. Kept per input, on air or not, so a switch
+// a bonded group has had, each leg's health and history, the counts of the last ten minutes and
+// the alerts of the last interval. Kept per input, on air or not, so a switch
 // only changes which link the pipeline shows: a leg the backup lost while on standby is still
 // known as lost once it is on air.
 
@@ -70,7 +65,7 @@ export interface SrtLinks {
 }
 
 export interface SrtLinksDeps {
-  db: Pick<Db, "appendPipelineLog" | "updatePipelineLog">;
+  db: Pick<Db, "appendPipelineLog">;
   // How far back the history of a leg goes.
   historyMs: number;
   // The window a leg's health looks at.
@@ -129,43 +124,6 @@ function createInputLinks(
     diagnostics: inputDiagnostics,
   });
   const recent = createSrtRecentTracker();
-  // Goryu's latest error of the stream, kept in the pipeline log and the diagnostics before
-  // Goryu drops it with the session. Repeats are merged: utils/relayErrorLog.ts.
-  const errors = createRelayErrorLog();
-
-  function recordError(
-    pipelineId: number,
-    now: number,
-    { lastError, lastErrorAt }: SrtRelayStreamStatus,
-  ): void {
-    const record = errors.observe(pipelineId, now, lastError, lastErrorAt);
-    if (!record) return;
-    if (record.diagnostics) {
-      inputDiagnostics?.event("relay-stream-error", {
-        pipelineId,
-        error: lastError,
-        repeat: record.kind === "repeat",
-        count: record.count,
-        spanMs: record.spanMs,
-      });
-    }
-    const message = lineOf(pipelineId, `SRT input error: ${record.message}`);
-    const logId = record.logId;
-    if (
-      record.kind === "repeat" &&
-      logId !== null &&
-      writePipelineLog(pipelineId, "relay_error", message, () =>
-        db.updatePipelineLog(pipelineId, logId, message),
-      )
-    ) {
-      return;
-    }
-    errors.setLogId(
-      pipelineId,
-      appendPipelineLogSafe(db, pipelineId, "relay_error", message),
-    );
-  }
-
   // What the counters did since the previous poll.
   function intervalAlerts(
     pipelineId: number,
@@ -213,7 +171,6 @@ function createInputLinks(
       publishers.set(id, publisherId);
       const interval = intervalAlerts(id, reading);
       const group = legs.observe(id, status.input, status.inputActive, now);
-      recordError(id, now, status);
       return {
         status,
         expectedLegs: group.expectedLegs,
@@ -231,7 +188,6 @@ function createInputLinks(
       maps.keepOnly(pipelineIds);
       legs.keepOnly(pipelineIds);
       recent.keepOnly(pipelineIds);
-      errors.keepOnly(pipelineIds);
     },
   };
 }

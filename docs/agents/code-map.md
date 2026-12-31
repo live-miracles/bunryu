@@ -42,7 +42,7 @@ Correct an entry when a change makes it stale; add one only for a new module.
     that is not the input's type.
   - `srtLinks.ts` - all that is kept about each input's SRT link between polls, the standby input's
     too, so a switch forgets nothing. Its parts: `legTracker.ts`, `utils/srtLinkAlerts.ts` (link
-    rules), `utils/srtRecent.ts`, `utils/alertHold.ts`, `utils/relayErrorLog.ts`, `utils/legLog.ts`.
+    rules), `utils/srtRecent.ts`, `utils/alertHold.ts`, `utils/legLog.ts`.
   - `hostMonitor.ts` - host alerts, from the samples and 24 h history in `resourceUsage.ts`
     (`utils/procStats.ts` has the readings).
 - `utils/healthVerdicts.ts` works out every verdict, from the only copy of the status rules:

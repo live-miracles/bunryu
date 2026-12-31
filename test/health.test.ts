@@ -187,11 +187,6 @@ function makeFakeDb(
       logs.push({ id: logs.length + 1, pipelineId, event, message });
       return logs.length;
     },
-    updatePipelineLog(pipelineId: number, id: number, message: string) {
-      const row = logs.find((l) => l.id === id && l.pipelineId === pipelineId);
-      if (row) row.message = message;
-      return !!row;
-    },
   };
   return db as unknown as Db & { logs: FakeLogRow[]; appendLogThrows: boolean };
 }
@@ -289,8 +284,6 @@ function makeBondingStatus(
   return {
     inputActive: true,
     lastInputPacketAt: null,
-    lastErrorAt: null,
-    lastError: null,
     ...rest,
     input: {
       bonded: true,
@@ -2724,90 +2717,6 @@ describe("createHealthService diagnostics and bonded-leg alerts", () => {
       service.shutdown();
     });
 
-    describe("relay errors", () => {
-      const CLOCK = 1_800_000_000_000;
-      const inputError = (port: number) =>
-        `Input error from peer 203.0.113.9:${port} streamid=key01: Connection was broken`;
-      const withError = (message: string | null, at: number | null) =>
-        makeBondingStatus({
-          inputActive: true,
-          lastError: message,
-          lastErrorAt: at,
-          input: { legs: [makeLeg()] },
-        });
-      const errorLines = (db: FakeDb) =>
-        db.logs.filter((l) => l.event === "relay_error");
-
-      test("writes the relay error to the pipeline log once and merges its repeats", async (t) => {
-        const { relay, diagnostics, db, service } = await startService(
-          t,
-          withError(null, null),
-          { withDate: true, now: CLOCK },
-        );
-        const at = Date.now();
-        relay.setStatus(withError(inputError(4001), at));
-        await tickPoll(t);
-        relay.setStatus(withError(inputError(4002), at + 3000));
-        await tickPoll(t);
-        relay.setStatus(withError(inputError(4003), at + 8000));
-        await tickPoll(t);
-        relay.setStatus(withError(inputError(4003), at + 8000));
-        await tickPoll(t); // the same error seen again is not a repeat
-
-        const lines = errorLines(db);
-        assert.equal(lines.length, 1, "one line however often it repeats");
-        assert.equal(
-          lines[0].message,
-          "SRT input error: Input error from peer 203.0.113.9:4003: Connection was broken (seen 3 times over 8 s)",
-        );
-        assert.doesNotMatch(lines[0].message, /key01/);
-        const events = diagnostics.events.filter(
-          (e) => e.event === "relay-stream-error",
-        );
-        assert.equal(events.length, 1, "diagnostics are bounded too");
-        assert.equal(events[0].pipelineId, 1);
-        assert.equal(events[0].repeat, false);
-        service.shutdown();
-      });
-
-      test("does not log an error the relay was already holding when the dashboard started", async (t) => {
-        const stale = CLOCK - 10 * 60 * 1000;
-        const { db, service } = await startService(
-          t,
-          withError(inputError(4001), stale),
-          { withDate: true, now: CLOCK },
-        );
-        await tickPoll(t);
-        assert.equal(errorLines(db).length, 0);
-        service.shutdown();
-      });
-
-      test("a log write that fails does not stop the poll", async (t) => {
-        const { relay, db, service } = await startService(
-          t,
-          withError(null, null),
-          {
-            withDate: true,
-            now: CLOCK,
-          },
-        );
-        db.appendLogThrows = true;
-        relay.setStatus(withError(inputError(4001), Date.now()));
-        await tickPoll(t);
-        assert.equal(errorLines(db).length, 0);
-        db.appendLogThrows = false;
-        relay.setStatus(
-          withError(
-            "Input error from peer 203.0.113.9:4000: timed out",
-            Date.now(),
-          ),
-        );
-        await tickPoll(t);
-        assert.equal(errorLines(db).length, 1, "the next error is recorded");
-        service.shutdown();
-      });
-    });
-
     test("a leg that returns from a new port is logged as lost and joined", async (t) => {
       const withPort = (port: number) =>
         makeBondingStatus({
@@ -4491,7 +4400,7 @@ describe("pipelines with a backup input: the Switcher stream carries the on-air 
     service.shutdown();
   });
 
-  test("the pipeline's relay status, leg health and relay errors follow the on-air input's stream", async (t) => {
+  test("the pipeline's relay status and leg health follow the on-air input's stream", async (t) => {
     const statusByStream = new Map<string, SrtRelayStreamStatus>();
     const asked: string[] = [];
     const relay = makeFakeSrtRelay((id) => {
@@ -4504,8 +4413,6 @@ describe("pipelines with a backup input: the Switcher stream carries the on-air 
     statusByStream.set(
       idOf("key11"),
       makeBondingStatus({
-        lastError: "main leg refused",
-        lastErrorAt: Date.now(),
         input: {
           legs: [
             makeLeg({ ip: "203.0.113.10" }),
@@ -4553,12 +4460,6 @@ describe("pipelines with a backup input: the Switcher stream carries the on-air 
       first.inputs?.main.srtBonding,
       bonding,
       "the on-air tab has the same link, leg health included",
-    );
-    assert.ok(
-      db.logs.some(
-        (l) => l.event === "relay_error" && /main leg refused/.test(l.message),
-      ),
-      "the on-air stream's relay error is logged",
     );
     assert.ok(
       !asked.includes(idOf("swch_key11")),

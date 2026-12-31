@@ -59,8 +59,6 @@ const EMPTY_BONDING: SrtBondingStatus = {
     recent: null,
     expectedLegs: 0,
   },
-  lastErrorAt: null,
-  lastError: null,
 };
 
 // The process fields of an output or shared encode that has no health entry.

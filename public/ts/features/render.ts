@@ -60,7 +60,6 @@ import {
   displayInputBitrateKbps,
   errorTone,
   type InputStatus,
-  lastErrorLine,
   type OutStatus,
   type StatusIssue,
   statusColor,
@@ -70,11 +69,9 @@ import {
   escapeHtml,
   fmtMbpsValue,
   fmtMs,
-  formatAgo,
   formatBitrate,
   formatBytes,
   formatCpuPercent,
-  formatLocalDateTime,
   formatUptime,
   getUrlParam,
   setBadgeCount,
@@ -110,7 +107,6 @@ import { formatOutputName, renderOutputCard } from "./output-card.ts";
 import { renderPreview } from "./preview.ts";
 import { renderSharedEncodes } from "./shared-encodes.ts";
 import {
-  hasCurrentRelayError,
   inputAggregateStatsAreDropOnly,
   recentFigure,
   renderBondedLegs,
@@ -1282,12 +1278,6 @@ function renderPipelineInfo(selectedId: string | null): void {
   const bondingCard = document.getElementById("srt-bonding-card");
   const bondingStats = document.getElementById("srt-bonding-stats");
   const bondingLegs = document.getElementById("srt-bonding-legs");
-  const bondingErrWrap = document.getElementById("srt-bonding-last-error-wrap");
-  const bondingErrTs = document.getElementById("srt-bonding-last-error-ts");
-  const bondingErr = document.getElementById("srt-bonding-last-error");
-  const bondingHistoryBtn = document.getElementById(
-    "srt-bonding-history-btn",
-  ) as HTMLButtonElement | null;
   const bondingInputActive = !onVideoTab && tabView.srtBonding.inputActive;
   const bondingHost = state.config.publicHost || "localhost";
   const bondingPortValue = state.health.srtRelay?.port ?? 10081;
@@ -1330,28 +1320,6 @@ function renderPipelineInfo(selectedId: string | null): void {
   if (bondingLegs) {
     setHtmlKeepScroll(bondingLegs, renderBondedLegs(tabView.srtBonding.input));
   }
-  if (bondingErrWrap && bondingErr && bondingErrTs) {
-    const currentError = hasCurrentRelayError(tabView.srtBonding);
-    bondingErrWrap.classList.toggle("hidden", !currentError);
-    const errorAt = tabView.srtBonding.lastErrorAt;
-    bondingErrTs.textContent = errorAt ? formatAgo(errorAt, healthNowMs()) : "";
-    bondingErrTs.title = errorAt ? formatLocalDateTime(errorAt) : "";
-    bondingErr.textContent = lastErrorLine(tabView.srtBonding);
-    // Always there once the relay has recorded an error; red only while it is unresolved.
-    if (bondingHistoryBtn) {
-      bondingHistoryBtn.classList.toggle(
-        "hidden",
-        !tabView.srtBonding.lastError,
-      );
-      bondingHistoryBtn.classList.toggle("text-error", currentError);
-      bondingHistoryBtn.onclick = () => {
-        void import("../features/editor.ts").then((ed) =>
-          ed.showRelayError(pipeline.id, shown),
-        );
-      };
-    }
-  }
-
   void import("../features/srt-bonding-details.ts").then((ed) =>
     ed.refreshSrtBondingDetailsModal(pipeline.id),
   );

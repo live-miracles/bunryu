@@ -68,8 +68,6 @@ describe("buildPipelineHealth", () => {
   ): SrtRelayStreamStatus => ({
     inputActive: false,
     lastInputPacketAt: null,
-    lastError: null,
-    lastErrorAt: null,
     input: fake<SrtRelayInputStatus>({ bonded: false, peer: null, legs: [] }),
     ...over,
   });

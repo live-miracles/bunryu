@@ -178,7 +178,6 @@ function relay(
   Object.assign(P(c).srtBonding, {
     inputActive: true,
     lastInputPacketAt: now() - 400,
-    lastError: null,
     ...over,
   });
   Object.assign(P(c).srtBonding.input, {
@@ -1371,7 +1370,7 @@ export const catalog: Entry[] = [
     id: "status-problems",
     section: "Status page",
     title: "Recent problems list",
-    when: "The Status page lists the last 30 warnings and errors from the Events feed (oldest first): pipeline-log events (offline, probe failed, keyframe interval, leg degraded/failed, SRT input error), output History (crash, warning, stop after repeated failures) and Server events (SRS, Goryu, Host memory/CPU/disk). Refreshed every 15 s.",
+    when: "The Status page lists the last 30 warnings and errors from the Events feed (oldest first): pipeline-log events (offline, probe failed, keyframe interval, leg degraded/failed), output History (crash, warning, stop after repeated failures) and Server events (SRS, Goryu, Host memory/CPU/disk). Refreshed every 15 s.",
     shots: [{ kind: "status-problems" }],
     apply: (c) => {
       const t = now();

@@ -11,8 +11,6 @@ import {
 } from "../core/audio-encoding.ts";
 import {
   backupFormState,
-  inputTabView,
-  inputTitle,
   inputTypesNote,
   inputTypesOf,
   restartConfirmation,
@@ -1542,35 +1540,6 @@ export async function showOutputError(
     () => api.getOutputErrorHistory(pipelineId, outId),
     renderOutputErrorHistory,
   );
-}
-
-// Unlike output errors, the relay only ever carries one lastError/lastErrorAt
-// pair (no persisted history), so this reads straight from the already-loaded
-// health snapshot instead of calling out to an API.
-export function showRelayError(pipelineId: string, input: OnAirInput): void {
-  const pipeline = state.pipelines.find((p) => p.id === pipelineId);
-  const relay = pipeline && inputTabView(pipeline, input).srtBonding;
-  const contentEl = openLogsModal(
-    `History — ${pipeline ? inputTitle(pipeline, input) : pipelineId} SRT input`,
-  );
-  if (!contentEl) return;
-
-  const message = relay?.lastError;
-  if (!message) {
-    contentEl.innerHTML =
-      '<p class="text-muted text-sm">No error recorded.</p>';
-    return;
-  }
-
-  const ts = relay?.lastErrorAt
-    ? new Date(relay.lastErrorAt).toLocaleString(undefined, {
-        hour12: false,
-      })
-    : "";
-  contentEl.innerHTML = `
-        <div class="text-xs text-muted mb-2">${ts}</div>
-        <pre class="text-xs text-error opacity-80 whitespace-pre-wrap break-all overflow-x-auto">${escapeHtml(message)}</pre>
-    `;
 }
 
 function resetLogsModalLayout(modal: HTMLDialogElement): void {

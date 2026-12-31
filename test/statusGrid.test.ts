@@ -112,7 +112,6 @@ const relayPipeline = (
     srtBonding: {
       inputActive: true,
       lastInputPacketAt: NOW - 1000,
-      lastError: null,
       input: { bonded: true, expectedLegs: legs.length, legs },
       ...srtBonding,
     },

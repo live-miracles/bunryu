@@ -40,8 +40,6 @@ function stream(
   return {
     inputActive: ips.length > 0,
     lastInputPacketAt: null,
-    lastErrorAt: null,
-    lastError: null,
     ...rest,
     input: {
       bonded: true,
@@ -72,10 +70,6 @@ function setup({ backup = true } = {}) {
   const links = createSrtLinks({
     db: {
       appendPipelineLog: (_id, _event, message) => lines.push(message) - 1,
-      updatePipelineLog: (_id, logId, message) => {
-        lines[logId] = message;
-        return true;
-      },
     },
     historyMs: 60 * 60 * 1000,
     healthWindowMs: 60_000,
@@ -198,17 +192,6 @@ describe("the SRT links of a pipeline's inputs", () => {
       "srt-packet-loss",
     ]);
     assert.deepEqual(interval(poll("main", stream([]))), []);
-  });
-
-  test("Goryu's error is one line per input, updated when it repeats", () => {
-    const { poll, lines, now } = setup();
-    const refused = () =>
-      stream([], {}, { lastError: "refused", lastErrorAt: now() });
-    poll("backup", refused());
-    poll("backup", refused());
-    assert.deepEqual(lines, [
-      "Backup input: SRT input error: refused (seen 2 times over 5 s)",
-    ]);
   });
 
   test("the history has the legs of both inputs, and forgets the backup's when it is turned off", () => {

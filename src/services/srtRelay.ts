@@ -77,8 +77,6 @@ export interface SrtRelayStreamStatus {
   inputActive: boolean;
   lastInputPacketAt: number | null;
   input: SrtRelayInputStatus;
-  lastErrorAt: number | null;
-  lastError: string | null;
 }
 
 // The encoder on a stream now.
@@ -168,8 +166,6 @@ interface RelayStatusResponse {
     inputActive?: boolean;
     lastInputPacketAt?: number;
     input?: RelayStatusResponseInput;
-    lastErrorAt?: number;
-    lastError?: string | null;
     readers?: RelayStatusResponseReader[];
   }>;
   waitingReaders?: RelayStatusResponseReader[];
@@ -249,8 +245,6 @@ export const IDLE_STREAM_STATUS: SrtRelayStreamStatus = {
   inputActive: false,
   lastInputPacketAt: null,
   input: EMPTY_INPUT_STATUS,
-  lastErrorAt: null,
-  lastError: null,
 };
 
 // Goryu's status of one input's stream. An SRT encoder on an RTMP input is ignored, its
@@ -340,8 +334,6 @@ function parseStreamStatus(
     lastInputPacketAt:
       typeof s.lastInputPacketAt === "number" ? s.lastInputPacketAt : null,
     input,
-    lastErrorAt: typeof s.lastErrorAt === "number" ? s.lastErrorAt : null,
-    lastError: s.lastError ?? null,
   };
 }
 
@@ -472,7 +464,6 @@ export function createSrtRelayService(
       diagnostics?.event("relay-input-transition", {
         streamId,
         inputActive,
-        error: streamStates.get(streamId)?.lastError ?? null,
       });
     }
   }

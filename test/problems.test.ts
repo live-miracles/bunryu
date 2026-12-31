@@ -112,7 +112,6 @@ const relayBonding = (legs: Leg[], over: Record<string, unknown> = {}) =>
   ({
     inputActive: true,
     lastInputPacketAt: NOW - 1000,
-    lastError: null,
     input: { bonded: true, expectedLegs: legs.length, legs },
     ...over,
   }) as unknown as SrtBondingStatus;

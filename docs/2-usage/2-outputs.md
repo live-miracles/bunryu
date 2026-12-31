@@ -430,7 +430,7 @@ set scrolls.
 ### Events
 
 The clock icon in the navbar opens **Server Logs**. Its **Events** table lists what just
-happened across every pipeline: inputs going online or offline, probe and SRT input errors,
+happened across every pipeline: inputs going online or offline, probe errors,
 each output's crashes, watchdog restarts, warnings, starts and stops, and the Server
 events (SRS, Goryu and host alerts). Like the log tails below it, it reads from the oldest
 event at the top to the newest at the bottom, opens scrolled to the newest, and scrolls

@@ -77,7 +77,6 @@ const warning = (id: string) =>
 const idleBonding = () => ({
   inputActive: false,
   lastInputPacketAt: null,
-  lastError: null,
   input: {
     bonded: false,
     expectedLegs: 1,

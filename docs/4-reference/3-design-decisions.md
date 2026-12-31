@@ -382,8 +382,8 @@ in `src/utils/srtRecent.ts`), or the dialog's cumulative graphs are changed to r
 ### The SRT link of each input is followed on air and on standby
 
 **Decision (December 2026):** `src/services/srtLinks.ts` keeps what is known about an SRT link between
-polls (the size of the bonded group, leg health and history, the 10-minute counts, the held interval
-alerts, Goryu's last error) once per input, and the poll asks it about both inputs. Before, the poll kept
+polls (the size of the bonded group, leg health and history, the 10-minute counts and the held interval
+alerts) once per input, and the poll asks it about both inputs. Before, the poll kept
 one set per pipeline for the on-air input and emptied part of it at each switch.
 
 **Why:** Goryu drops a failed leg from its list instead of reporting it, so a lost leg is known only
@@ -397,32 +397,17 @@ not: they last seconds and a leg that stays bad has its own alert within a minut
 **Cost:** the leg history of the standby input too (about 1.3 MB for each link, see
 [sizing](../1-getting-started/4-sizing.md)).
 
-### SRT stream errors go to the pipeline log, merged while they repeat
+### SRT stream errors are not copied from Goryu
 
-**Decision:** the health poll writes the error Goryu holds for a stream (`lastError`)
-to the pipeline log as a `relay_error` line and to the diagnostics (`relay-stream-error`).
-A repeat of the same error within 10 minutes of its last occurrence updates that one
-line to "(seen N times over …)" and sends diagnostics at most once a minute. An error
-already held when the dashboard starts is not logged again unless it is under 30 s old.
+**Decision (2026-12-31):** Bunryu does not read the `lastError` Goryu holds for a stream. It used to put
+it in the pipeline log, with repeats merged into one line, and on the SRT input card.
 
-**Why:** Goryu keeps one error per stream and zeroes it when the session ends
-(`remove_stream_state`) or a new one starts, so after an incident nothing shows what
-Goryu had said. Its journal has it, but not next to the pipeline's other events.
+**Why:** that was made when Goryu forwarded to SRS, where a refused stream was retried without end and
+its error stayed for polls to see. Goryu now serves the readers itself, and the one stream error left is a
+failed receive, after which it ends the session and wipes the error at once (`input.c`, `session.c`), so a
+5 s poll practically never sees it. The disconnect is in the pipeline log anyway, and Goryu's journal has the reason.
 
-**Why merge:** read in Goryu (`session.c`, `backoff.c`): a stream that cannot publish
-downstream retries on a 1, 2, 4, 8, 16 s backoff, then every 16 s without end, and sets
-the error each time. A rejected stream key is the realistic case, and it would add
-about 225 lines an hour to a log that keeps 100. The text also differs between
-occurrences ("retrying in 4000 ms", the input peer's port, which changes on every
-reconnect), so the merge compares the text without the delay and with ports masked.
-The stream id (it holds the key) is dropped from the logged line.
-
-**Not done:** a separate persisted History list or API route for these errors. They
-are rare and one-off in practice, and the pipeline log already is the history; the
-SRT input card's History button shows the one error Goryu holds now.
-
-**Revisit when:** the log shows such an error merged many times a day, which would
-point at a cause worth an alert of its own.
+**Revisit when:** Goryu keeps an error of a stream that is still up.
 
 ### Keep `goryu` in its own repository
 

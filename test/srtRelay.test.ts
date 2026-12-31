@@ -103,7 +103,6 @@ describe("SRT relay service", () => {
 
   test("reports the relay as running when the status endpoint responds", async () => {
     const startedAtMs = Date.now() - 1000;
-    const lastErrorAt = Date.now() - 500;
     global.fetch = async () =>
       new Response(
         JSON.stringify({
@@ -154,8 +153,6 @@ describe("SRT relay service", () => {
                   },
                 ],
               },
-              lastErrorAt,
-              lastError: null,
             },
           ],
         }),
@@ -212,8 +209,6 @@ describe("SRT relay service", () => {
           },
         ],
       },
-      lastErrorAt,
-      lastError: null,
     });
   });
 
@@ -547,8 +542,8 @@ describe("SRT relay service", () => {
     );
   });
 
-  test("clears stale per-stream errors after the relay restarts", async () => {
-    const erroredState = {
+  test("forgets the streams of a relay that restarted", async () => {
+    const oldState = {
       streamId: "key03",
       inputActive: false,
       lastInputPacketAt: Date.now() - 1000,
@@ -561,8 +556,6 @@ describe("SRT relay service", () => {
         retransTotal: 6,
         rttMs: 12.5,
       },
-      lastErrorAt: Date.now() - 4000,
-      lastError: "Input error from peer 203.0.113.9:4000: broken pipe",
     };
 
     global.fetch = async () =>
@@ -573,7 +566,7 @@ describe("SRT relay service", () => {
           updatedAtMs: Date.now(),
           activeStreamIds: [],
           lastError: "srt_epoll_create: out of memory",
-          streamStates: [erroredState],
+          streamStates: [oldState],
         }),
         { status: 200, headers: { "Content-Type": "application/json" } },
       );
@@ -584,8 +577,8 @@ describe("SRT relay service", () => {
 
     assert.equal(firstService.getStats().pid, 1001);
     assert.equal(
-      firstService.getStreamStatus(erroredState.streamId).lastError,
-      erroredState.lastError,
+      firstService.getStreamStatus(oldState.streamId).input.recvPacketsTotal,
+      950,
     );
 
     firstService.shutdown();
@@ -608,12 +601,10 @@ describe("SRT relay service", () => {
     await restartedService.refresh();
 
     assert.equal(restartedService.getStats().pid, 1002);
-    assert.deepEqual(restartedService.getStreamStatus(erroredState.streamId), {
+    assert.deepEqual(restartedService.getStreamStatus(oldState.streamId), {
       inputActive: false,
       lastInputPacketAt: null,
       input: UNREPORTED_INPUT,
-      lastErrorAt: null,
-      lastError: null,
     });
   });
 
@@ -723,8 +714,6 @@ describe("SRT relay service", () => {
       inputActive: false,
       lastInputPacketAt: null,
       input: UNREPORTED_INPUT,
-      lastErrorAt: null,
-      lastError: null,
     });
     // A streamId with no parseable r= resource falls back the same way.
     assert.deepEqual(
@@ -749,8 +738,6 @@ describe("SRT relay service", () => {
           retransTotal: idx + 2,
           rttMs: 2.5 + idx / 10,
         },
-        lastErrorAt: idx % 4 === 0 ? Date.now() - 1000 : null,
-        lastError: idx % 4 === 0 ? `intermittent error ${streamNum}` : null,
       };
     });
 
@@ -785,8 +772,6 @@ describe("SRT relay service", () => {
         retransTotal: 21,
         rttMs: 4.4,
       },
-      lastErrorAt: null,
-      lastError: null,
     });
   });
 
@@ -820,8 +805,6 @@ describe("SRT relay service", () => {
                   inputActive: true,
                   lastInputPacketAt: null,
                   input: EMPTY_INPUT,
-                  lastErrorAt: null,
-                  lastError: null,
                 },
               ]
             : [],
@@ -858,13 +841,11 @@ describe("SRT relay service", () => {
           event: "relay-input-transition",
           streamId: "key01",
           inputActive: true,
-          error: null,
         },
         {
           event: "relay-input-transition",
           streamId: "key01",
           inputActive: false,
-          error: null,
         },
       ],
     );

@@ -42,7 +42,6 @@ const pipeline = (
     srtBonding: {
       inputActive: true,
       lastInputPacketAt: FRESH,
-      lastError: null,
       input: { bonded: false, expectedLegs: 1, legs: [leg()], ...input },
       ...over,
     },

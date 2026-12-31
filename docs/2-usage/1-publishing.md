@@ -321,19 +321,6 @@ what actually damages the stream, so it turns amber when it is above zero. A dro
 leg does not: the other leg usually delivered the packet. The Overview's SRT links table
 uses the same figures; the dialog's detailed rows (the totals since the stream connected) and graphs are cumulative.
 
-When the SRT server has recorded an error, a **History** button (clock icon, as on an
-output) appears beside the card's title and opens it (with backup on, the open tab's input's). The SRT server keeps only its latest
-error per stream, and keeps it across reconnects, so the card shows the error line
-and turns the button red only while it is unresolved: the stream is up and has not
-forwarded a packet since the error. Once packets flow again, or the stream is idle,
-the line goes away and the error stays in History.
-
-Because the SRT server forgets that error when the session ends, each new one is also
-written to the pipeline log as "SRT input error: …" (with backup on, after the name of the input). A stream that keeps failing the same
-way (a rejected key retries every few seconds) stays one line, updated to "(seen N
-times over 3 min)" instead of filling the log; N counts the errors a 5 s poll saw, so
-it can be lower than the SRT server's own retries.
-
 Whatever the protocol, the pipeline's log records the encoder's address each time a
 publisher connects (`Publisher: rtmp from <ip>`), which is how you tell afterwards
 which encoder was on a key. A bonded input logs its legs instead.

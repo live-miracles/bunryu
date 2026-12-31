@@ -239,8 +239,6 @@ export interface SrtBondingStatus {
   inputActive: boolean;
   lastInputPacketAt: number | null;
   input: SrtBondingInputStatus;
-  lastErrorAt: number | null;
-  lastError: string | null;
 }
 
 export interface SrsLogEvent {

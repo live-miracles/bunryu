@@ -112,7 +112,6 @@ export type PipelineLogEvent =
   | "keyframe_interval"
   | "probe_recovered"
   | "probe_failed"
-  | "relay_error"
   | "legs"
   | "leg_health"
   | "leg_degraded"
@@ -299,14 +298,11 @@ export interface Db {
   // times it happened, or null when there was nothing to recover from.
   markJobRecovered(jobId: string): number | null;
 
-  // Returns the new row's id, for a line that is updated in place later.
   appendPipelineLog(
     pipelineId: number,
     event: PipelineLogEvent,
     message: string,
   ): number;
-  // False when the row is gone (the log keeps only the newest 100 lines).
-  updatePipelineLog(pipelineId: number, id: number, message: string): boolean;
   getPipelineLogs(pipelineId: number, limit?: number): PipelineLog[];
   // The newest lines of every pipeline together, newest first.
   listRecentPipelineLogs(limit: number): PipelineLog[];

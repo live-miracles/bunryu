@@ -2,7 +2,6 @@ import assert from "node:assert/strict";
 import { describe, test } from "node:test";
 
 import {
-  hasCurrentRelayError,
   recentFigure,
   recentSpanLabel,
   renderBondedLegs,
@@ -184,47 +183,6 @@ describe("relay stats row", () => {
     assert.match(
       html,
       /input-meta-value text-warning font-semibold" title="[^"]*">— \/ — \/ 3</,
-    );
-  });
-});
-
-describe("relay error history", () => {
-  const T = 1_000_000;
-  const status = (over = {}) => ({
-    lastError: "Input error from peer 203.0.113.9:4000: Connection was broken",
-    lastErrorAt: T,
-    inputActive: true,
-    lastInputPacketAt: null,
-    ...over,
-  });
-
-  test("is current while the stream is up and no packet arrived since the error", () => {
-    assert.equal(hasCurrentRelayError(status()), true);
-    assert.equal(
-      hasCurrentRelayError(status({ lastInputPacketAt: T - 5000 })),
-      true,
-    );
-  });
-
-  test("is resolved once packets arrived after the error", () => {
-    assert.equal(
-      hasCurrentRelayError(status({ lastInputPacketAt: T + 1000 })),
-      false,
-    );
-  });
-
-  test("is history, not a problem, when the stream is idle or there was never an error", () => {
-    assert.equal(hasCurrentRelayError(status({ inputActive: false })), false);
-    assert.equal(
-      hasCurrentRelayError(status({ lastError: null, lastErrorAt: null })),
-      false,
-    );
-  });
-
-  test("an error without a time is current while the stream is up", () => {
-    assert.equal(
-      hasCurrentRelayError(status({ lastErrorAt: null, lastInputPacketAt: T })),
-      true,
     );
   });
 });

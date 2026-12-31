@@ -145,10 +145,6 @@ describe("the shared Log and History window", () => {
       name: "the SRT details",
       open: () => srt.showSrtBondingDetails("p2", "main"),
     },
-    {
-      name: "the SRT input error",
-      open: () => editor.showRelayError("p2", "main"),
-    },
   ];
 
   for (const view of views) {
@@ -191,19 +187,17 @@ describe("the shared Log and History window", () => {
     assert.match(content.innerHTML, /Could not load the logs/);
   });
 
-  test("the SRT windows show the input whose tab they were opened from, and name it", () => {
+  test("the SRT details show the input whose tab they were opened from, and name it", () => {
     const { state } =
       require("../public/ts/core/state.ts") as typeof import("../public/ts/core/state.ts");
-    const relay = (lastError: string, ip: string) => ({
-      lastError,
-      lastErrorAt: null,
+    const relay = (ip: string) => ({
       input: {
         bonded: false,
         legs: [{ ip, health: "ok", state: "connected" }],
       },
     });
-    const main = relay("main error", "192.0.2.1");
-    const backup = relay("backup error", "192.0.2.2");
+    const main = relay("192.0.2.1");
+    const backup = relay("192.0.2.2");
     state.pipelines = [
       {
         id: "p1",
@@ -221,12 +215,6 @@ describe("the shared Log and History window", () => {
       },
     ] as unknown as typeof state.pipelines;
     const title = () => elements["logs-modal-title"].textContent;
-
-    editor.showRelayError("p1", "backup");
-    assert.match(shown(), /backup error/);
-    assert.match(title(), /Hall \(Backup\)/);
-    editor.showRelayError("p1", "main");
-    assert.match(shown(), /main error/);
 
     srt.showSrtBondingDetails("p1", "backup");
     assert.match(shown(), /192\.0\.2\.2/);

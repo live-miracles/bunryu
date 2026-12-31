@@ -344,7 +344,6 @@ const STATUS = {
         latencyMs: 240,
         legs: [LEG, LEG],
       },
-      lastError: null,
     },
   ],
 };

@@ -70,7 +70,6 @@ const PIPELINE_EVENT_SEVERITY: Record<
   keyframe_interval: "warning",
   leg_degraded: "warning",
   probe_failed: "error",
-  relay_error: "error",
   leg_failed: "error",
   switcher_failed: "error",
 };

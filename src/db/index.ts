@@ -229,9 +229,6 @@ export function createDb(dbPath?: string): Db {
             SELECT id FROM pipeline_logs WHERE pipeline_id = ? ORDER BY id DESC LIMIT ${PIPELINE_LOG_CAP}
         )`,
   );
-  const stmtUpdatePipelineLog = sqlite.prepare(
-    "UPDATE pipeline_logs SET message = ? WHERE id = ? AND pipeline_id = ?",
-  );
   const stmtGetPipelineLogs = sqlite.prepare(
     "SELECT id, pipeline_id, ts, event, message FROM pipeline_logs WHERE pipeline_id = ? ORDER BY id DESC LIMIT ?",
   );
@@ -828,15 +825,6 @@ export function createDb(dbPath?: string): Db {
       );
       stmtPrunePipelineLogs.run(pipelineId, pipelineId);
       return Number(lastInsertRowid);
-    },
-
-    // False when the row is gone (the log keeps only the newest 100 lines).
-    updatePipelineLog(
-      pipelineId: number,
-      id: number,
-      message: string,
-    ): boolean {
-      return stmtUpdatePipelineLog.run(message, id, pipelineId).changes > 0;
     },
 
     getPipelineLogs(
