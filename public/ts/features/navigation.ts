@@ -26,5 +26,7 @@ export function showPage(
   url.searchParams.delete("view");
   if (page && "pipeline" in page) url.searchParams.set("p", page.pipeline);
   else if (page) url.searchParams.set("view", page.view);
-  window.history.replaceState({}, "", url);
+  // A new history entry, so the browser's Back returns to the page before
+  // (dashboard-entry.ts draws it); none for a click on the page already open.
+  if (url.href !== window.location.href) window.history.pushState({}, "", url);
 }

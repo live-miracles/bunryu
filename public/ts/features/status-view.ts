@@ -21,6 +21,7 @@ import {
   getUrlParam,
 } from "../core/utils.ts";
 import type { ActivityEvent } from "../types.ts";
+import { statusMarkHtml } from "./status-mark.ts";
 import { issueLinesHtml } from "./status-tooltip.ts";
 import { chartNow, drawHostCharts } from "./time-charts.ts";
 
@@ -41,19 +42,6 @@ let events: ActivityEvent[] | null = null;
 let eventsFetchedAt = 0;
 let eventsLoading = false;
 
-const DOT_STYLE: Record<StatusDot["status"], string> = {
-  good: "background-color:var(--dot-ok)",
-  warn: "background-color:var(--dot-warn)",
-  // A ring as well as the colour, so a failure also differs by shape.
-  error:
-    "background-color:var(--dot-bad);box-shadow:0 0 0 2px color-mix(in oklab,var(--dot-bad) 35%,transparent)",
-  off: "box-shadow:inset 0 0 0 2px var(--dot-off)",
-};
-// A yellow outline round a dot: the output has advice (see core/output-advice.ts), which is
-// not a problem. A stopped output with advice is a filled grey circle, so the outline has
-// something to surround.
-const NOTICE_OUTLINE = ";outline:2px solid var(--dot-warn);outline-offset:1px";
-const STOPPED_WITH_NOTICE = "background-color:var(--dot-off)";
 const STATUS_WORD: Record<StatusDot["status"], string> = {
   good: "running",
   warn: "warning",
@@ -87,15 +75,9 @@ function tooltipHtml(
 function dotHtml(
   status: StatusDot["status"],
   tooltip: string,
-  sizeClass: string,
-  notice = false,
-  shape = "rounded-full",
+  options: Parameters<typeof statusMarkHtml>[1] = {},
 ): string {
-  const style =
-    notice && status === "off"
-      ? STOPPED_WITH_NOTICE + NOTICE_OUTLINE
-      : DOT_STYLE[status] + (notice ? NOTICE_OUTLINE : "");
-  return `<span class="js-tooltip inline-flex shrink-0" tabindex="0"><span class="${sizeClass} inline-block ${shape}" style="${style}"></span><div class="js-tooltip-content hidden">${tooltip}</div></span>`;
+  return `<span class="js-tooltip inline-flex shrink-0" tabindex="0">${statusMarkHtml(status, options)}<div class="js-tooltip-content hidden">${tooltip}</div></span>`;
 }
 
 // The input dot: the input and the link in, and the advice under its own heading.
@@ -138,8 +120,7 @@ function cardHtml(c: StatusCard): string {
       dotHtml(
         d.status,
         tooltipHtml(`${d.name}: ${STATUS_WORD[d.status]}`, d.issues, d.notices),
-        "h-2.5 w-2.5",
-        d.notices.length > 0,
+        { notice: d.notices.length > 0 },
       ),
     )
     .join("");
@@ -150,9 +131,7 @@ function cardHtml(c: StatusCard): string {
       dotHtml(
         d.status,
         tooltipHtml(`${d.name}: ${STATUS_WORD[d.status]}`, d.issues),
-        "h-2.5 w-2.5",
-        false,
-        "rounded-[3px]",
+        { square: true },
       ),
     )
     .join("");
@@ -170,9 +149,9 @@ function cardHtml(c: StatusCard): string {
   const body = inline
     ? `<span class="ml-auto flex shrink-0 flex-wrap items-center gap-1.5">${encodeGroup}${dots || '<span class="text-muted text-xs">no outputs</span>'}</span>`
     : "";
-  return `<a href="/?p=${encodeURIComponent(c.id)}" data-pipeline-id="${escapeHtml(c.id)}" class="border-base-content/10 bg-base-100/50 hover:border-primary mb-2 block break-inside-avoid rounded-xl border px-3 py-2"${style}>
+  return `<a href="/?p=${encodeURIComponent(c.id)}" data-pipeline-id="${escapeHtml(c.id)}" class="border-base-content/10 bg-raised hover:border-primary mb-2 block break-inside-avoid rounded-xl border px-3 py-2"${style}>
         <span class="flex flex-wrap items-center gap-x-2 gap-y-1">
-            ${dotHtml(c.inputStatus, inputTooltipHtml(c), "h-3.5 w-3.5")}
+            ${dotHtml(c.inputStatus, inputTooltipHtml(c), { classes: "mark-lg" })}
             <span class="min-w-0 truncate font-semibold">${escapeHtml(c.name)}</span>
             ${backupBadge}${summary}${body}
         </span>
@@ -184,9 +163,9 @@ function cardHtml(c: StatusCard): string {
 // opens the Overview, where the list is under the pipelines.
 function rejectedCardHtml(count: number): string {
   if (count === 0) return "";
-  return `<div class="columns-[19rem] gap-2"><a href="/" data-open-overview class="border-base-content/10 bg-base-100/50 hover:border-primary mb-2 block break-inside-avoid rounded-xl border px-3 py-2" style="border-color:color-mix(in oklab,var(--dot-bad) 70%,transparent)">
+  return `<div class="columns-[19rem] gap-2"><a href="/" data-open-overview class="border-base-content/10 bg-raised hover:border-primary mb-2 block break-inside-avoid rounded-xl border px-3 py-2" style="border-color:color-mix(in oklab,var(--dot-bad) 70%,transparent)">
         <span class="flex flex-wrap items-center gap-x-2 gap-y-1">
-            ${dotHtml("error", tooltipHtml("Rejected publishers", [{ severity: "warning", message: "The server refused these. Nothing is being forwarded from them." }]), "h-3.5 w-3.5")}
+            ${dotHtml("error", tooltipHtml("Rejected publishers", [{ severity: "warning", message: "The server refused these. Nothing is being forwarded from them." }]), { classes: "mark-lg" })}
             <span class="min-w-0 truncate font-semibold">Rejected publishers</span>
             <span class="badge badge-sm badge-error">${count}</span>
             <span class="text-muted ml-auto text-xs">Open the Overview to see them</span>
@@ -195,9 +174,9 @@ function rejectedCardHtml(count: number): string {
 }
 
 function sideChart(id: string, label: string): string {
-  return `<div class="border-base-content/10 bg-base-100/50 rounded-lg border p-2">
+  return `<div class="border-base-content/10 bg-raised rounded-lg border p-2">
         <div class="mb-1 flex items-center justify-between text-xs">
-            <span class="text-muted font-semibold">${label}</span>
+            <span class="card-title">${label}</span>
             <span id="${id}-value" class="font-semibold tabular-nums">—</span>
         </div>
         <canvas id="${id}" style="width:100%;height:90px;display:block"></canvas>
@@ -267,9 +246,9 @@ const SKELETON = `
                 ${sideChart("status-chart-rx", "Downlink")}
                 ${sideChart("status-chart-tx", "Uplink")}
             </div>
-            <div class="border-base-content/10 bg-base-100/50 flex flex-col rounded-lg border max-xl:max-h-72 xl:min-h-0 xl:flex-1">
+            <div class="border-base-content/10 bg-raised flex flex-col rounded-lg border max-xl:max-h-72 xl:min-h-0 xl:flex-1">
                 <div class="flex items-center justify-between px-3 pt-2 text-xs">
-                    <span class="text-muted font-semibold">Recent problems</span>
+                    <span class="card-title">Recent problems</span>
                     <a class="link" data-open-logs href="/?view=logs">All events</a>
                 </div>
                 <div id="status-events" class="min-h-0 flex-1 overflow-y-auto px-3 pb-2 text-xs"></div>
@@ -355,7 +334,7 @@ export function renderStatusView(): void {
         : groups
             .map(
               (g) =>
-                `${g.name ? `<h3 class="text-muted mt-3 mb-1.5 text-xs font-semibold tracking-wide uppercase first:mt-0">${escapeHtml(g.name)}</h3>` : ""}<div class="columns-[19rem] gap-2">${g.cards.map(cardHtml).join("")}</div>`,
+                `${g.name ? `<h3 class="card-title mt-3 mb-1.5 first:mt-0">${escapeHtml(g.name)}</h3>` : ""}<div class="columns-[19rem] gap-2">${g.cards.map(cardHtml).join("")}</div>`,
             )
             .join("")),
   );

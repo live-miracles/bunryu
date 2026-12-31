@@ -715,7 +715,7 @@ function setPreviewMaximized(on: boolean): void {
     // covers the viewport the page header would otherwise show through and make
     // the player controls hard to read against it.
     card.classList.add("bg-base-100");
-    card.classList.remove("rounded-lg", "bg-base-100/50");
+    card.classList.remove("rounded-lg", "bg-raised");
     stageHost?.classList.add("flex-1", "min-h-0");
     stage?.classList.add("h-full");
     player?.classList.remove("aspect-video");
@@ -729,7 +729,7 @@ function setPreviewMaximized(on: boolean): void {
       "flex-col",
       "rounded-none",
     );
-    card.classList.add("rounded-lg", "bg-base-100/50");
+    card.classList.add("rounded-lg", "bg-raised");
     card.classList.remove("bg-base-100");
     stageHost?.classList.remove("flex-1", "min-h-0");
     stage?.classList.remove("h-full");

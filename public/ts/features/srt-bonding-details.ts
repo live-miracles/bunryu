@@ -231,8 +231,8 @@ export function srtDetailRow(label: string, value: string): string {
 // A section whose statistics were all unreported is left out with its title.
 export function srtDetailSection(title: string, rowsHtml: string): string {
   if (!rowsHtml) return "";
-  return `<section class="border-base-content/10 bg-base-100/50 min-w-0 rounded-lg border p-2">
-        <div class="text-xs font-semibold uppercase text-muted mb-1">${escapeHtml(title)}</div>
+  return `<section class="border-base-content/10 bg-raised min-w-0 rounded-lg border p-2">
+        <div class="card-title mb-1">${escapeHtml(title)}</div>
         <div class="text-xs">${rowsHtml}</div>
     </section>`;
 }

@@ -115,14 +115,14 @@ export function renderInputStats(
   // alerts), each with its hint behind an info icon, so a warning is never only in a tooltip.
   const issuesHtml = issuesBlock([...input.verdict.issues, ...linkIssues]);
   const row = (label: string, value: string) =>
-    `<span class="text-muted">${label}</span><div class="min-w-0 font-mono break-words">${value}</div>`;
+    `<span class="text-muted">${label}</span><div class="min-w-0 break-words tabular-nums">${value}</div>`;
 
   // Same one-line video and audio descriptions as the Overview's Stream
   // Specification column, labelled by row.
   return `
         <div class="grid grid-cols-[4.5rem_1fr] gap-x-3 gap-y-0.5 text-xs">
             <span class="text-muted">Source</span>
-            <div class="flex min-w-0 justify-between gap-2"><span class="font-mono">${source}</span>${probedWithButton}</div>
+            <div class="flex min-w-0 justify-between gap-2"><span class="tabular-nums">${source}</span>${probedWithButton}</div>
             ${row("Video", v ?? "—")}
             ${audioLines.length > 0 ? row("Audio", audioLines.join("<br>")) : ""}
             ${keyframes ? row("Keyframes", `<span class="${keyframesTooLong ? "text-warning" : ""}" title="Measured over ${keyframes.windowSec} s of video about a minute after the publisher connected. Platforms need a keyframe at least every 4 s; 2 s is recommended.">${escapeHtml(keyframeSpec(keyframes))}</span>`) : ""}

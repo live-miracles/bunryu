@@ -9,12 +9,12 @@ import {
   switcherRow,
 } from "../core/backup-input.ts";
 import { healthNowMs, state } from "../core/state.ts";
-import { statusColor } from "../core/status.ts";
 import { escapeHtml, formatUptime } from "../core/utils.ts";
 import type { OnAirInput, PipelineView } from "../types.ts";
 import { ICON_HISTORY, ICON_RESTART } from "./output-badges.ts";
 import { restartLocked, switcherRestartKey } from "./restart-lock.ts";
-import { issueLinesHtml, splitDotGradient } from "./status-tooltip.ts";
+import { statusMarkHtml } from "./status-mark.ts";
+import { issueLinesHtml, splitDotHtml } from "./status-tooltip.ts";
 
 // The drawing for a pipeline with a backup input: the Main, Backup and Video tabs, the notices
 // under them and the Switcher card. What each shows is decided in core/backup-input.ts and by the
@@ -62,7 +62,7 @@ export function renderBackupHeader(
     .map((tab) => {
       const active = tab.input === shown;
       // A standby input that is down is grey; that it dropped is an alert of the pipeline.
-      const dot = `<span class="status shrink-0" style="background-color: ${statusColor(tab.status)}" aria-hidden="true"></span>`;
+      const dot = statusMarkHtml(tab.status);
       const onAir = tab.onAir
         ? ' <span class="badge badge-xs badge-info" title="The pipeline\'s outputs read this input, whether or not it is publishing">On air</span>'
         : "";
@@ -124,11 +124,12 @@ function renderNotices(
 }
 
 function rowHtml(pipeline: PipelineView, row: SwitcherRow): string {
-  const gradient = splitDotGradient(
-    statusColor(row.switcher.status),
-    statusColor(row.input.status),
+  const dot = splitDotHtml(
+    row.switcher.status,
+    row.input.status,
+    `aria-label="status" title="Left half: the Switcher's FFmpeg. Right half: the on-air input it copies."`,
+    "mx-1",
   );
-  const dot = `<div aria-label="status" title="Left half: the Switcher's FFmpeg. Right half: the on-air input it copies." class="split-dot mx-1" style="background-image: ${gradient}"></div>`;
   const canRestart =
     row.canRestart && !restartLocked(switcherRestartKey(pipeline.id));
   const restartBtn = `<button class="btn btn-xs btn-square btn-warning btn-outline" data-action="restart-switcher" title="Restart the Switcher. Nothing downstream restarts; viewers see a short freeze." aria-label="Restart"${canRestart ? "" : " disabled"}>${ICON_RESTART}</button>`;
@@ -164,7 +165,7 @@ function rowHtml(pipeline: PipelineView, row: SwitcherRow): string {
     [...row.switcher.issues, ...row.input.issues],
     true,
   );
-  return `<div class="bg-base-100 px-2.5 py-1.5 border border-base-content/10 rounded-lg w-full min-w-0 group/row" data-switcher>
+  return `<div class="px-2.5 py-1.5 border border-base-content/10 rounded-lg w-full min-w-0 group/row" data-switcher>
         <div class="flex flex-wrap items-center gap-x-2 gap-y-1">
             <div class="flex items-center gap-2 shrink-0 font-semibold">${dot}${restartBtn}</div>
             ${parts.join("")}

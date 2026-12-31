@@ -392,11 +392,11 @@ export function chartCard(
   label: string,
   currentVal: string,
 ): string {
-  return `<div class="border-base-content/10 bg-base-100/50 rounded-lg border p-2.5">
+  return `<div class="border-base-content/10 bg-raised rounded-lg border p-2.5">
         <div class="mb-2 flex items-center justify-between">
-            <span class="text-xs font-semibold text-muted">${label}</span>
+            <span class="card-title">${label}</span>
             <span class="text-xs font-semibold tabular-nums">${currentVal}</span>
         </div>
-        <canvas id="${id}" style="width:100%;height:160px;display:block"></canvas>
+        <canvas id="${id}" class="block w-full"></canvas>
     </div>`;
 }

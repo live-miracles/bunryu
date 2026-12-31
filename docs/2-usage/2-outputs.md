@@ -292,7 +292,7 @@ With many outputs, use the tabs and the bar above the list. **All**, **Active** 
 for the input), those with a warning or an error and those stopped after repeated failures,
 so the ones you stopped yourself are out of the way; Issues keeps the outputs with a line on
 their card: an error, a warning or advice (see below). Each tab shows how many it keeps. The
-filter box matches an output's name or destination as you type. Drag a card anywhere to reorder the outputs. Its History, Edit and Delete buttons show when you hover the card (a touch screen shows them always). The filter is per browser, starts on All
+filter box matches an output's name or destination as you type. Drag a card anywhere to reorder the outputs. Edit and Delete, and History when there is any, show when you hover the card (a touch screen shows them always). The filter is per browser, starts on All
 with an empty box for each pipeline you select, and only changes what is listed: **Start all**, **Stop all**
 and Copy still act on every output of the pipeline. While it hides outputs the cards can't be
 dragged, because the saved order covers all of them.
@@ -309,17 +309,15 @@ covers both inputs, so a switch brings no surprise, and names the input when the
 the on-air input connected.
 Each is one yellow line on the card. The output's dot on its card and on the **Status** view, and its status
 on the **Overview**, get a yellow outline (a stopped output is a grey dot with the outline
-instead of the dash), and the lines are listed in the dot's hover text and in the Overview's
-Issues column. It does not tint the card or change a colour, and it is not in the pipeline
+instead of the dash), and the lines are listed in the Status dot's hover text and under the row on the Overview. It does not tint the card or change a colour, and it is not in the pipeline
 list or a status count, because you may do it on purpose (a backup pipeline with the
 same destination as the primary). The **Issues** filters on this list, the Overview and the
 Status view still keep it.
 
 ### Overview
 
-The dashboard's **Overview** lists every input and every output in two tables. Open it with
-the grid icon at the start of the navbar (the sidebar's warning and error counts open it on
-the Issues tab). The
+The dashboard's **Overview** lists every input and every output in two tables. Open it with **Overview** in the navbar (the sidebar's warning and error counts open it at
+the tables, on the Issues tab). The browser's Back button returns to the page before. The
 **All**, **Active** and **Issues** tabs narrow both. Active keeps an output set to run (even
 one waiting for its input), one with a warning or an error, and one stopped after repeated
 failures, and an input that is connected, has an active output or has a warning or an error;
@@ -329,7 +327,11 @@ you type. An input matches on its name, stream key or publish URL; an output on 
 name, its pipeline's name or its destination URL, so a full URL or a stream key finds it. The heading badge
 shows how many rows are left ("20 of 500").
 
-The charts at the top show the server's CPU, RAM, downlink and uplink over the last 15 minutes,
+The host charts are at the top. Under them, **Needs attention** lists the worst issues, errors first; outputs of a
+pipeline that say the same share one line. A row's issues are on a line of their own under it, and
+in a narrow window its stream specification too.
+
+The charts show the server's CPU, RAM, downlink and uplink over the last 15 minutes,
 1, 6 or 24 hours. The arrows go back and forward, **Live** returns to now, and a click on a
 chart zooms in around that time, down to 15 minutes; a stretch in the past stays put while new
 samples come in. Point at a chart for the time and value. On a long range one pixel covers many
@@ -343,8 +345,8 @@ per process the server runs for a pipeline besides its outputs: one per
 [Switcher](1-publishing.md#backup-input) of a pipeline with backup on, "Satsang_Hall · Switcher
 (Backup)" (named for the input on air): status, issues,
 uptime, bitrate, CPU and RAM, as an output row. A restart is made from the process's card on the pipeline page. The tabs and the Outputs search box
-filter it too (the search matches the pipeline name or the process label). Its CPU and RAM are part of the Outs column of the usage table
-at the top.
+filter it too (the search matches the pipeline name or the process label). Its CPU and RAM are part of the Outs column of the **Host usage** table
+at the end of the page.
 
 The output card shows status and uptime, and a small badge for each figure that is off (and the CPU of a video encode), each
 with its own tooltip; a healthy output has none (every figure, per output, is in the
@@ -393,7 +395,7 @@ stopped. Other rows have none; their History is on the pipeline page.
 Under a known error or warning (connection refused, a rejected stream key, an
 unresolvable host, a failed SRT handshake, an output falling behind realtime) the card
 adds an info icon to the line; hover or focus it for a "Hint:" with what to check first.
-The input's problems on the pipeline page, and the Overview's Issues column, get the same info icon. An error
+The input's problems on the pipeline page, and those on the Overview, get the same info icon. An error
 it has no advice for is shown as is.
 The card's status dot says the same on hover: every error and warning on the card,
 without the advice (the dot only gets the yellow outline). A yellow dot always has a line on the card (for example "Output bitrate is
@@ -403,10 +405,10 @@ outputs are restarted.
 
 ### Status
 
-The pulse icon in the navbar opens **Status**: every pipeline on one page, without the
+**Status** in the navbar shows every pipeline on one page, without the
 pipeline list. Each pipeline is a card in the sidebar's groups and order, with a large dot
-for its input and a small dot for each of its outputs: green is running, yellow a warning,
-red with a ring failed, and hollow stopped. A yellow outline round a dot means the output has
+for its input and a small dot for each of its outputs: a green disc is running, a yellow triangle a warning,
+a red cross failed, and a hollow ring stopped. The marks are the same on every page. A yellow outline round a dot means the output has
 advice (see above), including one stopped after repeated failures, which is then a filled grey
 dot. The input dot also shows the SRT link's warning
 or error (an unstable or lost leg, interval alerts such as dropped packets or loss), even
@@ -429,7 +431,7 @@ set scrolls.
 
 ### Events
 
-The clock icon in the navbar opens **Server Logs**. Its **Events** table lists what just
+**Logs** in the navbar opens **Server Logs**. Its **Events** table lists what just
 happened across every pipeline: inputs going online or offline, probe errors,
 each output's crashes, watchdog restarts, warnings, starts and stops, and the Server
 events (SRS, Goryu and host alerts). Like the log tails below it, it reads from the oldest

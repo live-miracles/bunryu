@@ -372,7 +372,7 @@ export const catalog: Entry[] = [
     id: "bk-hint",
     section: "Backup input",
     title: "On-air input is down and the other is live",
-    when: "The on-air input is not publishing and the other input is: the server’s `switchHint`, “Backup is live: switch in the Backup tab” (or Main). It is advice: shown as a yellow line under the tabs, in the sidebar and Status hover text and the Overview’s Issues column, and it changes no status or count. The offline input itself is the pipeline’s usual “not connected” state.",
+    when: "The on-air input is not publishing and the other input is: the server’s `switchHint`, “Backup is live: switch in the Backup tab” (or Main). It is advice: shown as a yellow line under the tabs, in the sidebar and Status hover text and under its row on the Overview, and it changes no status or count. The offline input itself is the pipeline’s usual “not connected” state.",
     clears: "When the on-air input publishes again, or the switch is made.",
     shots: [{ kind: "backup-panel", tab: "backup" }, { kind: "ov-inputs" }],
     apply: (c) =>
@@ -1495,7 +1495,7 @@ export const catalog: Entry[] = [
     id: "adv-dup",
     section: "Output advice",
     title: "Same destination as <pipeline → output>",
-    when: "Another output (any pipeline) pushes to exactly the same URL. A yellow line on the output card, and a yellow outline round the output’s dot on the Status page and its status on the Overview, with the line in the dot’s hover text and the Overview’s Issues column. It changes no colour and no count, because it can be deliberate (a backup pipeline with the same destination).",
+    when: "Another output (any pipeline) pushes to exactly the same URL. A yellow line on the output card, and a yellow outline round the output’s dot on the Status page and its status on the Overview, with the line in the dot’s hover text and under its row on the Overview. It changes no colour and no count, because it can be deliberate (a backup pipeline with the same destination).",
     shots: [
       { kind: "out-card", out: 0 },
       { kind: "status-dot", dot: 0 },
@@ -1651,7 +1651,7 @@ export const catalog: Entry[] = [
     id: "adv-stopped",
     section: "Output advice",
     title: "Stopped after N attempts: check the link and stream key…",
-    when: "The server stopped the output after repeated failed attempts. The card keeps the last error (yellow, not red) plus this advice. It is deliberately not a Problem: a few outputs are always broken, and that must not turn a pipeline red. The Status page shows the output as a grey dot with a yellow outline, and the Overview as a grey dot with a yellow outline in the Status column, with the advice in its Issues column.",
+    when: "The server stopped the output after repeated failed attempts. The card keeps the last error (yellow, not red) plus this advice. It is deliberately not a Problem: a few outputs are always broken, and that must not turn a pipeline red. The Status page shows the output as a grey dot with a yellow outline, and the Overview as a grey dot with a yellow outline in the Status column, with the advice under its row.",
     shots: [
       { kind: "out-card", out: 0 },
       { kind: "status-dot", dot: 0 },

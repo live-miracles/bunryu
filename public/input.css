@@ -1,20 +1,46 @@
 @import "tailwindcss";
 
-/* Design tokens in the style of Linear: a near-black canvas and charcoal panels (a white
-   canvas and white panels by day), hairline borders instead of shadows, one lavender accent.
+/* Inter 4 (variable, SIL OFL: fonts/LICENSE.txt), served by us so that every machine draws the
+   same page, without internet access too. Other scripts fall back to the system's fonts. */
+@font-face {
+  font-family: "Inter";
+  font-weight: 100 900;
+  font-display: swap;
+  src: url("fonts/inter-latin-ext.woff2") format("woff2");
+  unicode-range:
+    U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+0304,
+    U+0308, U+0329, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB,
+    U+20AD-20C0, U+2113, U+2C60-2C7F, U+A720-A7FF;
+}
+
+@font-face {
+  font-family: "Inter";
+  font-weight: 100 900;
+  font-display: swap;
+  src: url("fonts/inter-latin.woff2") format("woff2");
+  unicode-range:
+    U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC,
+    U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212,
+    U+2215, U+FEFF, U+FFFD;
+}
+
+/* Design tokens: a dark grey canvas on which each layer (page, panel, raised card, field) is a
+   step lighter than the one under it (a light grey canvas and white panels by day), hairline
+   borders instead of shadows, one lavender accent.
    Each token is a light-dark() pair, so the navbar toggle only has to pin color-scheme
    (data-theme on <html>; the pages start on dark). Status colours are for status only. */
 :root {
   color-scheme: light dark;
-  --page: light-dark(#f6f7f8, #010102);
-  --panel: light-dark(#ffffff, #0f1011);
-  --field: light-dark(#f3f4f6, #141516);
+  --page: light-dark(#f3f4f6, #0d0e10);
+  --panel: light-dark(#ffffff, #141518);
+  --raised: light-dark(#f9fafb, #1b1c20);
+  --field: light-dark(#f3f4f6, #212327);
   --ink: light-dark(#1b1c1e, #f7f8f8);
-  --muted: light-dark(#62666d, #8a8f98);
-  --line: light-dark(rgb(0 0 0 / 0.09), #23252a);
+  --muted: light-dark(#5d6168, #979ca5);
+  --line: light-dark(rgb(0 0 0 / 0.09), #2a2c32);
   --chip: light-dark(rgb(0 0 0 / 0.05), rgb(255 255 255 / 0.06));
-  --accent: light-dark(#5e6ad2, #6a76e8);
-  --on-accent: #ffffff;
+  --accent: light-dark(#5560c8, #7d88f0);
+  --on-accent: light-dark(#ffffff, #0d0e10);
   --ok: light-dark(#1a7f37, #4cb782);
   --warn: light-dark(#946200, #f2c94c);
   --bad: light-dark(#d1242f, #f06565);
@@ -30,7 +56,7 @@
   --chart-ram: light-dark(#af52de, #bf5af2);
   --chart-rx: light-dark(#27a644, #4cb782);
   --chart-tx: light-dark(#e08a00, #f2994a);
-  --tip: light-dark(#1b1c1e, #23252a);
+  --tip: light-dark(#1b1c1e, #2a2c32);
   --on-tip: #f7f8f8;
   --backdrop: light-dark(rgb(0 0 0 / 0.32), rgb(0 0 0 / 0.7));
   --radius-card: 12px;
@@ -50,6 +76,7 @@
   --color-base-100: var(--page);
   --color-base-200: var(--panel);
   --color-base-300: var(--panel);
+  --color-raised: var(--raised);
   --color-base-content: var(--ink);
   --color-primary: var(--accent);
   --color-primary-content: var(--on-accent);
@@ -111,6 +138,38 @@
     border-radius: var(--radius-card);
     box-shadow: inset 0 1px 0
       light-dark(rgb(255 255 255 / 0.8), rgb(255 255 255 / 0.04));
+  }
+
+  /* Type: one style per role. A page, pipeline or dialog title, a section's heading, and the
+     small label on a card. Values are body text; figures use tabular-nums, and the monospace
+     font is for URLs, keys and logs only. */
+  .page-title {
+    font-size: 1.125rem;
+    font-weight: 600;
+    line-height: 1.4;
+    letter-spacing: -0.014em;
+  }
+
+  .section-title {
+    font-size: 0.875rem;
+    font-weight: 600;
+    line-height: 1.4;
+  }
+
+  .card-title {
+    color: var(--muted);
+    font-size: 0.75rem;
+    font-weight: 600;
+    line-height: 1.4;
+  }
+
+  .settings-card {
+    display: grid;
+    gap: 0.875rem;
+    padding: 1rem;
+    border: 1px solid var(--line);
+    border-radius: var(--radius-card);
+    background: var(--raised);
   }
 
   /* Secondary text (labels, units, timestamps). Dimmed far enough to recede but not
@@ -388,7 +447,7 @@
   .input:hover,
   .select:hover,
   .textarea:hover {
-    border-color: light-dark(rgb(0 0 0 / 0.18), #34343a);
+    border-color: light-dark(rgb(0 0 0 / 0.18), #41444c);
   }
 
   .input:focus,
@@ -466,7 +525,7 @@
     height: 1.25rem;
     border: 1px solid transparent;
     border-radius: 9999px;
-    background: light-dark(rgb(0 0 0 / 0.16), #34343a);
+    background: light-dark(rgb(0 0 0 / 0.16), #41444c);
     cursor: pointer;
     transition: background-color 0.15s;
   }
@@ -479,7 +538,7 @@
     width: 1rem;
     height: 1rem;
     border-radius: 9999px;
-    background: var(--on-accent);
+    background: #ffffff;
     box-shadow: 0 1px 2px rgb(0 0 0 / 0.3);
     transition: translate 0.15s;
   }
@@ -574,6 +633,76 @@
     cursor: pointer;
   }
 
+  /* A status by shape as well as colour (features/status-mark.ts): a disc is good, a triangle a
+     warning, a cross a failure and a ring off. The shape is on ::before, so that its clip does
+     not cut the outline that marks advice. */
+  .mark {
+    position: relative;
+    display: inline-block;
+    flex-shrink: 0;
+    width: 0.625rem;
+    height: 0.625rem;
+    border-radius: 9999px;
+  }
+
+  .mark-lg {
+    width: 0.75rem;
+    height: 0.75rem;
+  }
+
+  .mark::before {
+    content: "";
+    position: absolute;
+    inset: 0;
+    border-radius: inherit;
+    background: var(--dot-ok);
+  }
+
+  .mark-square {
+    border-radius: 3px;
+  }
+
+  .mark-warn::before {
+    inset: -0.5px -1px;
+    border-radius: 0;
+    background: var(--dot-warn);
+    clip-path: polygon(50% 0, 100% 100%, 0 100%);
+  }
+
+  .mark-error::before {
+    border-radius: 0;
+    background: var(--dot-bad);
+    clip-path: polygon(
+      22% 0,
+      50% 28%,
+      78% 0,
+      100% 22%,
+      72% 50%,
+      100% 78%,
+      78% 100%,
+      50% 72%,
+      22% 100%,
+      0 78%,
+      28% 50%,
+      0 22%
+    );
+  }
+
+  .mark-off::before {
+    background: none;
+    box-shadow: inset 0 0 0 2px var(--dot-off);
+  }
+
+  .mark-notice {
+    outline: 2px solid var(--dot-warn);
+    outline-offset: 1px;
+  }
+
+  /* Filled, so the outline has something to surround. */
+  .mark-off.mark-notice::before {
+    background: var(--dot-off);
+  }
+
   /* The two-half status dot of a pipeline and a shared encode (the SRT input card's is one colour): a circle
        whose background-image is splitDotGradient. The gradient is painted once over the whole
        box: the default repeat tiles it into the 1px border, which then shows the other half's
@@ -649,7 +778,7 @@
   }
 
   .tab-active {
-    background: light-dark(var(--panel), #1c1d1f);
+    background: light-dark(var(--panel), #2c2e34);
     box-shadow: 0 0 0 1px var(--line);
     color: var(--ink);
     font-weight: 500;
@@ -678,8 +807,89 @@
     border-bottom: 1px solid var(--line);
   }
 
-  .table :where(tbody tr:last-child) {
+  .table :where(tbody:last-child tr:last-child) {
     border-bottom: 0;
+  }
+
+  /* The Overview's host charts, watched all through an event: two by two and as tall as lets all
+     four fit one screen, half a screen's width included. */
+  .host-charts {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 0.75rem;
+  }
+
+  .host-charts canvas {
+    height: clamp(10rem, 27vh, 22rem);
+  }
+
+  @media (max-width: 40rem) {
+    .host-charts {
+      grid-template-columns: minmax(0, 1fr);
+    }
+
+    .host-charts canvas {
+      height: 9rem;
+    }
+  }
+
+  /* Where the pipeline list is narrow, a row with a problem gives its uptime's room to the name. */
+  @media (max-width: 75rem) {
+    .menu li:has(.badge-warning, .badge-error) .side-uptime {
+      display: none;
+    }
+  }
+
+  /* The Overview's tables: a row's issues are on a full-width line under it, never in a column.
+     Where the panel is narrow (half a screen) the stream specification goes there too. */
+  .wide-table {
+    container-type: inline-size;
+    overflow-x: auto;
+  }
+
+  .wide-table tbody td:not(.overview-name-col, .spec-col) {
+    white-space: nowrap;
+  }
+
+  .wide-table tbody .detail-row > td {
+    white-space: normal;
+  }
+
+  .table tr.has-issues,
+  .table tr.has-issues > td {
+    border-bottom: 0;
+  }
+
+  .table tr.detail-row > td {
+    padding-top: 0;
+  }
+
+  .table tr.spec-only,
+  .detail-spec {
+    display: none;
+  }
+
+  @container (max-width: 52rem) {
+    .table .spec-col {
+      display: none;
+    }
+
+    .table tr.has-detail,
+    .table tr.has-detail > td {
+      border-bottom: 0;
+    }
+
+    .table tr.spec-only {
+      display: table-row;
+    }
+
+    .detail-spec {
+      display: block;
+    }
+
+    .table-sm :where(th, td) {
+      padding-inline: 0.4rem;
+    }
   }
 
   .table-sm :where(th, td) {
@@ -712,6 +922,51 @@
 
   .menu > li > *:hover {
     background: var(--chip);
+  }
+
+  .menu > li > .is-selected,
+  .menu > li > .is-selected:hover {
+    background: color-mix(in oklab, var(--accent) 16%, transparent);
+  }
+
+  /* ── An output's row ───────────────────────────────────── */
+  /* Fixed columns, so that names, destinations and uptimes line up down the list; two lines
+     where the list is narrow. */
+  .out-list {
+    container-type: inline-size;
+  }
+
+  .out-row {
+    display: grid;
+    grid-template-columns: auto auto minmax(0, 1fr) auto auto;
+    grid-template-areas:
+      "mark toggle name uptime actions"
+      ". . dest dest badges";
+    align-items: center;
+    column-gap: 0.5rem;
+    row-gap: 0.125rem;
+  }
+
+  .out-badges {
+    grid-area: badges;
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: flex-end;
+    gap: 0.25rem;
+  }
+
+  .out-uptime {
+    grid-area: uptime;
+    text-align: right;
+  }
+
+  @container (min-width: 32rem) {
+    .out-row {
+      grid-template-columns:
+        auto auto clamp(8rem, 26cqw, 18rem) minmax(0, 1fr)
+        auto 4rem auto;
+      grid-template-areas: "mark toggle name dest badges uptime actions";
+    }
   }
 
   /* ── Dialogs ───────────────────────────────────────────── */
@@ -776,6 +1031,39 @@
   /* ── Navbar and banners ────────────────────────────────── */
   .brand-text {
     color: var(--ink);
+  }
+
+  /* A page in the navbar; the open one has aria-current. */
+  .nav-tab {
+    height: 2rem;
+    padding: 0 0.75rem;
+    border-radius: var(--radius-control);
+    color: var(--muted);
+    font-size: 0.8125rem;
+    font-weight: 500;
+    white-space: nowrap;
+    cursor: pointer;
+    transition:
+      background-color 0.15s,
+      color 0.15s;
+  }
+
+  .nav-tab:hover {
+    background: var(--chip);
+    color: var(--ink);
+  }
+
+  .nav-tab[aria-current="page"] {
+    background: color-mix(in oklab, var(--accent) 16%, transparent);
+    color: var(--ink);
+  }
+
+  .disclosure {
+    transition: rotate 0.15s;
+  }
+
+  [aria-expanded="true"] > .disclosure {
+    rotate: 90deg;
   }
 
   .navbar {
@@ -864,7 +1152,7 @@
 /* ── Dashboard-specific ────────────────────────────────── */
 
 #overview-col .overview-name-col {
-  min-width: 11rem;
+  min-width: 8rem;
 }
 
 .input-meta-row {
@@ -920,8 +1208,6 @@
 .input-meta-label {
   opacity: 0.82;
   font-size: 0.7rem;
-  text-transform: uppercase;
-  letter-spacing: 0.04em;
   line-height: 1.1;
 }
 

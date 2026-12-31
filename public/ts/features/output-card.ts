@@ -4,12 +4,7 @@ import { errorHint } from "../core/hints.ts";
 import { stoppedAdvice } from "../core/output-advice.ts";
 import type { PendingOutputs } from "../core/pending-outputs.ts";
 import { healthNowMs, state } from "../core/state.ts";
-import {
-  errorTone,
-  lastErrorLine,
-  type StatusIssue,
-  statusColor,
-} from "../core/status.ts";
+import { errorTone, lastErrorLine, type StatusIssue } from "../core/status.ts";
 import {
   escapeHtml,
   formatAgo,
@@ -27,6 +22,7 @@ import {
   ICON_TRASH,
   outputMetricsBadge,
 } from "./output-badges.ts";
+import { statusMarkHtml } from "./status-mark.ts";
 import { hintIconHtml, issueLinesHtml } from "./status-tooltip.ts";
 
 const ICON_WARN = `<svg xmlns="http://www.w3.org/2000/svg" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3Z"/><path d="M12 9v4"/><path d="M12 17h.01"/></svg>`;
@@ -89,7 +85,6 @@ export function renderOutputCard(
   const { input } = pipeline;
   const isStopped = output.desiredState === "stopped";
   const status = output.verdict.status;
-  const statusHex = statusColor(status);
   const uptimeMs =
     output.startedAtMs !== null ? healthNowMs() - output.startedAtMs : null;
   const badges: string[] = [];
@@ -104,11 +99,6 @@ export function renderOutputCard(
       `<span class="badge badge-xs badge-accent badge-soft whitespace-nowrap">${label}</span>`,
     );
   }
-  if (uptimeMs !== null) {
-    badges.push(
-      `<span class="tabular-nums text-xs text-muted whitespace-nowrap">${formatUptime(uptimeMs)}</span>`,
-    );
-  }
   const metricsBadge = outputMetricsBadge(output, input);
   if (metricsBadge) badges.push(metricsBadge);
 
@@ -120,7 +110,7 @@ export function renderOutputCard(
       (output.url.length > 27
         ? `${output.url.slice(0, 25)}...${output.url.slice(-2)}`
         : output.url);
-    inlineSink = `<code class="text-xs font-normal text-muted min-w-0 flex-1 basis-24 truncate" title="${escapeHtml(output.url)}">${escapeHtml(display)}</code>`;
+    inlineSink = `<code class="text-xs font-normal text-muted block truncate" title="${escapeHtml(output.url)}">${escapeHtml(display)}</code>`;
   }
 
   // A stopped output has no error line: the error it keeps after repeated failed attempts is
@@ -173,11 +163,10 @@ export function renderOutputCard(
   ];
   // Advice gives the dot a yellow outline, as on the Status view and the Overview: it does
   // not change the dot's colour.
-  const noticeOutline =
-    advice.length > 0
-      ? ";outline:2px solid var(--dot-warn);outline-offset:1px"
-      : "";
-  const statusDot = `<div aria-label="status" class="status status-lg mx-1 shrink-0" style="background-color: ${statusHex}${noticeOutline}"></div>`;
+  const statusDot = statusMarkHtml(status, {
+    notice: advice.length > 0,
+    classes: "mark-lg mx-1",
+  });
   const statusDotHtml =
     dotIssues.length > 0
       ? `<span class="js-tooltip shrink-0 inline-flex" tabindex="0">${statusDot}<div class="js-tooltip-content hidden">${issueLinesHtml(dotIssues)}</div></span>`
@@ -214,26 +203,27 @@ export function renderOutputCard(
   const tintColor =
     status === "error" ? "error" : warningsHtml ? "warning" : null;
   const cardTint = tintColor
-    ? `style="background:color-mix(in oklab, var(--${tintColor === "error" ? "dot-bad" : "dot-warn"}) 12%, var(--panel))"`
+    ? `style="background:color-mix(in oklab, var(--${tintColor === "error" ? "dot-bad" : "dot-warn"}) 12%, var(--raised))"`
     : "";
   const isPending = pendingOutputs.has(output.id);
 
   return `
-    <div class="bg-base-100 px-2.5 py-1.5 border border-base-content/10 rounded-lg w-full min-w-0 space-y-0 cursor-grab group/out" draggable="true" data-output-card="${output.id}" ${cardTint}>
-        <div class="flex flex-wrap items-center gap-x-2 gap-y-1">
-            <div class="flex items-center gap-2 min-w-0 max-w-full font-semibold">
-                ${statusDotHtml}
-                <button class="btn btn-xs btn-square shrink-0 ${isStopped ? "btn-accent btn-soft" : "btn-outline btn-stop"}"
-                    data-action="${isStopped ? "start" : "stop"}" data-out-id="${output.id}"
-                    title="${isStopped ? "Start" : "Stop"}" aria-label="${isStopped ? "Start" : "Stop"}"${isPending ? " disabled" : ""}>
-                    ${isStopped ? ICON_PLAY : ICON_STOP}
-                </button>
+    <div class="bg-raised px-2.5 py-1.5 border border-base-content/10 rounded-lg w-full min-w-0 space-y-0 cursor-grab group/out" draggable="true" data-output-card="${output.id}" ${cardTint}>
+        <div class="out-row">
+            ${statusDotHtml}
+            <button class="btn btn-xs btn-square ${isStopped ? "btn-accent btn-soft" : "btn-outline btn-stop"}"
+                data-action="${isStopped ? "start" : "stop"}" data-out-id="${output.id}"
+                title="${isStopped ? "Start" : "Stop"}" aria-label="${isStopped ? "Start" : "Stop"}"${isPending ? " disabled" : ""}>
+                ${isStopped ? ICON_PLAY : ICON_STOP}
+            </button>
+            <div class="flex min-w-0 items-center gap-1 font-semibold">
                 <span class="min-w-0 truncate" title="${escapeHtml(output.name)}">${escapeHtml(formatOutputName(output.name))}</span>
                 ${watchLinkHtml(output.watchUrl)}
             </div>
-            ${badges.join("")}
-            ${inlineSink}
-            <div class="flex items-center gap-1 ml-auto shrink-0 [@media(hover:hover)]:hidden group-hover/out:flex group-focus-within/out:flex">
+            <div class="min-w-0" style="grid-area:dest">${inlineSink}</div>
+            <div class="out-badges">${badges.join("")}</div>
+            <span class="out-uptime tabular-nums text-xs text-muted whitespace-nowrap">${uptimeMs === null ? "" : formatUptime(uptimeMs)}</span>
+            <div class="flex w-20 items-center justify-end gap-1 [@media(hover:hover)]:opacity-0 group-hover/out:opacity-100 group-focus-within/out:opacity-100">
                 ${historyBtn}
                 <button class="btn btn-xs btn-square btn-ghost" data-action="edit" data-out-id="${output.id}" title="Edit output" aria-label="Edit output">${ICON_PENCIL}</button>
                 <button class="btn btn-xs btn-square btn-ghost text-error ${isStopped ? "" : "btn-disabled opacity-40"}" data-action="delete" data-out-id="${output.id}" title="Delete output" aria-label="Delete output">${ICON_TRASH}</button>

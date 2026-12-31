@@ -118,7 +118,7 @@ describe("the Add Pipeline form", () => {
     globals.window = {
       location: { search: "", href: "http://localhost/" },
       history: {
-        replaceState: (_s: unknown, _t: string, url: URL) =>
+        pushState: (_s: unknown, _t: string, url: URL) =>
           urlParams.push(url.search),
       },
       addEventListener() {},

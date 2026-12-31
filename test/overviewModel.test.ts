@@ -2,12 +2,14 @@ import assert from "node:assert/strict";
 import { describe, test } from "node:test";
 
 import {
+  attentionItems,
   buildOverviewModel,
   type OutputRow,
   type OverviewModelInput,
   type OverviewTable,
   type ProcessRow,
 } from "../public/ts/core/overview-model.ts";
+import { pipelineSummary } from "../public/ts/core/pipeline-summary.ts";
 import type {
   AudioTrackInfo,
   InputHealth,
@@ -221,6 +223,49 @@ describe("an output table under the All / Active / Issues filter", () => {
     assert.deepEqual(
       outputs.rows.map((r) => r.status),
       ["good", "warn", "error", "off"],
+    );
+  });
+});
+
+describe("Needs attention", () => {
+  const lines = (pipelines: PipelineView[]) =>
+    attentionItems(build(pipelines)).map(
+      (i) => `${i.pipelineName}/${i.name}: ${i.status}`,
+    );
+
+  test("lists errors before warnings, and nothing that is well or stopped", () => {
+    assert.deepEqual(
+      lines([
+        pipeline(1, liveInput(), [output("ok"), warning("a"), stopped("off")]),
+        pipeline(2, liveInput(), [failed("b")]),
+      ]),
+      ["Pipeline 2/Out b: error", "Pipeline 1/Out a: warn"],
+    );
+  });
+
+  test("a pipeline's outputs that say the same share one line", () => {
+    assert.deepEqual(
+      lines([
+        pipeline(1, liveInput(), [warning("a"), warning("b")]),
+        pipeline(2, liveInput(), [warning("c")]),
+      ]),
+      ["Pipeline 1/2 outputs: warn", "Pipeline 2/Out c: warn"],
+    );
+  });
+
+  test("an offline input says how many outputs wait for it", () => {
+    const input = attentionItems(
+      build([pipeline(1, offInput(), [output("a"), output("b")])]),
+    ).find((i) => i.name === "Input");
+    assert.equal(input?.status, "warn");
+    assert.match(input?.messages[0] ?? "", /2 outputs affected/);
+  });
+
+  test("the filter and the search do not change it", () => {
+    const pipelines = [pipeline(1, liveInput(), [warning("a")])];
+    assert.deepEqual(
+      attentionItems(build(pipelines, { outputSearch: "zzz" })),
+      attentionItems(build(pipelines)),
     );
   });
 });
@@ -864,6 +909,26 @@ describe("advice about how an output is configured", () => {
     assert.deepEqual(
       build(pipelines).outputs.rows.map((r) => r.status),
       ["good", "good", "good"],
+    );
+  });
+});
+
+describe("the line under a pipeline's name", () => {
+  test("says how long the input is live, its type and readers, and leaves the format to the card below", () => {
+    const live = liveInput({
+      readers: 1,
+      video: { width: 1920, height: 1080, fps: 50 } as InputHealth["video"],
+    });
+    assert.deepEqual(
+      pipelineSummary(pipeline(1, live, [], { onAir: "main" })),
+      ["Live · 2m 0s", "RTMP", "1 reader"],
+    );
+  });
+
+  test("an offline input shows its type and no figures", () => {
+    assert.deepEqual(
+      pipelineSummary(pipeline(1, offInput(), [], { onAir: "main" })),
+      ["Offline", "RTMP"],
     );
   });
 });

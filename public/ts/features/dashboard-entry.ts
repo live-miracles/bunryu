@@ -51,6 +51,7 @@ import {
   removePipelineGroup,
   submitPipelineGroupForm,
 } from "./pipeline-groups.ts";
+import { stopCurrentPreview } from "./preview.ts";
 import { setOutputsListFilter } from "./render.ts";
 import { initSoundAlerts } from "./sound-alerts.ts";
 import { downloadSupportBundle } from "./support-bundle.ts";
@@ -100,6 +101,16 @@ window.selectPipeline = (id) => {
   void refreshDashboard().then(showContentPanel);
 };
 
+// From a warning or error count to the Overview's Issues tab, at its tables: the charts above
+// them fill the first screen.
+async function openOverviewIssues(): Promise<void> {
+  state.overviewFilter = "issues";
+  showPage(null);
+  await refreshDashboard();
+  showContentPanel();
+  document.getElementById("ov-lists")?.scrollIntoView();
+}
+
 async function openStatus(): Promise<void> {
   showPage({ view: "status" });
   await refreshDashboard();
@@ -147,12 +158,7 @@ const button = (el: HTMLElement) => el as HTMLButtonElement;
 
 const CLICK: Record<string, Handler> = {
   "show-overview": () => window.selectPipeline(null),
-  // From the sidebar's warning/error count badges to the overview with the "Issues"
-  // filter active, so a red badge is one click from the failing rows.
-  "show-issues": () => {
-    state.overviewFilter = "issues";
-    window.selectPipeline(null);
-  },
+  "show-issues": () => openOverviewIssues(),
   "open-status": () => openStatus(),
   "open-media": () => openMedia(),
   "media-upload": () => pickMediaFile(),
@@ -313,14 +319,25 @@ document.addEventListener("submit", (event) => {
 initSoundAlerts();
 initTheme();
 
-// A page load can start directly on ?view=settings or ?view=logs (bookmark,
-// reload). Those views are otherwise only populated when the user clicks the
-// corresponding navbar button, so without this they'd render as an empty
-// column until that click happens.
-void (async () => {
-  const initialView = getUrlParam("view");
-  if (initialView !== "settings" && initialView !== "logs") return;
+// Fills the views that are filled once when opened, not on every poll. Settings and Logs would
+// otherwise be an empty column on a page load that starts there (a bookmark, a reload) or when
+// the browser's Back returns to one.
+async function fillOpenView(): Promise<void> {
+  const view = getUrlParam("view");
+  if (view === "media") withMediaView();
   await refreshDashboard();
-  if (initialView === "settings") openSettings();
-  else await showSrsLogs();
-})();
+  if (view === "settings") openSettings();
+  else if (view === "logs") await showSrsLogs();
+}
+const initialView = getUrlParam("view");
+if (initialView === "settings" || initialView === "logs") void fillOpenView();
+
+// Back and Forward. A dialog belongs to the page it was opened on, so it closes.
+window.addEventListener("popstate", () => {
+  void stopCurrentPreview();
+  for (const dialog of document.querySelectorAll<HTMLDialogElement>(
+    "dialog[open]",
+  ))
+    dialog.close();
+  void fillOpenView().then(showContentPanel);
+});

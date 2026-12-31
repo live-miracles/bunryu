@@ -38,7 +38,7 @@ order = ['Banners and top bar', 'Input status', 'Input alerts', 'SRT input', 'SR
          'Output advice', 'Backup input']
 intro = {
     'Banners and top bar': 'Shown on every page, above the content. Banners stack if several apply. The host alerts (CPU, memory, disk) are computed by the server; the banners and the top bar’s colours both read them.',
-    'Input status': 'The input’s own state. Overview → Inputs table (Issues column), the left half of the pipeline dot, and the input dot on the Status page.',
+    'Input status': 'The input’s own state. Overview → Inputs table (the line under the row), the left half of the pipeline dot, and the input dot on the Status page.',
     'Input alerts': 'Alerts raised about the live input. They are merged into the input’s status, so they colour the dot and count in the Issues view. Each has a hint on the Overview and in the pipeline-list tooltip.',
     'SRT input': 'Only for SRT inputs. Overview → SRT links table, which lists a pipeline once the SRT server has seen it.',
     'SRT input alerts': 'Per-interval alerts computed every 5 s from Goryu’s counters. Each has a severity (warning, or error for heavy drops or loss), stays for 30 s after it was last raised, and raises the SRT input card’s status to that severity, so it colours the dots and counts in Issues. See change N3.',
@@ -48,7 +48,7 @@ intro = {
     'Status page': 'The Status view: a card per pipeline with a dot per output, the Rejected publishers card, and the Recent problems list.',
     'Pipeline list (sidebar)': 'The two-half dot next to each pipeline in the sidebar.',
     'Backup input': 'A pipeline with backup on: the Main and Backup tabs, the Switcher card, the On backup badge and the advice lines. The tab views are on the pipeline page; the badge and From column are on the Overview and Status pages. Every state here is a fixture the proxy builds from the real health rules.',
-    'Output advice': 'Tips about how an output is configured, and the note that an output was stopped after repeated failures. Each is one yellow line on the output card (pipeline page). On the Status page and the Overview the output gets a yellow outline round its dot (a stopped one is a grey dot with the outline) and the line in its hover text or Issues column. They change no colour, no count and are not a Problem.',
+    'Output advice': 'Tips about how an output is configured, and the note that an output was stopped after repeated failures. Each is one yellow line on the output card (pipeline page). On the Status page and the Overview the output gets a yellow outline round its dot (a stopped one is a grey dot with the outline) and the line in its hover text or under its row. They change no colour, no count and are not a Problem.',
 }
 captions = {
     'banner': 'Banner at the top of the page', 'topbar': 'Top bar',

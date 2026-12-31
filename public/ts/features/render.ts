@@ -27,6 +27,8 @@ import {
 } from "../core/outputs-filter.ts";
 import { countLabel, searchBoxHtml } from "../core/overview-filter.ts";
 import {
+  affectedOutputsIssue,
+  attentionItems,
   buildOverviewModel,
   type OverviewTable,
   type ProcessRow,
@@ -39,6 +41,7 @@ import {
   srtPassphraseResetBlock,
 } from "../core/pipeline.ts";
 import { pipelineSections } from "../core/pipeline-sections.ts";
+import { pipelineSummary } from "../core/pipeline-summary.ts";
 import {
   groupProblems,
   outputHasIssue,
@@ -112,10 +115,11 @@ import {
   renderBondedLegs,
   renderBondingStats,
 } from "./srt-bonding-view.ts";
+import { statusMarkHtml } from "./status-mark.ts";
 import {
   issueLinesHtml,
   renderStatusTooltip,
-  splitDotGradient,
+  splitDotHtml,
 } from "./status-tooltip.ts";
 import { renderStatusView } from "./status-view.ts";
 import {
@@ -286,19 +290,18 @@ function overviewStatusBadge(
     return `<span class="badge badge-sm badge-warning"${outline}>WARNING</span>`;
   if (st === "off") {
     return notices.length > 0
-      ? `<span class="inline-block h-2.5 w-2.5 rounded-full align-middle" style="background-color:var(--dot-off);${NOTICE_OUTLINE}" title="Stopped. See the Issues column."></span>`
+      ? `<span title="Stopped">${statusMarkHtml("off", { notice: true })}</span>`
       : '<span class="tabular-nums text-xs text-muted">—</span>';
   }
   return `<span class="badge badge-sm badge-success"${outline}>OK</span>`;
 }
 
-// The issues, then the advice (yellow lines that are not issues: they do not count).
+// The issues, then the advice (yellow lines that are not issues: they do not count). Empty
+// when there are none.
 function renderOverviewIssues(
   issues: OverviewIssue[],
   notices: string[] = [],
 ): string {
-  if (issues.length === 0 && notices.length === 0)
-    return '<span class="text-muted">—</span>';
   const advice = notices
     .map(
       (n) =>
@@ -307,6 +310,27 @@ function renderOverviewIssues(
     .join("");
   return issueLinesHtml(issues, true) + advice;
 }
+
+// What a table row needs for the full-width line under it: its issues, and the stream
+// specification where the panel is too narrow for its column (`.wide-table` in input.css).
+function detailRow(
+  colspan: number,
+  tint: string,
+  issuesHtml: string,
+  spec = "",
+): { rowClass: string; html: string } {
+  if (!issuesHtml && !spec) return { rowClass: "", html: "" };
+  const specHtml = spec
+    ? `<div class="detail-spec text-muted text-xs tabular-nums">${spec.replaceAll("<br>", " · ")}</div>`
+    : "";
+  return {
+    rowClass: issuesHtml ? "has-detail has-issues" : "has-detail",
+    html: `<tr class="detail-row ${issuesHtml ? "" : "spec-only"}" ${tint}><td colspan="${colspan}">${specHtml}${issuesHtml}</td></tr>`,
+  };
+}
+
+// The most lines "Needs attention" lists before it points to the Issues filter.
+const ATTENTION_SHOWN = 6;
 
 // ── Pipeline list (left column) ───────────────────────
 
@@ -359,9 +383,7 @@ function renderPipelineList(): void {
       off: outOff,
     } = problems.tally;
 
-    const inColor = statusColor(problems.input.status);
-    const outColor = statusColor(worstOfTally(problems.tally));
-    const selected = p.id === selectedId ? "bg-base-100" : "";
+    const selected = p.id === selectedId ? "is-selected" : "";
     // Same halves as the dot: everything on the way in (the input and, for SRT, its
     // links), then the outputs.
     const statusTooltip = renderStatusTooltip(
@@ -396,7 +418,7 @@ function renderPipelineList(): void {
 
     const uptimeSpan =
       p.input.connected && p.input.uptimeMs !== null
-        ? `<span class="tabular-nums text-xs text-muted shrink-0">${formatUptime(p.input.uptimeMs)}</span>`
+        ? `<span class="side-uptime tabular-nums text-xs text-muted shrink-0">${formatUptime(p.input.uptimeMs)}</span>`
         : "";
 
     // History, edit and delete show while the row is hovered or has keyboard focus (like
@@ -414,7 +436,7 @@ function renderPipelineList(): void {
     return `<li data-pipeline-id="${p.id}" data-group-key="${groupKey}" draggable="true" class="cursor-grab" title="Drag to reorder">
             <div class="group/pipe flex items-center gap-2 ${selected} cursor-pointer js-select-pipeline" data-id="${p.id}">
                 <div class="js-tooltip shrink-0">
-                    <div class="split-dot" style="background-image:${splitDotGradient(inColor, outColor)}"></div>
+                    ${splitDotHtml(problems.input.status, worstOfTally(problems.tally))}
                     <div class="js-tooltip-content hidden">${statusTooltip}</div>
                 </div>
                 ${statusBadge(outGood, "badge-success")}
@@ -640,11 +662,9 @@ function renderGroupHeader(
   empty: boolean,
 ): string {
   const { outputs: outs } = problems;
-  const inColor = statusColor(problems.input);
-  const outColor = statusColor(problems.output);
 
   const summary = collapsed
-    ? `<div class="split-dot" style="background-image:${splitDotGradient(inColor, outColor)}"></div>
+    ? `${splitDotHtml(problems.input, problems.output)}
            ${statusBadge(outs.good, "badge-success")}
            ${statusBadge(outs.warn, "badge-warning")}
            ${statusBadge(outs.error, "badge-error")}
@@ -690,8 +710,6 @@ function renderOverview(): void {
   ): string => {
     const vSpec = videoSpec(video);
     const audioLines = audioSpecLines(audioTracks, fallbackAudio);
-    if (!vSpec && audioLines.length === 0) return "—";
-    if (audioLines.length === 0) return vSpec || "—";
     return [vSpec, ...audioLines].filter(Boolean).join("<br>");
   };
 
@@ -726,9 +744,10 @@ function renderOverview(): void {
     table: OverviewTable<Row>,
     colspan: number,
     draw: (row: Row) => string,
+    separator = "",
   ): string =>
     table.rows.length > 0
-      ? table.rows.map(draw).join("")
+      ? table.rows.map(draw).join(separator)
       : table.empty
         ? emptyRow(colspan, table.empty)
         : "";
@@ -742,7 +761,7 @@ function renderOverview(): void {
     const legFigure = recentFigure(leg.recent, false);
     return `
             <td title="${escapeHtml(title)}"><span class="inline-flex items-center gap-1"><span class="inline-block h-1.5 w-1.5 shrink-0 rounded-full" style="background:${color}"></span>${health}<span class="text-muted">(${escapeHtml(leg.state)})</span></span></td>
-            <td class="font-mono text-xs">${escapeHtml(leg.ip)}</td>
+            <td class="tabular-nums text-xs">${escapeHtml(leg.ip)}</td>
             <td class="tabular-nums whitespace-nowrap text-xs${legFigure.quiet ? " opacity-50" : ""}" title="${escapeHtml(legFigure.title)}">${legFigure.text}</td>
             <td class="tabular-nums text-xs">${fmtMs(leg.rttMs)}</td>
             <td class="tabular-nums text-xs">${fmtMbpsValue(leg.recvRateMbps)}</td>
@@ -751,17 +770,18 @@ function renderOverview(): void {
   };
 
   // ── Goryu ───────────────────────────────
-  const relayRows = tableRows(model.relay, 12, ({ pipeline: p, relay }) => {
+  const relayRows = tableRows(model.relay, 11, ({ pipeline: p, relay }) => {
     const legs = p.srtBonding.input.legs;
     const rowspan = legs.length > 1 ? ` rowspan="${legs.length}"` : "";
-    const rowAttr = `class="hover" ${statusBg(relay.status === "error", relay.status === "warn")}`;
+    const tint = statusBg(relay.status === "error", relay.status === "warn");
+    const detail = detailRow(11, tint, renderOverviewIssues(relay.issues));
+    const rowAttr = `class="${detail.rowClass}" ${tint}`;
     const aggregateStatsAreDropOnly = inputAggregateStatsAreDropOnly(
       p.srtBonding.input,
     );
     const sharedCells = `
             <td class="font-semibold cursor-pointer hover:underline js-select-pipeline" data-id="${p.id}"${rowspan}>${escapeHtml(p.name)}</td>
             <td${rowspan}>${overviewStatusBadge(relay.status)}</td>
-            <td${rowspan}>${renderOverviewIssues(relay.issues)}</td>
             <td class="tabular-nums text-xs"${rowspan}>${p.input.connected ? formatUptime(p.input.uptimeMs) : "—"}</td>`;
     const inputFigure = recentFigure(
       p.srtBonding.input.recent,
@@ -776,24 +796,29 @@ function renderOverview(): void {
             <td class="tabular-nums whitespace-nowrap text-xs${inputFigureClass}" title="${escapeHtml(inputFigure.title)}"${rowspan}>${inputFigure.text}</td>`;
 
     if (legs.length > 1) {
-      return legs
-        .map(
-          (leg, i) =>
-            `<tr ${rowAttr}>${i === 0 ? sharedCells : ""}${i === 0 ? totalsCells : ""}${legCells(leg)}</tr>`,
-        )
-        .join("");
+      return (
+        legs
+          .map(
+            (leg, i) =>
+              `<tr ${rowAttr}>${i === 0 ? sharedCells : ""}${i === 0 ? totalsCells : ""}${legCells(leg)}</tr>`,
+          )
+          .join("") + detail.html
+      );
     }
-    return `<tr ${rowAttr}>${sharedCells}${totalsCells}${legCells(legs[0] ?? null)}</tr>`;
+    return `<tr ${rowAttr}>${sharedCells}${totalsCells}${legCells(legs[0] ?? null)}</tr>${detail.html}`;
   });
 
   // ── Inputs ────────────────────────────────────────────
   const inputRows = tableRows(
     model.inputs,
-    8,
+    7,
     ({ pipeline: p, affectedOutputs: affected, lines }) => {
       // One row per input; the name cell spans them. Each row shows its own input's data, and
       // the outputs' trouble and the pipeline's advice belong to the on-air row.
-      const rowspan = lines.length > 1 ? ` rowspan="${lines.length}"` : "";
+      // It also spans their detail lines, of which some are hidden: each pipeline is a <tbody>
+      // of its own, which is where a span ends.
+      const spanned = lines.length > 1;
+      const rowspan = spanned ? ` rowspan="${lines.length * 2}"` : "";
       return lines
         .map((line, i) => {
           const inp = line.view.input;
@@ -810,25 +835,37 @@ function renderOverview(): void {
             i === 0
               ? `<td class="overview-name-col font-semibold cursor-pointer hover:underline js-select-pipeline" data-id="${p.id}"${rowspan}>${escapeHtml(p.name)}${onAirBadge(p) ? ` ${onAirBadgeHtml(p, "badge-xs align-middle")}` : ""}</td>`
               : "";
-          return `<tr class="hover" ${statusBg(isError, isWarn)}>
+          const tint = statusBg(isError, isWarn);
+          const detail = detailRow(
+            spanned ? 6 : 7,
+            tint,
+            renderOverviewIssues(
+              affectedHere > 0
+                ? [affectedOutputsIssue(affectedHere)]
+                : inp.verdict.issues,
+              line.notices,
+            ),
+            spec,
+          );
+          return `<tr class="${detail.rowClass}" ${tint}>
                 ${nameCell}
                 <td class="text-xs">${label}</td>
                 <td>${overviewStatusBadge(line.status)}</td>
-                <td>${renderOverviewIssues(affectedHere > 0 ? [{ severity: "warning", message: `No publisher is connected; ${affectedHere} output${affectedHere === 1 ? "" : "s"} affected.` }] : inp.verdict.issues, line.notices)}</td>
                 <td class="tabular-nums text-xs">${inp.connected ? formatUptime(inp.uptimeMs) : "—"}</td>
                 <td class="tabular-nums text-xs">${inp.connected ? formatBitrate(displayInputBitrateKbps(inp)) : "—"}</td>
                 <td>${typeBadge(line.type)}</td>
-                <td class="font-mono text-xs">${spec}</td>
-            </tr>`;
+                <td class="spec-col text-xs tabular-nums">${spec || "—"}</td>
+            </tr>${detail.html}`;
         })
         .join("");
     },
+    "</tbody><tbody>",
   );
 
   // ── Outputs ───────────────────────────────────────────
   const outputRows = tableRows(
     model.outputs,
-    9,
+    8,
     ({ pipeline: p, output: o, status: st, notices }) => {
       const isOn = o.status === "running";
       const media = isOn ? deriveOutputMedia(p.input, o) : null;
@@ -840,40 +877,48 @@ function renderOverview(): void {
           : "RTMP"
         : null;
       const spec = streamSpec(media?.video ?? null, null, media?.audio ?? null);
-      return `<tr class="hover" ${statusBg(st === "error", st === "warn")}>
+      const tint = statusBg(st === "error", st === "warn");
+      const detail = detailRow(
+        8,
+        tint,
+        renderOverviewIssues(o.verdict.issues, notices),
+        spec,
+      );
+      return `<tr class="${detail.rowClass}" ${tint}>
             <td class="overview-name-col cursor-pointer hover:underline js-select-pipeline" data-id="${p.id}" title="${escapeHtml(o.name)}"><span class="text-muted text-xs">${escapeHtml(p.name)} ·</span> ${escapeHtml(formatOutputName(o.name))} ${overviewHistoryBtn(o, "output", p.id)}</td>
             <td>${overviewStatusBadge(st, notices)}</td>
-            <td>${renderOverviewIssues(o.verdict.issues, notices)}</td>
             <td class="tabular-nums text-xs">${outUptimeMs !== null ? formatUptime(outUptimeMs) : "—"}</td>
             ${td(formatBitrate(o.bitrateKbps))}
             <td class="tabular-nums text-xs">${o.cpuPercent != null ? formatCpuPercent(o.cpuPercent) : "—"}</td>
             <td class="tabular-nums text-xs ${memorySeverityClass(o)}">${formatOutputMemory(o) ?? "—"}</td>
             <td>${typeBadge(protocolLabel)}</td>
-            <td class="font-mono text-xs">${spec}</td>
-        </tr>`;
+            <td class="spec-col text-xs tabular-nums">${spec || "—"}</td>
+        </tr>${detail.html}`;
     },
   );
 
   // ── Pipeline processes ────────────────────────────────
   // The output row's shape. The Overview changes nothing: a process is restarted from its card
   // on the pipeline page.
-  const processRows = tableRows(model.processes, 7, (row) => {
+  const processRows = tableRows(model.processes, 6, (row) => {
     const { pipeline: p, status: st, figures: r } = row;
     const uptimeMs =
       r.startedAtMs !== null ? healthNowMs() - r.startedAtMs : null;
-    return `<tr class="hover" ${statusBg(st === "error", st === "warn")}>
+    const tint = statusBg(st === "error", st === "warn");
+    const detail = detailRow(6, tint, renderOverviewIssues(row.issues));
+    return `<tr class="${detail.rowClass}" ${tint}>
             <td class="overview-name-col cursor-pointer hover:underline js-select-pipeline" data-id="${p.id}"><span class="text-muted text-xs">${escapeHtml(p.name)} ·</span> ${escapeHtml(row.label)} ${overviewHistoryBtn({ ...r, id: row.id, desiredState: row.desiredState }, row.kind, p.id)}</td>
             <td>${overviewStatusBadge(st)}</td>
-            <td>${renderOverviewIssues(row.issues)}</td>
             <td class="tabular-nums text-xs">${uptimeMs !== null ? formatUptime(uptimeMs) : "—"}</td>
             ${td(formatBitrate(r.bitrateKbps))}
             <td class="tabular-nums text-xs">${r.cpuPercent != null ? formatCpuPercent(r.cpuPercent) : "—"}</td>
             <td class="tabular-nums text-xs ${memorySeverityClass(r)}">${formatOutputMemory(r) ?? "—"}</td>
-        </tr>`;
+        </tr>${detail.html}`;
   });
 
   const thead = (cols: string[]) =>
-    `<thead><tr>${cols.map((c) => `<th>${c}</th>`).join("")}</tr></thead>`;
+    `<thead><tr>${cols.map((c) => (c.startsWith("<th") ? c : `<th>${c}</th>`)).join("")}</tr></thead>`;
+  const SPEC_HEAD = '<th class="spec-col">Stream specification</th>';
 
   const oldestTs = state.metricsHistory[0]?.ts ?? null;
   const now = chartNow(state.metricsHistory.at(-1)?.ts);
@@ -885,7 +930,7 @@ function renderOverview(): void {
 
   const chartsHtml = `
     <div id="chart-controls">${chartControlsHtml(state.chartView, now, oldestTs)}</div>
-    <div class="mb-6 grid grid-cols-[repeat(auto-fit,minmax(min(100%,22rem),1fr))] gap-4">
+    <div class="host-charts mb-6">
         ${chartCard("chart-cpu", "CPU", last ? `${last.cpu}%` : "—")}
         ${chartCard("chart-ram", "RAM", last ? `${Math.round((last.ramUsed / last.ramTotal) * 100)}%` : "—")}
         ${chartCard("chart-rx", "Downlink", last ? fmtBps(last.rxBps) : "—")}
@@ -921,7 +966,7 @@ function renderOverview(): void {
     cell(fmt(row.system), systemColTitle);
 
   const systemUsageHtml = `
-    <div class="overflow-x-auto mb-6">
+    <div class="overflow-x-auto">
         <table class="table table-sm">
             <thead>
                 <tr>
@@ -977,10 +1022,10 @@ function renderOverview(): void {
     model.relay.total === 0
       ? ""
       : `
-        <h2 class="mb-2 text-lg font-bold">SRT links <span class="badge badge-neutral badge-sm ml-1">${model.relay.total}</span></h2>
-        <div class="overflow-x-auto mb-6">
+        <h2 class="section-title mb-2">SRT links <span class="badge badge-neutral badge-sm ml-1">${model.relay.total}</span></h2>
+        <div class="wide-table mb-6">
             <table class="table table-sm table-relay">
-                ${thead(["Pipeline", "Status", "Issues", "Uptime", '<span title="Over the last 10 minutes. Bonded group inputs show the packets still missing after the legs backed each other up (Drop); non-bonded inputs show Loss / Rexmit / Drop"><span class="whitespace-nowrap">In L / R / D</span> <span class="font-normal text-muted">10 min</span></span>', "State", model.relay.legIpHeader, '<span title="Loss / Rexmit / Drop on this link over the last 10 minutes"><span class="whitespace-nowrap">L / R / D</span> <span class="font-normal text-muted">10 min</span></span>', "RTT", "Rate", "Buffer", "Latency"])}
+                ${thead(["Pipeline", "Status", "Uptime", '<span title="Over the last 10 minutes. Bonded group inputs show the packets still missing after the legs backed each other up (Drop); non-bonded inputs show Loss / Rexmit / Drop"><span class="whitespace-nowrap">In L / R / D</span> <span class="font-normal text-muted">10 min</span></span>', "State", model.relay.legIpHeader, '<span title="Loss / Rexmit / Drop on this link over the last 10 minutes"><span class="whitespace-nowrap">L / R / D</span> <span class="font-normal text-muted">10 min</span></span>', "RTT", "Rate", "Buffer", "Latency"])}
                 <tbody>${relayRows}</tbody>
             </table>
         </div>`;
@@ -991,13 +1036,36 @@ function renderOverview(): void {
     model.processes.total === 0
       ? ""
       : `
-        <h2 class="mt-6 mb-2 text-lg font-bold">Pipeline processes <span class="badge badge-neutral badge-sm ml-1">${countLabel(model.processes.rows.length, model.processes.total)}</span></h2>
-        <div class="overflow-x-auto">
+        <h2 class="section-title mt-6 mb-2">Pipeline processes <span class="badge badge-neutral badge-sm ml-1">${countLabel(model.processes.rows.length, model.processes.total)}</span></h2>
+        <div class="wide-table">
             <table class="table table-sm">
-                ${thead(["Pipeline · Process", "Status", "Issues", "Uptime", "Bitrate", "CPU", "RAM"])}
+                ${thead(["Pipeline · Process", "Status", "Uptime", "Bitrate", "CPU", "RAM"])}
                 <tbody>${processRows}</tbody>
             </table>
         </div>`;
+
+  // ── What needs attention ──────────────────────────────
+  const attention = attentionItems(model);
+  // The Issues filter already shows the tables with these rows alone.
+  const attentionHtml =
+    issuesOnly || attention.length === 0
+      ? ""
+      : `
+    <section class="border-base-content/10 bg-raised mb-6 rounded-lg border px-3 py-2">
+        <h2 class="card-title">Needs attention</h2>
+        ${attention
+          .slice(0, ATTENTION_SHOWN)
+          .map((item) => {
+            const text = item.messages.join(" · ");
+            return `<div class="flex min-w-0 cursor-pointer items-center gap-2 py-1 text-xs js-select-pipeline" data-id="${item.pipelineId}">
+                ${statusMarkHtml(item.status, { notice: item.notice, classes: "mx-0.5" })}
+                <span class="max-w-[45%] shrink-0 truncate hover:underline"><span class="text-muted">${escapeHtml(item.pipelineName)} ·</span> <span class="font-semibold">${escapeHtml(item.name)}</span></span>
+                <span class="min-w-0 truncate" title="${escapeHtml(text)}">${escapeHtml(text)}</span>
+            </div>`;
+          })
+          .join("")}
+        ${attention.length > ATTENTION_SHOWN ? `<button type="button" class="link my-1 text-xs" data-click="show-issues">Show all ${model.totals.issues}</button>` : ""}
+    </section>`;
 
   // The whole Overview is rebuilt on every refresh, so a search box being typed in
   // would lose focus and caret: remember them and put them back afterwards.
@@ -1017,30 +1085,32 @@ function renderOverview(): void {
     overviewEl,
     `
         ${chartsHtml}
-        ${systemUsageHtml}
-        ${filterChips}
+        ${attentionHtml}
+        <div id="ov-lists" class="scroll-mt-28 md:scroll-mt-2">${filterChips}</div>
         ${relaySectionHtml}
         <div class="mb-2 flex flex-wrap items-center justify-between gap-2">
-            <h2 class="text-lg font-bold">Inputs <span class="badge badge-neutral badge-sm ml-1">${countLabel(model.inputs.rows.length, model.inputs.total)}</span></h2>
+            <h2 class="section-title">Inputs <span class="badge badge-neutral badge-sm ml-1">${countLabel(model.inputs.rows.length, model.inputs.total)}</span></h2>
             ${searchBoxHtml("ov-search-inputs", "Search by name, key or URL", state.inputSearch)}
         </div>
-        <div class="overflow-x-auto mb-6">
+        <div class="wide-table mb-6">
             <table class="table table-sm">
-                ${thead(["Pipeline", '<span title="Main and Backup of a pipeline with backup on; the on-air one feeds its outputs">Input</span>', "Status", "Issues", "Uptime", "Bitrate", "Type", "Stream Specification"])}
+                ${thead(["Pipeline", '<span title="Main and Backup of a pipeline with backup on; the on-air one feeds its outputs">Input</span>', "Status", "Uptime", "Bitrate", "Type", SPEC_HEAD])}
                 <tbody>${inputRows}</tbody>
             </table>
         </div>
         <div class="mb-2 flex flex-wrap items-center justify-between gap-2">
-            <h2 class="text-lg font-bold">Outputs <span class="badge badge-neutral badge-sm ml-1">${countLabel(model.outputs.rows.length, model.outputs.total)}</span></h2>
+            <h2 class="section-title">Outputs <span class="badge badge-neutral badge-sm ml-1">${countLabel(model.outputs.rows.length, model.outputs.total)}</span></h2>
             ${searchBoxHtml("ov-search-outputs", "Search by name or URL", state.outputSearch)}
         </div>
-        <div class="overflow-x-auto">
+        <div class="wide-table">
             <table class="table table-sm">
-                ${thead(["Pipeline · Output", "Status", "Issues", "Uptime", "Bitrate", "CPU", "RAM", "Type", "Stream Specification"])}
+                ${thead(["Pipeline · Output", "Status", "Uptime", "Bitrate", "CPU", "RAM", "Type", SPEC_HEAD])}
                 <tbody>${outputRows}</tbody>
             </table>
         </div>
-        ${processesSectionHtml}`,
+        ${processesSectionHtml}
+        <h2 class="section-title mt-6 mb-2">Host usage</h2>
+        ${systemUsageHtml}`,
   );
 
   if (typingIn) {
@@ -1249,11 +1319,16 @@ function renderPipelineInfo(selectedId: string | null): void {
   // SRT link.
   const onVideoTab = shown === "video";
   renderVideoCard(pipeline, onVideoTab);
-  const readersBadge = document.getElementById("pipe-readers-badge");
-  if (readersBadge) {
-    readersBadge.textContent = `${pipeline.input.readers} reader${pipeline.input.readers === 1 ? "" : "s"}`;
-    readersBadge.classList.toggle("hidden", !pipeline.input.connected);
-  }
+  const summaryEl = document.getElementById("pipe-summary");
+  if (summaryEl)
+    summaryEl.innerHTML =
+      statusMarkHtml(pipeline.input.verdict.status) +
+      pipelineSummary(pipeline)
+        .map(
+          (part, i, all) =>
+            `<span>${escapeHtml(part)}${i < all.length - 1 ? " ·" : ""}</span>`,
+        )
+        .join("");
   const statsContainer = document.getElementById("input-stats-container");
   const statsEl = document.getElementById("input-stats");
   const relayProcessRunning = state.health.srtRelay?.status === "running";
@@ -1301,6 +1376,7 @@ function renderPipelineInfo(selectedId: string | null): void {
     .getElementById("publish-card")
     ?.classList.toggle("hidden", onVideoTab);
   if (shown !== "video") {
+    renderPublishToggle(`${pipeline.id}:${shown}`, !tabView.input.connected);
     renderPublishCard(tabView, inputTypeOf(pipeline, shown), {
       passphrase: state.config.srtPassphrase || "",
       relayPort: bondingPortValue,
@@ -1335,6 +1411,23 @@ const ICON_PASTE = `<svg xmlns="http://www.w3.org/2000/svg" width="12" height="1
 
 const ICON_EYE = `<svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12Z"/><circle cx="12" cy="12" r="3"/></svg>`;
 const ICON_EYE_OFF = `<svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12Z"/><circle cx="12" cy="12" r="3"/><path d="m3 3 18 18"/></svg>`;
+
+// The publish URLs matter until an encoder is connected, so the card is closed while one is;
+// a click on its heading opens or closes it for that input until the page is reloaded.
+const publishOpened = new Map<string, boolean>();
+
+function renderPublishToggle(key: string, openByDefault: boolean): void {
+  const toggle = document.getElementById("publish-toggle");
+  if (!toggle) return;
+  const open = publishOpened.get(key) ?? openByDefault;
+  toggle.setAttribute("aria-expanded", String(open));
+  document.getElementById("publish-rows")?.classList.toggle("hidden", !open);
+  document.getElementById("publish-rows")?.classList.toggle("flex", open);
+  toggle.onclick = () => {
+    publishOpened.set(key, !open);
+    renderPublishToggle(key, openByDefault);
+  };
+}
 
 let publishCopyValues: string[] = [];
 let publishCardWired = false;
@@ -1664,11 +1757,21 @@ const VIEW_BUTTONS: Record<View, string> = {
   settings: "settings-nav-btn",
 };
 
+function setCurrentPage(id: string, current: boolean): void {
+  const tab = document.getElementById(id);
+  if (current) tab?.setAttribute("aria-current", "page");
+  else tab?.removeAttribute("aria-current");
+}
+
 export function renderPipelines(): void {
   const selectedId = getUrlParam("p");
   const view = openView();
   for (const [name, id] of Object.entries(VIEW_BUTTONS))
-    document.getElementById(id)?.classList.toggle("btn-active", view === name);
+    setCurrentPage(id, view === name);
+  setCurrentPage(
+    "overview-nav-btn",
+    view === null && !state.pipelines.some((p) => p.id === selectedId),
+  );
   document
     .getElementById(VIEW_BUTTONS.media)
     ?.classList.toggle("hidden", state.config.backupInputOption === false);
@@ -1716,7 +1819,7 @@ function renderRejectedPublishes(): void {
     })
     .join("");
   el.innerHTML = `<div class="border-base-content/10 border-t pt-2">
-        <div class="text-xs font-bold uppercase text-muted">Rejected publish attempts</div>
+        <div class="card-title">Rejected publish attempts</div>
         <div class="mb-1 text-xs text-muted">Not pipelines — nothing here is being forwarded</div>
         <ul>${rows}</ul>
         ${state.rejectedOmitted > 0 ? `<div class="text-xs text-muted">+${state.rejectedOmitted} more</div>` : ""}

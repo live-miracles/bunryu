@@ -1,6 +1,6 @@
 # Media
 
-The **Media** button in the top bar opens the videos stored on the server. They are the files in
+**Media** in the top bar opens the videos stored on the server. They are the files in
 one folder, `media/` beside the database: `/var/lib/bunryu/media` on a native install,
 `/data/media` in Docker. That folder is the whole list, so a file you put there or remove by
 other means shows the next time the page is read

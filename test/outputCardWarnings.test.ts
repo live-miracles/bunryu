@@ -180,10 +180,7 @@ describe("output stopped after repeated failed attempts", () => {
       "the cause hint",
     );
     assert.ok(!tinted(html));
-    assert.match(
-      html,
-      /aria-label="status"[^>]*outline:2px solid var\(--dot-warn\)/,
-    );
+    assert.match(html, /aria-label="status" class="mark mark-off mark-notice/);
   });
 
   test("a plainly stopped output shows no error line", () => {
@@ -314,13 +311,11 @@ describe("warnings and advice share one style", () => {
   });
 
   test("advice gives the status dot a yellow outline, and a plain output has none", () => {
-    const dotStyle = (html: string) =>
-      /aria-label="status"[^>]*style="([^"]*)"/.exec(html)?.[1];
-    assert.match(
-      dotStyle(render({ audioEncoding: "0" })) ?? "",
-      /outline:2px solid var\(--dot-warn\)/,
-    );
-    assert.doesNotMatch(dotStyle(render({})) ?? "", /outline/);
+    const mark = (html: string) =>
+      /aria-label="status" class="([^"]*)"/.exec(html)?.[1] ?? "";
+    assert.match(mark(render({ audioEncoding: "0" })), /mark-good mark-notice/);
+    assert.match(mark(render({})), /mark-good/);
+    assert.doesNotMatch(mark(render({})), /mark-notice/);
   });
 
   test("the status dot has no text for advice, only for warnings", () => {
@@ -346,7 +341,7 @@ describe("card layout and controls", () => {
     const html = render({});
     assert.match(
       html,
-      /<code class="[^"]*\bmin-w-0\b[^"]*\bflex-1\b[^"]*\btruncate\b/,
+      /<div class="min-w-0"[^>]*><code class="[^"]*\btruncate\b/,
     );
   });
 
@@ -364,16 +359,16 @@ describe("card layout and controls", () => {
 });
 
 describe("card buttons", () => {
-  test("History, Edit and Delete take no room until the card is hovered or focused, but stay on a touch screen", () => {
+  test("History, Edit and Delete keep their column and show when the card is hovered or focused, or always on a touch screen", () => {
     const html = render({});
     const tools =
       /<div class="([^"]*)">\s*(?:<button[^>]*error-info[^>]*>[\s\S]*?<\/button>\s*)?<button[^>]*data-action="edit"/.exec(
         html,
       );
     assert.ok(tools, "the tools container is found");
-    assert.match(tools[1], /\[@media\(hover:hover\)\]:hidden/);
-    assert.match(tools[1], /group-hover\/out:flex/);
-    assert.match(tools[1], /group-focus-within\/out:flex/);
+    assert.match(tools[1], /\[@media\(hover:hover\)\]:opacity-0/);
+    assert.match(tools[1], /group-hover\/out:opacity-100/);
+    assert.match(tools[1], /group-focus-within\/out:opacity-100/);
     assert.match(
       html,
       /class="[^"]*\bgroup\/out\b[^"]*" draggable="true" data-output-card=/,
@@ -389,10 +384,7 @@ describe("narrow screens", () => {
     assert.match(html, /<span class="min-w-0 truncate" title="Long_Name/);
     // The whole card drags, not just its name.
     assert.match(html, /draggable="true" data-output-card="/);
-    assert.match(
-      html,
-      /<div class="flex items-center gap-2 min-w-0 max-w-full font-semibold">/,
-    );
+    assert.match(html, /<div class="flex min-w-0 [^"]*font-semibold">/);
   });
 
   test("warning lines wrap on a phone, where there is no hover to read the full text", () => {

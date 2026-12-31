@@ -22,7 +22,7 @@ import {
 // to do about the error a stopped output keeps after repeated failures; a few outputs are
 // always broken, so that must not turn a pipeline red) is no Problem. It is a "notice": a
 // yellow outline round the output's dot on the Status view and the Overview, the lines in
-// its tooltip and Issues cell, and the whole text on its card. A notice changes no status or
+// its tooltip and issues line, and the whole text on its card. A notice changes no status or
 // status count. The Issues filters (the Overview, the Status view, the Outputs list) keep
 // what has an issue: a Problem or a notice (`hasIssue`).
 

@@ -412,7 +412,7 @@ export function outputAdvice(
 }
 
 // Output id → its advice lines, for the outputs that have any: what the Status view and the
-// Overview mark with a yellow outline and list in their tooltip and Issues cell.
+// Overview mark with a yellow outline and list in their tooltip and issues line.
 export function adviceByOutput(
   pipelines: readonly PipelineView[],
 ): Map<string, string[]> {

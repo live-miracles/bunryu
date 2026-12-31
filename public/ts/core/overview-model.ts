@@ -42,6 +42,8 @@ export interface OverviewTable<Row> {
   total: number;
   issues: number;
   active: number;
+  // The rows with an issue, the filter and the search ignored.
+  issueRows: Row[];
   // The sentence for a table with no rows to draw, or null when the table is left out
   // (relay and shared encodes with none at all) or has rows.
   empty: string | null;
@@ -68,7 +70,7 @@ export interface OutputRow {
   output: OutputView;
   status: OutStatus;
   // Advice about the output (see core/output-advice.ts): a yellow outline and lines in the
-  // Issues cell, never a problem.
+  // issues line, never a problem.
   notices: string[];
 }
 
@@ -149,6 +151,100 @@ export interface OverviewModelInput {
   outputSearch: string;
 }
 
+// The problem of an offline input that outputs are waiting for.
+export function affectedOutputsIssue(affected: number): StatusIssue {
+  return {
+    severity: "warning",
+    message: `No publisher is connected; ${affected} output${affected === 1 ? "" : "s"} affected.`,
+  };
+}
+
+// One line of "Needs attention": a row of any table that has an issue.
+export interface AttentionItem {
+  pipelineId: string;
+  pipelineName: string;
+  // What it is within the pipeline: "Input", an output's name, "Shared encode 720p".
+  name: string;
+  status: InputStatus | OutStatus;
+  // It has advice, which is not a status (a yellow outline).
+  notice: boolean;
+  messages: string[];
+}
+
+const ATTENTION_ORDER: Record<InputStatus | OutStatus, number> = {
+  error: 0,
+  warn: 1,
+  off: 2,
+  good: 2,
+};
+
+// One line for a pipeline's outputs that say exactly the same: a lost input is one cause, not a
+// line per output.
+function groupAlike(items: AttentionItem[]): AttentionItem[] {
+  const groups = new Map<string, AttentionItem[]>();
+  for (const i of items) {
+    const key = JSON.stringify([i.pipelineId, i.status, i.notice, i.messages]);
+    groups.set(key, [...(groups.get(key) ?? []), i]);
+  }
+  return [...groups.values()].map((alike) =>
+    alike.length === 1
+      ? alike[0]
+      : { ...alike[0], name: `${alike.length} outputs` },
+  );
+}
+
+// Everything the Issues filter keeps, in one list: errors, then warnings, then what only has
+// advice, each in the tables' order.
+export function attentionItems(
+  model: Pick<OverviewModel, "relay" | "inputs" | "outputs" | "processes">,
+): AttentionItem[] {
+  const item = (
+    pipeline: PipelineView,
+    name: string,
+    status: AttentionItem["status"],
+    issues: StatusIssue[],
+    notices: string[] = [],
+  ): AttentionItem => ({
+    pipelineId: pipeline.id,
+    pipelineName: pipeline.name,
+    name,
+    status,
+    notice: notices.length > 0,
+    messages: [...issues.map((i) => i.message), ...notices],
+  });
+  return [
+    ...model.inputs.issueRows.map((r) => {
+      const affected = r.affectedOutputs > 0;
+      return item(
+        r.pipeline,
+        "Input",
+        affected && r.status !== "error" ? "warn" : r.status,
+        affected
+          ? [affectedOutputsIssue(r.affectedOutputs)]
+          : r.pipeline.input.verdict.issues,
+        pipelineNotices(r.pipeline),
+      );
+    }),
+    ...model.relay.issueRows.map((r) =>
+      item(r.pipeline, "SRT link", r.relay.status, r.relay.issues),
+    ),
+    ...groupAlike(
+      model.outputs.issueRows.map((r) =>
+        item(
+          r.pipeline,
+          r.output.name,
+          r.status,
+          r.output.verdict.issues,
+          r.notices,
+        ),
+      ),
+    ),
+    ...model.processes.issueRows.map((r) =>
+      item(r.pipeline, r.label, r.status, r.issues),
+    ),
+  ].sort((a, b) => ATTENTION_ORDER[a.status] - ATTENTION_ORDER[b.status]);
+}
+
 interface Candidate<Row> {
   row: Row;
   issue: boolean;
@@ -179,6 +275,7 @@ function buildTable<Row>(
         c.matches,
     )
     .map((c) => c.row);
+  const issueRows = candidates.filter((c) => c.issue).map((c) => c.row);
   let empty: string | null = null;
   if (candidates.length === 0) {
     empty = words.none;
@@ -193,7 +290,8 @@ function buildTable<Row>(
   return {
     rows,
     total: candidates.length,
-    issues: candidates.filter((c) => c.issue).length,
+    issues: issueRows.length,
+    issueRows,
     active: candidates.filter((c) => c.active).length,
     empty,
   };

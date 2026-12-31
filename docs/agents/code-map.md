@@ -90,6 +90,8 @@ handlers: markup names its handler in `data-click`, `data-input`, `data-change` 
 wired in `features/dashboard-entry.ts`.
 
 - `core/status.ts` shows the server's verdicts; `core/relay-status.ts` is the SRT link's.
+- `features/status-mark.ts` - the shape and colour of a status; `core/pipeline-summary.ts` - the line
+  under a pipeline's name. `public/fonts/` has Inter, served by us.
 - `core/problems.ts` - the one place that decides what is a Problem, an Issue and Active, for every
   view and filter.
 - `core/output-advice.ts` - advice on how outputs are configured: dashboard only, never a status.

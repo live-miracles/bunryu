@@ -3,7 +3,7 @@
 A **pipeline** is one live input. The **+** at the top of the sidebar opens a form for its
 name, group, [input type](#input-type) and [backup input](#backup-input), and saving it creates the pipeline with a stream key of its own.
 The pipeline panel's **Publish to this input** card names the input type and shows the URLs of that
-type only. Each row shows a value, shortened with an ellipsis if it is long, and a
+type only. It folds away while an encoder is connected; click its heading to open it. Each row shows a value, shortened with an ellipsis if it is long, and a
 copy button (two overlapping squares): server URL, key, stream ID or passphrase separately for encoders
 that ask for them in separate fields, and the full publish URL (SRT has two: **Single-link URL** for an ordinary encoder, and **Bonded URL** for one that sends over several links). The stream key, the
 key in the stream ID and the passphrase are masked whole (`••••••••`; an input of a pipeline with
@@ -103,7 +103,7 @@ input's own. **Type** is the input's type, shown before an encoder connects, and
 while a bonded group feeds an SRT input. An input's own issues are on its row; the advice
 about the pipeline (below) is on the on-air row. The pipeline's
 status follows the on-air input, and a [standby input in trouble](#a-standby-input-in-trouble) adds to it. The "switch in the Backup tab" line and the format difference are
-advice, listed in the hover text and the Overview's Issues column but not counted as problems.
+advice, listed in the hover text and under the row on the Overview but not counted as problems.
 
 With backup on, the main encoder publishes to `<stream-key>` as before and the backup encoder to
 `back_<stream-key>` (the URLs in the table below with that name in place of the key), each over its

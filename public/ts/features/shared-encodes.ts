@@ -1,7 +1,7 @@
 import { audioEncodingLabel } from "../core/audio-encoding.ts";
 import { healthNowMs } from "../core/state.ts";
 import type { StatusIssue } from "../core/status.ts";
-import { lastErrorLine, statusColor } from "../core/status.ts";
+import { lastErrorLine } from "../core/status.ts";
 import {
   escapeHtml,
   formatAgo,
@@ -16,7 +16,7 @@ import {
   outputMetricsBadge,
 } from "./output-badges.ts";
 import { restartLocked } from "./restart-lock.ts";
-import { issueLinesHtml, splitDotGradient } from "./status-tooltip.ts";
+import { issueLinesHtml, splitDotHtml } from "./status-tooltip.ts";
 
 // Shared encodes (renditions): outputs of one pipeline that need the same encode
 // share one upstream FFmpeg, a server-managed output row. See
@@ -77,11 +77,12 @@ function renderStatus(
     rendition.verdict.withoutInput ?? rendition.verdict,
     input.verdict,
   );
-  const gradient = splitDotGradient(
-    statusColor(indicator.ffmpeg.status),
-    statusColor(indicator.input.status),
+  const dot = splitDotHtml(
+    indicator.ffmpeg.status,
+    indicator.input.status,
+    `aria-label="status" title="Left half: this encode's FFmpeg. Right half: the pipeline's input."`,
+    "mx-1",
   );
-  const dot = `<div aria-label="status" title="Left half: this encode's FFmpeg. Right half: the pipeline's input." class="split-dot mx-1" style="background-image: ${gradient}"></div>`;
   const lines = issueLinesHtml(
     [...indicator.ffmpeg.issues, ...indicator.input.issues],
     true,
@@ -159,7 +160,7 @@ function renderRow(
   // the card is too narrow for them. The card's own title already says "Shared
   // encodes", so the row shows just the encoding.
   return `
-    <div class="bg-base-100 px-2.5 py-1.5 border border-base-content/10 rounded-lg w-full min-w-0 space-y-0 group/row" data-shared-encode="${escapeHtml(rendition.id)}">
+    <div class="px-2.5 py-1.5 border border-base-content/10 rounded-lg w-full min-w-0 space-y-0 group/row" data-shared-encode="${escapeHtml(rendition.id)}">
         <div class="flex flex-wrap items-center gap-x-2 gap-y-1">
             <div class="flex items-center gap-2 shrink-0 font-semibold">
                 ${status.dot}

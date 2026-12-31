@@ -1368,7 +1368,7 @@ service worker and a cache policy that keeps deploys from going stale.
 or one muted line, "OK" or why it is off. A switched-off encode shows a single "Idle"
 line. The gradient comes from one helper too. The hover says what is wrong and has no
 advice: the advice is an info icon on the line where the problem is listed on the pipeline
-page (the output card, the input's stats) and in the Overview's Issues column. The SRT input card has
+page (the output card, the input's stats) and under the row on the Overview. The SRT input card has
 no dot and no problem lines of its own: the link's problems are listed with the input's, in
 the same place for SRT and RTMP, and the pipeline's dot carries the link's colour.
 
@@ -1387,6 +1387,21 @@ half already takes its colour; the outputs sit under Outputs.
 **Decision (December 2026):** the Overview shows state and opens a History, from a button on a row
 with something wrong; it has no control that changes the server. A Switcher or a shared encode is restarted from its card on the pipeline page
 (the user's decision).
+
+### The Overview has the host charts first and the issues on rows of their own
+
+**Decision (December 2026):** the Overview is, from the top: the four host charts, two by
+two and as tall as lets all four fit one screen, "Needs attention", the tables, and the usage table.
+An issue is on a full-width line under its row, never in a column.
+
+**Why:** the operators watch the charts all through an event and read the tables once, at the start.
+On half a screen the charts were stacked, so only three showed, and an Issues column of about 60 px cut an
+FFmpeg error into a word a line. "Needs attention" is under the charts so that an issue that comes or
+goes does not move them; the pipeline list's counts say that there is one.
+
+**Not adopted (the user's decisions):** small charts at the end of the page, with the issues first; a
+strip with the inputs live, outputs running and issues on top. The pipeline list shows them already, and
+pipelines are used at different times, so "7 of 8 live" is normal and says nothing.
 
 ### The Overview filters in the browser, and searches names, keys and URLs
 
@@ -1770,6 +1785,18 @@ recipe still showed an encode that it would not read. It is in the config, not i
 because it depends on the saved outputs only: the dashboard shows it as soon as an output is saved,
 not at the next poll.
 
+### A status is a shape as well as a colour
+
+**Decision (December 2026):** a disc is good, a triangle a warning, a cross failed and a hollow ring
+off, on every page (`.mark` in `input.css`). Advice stays a yellow outline. A two-half dot and a
+count badge show colour alone.
+
+**Why:** a warning and a failure differed only by yellow against red, which some operators cannot
+tell apart and nobody can from far away.
+
+**Not adopted:** a "!" or "×" in the half of a two-half dot, which looked crammed, and a small sign before a
+count, too small to make out (the user's decision).
+
 ### The dashboard has its own small design system instead of daisyUI
 
 **Decision (October 2026):** `public/input.css` defines the dashboard's tokens and the few
@@ -1781,7 +1808,10 @@ dashboard opens dark the first time, whatever the system prefers; the navbar's s
 toggle pins the other theme per browser (`features/theme.ts`). Status dots, split dots and
 card tints use brighter `--dot-*` tokens than the status text colours (an amber that reads as
 text on white is brown as a dot), and the charts resolve `--chart-*` through the browser
-because a canvas cannot read `var()` or `light-dark()`. The Japanese motif is kept only where
+because a canvas cannot read `var()` or `light-dark()`. The font is Inter, served from
+`public/fonts/` so that it looks the same on every machine and needs no other host; monospace is only
+for URLs, keys and logs. Dark is grey rather than black, each layer a little lighter than the one
+under it. The Japanese motif is kept only where
 no data is read, the login page's layered swells: a static SVG mask in the accent, so no
 animation cost on a dashboard open for hours. Glows and patterns behind the data were tried
 and competed with it.

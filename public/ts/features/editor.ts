@@ -1612,8 +1612,7 @@ function eventRowsHtml(events: ActivityEvent[]): string {
 }
 
 function eventsSectionHtml(): string {
-  const head =
-    '<p class="text-xs font-semibold uppercase text-muted mb-2">Events</p>';
+  const head = '<p class="card-title mb-2">Events</p>';
   if (recentEvents === null) {
     return `${head}<p class="text-sm text-muted mb-4">Could not load the events.</p>`;
   }
@@ -1681,7 +1680,7 @@ export async function showSrsLogs(): Promise<void> {
     elId: string,
     tail: ServerLogTail,
   ): string => {
-    let section = `<p class="text-xs font-semibold uppercase text-muted mb-2">${label} (last 200 lines)</p>`;
+    let section = `<p class="card-title mb-2">${label} (last 200 lines)</p>`;
     if (tail.lines.length === 0) {
       const msg =
         tail.source === "none"
@@ -1704,7 +1703,7 @@ export async function showSrsLogs(): Promise<void> {
   const REFUSED_TAIL_ID = "refused-log-tail";
   const renderRefused = ({ lines, error }: SrsLogsData["refused"]): string => {
     const head =
-      '<p class="text-xs font-semibold uppercase text-muted mb-2">Refused RTMP connections (last 200 lines)</p>';
+      '<p class="card-title mb-2">Refused RTMP connections (last 200 lines)</p>';
     if (error) {
       return `${head}<p class="text-sm text-muted mb-4">Could not read the kernel journal: ${escapeHtml(error)}. In Docker there is no connection limit and no journal.</p>`;
     }

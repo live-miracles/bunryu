@@ -164,7 +164,7 @@ export function uploadStep(
 export function videoFormatHtml(video: VideoProbe | null): string {
   if (!video) return "";
   const row = (label: string, value: string) =>
-    `<span class="text-muted">${label}</span><div class="min-w-0 font-mono break-words">${value}</div>`;
+    `<span class="text-muted">${label}</span><div class="min-w-0 break-words tabular-nums">${value}</div>`;
   let rows: string;
   if (video.probe) {
     const audio = audioSpecLines(video.probe.audioTracks, video.probe.audio);

@@ -1,10 +1,11 @@
 import assert from "node:assert/strict";
 import { describe, test } from "node:test";
 
+import { statusColor } from "../public/ts/core/status.ts";
 import {
   issueLinesHtml,
   renderStatusTooltip,
-  splitDotGradient,
+  splitDotHtml,
 } from "../public/ts/features/status-tooltip.ts";
 
 const half = (over = {}) => ({
@@ -81,11 +82,13 @@ describe("status dot tooltip", () => {
   });
 });
 
-describe("split dot gradient", () => {
-  test("left colour, a divider, then the right colour", () => {
-    assert.equal(
-      splitDotGradient("#111", "#222"),
-      "linear-gradient(90deg, #111 0 45%, transparent 45% 55%, #222 55% 100%)",
+describe("a two-half dot", () => {
+  test("has the left status's colour, a divider, then the right's", () => {
+    const html = splitDotHtml("good", "error");
+    assert.ok(
+      html.includes(
+        `linear-gradient(90deg, ${statusColor("good")} 0 45%, transparent 45% 55%, ${statusColor("error")} 55% 100%)`,
+      ),
     );
   });
 });

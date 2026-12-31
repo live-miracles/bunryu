@@ -1,8 +1,15 @@
 import { healthNowMs } from "../core/state.ts";
-import type { StatusIssue } from "../core/status.ts";
+import {
+  type InputStatus,
+  type OutStatus,
+  type StatusIssue,
+  statusColor,
+} from "../core/status.ts";
 import { escapeHtml, formatAgo, formatLocalDateTime } from "../core/utils.ts";
 
 export type { StatusIssue };
+
+type Status = InputStatus | OutStatus;
 
 // The hover text of the pipeline list's two-half status dot: each half has a heading, then
 // what is wrong with it, or why nothing is. The input's stats card and a shared encode row list
@@ -19,7 +26,7 @@ export function hintIconHtml(hint: string | null | undefined): string {
 }
 
 // `withHints`: each issue's hint behind an info icon at the end of its line. The hover text of
-// a status dot has none (it is for what is wrong); a card and the Overview's Issues cell do.
+// a status dot has none (it is for what is wrong); a card and the Overview's issues line do.
 export function issueLinesHtml(
   issues: StatusIssue[],
   withHints = false,
@@ -40,11 +47,18 @@ export function issueLinesHtml(
 const DOT_DIVIDER = "transparent";
 
 // A circle or square split in two with a thin divider: left half, right half.
-export function splitDotGradient(
-  leftColor: string,
-  rightColor: string,
-): string {
+function splitDotGradient(leftColor: string, rightColor: string): string {
   return `linear-gradient(90deg, ${leftColor} 0 45%, ${DOT_DIVIDER} 45% 55%, ${rightColor} 55% 100%)`;
+}
+
+// The two-half dot. `attributes` must already be escaped.
+export function splitDotHtml(
+  left: Status,
+  right: Status,
+  attributes = "",
+  classes = "",
+): string {
+  return `<div class="split-dot ${classes}" style="background-image:${splitDotGradient(statusColor(left), statusColor(right))}" ${attributes}></div>`;
 }
 
 export interface StatusHalf {

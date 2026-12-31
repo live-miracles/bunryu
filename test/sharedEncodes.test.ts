@@ -583,7 +583,7 @@ describe("Shared encodes card", () => {
 
   describe("status dot", () => {
     const dot = (html: string) =>
-      firstMatch(html, /<div aria-label="status"[^>]*>/)[0];
+      firstMatch(html, /<div [^>]*aria-label="status"[^>]*>/)[0];
     // The text of the problems, on the row under the dot.
     const issues = (html: string) =>
       firstMatch(

@@ -20,8 +20,15 @@
     >
     <meta
       name="theme-color"
-      content="#000000"
+      content="#0d0e10"
       media="(prefers-color-scheme: dark)"
+    >
+    <link
+      rel="preload"
+      href="fonts/inter-latin.woff2"
+      as="font"
+      type="font/woff2"
+      crossorigin
     >
     <link rel="stylesheet" type="text/css" href="output.css">
     <!-- Applies the stored theme before first paint (see features/theme.ts). -->
@@ -36,7 +43,7 @@
       <div class="flex flex-col gap-4 p-6">
         <div class="flex items-center gap-3">
           <img src="logo.png" class="h-8 w-8" alt="">
-          <h2 class="text-xl font-bold">Bunryu</h2>
+          <h2 class="page-title">Bunryu</h2>
         </div>
         <fieldset class="fieldset">
           <legend class="fieldset-legend">Username</legend>

@@ -584,7 +584,7 @@ Input alerts (`input-flapping`, `input-low-framerate`, `input-high-framerate`,
 `input-keyframe-interval`, `input-interlaced`, `input-auto-switched`, `video-failed`, `switcher-failing`,
 `recording-failing`, `recording-disk-full`, `standby-input-dropped`, `standby-input-failing`) belong
 to the input itself, so they show on every input, RTMP included: the pipeline's
-status icon and the Inputs table's status and Issues column turn to warning (error for
+status icon and the Inputs table's status and issues line turn to warning (error for
 `switcher-failing`, `recording-failing` and `recording-disk-full`, and for `standby-input-dropped`
 in its first minute), with the time the alert began. The SRT link-quality alerts (loss, drops, retransmissions,
 belated packets, latency) stay with the SRT input views, and
