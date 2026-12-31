@@ -17,11 +17,11 @@ Built on official [SRS](https://github.com/ossrs/srs) for RTMP ingest, [`goryu`]
 | [Install](docs/1-getting-started/3-install.md) | [Try with Docker](docs/1-getting-started/2-docker.md) | [Documentation](docs/README.md) |
 | ---------------------------------------------- | ----------------------------------------------------- | ------------------------------- |
 
-![Bunryu walkthrough: create a pipeline, publish a stream to it, preview the live input, add three destinations, start them, then open the Overview with host charts and every input and output](.github/assets/how-it-works.gif)
+![Bunryu walkthrough: add a group, create a pipeline in it, publish a stream to it, preview the live input, add three destinations, start them, fold a group, then open the Overview with host charts and every input and output](.github/assets/how-it-works.gif)
 
-_How it works in under a minute: one input, three destinations, then the Overview. The control plane, SRS and FFmpeg are real; the destinations are local test receivers, not live platforms. The preview plays an excerpt of [Sintel](https://durian.blender.org/) (© Blender Foundation, [CC BY 3.0](https://durian.blender.org/sharing/)), cropped and re-encoded._
+_How it works in under a minute: a group, one input, three destinations, then the Overview. The control plane, SRS and FFmpeg are real; the destinations are local test receivers, not live platforms. The previews on this page play an excerpt of [Sintel](https://durian.blender.org/) (© Blender Foundation, [CC BY 3.0](https://durian.blender.org/sharing/)), cropped and re-encoded._
 
-![Bunryu dashboard: a pipeline with live preview and seven running outputs](.github/assets/pipeline-view.jpg)
+![Bunryu dashboard: pipelines in groups, and one with its live preview and six running outputs](.github/assets/pipeline-view.jpg)
 
 ## Features
 
@@ -34,7 +34,7 @@ _How it works in under a minute: one input, three destinations, then the Overvie
 
 ![Overview page with host charts and per-process resources](.github/assets/overview.jpg)
 
-![The dashboard with 50 inputs and 500 outputs: two inputs drop, and the totals, the affected pipelines and the Issues tab show it](.github/assets/dashboard-problems.gif)
+![The dashboard with 50 inputs and 500 outputs: pipelines in five groups; two inputs drop, and the totals, the affected pipelines and the Issues tab show it](.github/assets/dashboard-problems.gif)
 
 _50 inputs and 500 outputs in one dashboard. The control plane, SRS and inputs are real; the outputs are simulated, so no FFmpeg load is shown ([details](docs/1-getting-started/4-sizing.md#the-dashboard-at-the-supported-ceiling))._
 
@@ -42,9 +42,9 @@ _50 inputs and 500 outputs in one dashboard. The control plane, SRS and inputs a
 
 A live event can't be restarted. Bunryu assumes something will go wrong (a destination stalls, an encoder drops, a process runs out of memory) and is built so the failure stays small, fixes itself where that is safe, and is explained afterwards.
 
-![A publisher disconnects and returns: the dashboard flags the seven affected outputs, then they recover on their own](.github/assets/outage-recovery.gif)
+![A publisher disconnects and returns: the dashboard flags the six affected outputs, then they recover on their own](.github/assets/outage-recovery.gif)
 
-_Main Stage's publisher drops for 16 seconds. The other pipelines keep running, and the affected outputs recover by themselves when the input returns. The control plane, SRS and inputs are real; the outputs are simulated._
+_Main Stage's encoder drops for a few seconds. The other pipelines keep running, and the affected outputs restart by themselves when the input returns. The control plane, SRS and FFmpeg are real; the destinations are local test receivers._
 
 - **Isolated:** each output is its own FFmpeg process. A frozen, refusing or non-reading destination, a dropped input or a crashed FFmpeg doesn't touch the other outputs or pipelines.
 - **Bounded recovery:** [watchdogs](docs/3-operations/4-reliability.md) restart stuck outputs with limits, so a bad destination can't cause a restart storm.

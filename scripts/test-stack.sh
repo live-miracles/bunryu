@@ -190,6 +190,8 @@ JSON
     #   pushes to rtmp://127.0.0.1:<port>/dest/<name> (a destination that
     #   scripts/test-faults.mjs can freeze or black-hole); an srt://192.0.2.<N>:<p>?...
     #   output is redirected the same way to srt://127.0.0.1:<port>?... .
+    # - while $WORK/receiver.port exists every RTMP and RTMPS output, whatever its host, really
+    #   pushes to rtmp://127.0.0.1:<port>/live/<last part of its URL> (skills/record-bunryu-demo).
     # Real runs use `exec -a` so argv[0] stays the configured ffmpeg_path, which is
     # how the app's startup sweep recognises orphaned ffmpeg processes.
     cat > "$WORK/ffmpeg-shim.sh" << SHIM
@@ -205,6 +207,14 @@ case "\$last" in
   rtmp://*|rtmps://*|srt://*) ;;
   *) exec -a \$0 $REPO/objs/ffmpeg "\$@" ;;
 esac
+if [ -s "$WORK/receiver.port" ]; then
+  case "\$last" in
+    rtmp://*|rtmps://*)
+      args=("\$@")
+      args[\$((\${#args[@]} - 1))]="rtmp://127.0.0.1:\$(cat "$WORK/receiver.port")/live/\${last##*/}"
+      exec -a \$0 $REPO/objs/ffmpeg "\${args[@]}" ;;
+  esac
+fi
 case "\$last" in
   rtmp://192.0.2.*/*)
     n=\${last#rtmp://192.0.2.}; n=\${n%%/*}
@@ -253,7 +263,7 @@ while true; do
 done
 SHIM
     chmod +x "$WORK/ffmpeg-shim.sh"
-    rm -f "$WORK/flood" "$WORK/real-outputs" "$WORK/db.sqlite"* \
+    rm -f "$WORK/flood" "$WORK/real-outputs" "$WORK/receiver.port" "$WORK/db.sqlite"* \
       "$WORK"/{app,goryu,chrome,pub*,enc-*}.log "$WORK/srs.out"
     serve app
     # As in production, SRS and Goryu take publishers only once the app is ready.

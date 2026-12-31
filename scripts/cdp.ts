@@ -15,6 +15,7 @@ export type Page = {
   send: (method: string, params?: object) => Promise<CdpReply>;
   // Evaluates `expression` in the page, awaiting a promise, and returns its value.
   evalJs: (expression: string) => Promise<unknown>;
+  onEvent: (method: string, listener: (params: never) => void) => void;
   close: () => void;
 };
 
@@ -31,8 +32,13 @@ export async function connectPage(): Promise<Page> {
   await new Promise((r) => (ws.onopen = r));
   let id = 0;
   const pending = new Map<number, (reply: CdpReply) => void>();
+  const listeners = new Map<string, (params: never) => void>();
   ws.onmessage = (m) => {
-    const d = JSON.parse(String(m.data)) as CdpReply;
+    const d = JSON.parse(String(m.data)) as CdpReply & {
+      method?: string;
+      params?: never;
+    };
+    if (d.method) listeners.get(d.method)?.(d.params as never);
     pending.get(d.id)?.(d);
     pending.delete(d.id);
   };
@@ -58,7 +64,12 @@ export async function connectPage(): Promise<Page> {
       })
     ).result?.result?.value;
   await send("Page.enable");
-  return { send, evalJs, close: () => ws.close() };
+  return {
+    send,
+    evalJs,
+    onEvent: (method, listener) => listeners.set(method, listener),
+    close: () => ws.close(),
+  };
 }
 
 // Logs in with the password `test-stack.sh` seeds the fresh DB with (BUNRYU_DASHBOARD_PASSWORD).

@@ -83,7 +83,8 @@ API ([control-bunryu](../control-bunryu/SKILL.md), bulk route), publish one shor
 - Outputs go to `rtmp://192.0.2.10` a documentation address that nothing answers. With
   `$WORK/dest-<N>.port` present, the shim really pushes `rtmp://192.0.2.<N>/<name>` to that local
   port. `touch $WORK/real-outputs` makes every output run the real FFmpeg into `/dev/null` (CPU
-  comparisons).
+  comparisons). `$WORK/receiver.port` sends every RTMP output, whatever its host, to that local port
+  for real (`record-bunryu-demo` skill).
 - A shared encode needs two outputs with the same recipe, for example
   `{"videoEncoding":"720p","audioEncoding":"0"}`.
 - Pipeline 1's input type is RTMP, so `publish $K srt` shows an ignored publisher. To exercise SRT

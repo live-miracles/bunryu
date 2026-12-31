@@ -1,131 +1,72 @@
 ---
 name: record-bunryu-demo
-description: Record the README's "how it works" GIF or fresh dashboard stills of Bunryu with real outputs, on any machine with Docker (Windows and macOS included). Use to re-record the walkthrough or the README screenshots after a UI change. For simulated outputs or fault scenarios on Linux use run-bunryu.
+description: Record the README's GIFs (walkthrough, encoder outage, 50 inputs and 500 outputs) and its dashboard stills again, from the test stack. Use after a UI change that makes them look old. For other dashboard screenshots or fault scenarios use run-bunryu.
 ---
 
-# Record a Bunryu demo
+# Record the README's GIFs and stills
 
-Drives the real dashboard through a scripted storyboard (`scenario.mjs`) and renders a GIF plus
-stills. The stack is the project's own Docker image, and the outputs are real FFmpeg processes that
-publish to a local SRS receiver standing in for the platforms, so no real destination or key is
-involved.
+`record.mjs` drives the real dashboard in headless Chrome through a scenario of `scenarios.mjs`,
+and turns Chrome's screencast into a GIF. It runs on the [test stack](../run-bunryu/SKILL.md), with
+its needs plus `ffmpeg` on the PATH. `demo-stack.mjs` starts a local SRS as the receiver: the real
+FFmpeg outputs all go there, whatever host the dashboard shows, so nothing reaches a platform.
 
-It builds on the personal `app-demo` skill (`~/.claude/skills/app-demo/`): its
-`scripts/record.mjs` drives Electron and `scripts/render.py` renders frames. Read that
-skill first for the helper API (`d.click`, `d.type`, `d.shot`, `d.record`). It is not in this repo:
-if it is missing, ask the user for it.
+| Scenario      | README file                                  | Shows                                                                                     | Takes |
+| ------------- | -------------------------------------------- | ----------------------------------------------------------------------------------------- | ----- |
+| `walkthrough` | `how-it-works.gif`                           | A group, a pipeline in it, publish, preview, three outputs, start, fold a group, Overview | 2 min |
+| `outage`      | `outage-recovery.gif`                        | Three groups; Main Stage's encoder drops and returns                                      | 3 min |
+| `ceiling`     | `dashboard-problems.gif`                     | 50 inputs and 500 outputs in five groups; two inputs drop. **Outputs are simulated**      | 2 min |
+| `stills`      | `overview.jpg`, `pipeline-view.jpg` (no GIF) | The event of `outage`, after 6 minutes for the charts (`DEMO_CHART_MINUTES`)              | 8 min |
 
-Paths are relative to the repo root. Work in the scratchpad; only the finished GIF goes in
-`.github/assets/`.
+## The film
 
-## Prerequisites
+Only Blender's open films. The README uses the Sintel trailer (© Blender Foundation, CC BY 3.0,
+credited in its caption; 7.6 MB). Work in the scratchpad:
 
-- Docker running (Docker Desktop on Windows/macOS), `ffmpeg` and `python` on PATH.
-- Electron, installed outside the repo: in an empty scratchpad folder
-  `npm init -y && npm install electron@33.4.0` (about 100 MB; ask the user before
-  downloading). The binary is `node_modules/electron/dist/electron.exe`. `npx electron`
-  swallows output.
-- A demo film. Blender's Sintel trailer is CC BY 3.0 and what the README uses
-  (`https://download.blender.org/durian/trailer/sintel_trailer-720p.mp4`, 7.6 MB; ask
-  before downloading, and credit it in the README caption). Cut a clip of bright scenes
-  **as constant bitrate**:
-
-  ```sh
-  ffmpeg -ss 25 -i sintel_trailer-720p.mp4 -t 15 \
-    -vf "crop=1280:544:0:88,scale=1280:720:force_original_aspect_ratio=increase,crop=1280:720,fps=30" \
-    -c:v libx264 -preset medium -b:v 2500k -minrate 2500k -maxrate 2500k -bufsize 2500k \
+```sh
+curl -fLO https://download.blender.org/durian/trailer/sintel_trailer-720p.mp4
+cbr() { # bitrate, then the input options
+  rate=$1; shift
+  ffmpeg "$@" -c:v libx264 -preset medium -b:v $rate -minrate $rate -maxrate $rate -bufsize $rate \
     -x264-params "nal-hrd=cbr:force-cfr=1" -g 60 -keyint_min 60 -sc_threshold 0 -pix_fmt yuv420p \
-    -c:a aac -b:a 128k -ar 48000 -ac 2 demo-feed.mp4
-  ```
+    -c:a aac -b:a 128k -ar 48000 -ac 2 "$out"
+}
+out=feed.mp4 cbr 2500k -ss 25 -t 15 -i sintel_trailer-720p.mp4 \
+  -vf "crop=1280:544:0:88,scale=1280:720:force_original_aspect_ratio=increase,crop=1280:720,fps=30"
+out=small.mp4 cbr 600k -i feed.mp4 -vf scale=640:360
+```
 
-  Why these choices: the trailer opens with a black title card and ends on a logo, so take
-  the middle; crop the letterbox first; a clip that restarts on a dark scene makes a black
-  preview in the final still; and a **variable-rate** clip made every output's bitrate
-  chip amber (the dashboard flags an output whose bitrate is off the input's measured
-  one), while a CBR clip gives matching numbers and no chips.
+The middle of the trailer, because it opens on a black title card and ends on a logo. Constant
+bitrate, because with a variable one the outputs' bitrates are off the input's and get flagged.
 
 ## Run
 
-1. **Start a fresh stack for every take** (the scenario refuses a non-empty server, and a
-   leftover pipeline's key is not the one it publishes to):
+```sh
+export PORT_OFFSET=3000 DEMO_FEED=$PWD/feed.mp4 DEMO_SMALL_FEED=$PWD/small.mp4   # in the scratchpad
+scripts/test-stack.sh start
+node skills/record-bunryu-demo/record.mjs walkthrough <scratch>/walkthrough
+scripts/test-stack.sh stop
+```
 
-   ```sh
-   export BUNRYU_DASHBOARD_PASSWORD=<any throwaway value>
-   docker compose -p bunryu-demo -f compose.yaml -f skills/record-bunryu-demo/compose.demo.yaml down -v
-   docker compose -p bunryu-demo -f compose.yaml -f skills/record-bunryu-demo/compose.demo.yaml up -d --build
-   ```
+Each run empties the stack first, so one stack does them all in turn. Record a GIF with nothing else
+running on the machine: its CPU is in the top bar (`ceiling` also needs about 3 GB of memory).
 
-   The dashboard is `http://localhost:8080` (RTMP in on 1935). The first build takes a
-   few minutes; use a separate `-p` project so other containers are untouched.
-
-2. **Record** (the Electron window opens on the screen and must stay visible):
-
-   ```sh
-   export DEMO_FEED=<demo-feed.mp4> DEMO_FFMPEG=<real ffmpeg binary> DEMO_URL=http://localhost:8080
-   <electron> ~/.claude/skills/app-demo/scripts/record.mjs --app skills/record-bunryu-demo/open-url.mjs \
-     --scenario skills/record-bunryu-demo/scenario.mjs --out <scratch>/rec --size 1280x800 --timeout 330
-   ```
-
-   `<scratch>/rec/log.txt` ends with `done: N frames`, or an `ERROR` and its stack. It
-   also holds the publish URL (key redacted), the saved config and the outputs list, which
-   prove the demo's actions took effect. The log is not for the repo.
-
-3. **Cut dead time, render, review**:
-
-   ```sh
-   python skills/record-bunryu-demo/cap_gaps.py <scratch>/rec --speed 1.35
-   python ~/.claude/skills/app-demo/scripts/render.py <scratch>/rec --gif how-it-works.gif --sheet sheet.png --width 960 --end-hold 2.5
-   ```
-
-   Read `sheet.png` and every still in `<scratch>/rec/shots/` (`pipeline-created`,
-   `input-live`, `preview`, `outputs-added`, `outputs-running`, `overview`,
-   `overview-tables`; the stills have no caption). Done when each step's payoff is
-   visible, the outputs show running with no warning, the last frames show the whole
-   outputs table, there is no banner, error toast or black preview, and the GIF is under
-   5 MB at 960 px (about 55 s and 3.9 MB at speed 1.35). Three or four takes are normal.
-
-4. **Clean up**: `docker compose -p bunryu-demo -f compose.yaml -f skills/record-bunryu-demo/compose.demo.yaml down -v`
-   and make sure no `ffmpeg` publisher is left (below).
+Look at `<out>/<scenario>-sheet.png` (12 frames of the GIF) and the stills, and at single frames in
+`<out>/frames/` where something is unclear. Good means: every step's result is visible, nothing is
+flagged that the caption does not explain, no banner, error toast or black preview, and the GIF is
+under 5 MB. A failed run leaves `<out>/error.png`. Then copy the files to `.github/assets/` under
+the names above, and check that the README's captions and alt texts still say what they show.
 
 ## What is on screen
 
-Everything on screen gets published, so keep it neutral and fake: pipeline "Main Stage",
-outputs "YouTube", "Partner CDN", "Archive", stream keys like `demo-1234-abcd-5678`, the
-public host `live.example.test` (the scenario sets it, or the dashboard shows a yellow
-"Public Host is not set" banner), and the `.test` receiver hostnames. The stream key is
-masked in the Publish card. The source address shown is the Docker gateway. Never show a
-real destination URL or key, and never commit `log.txt` (it has the unredacted key).
+Everything on screen is published: made-up names and keys (`demo-1234-abcd-5678`) and `.test` hosts
+only. The public host is set, or the dashboard shows a yellow banner. Not shown: Server Logs (raw
+SRS lines with stream keys) and Status (it lists the problems of the stack's own start).
 
 ## Gotchas
 
-- **`--url` crashes Electron on Windows** when combined with the other recorder flags
-  (exit -1, no output, no `log.txt`; each flag alone works). `open-url.mjs` passed as
-  `--app` does the same job.
-- **`d.waitFor` treats every string as a CSS selector.** A JS condition passed to it throws
-  "Script failed to execute". The scenario has `until(expr)` for conditions.
-- **Open modals hide the fake cursor and the caption** (the `<dialog>` is in the top
-  layer). The scenario moves both into the open dialog every 50 ms.
-- **Dead time**: pausing the recorder with `skip()` leaves a time gap that `render.py`
-  would replay as a long hold; `cap_gaps.py` collapses it into a jump cut.
-- **"Add pipeline" creates a pipeline at once** (no form); the pencil renames it. The
-  output form is **prefilled from the last output**, so the scenario clears each field
-  before typing. "Start all" opens a confirmation modal.
-- **The publisher must be ended by process tree.** `child.kill()` left ffmpeg publishing
-  on Windows, and Chocolatey's `ffmpeg` is a shim that a kill does not reach through, so
-  pass the real `ffmpeg.exe` as `DEMO_FFMPEG`; the scenario ends it with `taskkill /T /F`.
-  Check afterwards for a stray one by its command line (`demo-feed`) and stop that PID.
-  Never kill by image name: it ends other people's ffmpeg too.
-- **Do not drive the dashboard in the built-in browser pane for this.** A hidden pane
-  throttles timers, so the Start-all confirmation never ran there. The recorder's own
-  visible window is the reliable one.
-- **Which views to show.** The Status view is left out: it lists "Recent problems", and the
-  stack's first seconds leave one there ("SRS unreachable" until SRS is up), which reads as
-  a fault in a reliability pitch. Server Logs is left out: it prints raw SRS lines with the
-  stream key. The Overview's scroll area is `#overview-col`; the scenario finds the largest
-  scrollable element and removes the caption before the end of the scroll, or the caption
-  covers the last table row.
-- **The Overview's "System" CPU** is in cores (100% = one core, as its tooltip says), so on
-  a many-core machine it can read 96% next to a top-bar CPU of 6%. It is correct but easy to
-  misread; note it if a take shows it large.
-- **The first media probe can time out** (15 s) on a busy machine and is retried, which can
-  take well over 40 s, so the scenario waits up to 90 s (unrecorded) for the input details.
+- Waits are cut with `d.skip()`: the film stops and goes on with a jump cut.
+- A new RTMP input has no bitrate for its first 30 to 35 s, until SRS has measured one. The scenarios
+  wait for it off camera.
+- An output that failed stays red for a minute after its restart, until the restart counts as
+  recovered. The outage scenario cuts to after that minute, and its caption says so.
+- Headless Chrome does not draw the open list of a `<select>`: only the choice shows.
