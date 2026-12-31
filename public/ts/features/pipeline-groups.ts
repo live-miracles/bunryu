@@ -3,7 +3,12 @@ import { MAX_PIPELINE_GROUPS } from "../core/config-payload.ts";
 import { MAX_NAME_LENGTH } from "../core/name.ts";
 import { outputInUse } from "../core/pipeline.ts";
 import { state } from "../core/state.ts";
-import { confirmDialog, getUrlParam, withBusy } from "../core/utils.ts";
+import {
+  confirmDialog,
+  dialogCloser,
+  getUrlParam,
+  withBusy,
+} from "../core/utils.ts";
 import type { PipelineGroup } from "../types.ts";
 import { refreshAfterMutation } from "./dashboard.ts";
 import { showPage } from "./navigation.ts";
@@ -100,9 +105,10 @@ export async function submitPipelineGroupForm(
     id === undefined
       ? [...groups, { name }]
       : groups.map((g) => (g.id === id ? { id, name } : g));
-  if (await saveGroups(next, btn)) {
-    (document.getElementById("pipe-group-modal") as HTMLDialogElement).close();
-  }
+  const closeDialog = dialogCloser(
+    document.getElementById("pipe-group-modal") as HTMLDialogElement,
+  );
+  if (await saveGroups(next, btn)) closeDialog();
 }
 
 // Deleting a group deletes its pipelines and their outputs, so, as for one pipeline, an

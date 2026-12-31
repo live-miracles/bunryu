@@ -56,6 +56,7 @@ import { state, videoEncodings } from "../core/state.ts";
 import {
   confirmDialog,
   copyText,
+  dialogCloser,
   escapeHtml,
   flashSaveSuccess,
   formatBytes,
@@ -548,10 +549,11 @@ export async function submitRecordingSettings(
     );
     return;
   }
+  const closeDialog = dialogCloser(recordingModal());
   await withBusy(btn, async () => {
     const saved = await api.updatePipeline(id, { recordSplitMinutes });
     if (!saved) return;
-    recordingModal().close();
+    closeDialog();
     await refreshAfterMutation();
   });
 }
@@ -614,6 +616,7 @@ export async function submitPipelineForm(
   // The video input needs backup on; turning backup off clears it on the server.
   const video = inputs.backup ? readVideoFields() : undefined;
   if (video === null) return;
+  const closeDialog = dialogCloser(pipeModal());
   await withBusy(btn, async () => {
     if (id === "") {
       const created = await api.createPipeline({ name, groupId, inputs });
@@ -635,7 +638,7 @@ export async function submitPipelineForm(
         return;
       }
     }
-    pipeModal().close();
+    closeDialog();
     await refreshAfterMutation();
   });
 }
@@ -1210,12 +1213,13 @@ export async function submitOutputForm(btn?: HTMLButtonElement): Promise<void> {
   if (!submission.ok) return;
 
   const { body } = submission;
+  const closeDialog = dialogCloser(outModal());
   await withBusy(btn, async () => {
     const result = outId
       ? await api.updateOutput(pipelineId, outId, body)
       : await api.createOutput(pipelineId, body);
     if (result) {
-      outModal().close();
+      closeDialog();
       await refreshAfterMutation();
     }
   });
@@ -1827,11 +1831,11 @@ export async function startAllOutputs(
     confirmLabel: "Start All",
   });
   if (!confirmed) return;
+  let ok = false;
   await withBusy(btn, async () => {
-    const ok = await api.startAllOutputs(pipelineId);
-    if (!ok) return;
-    await refreshAfterMutation();
+    ok = Boolean(await api.startAllOutputs(pipelineId));
   });
+  if (ok) await refreshAfterMutation();
 }
 
 export async function stopAllOutputs(
@@ -1845,11 +1849,11 @@ export async function stopAllOutputs(
     danger: true,
   });
   if (!confirmed) return;
+  let ok = false;
   await withBusy(btn, async () => {
-    const ok = await api.stopAllOutputs(pipelineId);
-    if (!ok) return;
-    await refreshAfterMutation();
+    ok = Boolean(await api.stopAllOutputs(pipelineId));
   });
+  if (ok) await refreshAfterMutation();
 }
 
 export async function copyOutputs(pipelineId: string): Promise<void> {

@@ -69,6 +69,7 @@ describe("pipeline groups save as soon as they change", () => {
       "pipe-group-modal": Object.assign(fakeElement(), {
         close() {},
         showModal() {},
+        addEventListener() {},
       }),
       "pipe-group-modal-title": fakeElement(),
       "error-msg": fakeElement(),

@@ -159,6 +159,9 @@ export function setHtmlKeepScroll(el: HTMLElement, html: string): void {
 
 // Disables a button and shows a spinner while an async action runs, so the
 // user gets immediate feedback even when the server takes a moment to respond.
+// One button serves every pipeline or output its place can show, so a click can come while it is
+// still busy with another one's change. An action whose result decides how the button looks
+// draws it after this, which puts the old look back.
 export async function withBusy(
   btn: HTMLButtonElement | null | undefined,
   fn: () => Promise<void>,
@@ -167,7 +170,13 @@ export async function withBusy(
     await fn();
     return;
   }
-  if (btn.dataset.busy === "1") return;
+  if (btn.dataset.busy === "1") {
+    showNotice(
+      "The previous change is still being saved. Try again.",
+      "warning",
+    );
+    return;
+  }
   btn.dataset.busy = "1";
   const original = btn.innerHTML;
   const wasDisabled = btn.disabled;
@@ -184,6 +193,16 @@ export async function withBusy(
       delete btn.dataset.busy;
     }
   }
+}
+
+// For a form that closes once it is saved: closes the dialog unless it was closed meanwhile, as
+// it may show another pipeline's or output's form by then.
+export function dialogCloser(dialog: HTMLDialogElement): () => void {
+  let closed = false;
+  dialog.addEventListener("close", () => (closed = true), { once: true });
+  return () => {
+    if (!closed) dialog.close();
+  };
 }
 
 // Briefly reveals a green checkmark next to a Save button as confirmation,

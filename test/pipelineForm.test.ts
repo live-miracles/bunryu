@@ -100,10 +100,12 @@ describe("the Add Pipeline form", () => {
     elements["edit-pipe-modal"] = Object.assign(fakeElement(), {
       showModal: () => modalOpened++,
       close: () => modalClosed++,
+      addEventListener() {},
     });
     elements["recording-modal"] = Object.assign(fakeElement(), {
       showModal: () => modalOpened++,
       close: () => modalClosed++,
+      addEventListener() {},
     });
     globals.document = {
       getElementById: (id: string) => elements[id] ?? null,

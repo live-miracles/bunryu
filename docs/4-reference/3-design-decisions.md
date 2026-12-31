@@ -2100,7 +2100,9 @@ a throw as `step-failed` and carries on. Requests answer errors in JSON.
   (watchdog, health, API). It read as empty history.
 - **A server error must not look like a lost connection.** Express's default 500 is
   HTML; the dashboard failed to parse it and showed the connection banner. Errors are
-  JSON and the dashboard shows the status of a non-JSON answer.
+  JSON. A 5xx that is not JSON comes from a proxy or tunnel that cannot reach the server, and
+  that does show the banner (amended December 2026: it was a "HTTP 502" message, with no
+  banner and no sound while the server was down).
 
 **Evidence:** before this, nothing listened for errors on the diagnostics
 `WriteStream`, so a full disk would have crashed the app, and so would an

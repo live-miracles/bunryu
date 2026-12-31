@@ -93,7 +93,7 @@ what is a fixture and what is real wording.
   await when Chrome closes the socket). `capture-all.sh` exists for that; a shot missing from
   the manifest means it never ran.
 - The `down` scenarios (`banner-server`) make the proxy destroy the socket so the dashboard shows
-  its "Cannot reach server" banner; a plain 502 shows an "HTTP 502" toast instead.
+  its "Cannot reach server" banner, as a proxy's 502 page does.
 - Shots clip to an element's box plus padding; a page taller than the 1500x2200 viewport is cut.
 - Some states are transient on the real stack (a shared encode restarts in seconds), so the
   Overview and Status shots of one entry can be a moment apart; say so in the entry.

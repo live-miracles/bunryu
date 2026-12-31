@@ -15,6 +15,7 @@ import {
 } from "../core/media.ts";
 import {
   confirmDialog,
+  dialogCloser,
   escapeHtml,
   formatBytes,
   formatLocalDateTime,
@@ -302,8 +303,9 @@ export function openRenameMedia(name: string): void {
 
 export async function saveMediaRename(): Promise<void> {
   const name = element<HTMLInputElement>("media-rename-input").value;
+  const closeDialog = dialogCloser(element("media-rename-modal"));
   if (name !== renaming && !(await renameMedia(renaming, name))) return;
-  element<HTMLDialogElement>("media-rename-modal").close();
+  closeDialog();
   await reload();
 }
 

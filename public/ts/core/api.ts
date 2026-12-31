@@ -116,12 +116,16 @@ async function apiRequest<T>(
       window.location.href = "/login";
       return null;
     }
-    // A non-JSON body (a proxy's error page) is still a server answer: only
-    // a failure to get any response means the connection is down.
     const data = (await res.json().catch(() => undefined)) as
       | (T & { error?: string })
       | undefined;
     if (!res.ok) {
+      // The server answers in JSON, also its failures: this is the error page of a proxy or
+      // tunnel that cannot reach it. A change still says that it failed.
+      if (res.status >= 500 && data === undefined) {
+        setConnectionBanner(true);
+        if (!isMutating(method)) return null;
+      }
       if (!opts.handleRefusal?.(res.status, data)) {
         showError(data?.error || `HTTP ${res.status}`);
       }
