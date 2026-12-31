@@ -1730,7 +1730,7 @@ costing CPU, SRT to RTMP with copy audio). It does not tint the card, colour the
 or Problems. An operator may mean them (the same destination on two pipelines is a primary and
 its backup), and amber on every other view for something intended would teach people to ignore
 amber, the reason Key Vault leaves advice out. The dashboard repeats three values for display: the prefixes of the SRT link alert codes, the
-200 kb/s floor and the 30 s warm-up for SRS's zero bitrate; `test/statusConstants.test.ts` pins
+200 kb/s floor and the 40 s warm-up for SRS's zero bitrate; `test/statusConstants.test.ts` pins
 them to the server's.
 
 **Checked on the isolated test stack:** a healthy pipeline showed every dot green; with the

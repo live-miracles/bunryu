@@ -99,14 +99,14 @@ describe("inputHealth", () => {
     assert.deepEqual(inputHealth(input()), { status: "good", issues: [] });
   });
 
-  test("low bitrate warns below 200 kb/s, and only once SRS has real statistics (30 s)", () => {
+  test("low bitrate warns below 200 kb/s, and only once SRS has real statistics (40 s)", () => {
     assert.equal(inputHealth(input({ recvBitrateKbps: 199 })).status, "warn");
     assert.equal(inputHealth(input({ recvBitrateKbps: 200 })).status, "good");
     assert.equal(
-      inputHealth(input({ recvBitrateKbps: 0, uptimeMs: 29_999 })).status,
+      inputHealth(input({ recvBitrateKbps: 0, uptimeMs: 39_999 })).status,
       "good",
     );
-    const low = inputHealth(input({ recvBitrateKbps: 0, uptimeMs: 30_000 }));
+    const low = inputHealth(input({ recvBitrateKbps: 0, uptimeMs: 40_000 }));
     assert.equal(low.status, "warn");
     assert.equal(
       low.issues[0].message,

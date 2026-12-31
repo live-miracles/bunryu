@@ -106,11 +106,11 @@ describe("what the dashboard repeats from the server", () => {
     );
   });
 
-  test("the 30 s the dashboard hides SRS startup zero bitrate for is the server warm-up", () => {
+  test("the 40 s the dashboard hides SRS startup zero bitrate for is the server warm-up", () => {
     const at = (uptimeMs: number) => inputAt(0, uptimeMs);
     const cases: [number, number | null, string][] = [
-      [29_999, null, "good"],
-      [30_000, 0, "warn"],
+      [39_999, null, "good"],
+      [40_000, 0, "warn"],
     ];
     for (const [uptimeMs, shown, status] of cases) {
       assert.equal(

@@ -12,7 +12,9 @@ import { isLinkAlert, type PipelineAlert } from "./srtLinkAlerts.ts";
 // The dashboard repeats these two (LOW_BITRATE_KBPS in public/ts/core/utils.ts and
 // INPUT_BITRATE_STATS_WARMUP_MS in public/ts/core/status.ts) for the bitrate it shows.
 const LOW_BITRATE_KBPS = 200;
-const INPUT_BITRATE_STATS_WARMUP_MS = 30_000;
+// SRS reports 0 until its first 30 s average, which came 29.9 to 32.7 s after the publish
+// (8 inputs measured), and health reads it every 5 s.
+const INPUT_BITRATE_STATS_WARMUP_MS = 40_000;
 
 export type InputStatus = "good" | "warn" | "error" | "off";
 
