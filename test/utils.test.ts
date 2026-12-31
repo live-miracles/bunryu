@@ -536,7 +536,9 @@ describe("buildSwitcherFileArgs", () => {
       "-progress",
       "pipe:1",
       "-map",
-      "0",
+      "0:V:0?",
+      "-map",
+      "0:a:0?",
       "-c",
       "copy",
       "-output_ts_offset",
@@ -565,6 +567,7 @@ describe("buildSwitcherFileArgs", () => {
       `file:${file}`,
     ]);
     assert.deepEqual(args.slice(-3), ["-f", "mpegts", srtOut]);
+    assert.ok(args.includes("0:a?"), "SRT carries every audio track");
     assert.ok(!args.includes("-analyzeduration"));
   });
 

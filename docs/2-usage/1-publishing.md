@@ -242,6 +242,8 @@ off. In the API these are the pipeline's `video` (a file name, or `null`), `vide
   (`videoMismatch` in the pipeline's health), and a switch to the video and the switch back are
   each refused until confirmed, then restart the running outputs once. Export the video in the
   encoder's format.
+- **Tracks.** The video and its audio tracks are played: all of them on an SRT input type, the
+  first on RTMP. Subtitles, a cover image and other tracks are left out.
 - **Play once** ends with the video: the Switcher puts Main back on air, or Backup when only
   Backup is publishing, by itself. The pipeline log has a `video_ended` line and the Switcher's
   History "Video slate.mp4 played to its end; switched to main". It is not a crash. A file

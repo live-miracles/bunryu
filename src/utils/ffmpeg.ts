@@ -308,6 +308,7 @@ export function buildSwitcherArgs(
       "-i",
       inputUrl,
     ],
+    ["0"],
     publishUrl,
     offsetSec,
   );
@@ -326,6 +327,9 @@ export interface SwitcherVideo {
 // backwards (design decisions, the video input); a looping video's first pass from a start time
 // is such a run, and the Switcher loops it from 0 after. Only `file:` is read, whatever the name looks like. No
 // read timeout: a local file does not stall, and the end of one played once is a clean exit.
+// Unlike a live input a file can have tracks the stream cannot carry (a cover image, subtitles,
+// over RTMP a second audio track), and FFmpeg ends at the first of them: only the video and the
+// audio tracks the protocol takes are read.
 export function buildSwitcherFileArgs(
   video: SwitcherVideo,
   publishUrl: string,
@@ -344,6 +348,7 @@ export function buildSwitcherFileArgs(
       "-i",
       `file:${video.file}`,
     ],
+    ["0:V:0?", publishUrl.startsWith("srt://") ? "0:a?" : "0:a:0?"],
     publishUrl,
     offsetSec,
   );
@@ -351,6 +356,7 @@ export function buildSwitcherFileArgs(
 
 function switcherArgs(
   inputArgs: string[],
+  maps: string[],
   publishUrl: string,
   offsetSec: number,
 ): string[] {
@@ -363,8 +369,7 @@ function switcherArgs(
     ...inputArgs,
     "-progress",
     "pipe:1",
-    "-map",
-    "0",
+    ...maps.flatMap((map) => ["-map", map]),
     "-c",
     "copy",
     "-output_ts_offset",
