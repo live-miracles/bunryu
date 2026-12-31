@@ -479,6 +479,27 @@ describe("auth session integration", () => {
   });
 });
 
+describe("a database that cannot be written (full disk)", () => {
+  test("the server still starts, and a login works until the next restart", async () => {
+    const { db } = await createHarness();
+    db.createSession("possibly-expired");
+    const full = () => {
+      throw new Error("database or disk is full");
+    };
+    db.pruneExpiredSessions = full;
+    db.createSession = full;
+    const harness = await createHarness("", db);
+    const login = await harness.login("admin");
+    assert.equal(login.status, 200);
+    const cookie = sessionCookieFrom(login);
+    assert.equal(
+      (await harness.changePassword("wrong", "long-enough-password", cookie))
+        .status,
+      403,
+    );
+  });
+});
+
 describe("initial dashboard password", () => {
   test("an empty database with no initial password refuses to start", async () => {
     const { initializePassword, MissingInitialPasswordError } =

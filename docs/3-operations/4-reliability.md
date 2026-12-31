@@ -124,7 +124,8 @@ dashboard port cannot be bound, the app writes `server-start-failed` and exits s
 systemd restarts it, instead of running without a dashboard. A diagnostics write
 failure (disk full, directory unwritable) drops and counts events instead of
 crashing; see
-[Configuration](3-configuration.md). On SIGTERM each shutdown step runs on its own,
+[Configuration](3-configuration.md). With the disk full, a restart still starts the outputs and
+signing in still works, for an hour at most at a time; changes fail until there is space. On SIGTERM each shutdown step runs on its own,
 so one that throws cannot stop the others or the exit. An output whose stored History
 cannot be read is treated as having none (logged once as `[db] unreadable
 output History`) instead of failing every output listing; its next error

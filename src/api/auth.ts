@@ -199,9 +199,12 @@ export async function initializePassword(
     }
     db.setSetting("dashboardPasswordHash", await hashPassword(initialPassword));
   }
-  pruneSessions(db);
-  for (const token of db.listSessions()) {
-    sessions.add(token);
+  try {
+    pruneSessions(db);
+    for (const token of db.listSessions()) sessions.add(token);
+  } catch (err) {
+    // A full disk must not stop the outputs' server: everyone signs in again.
+    console.error("[auth] could not load the sessions:", err);
   }
   // Expired sessions are also dropped hourly, not only at boot.
   setInterval(() => pruneSessions(db), SESSION_PRUNE_INTERVAL_MS).unref();
@@ -263,7 +266,13 @@ export function registerAuthApi(app: Express, db: Db): void {
     loginFailures.delete(limiterKey);
     const token = crypto.randomBytes(32).toString("hex");
     sessions.add(hashToken(token));
-    db.createSession(hashToken(token));
+    try {
+      db.createSession(hashToken(token));
+    } catch (err) {
+      // On a full disk someone has to get in to delete files. Lasts until a restart or the
+      // next prune.
+      console.error("[auth] could not store the session:", err);
+    }
     console.log(`[auth] client_ip=${ip} login ok`);
     res.setHeader("Set-Cookie", sessionCookie(req, token));
     return res.json({ ok: true });

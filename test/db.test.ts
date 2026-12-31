@@ -1399,6 +1399,17 @@ describe("schema version stamp", () => {
     });
   });
 
+  test("a database of this version is opened without a write, so a full disk does not stop a start", () => {
+    withDbFile((file) => {
+      // The file change counter of the SQLite header.
+      const writes = () => fs.readFileSync(file).readUInt32BE(24);
+      createDb(file);
+      const before = writes();
+      createDb(file);
+      assert.equal(writes(), before);
+    });
+  });
+
   test("checkSchemaVersion reads a database without changing it, even opened read-only", () => {
     withDbFile((file) => {
       createDb(file);

@@ -26,6 +26,8 @@ export function checkSchemaVersion(db: Database.Database): void {
 export function setupDatabaseSchema(db: Database.Database): void {
   checkSchemaVersion(db);
   db.pragma("foreign_keys = ON");
+  // Nothing to write, so a restart works on a full disk.
+  if (db.pragma("user_version", { simple: true }) === SCHEMA_VERSION) return;
 
   // One transaction with the stamp, so a start interrupted halfway cannot leave tables
   // without it, which the check above would refuse on the next start.
