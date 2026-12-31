@@ -919,6 +919,31 @@ describe("Outputs API integration", () => {
       assert.equal(storedOutput(harness.db, a.id).desiredState, "stopped");
     });
 
+    test("stop-all leaves an output that is stopped already alone, with its record of why", async () => {
+      const harness = createHarness();
+      const p = harness.db.createPipeline();
+      const output = harness.db.createOutput({
+        pipelineId: p.id,
+        name: "A",
+        url: "rtmp://a",
+      });
+      const stopped: number[] = [];
+      harness.outputService.stop = (id: number) => stopped.push(id);
+      await harness.request(
+        "POST",
+        `/api/pipelines/${p.id}/outputs/stop-all`,
+        {},
+      );
+      assert.deepEqual(stopped, []);
+      harness.db.setOutputDesiredState(output.id, "running");
+      await harness.request(
+        "POST",
+        `/api/pipelines/${p.id}/outputs/stop-all`,
+        {},
+      );
+      assert.deepEqual(stopped, [output.id]);
+    });
+
     test("start-all 404s for a nonexistent pipeline", async () => {
       const harness = createHarness();
       const res = await harness.request(

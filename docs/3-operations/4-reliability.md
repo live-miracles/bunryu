@@ -410,7 +410,8 @@ from it, and their Job waits for the encode's Job to be ready.
   A deliberate stop does not do this: an idle stop happens only when no reader is
   running, and a restart by the user restarts the readers on purpose (below).
 - **While the input is down** the encode and its outputs are left running, as for
-  direct outputs, and their watchdogs do not act: an output's watchdog also pauses
+  direct outputs, and their watchdogs do not act: the time it is down does not count
+  towards the stall time. An output's watchdog also pauses
   while its shared encode is not ready, because a missing feed is then not that
   output's fault. An **SRT input** differs: Goryu ends an SRT pull 10 s after the publisher
   has gone, so an encode or a direct output reading such

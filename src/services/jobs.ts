@@ -1504,7 +1504,6 @@ export function createJobRunner(
   function refreshTcpSocketSnapshot(): void {
     if (socketSnapshotInProgress) return;
     if (![...processes.values()].some((proc) => proc.pid != null)) return;
-    socketSnapshotInProgress = true;
     childProcess.execFile(
       "ss",
       ["-H", "-tanp"],
@@ -1520,6 +1519,8 @@ export function createJobRunner(
         tcpSocketSnapshotUsable = true;
       },
     );
+    // After the call: it throws when out of memory, and then no callback clears this.
+    socketSnapshotInProgress = true;
   }
 
   function recordSocketWarning(
@@ -1770,8 +1771,11 @@ export function createJobRunner(
     });
   }
 
+  let lastWatchdogAtMs = Date.now();
   function checkWatchdog(): void {
     const now = Date.now();
+    const sinceLastTickMs = now - lastWatchdogAtMs;
+    lastWatchdogAtMs = now;
     refreshTcpSocketSnapshot();
     for (const [id, p] of progress) evaluateTimestampBurst(id, p, now);
     for (const [id, proc] of processes) {
@@ -1785,10 +1789,13 @@ export function createJobRunner(
       if (!startedAtMs || !p || !plan) continue;
       updatePositionWarning(id, decl.pipelineId, p, now);
       if (inputDown(decl)) {
-        // A Switcher that was away for a while is not this Job's stall: it is given the
-        // whole stall time to get data again once the Switcher is back.
-        if (pipelineSource.waitsForSwitcher(decl.pipelineId))
-          p.stallCountsFromMs = now;
+        // Not this Job's stall. After a Switcher that was away it has the whole stall time to
+        // get data again. The time without an input is only left out, so an input or a server
+        // status that comes and goes does not hold off the kill of a Job that hangs.
+        p.stallCountsFromMs = pipelineSource.waitsForSwitcher(decl.pipelineId)
+          ? now
+          : Math.max(p.stallCountsFromMs, p.lastOutputProgressAtMs) +
+            sinceLastTickMs;
         continue;
       }
       // A Job reading another Job reads it, not the input: while that one is
@@ -2160,6 +2167,8 @@ export function createJobRunner(
         retry.lastFailure = null;
       } else if (retry) {
         retry.quickFinishes = 0;
+        // Also when a deliberate restart ended the run, which is no failure.
+        if (ranMs >= STABLE_RUN_MS) retry.quickFailures = 0;
       }
       const status = wasStop || finished ? "stopped" : "failed";
       processes.delete(id);

@@ -1,5 +1,6 @@
 import type { Express } from "express";
 import {
+  isOutputInUse,
   pipelineBusyReason,
   wantRunning,
   wantStopped,
@@ -194,7 +195,10 @@ export function registerOutputApi(
     if (!db.getPipeline(pipelineId))
       return res.status(404).json({ error: "Pipeline not found" });
 
-    const outputs = db.listOutputsForPipeline(pipelineId);
+    // One stopped already keeps its History, which can say why it was failing.
+    const outputs = db
+      .listOutputsForPipeline(pipelineId)
+      .filter((o) => isOutputInUse(o, outputService));
     for (const o of outputs) wantStopped(db, outputService, o.id);
     console.log(
       cyan(

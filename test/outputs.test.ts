@@ -384,6 +384,70 @@ describe("output watchdog", () => {
     service.jobs.shutdown();
   });
 
+  test("the time an input is down does not count towards its outputs' stall time", async (t) => {
+    const proc = new FakeFfmpeg();
+    const createOutputService = await loadOutputService(t, proc, {
+      progressStallMs: 300,
+    });
+    let ready = true;
+    const service = createOutputService(makeDb(), {
+      ...makeReadyInputState(),
+      isReady: () => ready,
+    });
+    await service.start(1);
+    proc.stdout.write("total_size=4096\nout_time_ms=1000000\n");
+    await sleep(30);
+    ready = false;
+    await sleep(400);
+    ready = true;
+    await sleep(100);
+    assert.deepEqual(proc.killSignals, []);
+    await sleep(350);
+    assert.deepEqual(proc.killSignals, ["SIGTERM"], "one that stays stuck");
+    service.jobs.shutdown();
+  });
+
+  test("an input that comes and goes does not hold off the kill of an output that hangs", async (t) => {
+    const proc = new FakeFfmpeg();
+    const createOutputService = await loadOutputService(t, proc, {
+      progressStallMs: 300,
+    });
+    let ready = true;
+    const service = createOutputService(makeDb(), {
+      ...makeReadyInputState(),
+      isReady: () => ready,
+    });
+    await service.start(1);
+    proc.stdout.write("total_size=4096\nout_time_ms=1000000\n");
+    for (let i = 0; i < 8 && proc.killSignals.length === 0; i++) {
+      await sleep(80);
+      ready = false;
+      await sleep(30);
+      ready = true;
+    }
+    assert.deepEqual(proc.killSignals, ["SIGTERM"]);
+    service.jobs.shutdown();
+  });
+
+  test("an ss that cannot be spawned once does not stop the socket snapshots", async (t) => {
+    let calls = 0;
+    const createOutputService = await loadOutputService(t, new FakeFfmpeg(), {
+      progressStallMs: 60_000,
+    });
+    t.mock.method(childProcess, "execFile", (...args: unknown[]) => {
+      calls++;
+      if (calls === 1) throw new Error("spawn ENOMEM");
+      queueMicrotask(() => (args.at(-1) as ExecFileCallback)(null, "", ""));
+    });
+    const service = createOutputService(makeDb(), makeReadyInputState());
+    await service.start(1);
+    // The loop logs the failure and ticks again.
+    const until = Date.now() + 5000;
+    while (calls < 3 && Date.now() < until) await sleep(10);
+    assert.ok(calls >= 3, `${calls} snapshots`);
+    service.jobs.shutdown();
+  });
+
   test("does not kill while ffmpeg output progress continues advancing", async (t) => {
     const proc = new FakeFfmpeg();
     const db = makeDb();
@@ -4655,6 +4719,53 @@ describe("manual start", () => {
     );
     assert.equal(service.getStats(1).status, "stopped");
 
+    service.jobs.shutdown();
+  });
+});
+
+describe("failures before a long run that a restart ended", () => {
+  beforeEach(() => process.chdir(tempDir));
+  afterEach(() => process.chdir(originalCwd));
+
+  test("are not counted against the run after it", async (t) => {
+    const procs: FakeFfmpeg[] = [];
+    const db = makeDb();
+    const createOutputService = await loadOutputService(
+      t,
+      () => {
+        const proc = new FakeFfmpeg(1000 + procs.length);
+        procs.push(proc);
+        return proc;
+      },
+      { progressStallMs: 1e9, socketWarmupMs: 1e9 },
+    );
+    const settle = () => new Promise((resolve) => setImmediate(resolve));
+    t.mock.timers.enable({ apis: ["setTimeout", "Date"], now: Date.now() });
+    const advance = async (ms: number) => {
+      t.mock.timers.tick(ms);
+      await settle();
+    };
+    const service = createOutputService(db, makeReadyInputState());
+    await service.start(1);
+    for (const delay of [1000, 2000, 4000, 8000, 16000]) {
+      lastOf(procs).stderr.write("Connection refused\n");
+      await settle();
+      lastOf(procs).emit("close", 1, null);
+      await advance(delay);
+    }
+    await advance(60 * 60_000);
+    assert.equal(service.restart(1), true);
+    await settle();
+    await advance(1);
+    const count = procs.length;
+    await advance(5000);
+    lastOf(procs).emit("close", 1, null);
+    await advance(1000);
+    assert.equal(procs.length, count + 1, "retried after 1 s, not 16 s");
+    db.setOutputDesiredState(1, "stopped");
+    service.stop(1);
+    await settle();
+    assert.equal(lastOf(db.errorRecords).message, "");
     service.jobs.shutdown();
   });
 });
