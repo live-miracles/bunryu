@@ -66,6 +66,29 @@ describe("a request the server did not answer itself", () => {
   });
 });
 
+describe("a login in front of the server that ended", () => {
+  test("its redirect says to reload the page, not that the server is down", async (t) => {
+    let response = { type: "opaqueredirect", status: 0 } as unknown as Response;
+    const fetchMock = t.mock.method(
+      globalThis,
+      "fetch",
+      async (_url: unknown, _init?: RequestInit) => response,
+    );
+    await api.getHealth();
+    assert.equal(fetchMock.mock.calls[0].arguments[1]?.redirect, "manual");
+    const text = () => elements.get("connection-banner-text")?.textContent;
+    assert.ok(shown("connection-banner"));
+    assert.match(text() ?? "", /Signed out/);
+
+    response = new Response("<html></html>", { status: 502 });
+    await api.getHealth();
+    assert.match(text() ?? "", /Cannot reach server/);
+    response = new Response("{}");
+    await api.getHealth();
+    assert.ok(!shown("connection-banner"));
+  });
+});
+
 describe("a slow save", () => {
   test("a second change on its button is refused with a notice, not dropped in silence", async () => {
     const button = {

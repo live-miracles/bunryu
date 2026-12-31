@@ -21,19 +21,30 @@ import type {
 } from "../types.ts";
 import { mediaFilePath, previewPath } from "./media.ts";
 
+// Why the server's answers do not arrive, as the banner says it.
+const CONNECTION_PROBLEMS = {
+  unreachable: "Cannot reach server — retrying…",
+  // The login in front of the server (Cloudflare Access) ended: it redirects every request to
+  // its own page, which only a page load can follow.
+  "signed-out": "Signed out — reload the page",
+};
+type ConnectionProblem = keyof typeof CONNECTION_PROBLEMS;
+
 let loadingCount = 0;
-let serverUnreachable = false;
+let connectionProblem: ConnectionProblem | null = null;
 
 export function isServerUnreachable(): boolean {
-  return serverUnreachable;
+  return connectionProblem !== null;
 }
 
-function setConnectionBanner(unreachable: boolean): void {
-  if (unreachable === serverUnreachable) return;
-  serverUnreachable = unreachable;
+function setConnectionBanner(problem: ConnectionProblem | null): void {
+  if (problem === connectionProblem) return;
+  connectionProblem = problem;
+  const text = document.getElementById("connection-banner-text");
+  if (text && problem) text.textContent = CONNECTION_PROBLEMS[problem];
   const banner = document.getElementById("connection-banner");
-  banner?.classList.toggle("hidden", !unreachable);
-  banner?.classList.toggle("flex", unreachable);
+  banner?.classList.toggle("hidden", !problem);
+  banner?.classList.toggle("flex", !!problem);
 }
 
 function setLoading(active: boolean): void {
@@ -96,7 +107,8 @@ async function apiRequest<T>(
   } = {},
 ): Promise<T | null> {
   const method = opts.method?.toUpperCase() || "GET";
-  const fetchOpts: RequestInit = { method };
+  // The server never redirects an API request, so a redirect is the login in front of it.
+  const fetchOpts: RequestInit = { method, redirect: "manual" };
   const timeoutMs =
     opts.timeoutMs ?? (isMutating(method) ? undefined : READ_TIMEOUT_MS);
   const controller = timeoutMs ? new AbortController() : undefined;
@@ -112,6 +124,10 @@ async function apiRequest<T>(
   if (showLoading) setLoading(true);
   try {
     const res = await fetch(url, fetchOpts);
+    if (res.type === "opaqueredirect") {
+      setConnectionBanner("signed-out");
+      return null;
+    }
     if (res.status === 401) {
       window.location.href = "/login";
       return null;
@@ -123,7 +139,7 @@ async function apiRequest<T>(
       // The server answers in JSON, also its failures: this is the error page of a proxy or
       // tunnel that cannot reach it. A change still says that it failed.
       if (res.status >= 500 && data === undefined) {
-        setConnectionBanner(true);
+        setConnectionBanner("unreachable");
         if (!isMutating(method)) return null;
       }
       if (!opts.handleRefusal?.(res.status, data)) {
@@ -132,10 +148,10 @@ async function apiRequest<T>(
       return null;
     }
     if (data === undefined) throw new Error("invalid JSON response");
-    setConnectionBanner(false);
+    setConnectionBanner(null);
     return data;
   } catch {
-    setConnectionBanner(true);
+    setConnectionBanner("unreachable");
     return null;
   } finally {
     if (timeout) clearTimeout(timeout);
