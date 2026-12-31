@@ -1517,6 +1517,31 @@ describe("Pipelines API integration", () => {
       assert.equal(harness.db.getPipeline(pipeline.id)?.record, true);
     });
 
+    test("a save refused for a name taken while the video was probed leaves Record alone", async () => {
+      const harness = createHarness();
+      const p = harness.db.createPipeline({
+        inputs: { backup: true },
+        video: { video: "slate.mp4", videoMode: "loop", videoStartSec: 0 },
+      });
+      harness.db.setPipelineOnAir(p.id, "video");
+      harness.videos.set("slate.mp4", videoProbe(25));
+      harness.videos.set("same.mp4", videoProbe(25));
+      const before = harness.db.getPipeline(p.id);
+      harness.mediaHooks.whileProbing = () => {
+        harness.mediaHooks.whileProbing = null;
+        harness.db.createPipeline({ name: "Taken" });
+      };
+      const res = await harness.request("POST", `/api/pipelines/${p.id}`, {
+        name: "Taken",
+        video: "same.mp4",
+        record: true,
+      });
+      assert.equal(res.status, 409);
+      assert.match(res.body.error, /already exists/);
+      assert.deepEqual(harness.db.getPipeline(p.id), before);
+      assert.deepEqual(harness.recordingCalls, []);
+    });
+
     test("answers with the recording's History", async () => {
       const harness = createHarness();
       const pipeline = harness.db.createPipeline();

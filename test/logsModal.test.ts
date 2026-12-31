@@ -180,6 +180,17 @@ describe("the shared Log and History window", () => {
     });
   }
 
+  test("the Logs page says so when its request fails", async () => {
+    elements["srs-logs-content"] = fakeElement();
+    const content = elements["srs-logs-content"];
+    const loaded = editor.showSrsLogs();
+    assert.match(content.textContent, /Loading/);
+    await answer("/api/events", []);
+    await answer("/api/srs-logs", null);
+    await loaded;
+    assert.match(content.innerHTML, /Could not load the logs/);
+  });
+
   test("the SRT windows show the input whose tab they were opened from, and name it", () => {
     const { state } =
       require("../public/ts/core/state.ts") as typeof import("../public/ts/core/state.ts");

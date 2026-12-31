@@ -338,11 +338,14 @@ export function registerPipelineApi(
     }
 
     try {
+      // First: it refuses a name taken since the check above, and then nothing is saved.
+      let updated = db.updatePipeline(id, name, groupId);
       if (
-        record !== existing.record ||
-        splitMinutes !== existing.recordSplitMinutes
+        updated &&
+        (record !== existing.record ||
+          splitMinutes !== existing.recordSplitMinutes)
       ) {
-        db.setPipelineRecording(id, record, splitMinutes);
+        updated = db.setPipelineRecording(id, record, splitMinutes);
         diagnostics.event("pipeline-record-changed", {
           pipelineId: id,
           record,
@@ -350,7 +353,6 @@ export function registerPipelineApi(
         });
         recordings.changed();
       }
-      let updated = db.updatePipeline(id, name, groupId);
       if (updated && !settingsChanged) {
         if (videoChanged) updated = saveVideo(existing, video, videoOnAir);
         return updated

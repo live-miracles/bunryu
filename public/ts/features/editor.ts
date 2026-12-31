@@ -1696,7 +1696,11 @@ export async function showSrsLogs(): Promise<void> {
   contentEl.textContent = "Loading…";
 
   const [data, events] = await Promise.all([api.getSrsLogs(), api.getEvents()]);
-  if (!data) return;
+  if (!data) {
+    contentEl.innerHTML =
+      '<p class="text-sm text-muted">Could not load the logs.</p>';
+    return;
+  }
   recentEvents = events;
 
   const renderTerminal = (
