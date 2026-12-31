@@ -1249,7 +1249,13 @@ async function scenarioVideoCrash() {
   const bytes = fs.readFileSync(file);
   bytes.fill(0, Math.floor(bytes.length * 0.5), Math.floor(bytes.length * 0.6));
   fs.writeFileSync(file, bytes);
-  const before = outputSnapshot(await allRunning());
+  const start = await allRunning();
+  const before = outputSnapshot(start);
+  const copies = Object.fromEntries(
+    Object.entries(before).filter(
+      ([id]) => start.outputs[id]?.renditionId === null,
+    ),
+  );
   await setVideo("damaged.mp4");
   let since = Date.now();
   await api("POST", `/api/pipelines/${pipelineId}/switch`, {
@@ -1286,10 +1292,24 @@ async function scenarioVideoCrash() {
     retried.length >= 2 && retried.every((e) => e.fromSec > 3),
     retried.map((e) => e.fromSec).join(", "),
   );
-  await sleep(POLL_WAIT_MS);
+  // The stream is silent for 7 to 9 s. SRS may cut the shared encode's publish for that, or not
+  // (known issues), and it then takes about 20 s until its readers are back.
+  await sleep(25_000);
+  const after = outputSnapshot(await allRunning());
   check(
-    "every output and the shared encode kept the same FFmpeg",
-    sameFfmpegs(before, outputSnapshot(await pipelineHealth())),
+    "every copy output kept the same FFmpeg",
+    Object.keys(copies).length > 0 && sameFfmpegs(copies, after),
+    `${Object.keys(copies).length} outputs`,
+  );
+  const cuts = diagnosticsEvents("ffmpeg-exited", since).filter(
+    (e) => e.encodeId && Object.hasOwn(before, e.encodeId),
+  );
+  check(
+    "the shared encode runs, restarted at most once and only for the cut publish",
+    Object.values(after).every((o) => o.status === "running") &&
+      cuts.length <= 1 &&
+      cuts.every((e) => e.code === 224),
+    cuts.map((e) => `exit ${e.code}`).join(", ") || "not cut",
   );
 
   console.log("\n== the Switcher is killed while a video plays ==");

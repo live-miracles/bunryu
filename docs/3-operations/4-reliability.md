@@ -418,8 +418,8 @@ from it, and their Job waits for the encode's Job to be ready.
   an input exits during a longer outage, records it as a failure, and waits for the input
   on the normal retry path. A shorter outage restarts no direct output. One consequence for encodes: SRS closes an RTMP publisher that sends
   nothing for 5 s
-  (`rtmp: publish timeout 5000ms`), so an input outage longer than that makes SRS
-  drop the shared encode's internal publish. The FFmpeg process stays up and fails
+  (`rtmp: publish timeout 5000ms`, checked every 5 s), so an input outage of 5 to 10 s can end
+  the shared encode's internal publish, and a longer one always does. The FFmpeg process stays up and fails
   with `Broken pipe` when data returns, which restarts it and its outputs (the
   "exits on its own" case above, so each output records "Shared encode … failed: …
   Broken pipe"). Measured with an RTMP input stopped for 40 s: nothing restarted

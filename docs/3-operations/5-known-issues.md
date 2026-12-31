@@ -34,8 +34,9 @@ messaging; re-enable after the event or reboot.
 
 ## An input outage over 5 s makes shared encodes restart when the input returns
 
-SRS closes an RTMP publisher, a shared encode among them, that sends no data for 5 s. After an input drops for
-longer than that, SRS closes the internal publish of each
+SRS closes an RTMP publisher, a shared encode among them, that sends no data for 5 s. It checks in steps of 5 s, so a silence of
+5 to 10 s may be cut and a longer one always is. After an input drops for that long, or a damaged
+video over SRT fails until a live input takes its place (7 to 9 s), SRS closes the internal publish of each
 [shared encode](../2-usage/2-outputs.md#shared-encodes) on that pipeline. Each
 encode fails with `Broken pipe` when the input comes back, restarts, and takes its
 outputs with it, so every output that reads one records "Shared encode … failed: …
