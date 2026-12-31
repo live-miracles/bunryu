@@ -9,48 +9,57 @@ costs come from two GCP machine types:
 
 - **`n2d`** (AMD EPYC Milan, Ubuntu 24.04): what production runs now, with
   [our own FFmpeg build](../4-reference/3-design-decisions.md#our-own-ffmpeg-build-sends-youtube-larger-rtmp-chunks).
-  Read from its own diagnostics while it was live, 26-27 December 2026.
+  Read from the server itself while it was live, 26-27 and 30-31 December 2026.
 - **`n2`** (Xeon 2.8 GHz, October 2026): a loopback benchmark, and production before that. Still the
-  only source for video encodes and for many outputs at once.
+  only source for video encodes and for copy outputs on an SRT input.
 
 ## What production uses
 
-An `n2d-highcpu-2` (2 vCPUs, 2 GB) over 20 hours, with four inputs (three SRT, two of them bonded,
-and one RTMP; 49 Mbps in total) and four outputs to YouTube:
+One `n2d-highcpu-2` (2 vCPUs, 2 GB) with three loads, every output to YouTube:
 
-| Part                                                          |     vCPU |    RAM |
-| ------------------------------------------------------------- | -------: | -----: |
-| Copy output, 8 Mbps, RTMP input                               |    0.009 |  34 MB |
-| Audio re-encode output, 8 Mbps, SRT input (two of them), each |     0.10 |  52 MB |
-| Audio re-encode output, 20 Mbps (4K), SRT input               |     0.11 |  59 MB |
-| Goryu: 40 Mbps of SRT inputs (74 Mbps with both bonded links) |     0.38 |  22 MB |
-| SRS: one 8 Mbps RTMP input                                    |     0.01 |  31 MB |
-| The Node process                                              |     0.01 | 124 MB |
-| **Whole server** (the host's own figure; RAM includes the OS) | **0.70** | 785 MB |
+|                               |     15 RTMP inputs | The same and a bonded SRT input |             3 SRT inputs and 1 RTMP |
+| ----------------------------- | -----------------: | ------------------------------: | ----------------------------------: |
+| Measured for                  |               16 h |                             6 h |                                32 h |
+| Received by the inputs        |           133 Mbps |                        142 Mbps |                             49 Mbps |
+| Outputs                       | 15 copy, 8-11 Mbps |  The same and 1 audio re-encode | 1 copy, 3 audio re-encodes (one 4K) |
+| FFmpeg, all outputs           |               0.16 |                            0.29 |                                0.32 |
+| SRS                           |               0.13 |                            0.13 |                                0.01 |
+| Goryu                         |               0.02 |                            0.10 |                                0.38 |
+| The Node process              |               0.01 |                            0.01 |                                0.01 |
+| Kernel network work (softirq) |               0.14 |                            0.19 |                                0.15 |
+| **Whole server, vCPU**        |           **0.41** |                        **0.63** |                            **0.81** |
+| Busiest minute                |               0.59 |                            0.82 |                                1.29 |
+| RAM, with the OS              |             985 MB |                         1013 MB |                              759 MB |
 
-That is 35% of the machine. No UDP packets were dropped, and no output stopped or restarted in
-that time.
+The whole server is the kernel's own count. The rows add up to a little more, because network work
+done while a process runs can be counted in both.
+**The dashboard's host CPU is lower** (0.28, 0.49 and 0.71 here), because it leaves out softirq,
+the kernel's work for network packets. No UDP packets were dropped.
 
 ## Costs
 
 ### Outputs
 
-| One output at about 8 Mbps, sending included                    | RTMP input |  SRT input |      RAM |
-| --------------------------------------------------------------- | ---------: | ---------: | -------: |
-| Copy (video and audio copied)                                   | 0.009 vCPU |  0.04 (\*) | 35-45 MB |
-| Audio re-encode (a track selected, e.g. `T1`)                   |  0.10 (\*) |  0.10 vCPU |    52 MB |
-| Reads a [shared encode](../2-usage/2-outputs.md#shared-encodes) | 0.009 (\*) | 0.009 (\*) |    35 MB |
+What the output's own FFmpeg uses; the [estimate](#estimating) adds its share of SRS and the kernel.
+
+| One output at about 8 Mbps                                      | RTMP input |      SRT input |      RAM |
+| --------------------------------------------------------------- | ---------: | -------------: | -------: |
+| Copy (video and audio copied)                                   | 0.011 vCPU |      0.04 (\*) | 30-45 MB |
+| Audio re-encode (a track selected, e.g. `T1`)                   |  0.13 (\*) | 0.10-0.13 vCPU | 47-52 MB |
+| Reads a [shared encode](../2-usage/2-outputs.md#shared-encodes) | 0.011 (\*) |     0.011 (\*) |    35 MB |
 
 (\*) Not measured on the `n2d`. Copy from SRT is the `n2` benchmark's 0.03, when outputs read from
 SRS and not Goryu, plus sending. Audio re-encode from RTMP cost less than from SRT on the `n2`, so
 the SRT figure is a safe one. An output that reads a shared encode is a copy output on an RTMP input.
 
+- **15 copy outputs cost the same each as one:** 0.009-0.011 vCPU. An 11 Mbps one used no more than an
+  8 Mbps one.
 - **Sending is cheap now.** An 8 Mbps copy output to YouTube cost 0.036 vCPU on the `n2` with
-  FFmpeg's 128-byte RTMP chunks and costs 0.009 on the `n2d` with 4096-byte ones. Copy outputs to
+  FFmpeg's 128-byte RTMP chunks and costs about 0.01 on the `n2d` with 4096-byte ones. Copy outputs to
   two platforms that ask for large chunks themselves cost 0.006 on the `n2`. Part of the difference
   may be the machine. A platform that asks for none, other than YouTube, still costs about 0.004 vCPU
   per Mbps.
-- **Outputs of one pipeline with the same encode** pay for it once, about 0.10 vCPU for an audio
+- **Outputs of one pipeline with the same encode** pay for it once, about 0.13 vCPU for an audio
   track, and then cost the same as a copy output.
 
 ### SRT readers have a ceiling
@@ -88,34 +97,37 @@ These are from the `n2`; the `n2d` has not run one.
 
 ### Fixed and ingest
 
-- The Node process uses about 1% of a vCPU and 120–220 MB, SRS 31–85 MB and Goryu
+- The Node process uses about 1% of a vCPU and 120–220 MB, SRS 31–92 MB and Goryu
   12–25 MB. The 24 hours of SRT charts add about 1.3 MB to Node for each SRT link (a bonded
   input has one per leg).
 - SRT ingest costs Goryu about **0.01 vCPU per Mbps** of the input, bonding and one reader
   included: 0.09 for one bonded 9 Mbps input, 0.23 with a second, plain one, and 0.38 with a
-  bonded 22 Mbps one as well. Its receiving thread uses the most. RTMP ingest costs SRS far less, about
-  0.01 vCPU for 8 Mbps.
+  bonded 22 Mbps one as well. Its receiving thread uses the most. RTMP ingest costs SRS a tenth of
+  that, about **0.001 vCPU per Mbps** with one reader each: 0.125 for 15 inputs of 133 Mbps in total.
 - A pipeline with [backup on](../2-usage/1-publishing.md#backup-input) adds one copy FFmpeg, the
   Switcher: about 30 MB of RAM and a few percent of a vCPU for an 8 Mbps input (an
   estimate from the spike runs, not a benchmark), plus about 200 ms of latency on SRT inputs.
   Count it with the outputs.
 - On the `n2`, a live event (one RTMP and one SRT input, 17 Mbps in; 21 outputs on average, copy
   and audio re-encode) used **1.07 vCPU on average and 2.40 at the peak**, and 1.15 GB
-  of RAM (1.28 GB at the peak). The peak was more than twice the average.
+  of RAM (1.28 GB at the peak), without the kernel's network work. The peak was more than twice the
+  average.
 
 ## Estimating
 
 1. Add up:
-   - the base: **0.1** + **0.01** × the ingest Mbps of all inputs;
+   - the base: **0.1**;
+   - the inputs: **0.01** × the Mbps of all SRT inputs + **0.001** × the Mbps of all RTMP inputs;
    - each video encode, if any (table above);
-   - each audio re-encode: **0.1**, once per shared encode;
-   - each output: **0.01** (copy from an RTMP input, or reading a shared encode) or **0.04** (copy
-     from an SRT input). An output with an audio re-encode of its own is only the 0.1 above.
+   - each audio re-encode: **0.15**, once per shared encode;
+   - each output: **0.02** (copy from an RTMP input, or reading a shared encode) or **0.05** (copy
+     from an SRT input). An output with an audio re-encode of its own is only the 0.15 above.
 2. Divide by **0.7**: a live event must not run the host flat out, and an encode that
    cannot keep up falls behind real time.
 3. Round up to a whole number of vCPUs, at least 2.
 
-This is for outputs of up to about 10 Mbps. It gives 0.90 for the server above, which used 0.70.
+This is for outputs of up to about 10 Mbps. For the three loads above, step 1 gives 0.53, 0.78 and
+0.99, and the server used 0.41, 0.63 and 0.81.
 
 For RAM, add 0.6 GB for the system and services, the RAM of each video encode, about 35 MB per copy
 output (45 MB from an SRT input) and 60 MB per audio re-encode.
@@ -125,17 +137,17 @@ Examples, with one 8 Mbps input and every output sending 8 Mbps:
 | Workload                                             | vCPUs |    RAM |   Egress |
 | ---------------------------------------------------- | ----: | -----: | -------: |
 | 20 copy outputs, RTMP input                          |     2 | 1.5 GB | 160 Mbps |
-| 100 copy outputs, RTMP input                         |     2 | 4.5 GB | 800 Mbps |
-| 200 copy outputs, RTMP input                         |     4 |   8 GB | 1.6 Gbps |
-| 100 outputs sharing one audio re-encode, SRT input   |     2 | 4.5 GB | 800 Mbps |
-| 100 copy outputs, SRT input                          |     6 | 5.5 GB | 800 Mbps |
-| 20 outputs, each with an audio re-encode of its own  |     4 |   2 GB | 160 Mbps |
-| 100 outputs, each with an audio re-encode of its own |    15 |   7 GB | 800 Mbps |
+| 100 copy outputs, RTMP input                         |     4 | 4.5 GB | 800 Mbps |
+| 200 copy outputs, RTMP input                         |     6 |   8 GB | 1.6 Gbps |
+| 100 outputs sharing one audio re-encode, SRT input   |     4 | 4.5 GB | 800 Mbps |
+| 100 copy outputs, SRT input                          |     8 | 5.5 GB | 800 Mbps |
+| 20 outputs, each with an audio re-encode of its own  |     5 |   2 GB | 160 Mbps |
+| 100 outputs, each with an audio re-encode of its own |    22 |   7 GB | 800 Mbps |
 
-**Do not run an event on these numbers alone.** The rows with 100 and 200 outputs multiply what one
-to four outputs cost on a server that was 35% busy. A vCPU does less work when its twin hyperthread
+**Do not run an event on these numbers alone.** The rows with 100 and 200 outputs multiply what up to
+16 outputs cost on a server that was at most 40% busy. A vCPU does less work when its twin hyperthread
 is busy too, so many outputs can cost more each. Until a run with many outputs has been measured,
-take twice the vCPUs for a big event (8 for 200 copy outputs), and try the real number of outputs on
+take twice the vCPUs for a big event (12 for 200 copy outputs), and try the real number of outputs on
 the machine first. The `highcpu` machine types have 1 GB of RAM per vCPU, so with copy outputs RAM
 often decides the size. Check the machine type's egress cap too.
 
@@ -170,8 +182,9 @@ Each table has a search box for names; the page itself is long, see [Known issue
 
 ## Limits of these numbers
 
-- **Few outputs on the `n2d`.** One copy output and three audio re-encodes, all to YouTube, for 20
-  hours. The figures per output are averages; an output's busiest minute was up to 1.4 times that.
+- **At most 16 outputs on the `n2d`,** all to YouTube, and the 15 copy outputs each had an input of
+  their own, so many outputs on one input are not measured there. The figures per output are
+  averages; an audio re-encode's busiest minute was up to 1.5 times that.
 - **Two machine families,** `n2d` and `n2`, not compared with the same load. Do not use shared-core
   types (`e2-micro`, `e2-small`, `e2-medium`) for live work: their CPU is burstable and throttles
   under a sustained encode.

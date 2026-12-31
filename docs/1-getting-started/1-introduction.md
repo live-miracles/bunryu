@@ -52,9 +52,9 @@ limit of their own: [about 1.2 Gbit/s to all SRT readers](4-sizing.md#srt-reader
 (measured on a laptop).
 
 **Keep almost all outputs in `copy` mode.** A `copy` output remuxes the input
-without decoding it: on production about 1% of a vCPU per 8 Mbps output from an RTMP
-input, so 100 outputs take an estimated 1 vCPU and 800 Mbps of egress (more with an SRT
-input). Selecting an audio track re-encodes the audio, about 10% of a vCPU per output
+without decoding it: on production about 2% of a vCPU per 8 Mbps output from an RTMP
+input, so 100 outputs take an estimated 2 vCPUs and 800 Mbps of egress (more with an SRT
+input). Selecting an audio track re-encodes the audio, about 15% of a vCPU per output
 unless outputs share the encode. A custom video encoding (`720p`, `1080p`, `vertical_rotate`,
 `vertical_blur`) transcodes the video, which is CPU-intensive: on a GCP `n2` with 50
 fps feeds about 2 vCPUs for `720p` and an estimated 1.5 for either vertical encode

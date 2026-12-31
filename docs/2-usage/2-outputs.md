@@ -52,7 +52,7 @@ while the output runs, and Copy and Paste carry it with the output.
 
 | Encoding          | What it does                                                                                                          | CPU cost                                                |
 | ----------------- | --------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------- |
-| `copy`            | Passthrough: the video is forwarded as received                                                                       | About 0.04 vCPU per 8 Mbps output                       |
+| `copy`            | Passthrough: the video is forwarded as received                                                                       | About 0.02 vCPU per 8 Mbps output (RTMP input)          |
 | `720p`            | Scales to 1280×720, H.264 (`veryfast`, 3 Mbps); meant for down-converting a 1080p input                               | About 2 vCPUs per encode (1080p50 input)                |
 | `1080p`           | Scales to 1920×1080, H.264 (`veryfast`, 5 Mbps); meant for down-converting a 4K input                                 | About 6 vCPUs from a 4K50 input (does not keep up on 4) |
 | `vertical_rotate` | Turns the whole picture 90° into a 720×1280 frame (from 16:9), for viewers who turn their phone                       | About 1.5 vCPUs per encode (1080p50 input, estimate)    |
@@ -65,7 +65,7 @@ and halve a frame rate above 30 fps (50 becomes 25, 60 becomes 30).
 Keep almost all outputs in `copy` mode and only a few distinct encodes on a
 transcoding profile. Ten outputs on `720p` with the same audio track are one
 [shared encode](#shared-encodes), so they cost one encode, not ten. The costs are
-measured on a GCP `n2` and depend on the content; see
+measured on GCP (`copy` on an `n2d`, the encodes on an `n2`) and depend on the content; see
 [Sizing a server](../1-getting-started/4-sizing.md) and
 [Capacity and limits](../1-getting-started/1-introduction.md#capacity-and-limits).
 

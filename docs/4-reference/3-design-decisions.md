@@ -1229,14 +1229,22 @@ the dashboard, and no cost model for individual machine families.
   interactive widget has nowhere to live in them.
 
 **Evidence:** production since the move to an `n2d-highcpu-2` (AMD EPYC Milan, Ubuntu 24.04, our own
-FFmpeg 7.1.4 build), read from the per-minute health snapshots of 26-27 December 2026 and grouped
-by which inputs and outputs were running:
+FFmpeg 7.1.4 build), read from the per-minute health snapshots of 26-27 and 30-31 December 2026 and
+grouped by which inputs and outputs were running. Host is the app's own figure. Kernel is
+`/proc/stat` as the Ops Agent recorded it, over the same phases:
 
-| Running                            | Minutes | Goryu |  SRS | Outputs (vCPU each)                           | Host |
-| ---------------------------------- | ------: | ----: | ---: | --------------------------------------------- | ---: |
-| Bonded 9 Mbps, RTMP 8 Mbps         |      28 |  0.09 | 0.01 | audio 0.085, copy 0.007                       | 0.21 |
-| The same and a plain SRT 9 Mbps    |     185 |  0.23 | 0.02 | audio 0.090 and 0.093, copy 0.007             | 0.43 |
-| The same and a bonded 22 Mbps (4K) |    1170 |  0.38 | 0.01 | audio 0.097, 0.098 and 0.112 (4K), copy 0.009 | 0.70 |
+| Running                                       | Minutes | Goryu |  SRS | Outputs (vCPU each)                           | Host | Kernel (softirq) |
+| --------------------------------------------- | ------: | ----: | ---: | --------------------------------------------- | ---: | ---------------: |
+| Bonded 9 Mbps, RTMP 8 Mbps                    |      28 |  0.09 | 0.01 | audio 0.085, copy 0.007                       | 0.21 |         not read |
+| The same and a plain SRT 9 Mbps               |     185 |  0.23 | 0.02 | audio 0.090 and 0.093, copy 0.007             | 0.43 |      0.50 (0.08) |
+| The same and a bonded 22 Mbps (4K)            |    1170 |  0.38 | 0.01 | audio 0.097, 0.098 and 0.112 (4K), copy 0.009 | 0.70 |      0.81 (0.15) |
+| 15 RTMP inputs, 133 Mbps, a copy of each      |     970 |  0.02 | 0.13 | copy 0.009 (11 Mbps) and 0.011 (8 Mbps)       | 0.28 |      0.41 (0.14) |
+| The same and a bonded 9 Mbps, audio re-encode |     349 |  0.10 | 0.13 | copy 0.010 and 0.011, audio 0.127             | 0.49 |      0.63 (0.19) |
+
+(The third row's kernel figure is over 1923 minutes, to the end of 27 December UTC.) The app reads
+Node's `os.cpus()`, which has no softirq field, so its host figure misses 0.08 to 0.19 vCPU of network
+work here. The estimate is therefore set against the kernel's figure: a copy output counts 0.02 and an
+audio re-encode 0.15, more than their FFmpeg uses, to carry their share of SRS and softirq.
 
 In a 30 s sample libsrt's receiving
 threads used 0.13 of Goryu's vCPU and its sending thread 0.08. The previous production VM (`n2`,
@@ -1296,8 +1304,8 @@ This replaces the earlier "about one core per encode", "negligible" copy cost an
 "hundreds of outputs on modest hardware" statements, which did not match these
 measurements.
 
-**Costs:** the current output figures rest on four outputs of one server, and the examples with 100
-outputs multiply them. Everything about video encodes is from the `n2`. `720p` and `vertical_rotate` were
+**Costs:** the current output figures rest on at most 16 outputs of one server, and the examples with 100
+outputs multiply them. How softirq splits between receiving and sending was not measured. Everything about video encodes is from the `n2`. `720p` and `vertical_rotate` were
 measured on the production feeds, `1080p` from 4K only for speed and memory (it does
 not keep up on 4 vCPUs), and the benchmark input was 1080p30. Copy outputs on an SRT
 input and audio re-encodes on an RTMP input have no clean production observation.
@@ -1307,7 +1315,7 @@ They exclude previews.
 
 - FFmpeg, x264 or an encoding profile changes, since every cost above depends on
   them.
-- An event with many outputs has run on the `n2d`: replace the extrapolation, and the advice to
+- An event with 50 or more outputs has run on the `n2d`: replace the extrapolation, and the advice to
   double it, with what that measured.
 - Other machine families (`c3`, `n4`) are measured.
 - People keep asking for an interactive tool: a spreadsheet linked from the page is
@@ -1325,7 +1333,7 @@ fixed number of keys either.
 **Why:**
 
 - **The machine is the limit, and the operator knows it.** Whether 500 outputs fit
-  depends on bitrate, protocol and audio re-encodes (an estimated 1 vCPU per 100 copy
+  depends on bitrate, protocol and audio re-encodes (an estimated 2 vCPUs per 100 copy
   outputs at 8 Mbps from an RTMP input, 15 if each has its own audio re-encode, see [Sizing a server](../1-getting-started/4-sizing.md)). A fixed
   number is too high for a small VM and needlessly low for a large one.
 - **A cap refuses work during an event.** The old output limit (500, enforced in the
