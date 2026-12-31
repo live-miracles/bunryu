@@ -9,6 +9,9 @@ import { isWatchUrl } from "./output-form.ts";
 // written by hand: only the destination is required, and plain text is read as destination
 // URLs. Each parser takes the video encodings the server has (/api/config) and returns the
 // outputs or the message to show the operator.
+//
+// Key Vault writes this JSON too: test/fixtures/key-vault-clipboard-vectors.json holds what it
+// copies, and is the same file as its frontend/src/bunryu-clipboard-vectors.json.
 
 export interface OutputPayloadFields {
   name: string;

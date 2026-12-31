@@ -1,0 +1,140 @@
+{
+  "about": [
+    "What Key Vault's \"for bunryu\" copies put on the clipboard, shared by Key Vault (frontend/src/bunryu-clipboard-vectors.json) and bunryu (test/fixtures/key-vault-clipboard-vectors.json).",
+    "Key Vault's tests check that it writes `clipboard` for `destinations`; bunryu's check that its Paste accepts it and keeps every field.",
+    "`copy` is \"all\" (Copy all, a list for a pipeline) or \"one\" (one destination, for the output form). `srt` holds the settings the address was built from.",
+    "Keep the two files the same. Every key, passphrase and address is fake."
+  ],
+  "vectors": [
+    {
+      "description": "Copy all, Main: every kind of platform",
+      "copy": "all",
+      "side": "main",
+      "destinations": [
+        {
+          "name": "Hindi YouTube",
+          "platform": "yt",
+          "streamKey": "fake-0000-0000",
+          "backupPlatform": "",
+          "backupStreamKey": "",
+          "link": "https://youtu.be/fake"
+        },
+        {
+          "name": "Hindi Facebook",
+          "platform": "fb",
+          "streamKey": "FB-0-fake?s_bl=1&a=Fake",
+          "backupPlatform": "",
+          "backupStreamKey": ""
+        },
+        {
+          "name": "Hindi Custom",
+          "platform": "rtmp",
+          "streamKey": "rtmp://live.example.test/app/fake_key",
+          "backupPlatform": "",
+          "backupStreamKey": ""
+        }
+      ],
+      "clipboard": [
+        {
+          "name": "Hindi YouTube",
+          "videoEncoding": "copy",
+          "url": "rtmp://a.rtmp.youtube.com/live2/fake-0000-0000",
+          "audioEncoding": "copy",
+          "watchUrl": "https://youtu.be/fake"
+        },
+        {
+          "name": "Hindi Facebook",
+          "videoEncoding": "copy",
+          "url": "rtmps://live-api-s.facebook.com:443/rtmp/FB-0-fake?s_bl=1&a=Fake",
+          "audioEncoding": "copy",
+          "watchUrl": ""
+        },
+        {
+          "name": "Hindi Custom",
+          "videoEncoding": "copy",
+          "url": "rtmp://live.example.test/app/fake_key",
+          "audioEncoding": "copy",
+          "watchUrl": ""
+        }
+      ]
+    },
+    {
+      "description": "Copy all, Backup: a destination with no backup is left out",
+      "copy": "all",
+      "side": "backup",
+      "destinations": [
+        {
+          "name": "Hindi YouTube",
+          "platform": "yt",
+          "streamKey": "fake-0000-0000",
+          "backupPlatform": "",
+          "backupStreamKey": ""
+        },
+        {
+          "name": "Hindi Facebook",
+          "platform": "fb",
+          "streamKey": "FB-0-fake",
+          "backupPlatform": "",
+          "backupStreamKey": ""
+        }
+      ],
+      "clipboard": [
+        {
+          "name": "Hindi YouTube",
+          "videoEncoding": "copy",
+          "url": "rtmp://b.rtmp.youtube.com/live2?backup=1/fake-0000-0000",
+          "audioEncoding": "copy",
+          "watchUrl": ""
+        }
+      ]
+    },
+    {
+      "description": "One destination: no encodings, so the form keeps its own",
+      "copy": "one",
+      "side": "main",
+      "destinations": [
+        {
+          "name": "Hindi YouTube",
+          "platform": "yt",
+          "streamKey": "fake-0000-0000",
+          "backupPlatform": "",
+          "backupStreamKey": "",
+          "link": "https://youtu.be/fake"
+        }
+      ],
+      "clipboard": {
+        "name": "Hindi YouTube",
+        "url": "rtmp://a.rtmp.youtube.com/live2/fake-0000-0000",
+        "watchUrl": "https://youtu.be/fake"
+      }
+    },
+    {
+      "description": "SRT: a passphrase and a stream ID with spaces and punctuation",
+      "copy": "one",
+      "side": "main",
+      "srt": {
+        "mode": "caller",
+        "host": "srt.example.test",
+        "port": 9000,
+        "latencyMs": 240,
+        "passphrase": "it's (a) fake~ &+= key!",
+        "pbKeyLen": 32,
+        "streamId": "#!::r=live/fake,m=publish"
+      },
+      "destinations": [
+        {
+          "name": "Hindi SRT",
+          "platform": "srt",
+          "streamKey": "srt://srt.example.test:9000?mode=caller&latency=240000&passphrase=it's%20(a)%20fake~%20%26%2B%3D%20key!&pbkeylen=32&streamid=%23%21%3A%3Ar%3Dlive%2Ffake%2Cm%3Dpublish",
+          "backupPlatform": "",
+          "backupStreamKey": ""
+        }
+      ],
+      "clipboard": {
+        "name": "Hindi SRT",
+        "url": "srt://srt.example.test:9000?mode=caller&latency=240000&passphrase=it's%20(a)%20fake~%20%26%2B%3D%20key!&pbkeylen=32&streamid=%23%21%3A%3Ar%3Dlive%2Ffake%2Cm%3Dpublish",
+        "watchUrl": ""
+      }
+    }
+  ]
+}
