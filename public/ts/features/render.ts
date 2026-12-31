@@ -432,8 +432,7 @@ function renderPipelineList(): void {
   };
 
   // Groups always render first, in the order configured in the sidebar, followed by
-  // ungrouped pipelines (a pipeline whose group no longer exists is ungrouped, as a stale
-  // layoutOrder id is dropped).
+  // ungrouped pipelines (a pipeline whose group no longer exists is ungrouped).
   const { groups: sections, ungrouped } = pipelineSections(
     state.pipelines,
     state.config.groups ?? [],

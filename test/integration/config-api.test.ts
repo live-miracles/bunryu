@@ -85,7 +85,6 @@ describe("Config API integration", () => {
     assert.equal(res.body.serverName, "Bunryu");
     assert.equal(res.body.publicHost, "");
     assert.equal(res.body.backupInputOption, true);
-    assert.deepEqual(res.body.layoutOrder, []);
     assert.ok(
       Array.isArray(res.body.encodings) && res.body.encodings.includes("copy"),
     );
@@ -249,56 +248,30 @@ describe("Config API integration", () => {
     assert.equal(res.body.backupInputOption, false);
   });
 
-  test("valid layoutOrder JSON round-trips through the config response", async () => {
+  test("pipelines and outputs come in the saved order", async () => {
     const { db, get } = await loadHarness();
-    const order = [{ id: 1, outs: [1, 2] }];
-    db.setSetting("layoutOrder", JSON.stringify(order));
+    const [p1, p2] = [db.createPipeline().id, db.createPipeline().id];
+    const [a, b] = ["A", "B"].map(
+      (name) =>
+        db.createOutput({ pipelineId: p1, name, url: `rtmp://${name}` }).id,
+    );
+    db.saveLayoutOrder([
+      { id: p2, outs: [] },
+      { id: p1, outs: [b, a] },
+    ]);
 
-    const res = await get();
-    assert.deepEqual(res.body.layoutOrder, order);
-  });
-
-  test("corrupt (non-JSON) layoutOrder falls back to an empty array instead of crashing", async () => {
-    const { db, get } = await loadHarness();
-    db.setSetting("layoutOrder", "not json{{{");
-
-    const res = await get();
-    assert.equal(res.status, 200);
-    assert.deepEqual(res.body.layoutOrder, []);
-  });
-
-  test("layoutOrder that is valid JSON but not an array falls back to an empty array", async () => {
-    const { db, get } = await loadHarness();
-    db.setSetting("layoutOrder", JSON.stringify({ id: 1, outs: [] }));
-
-    const res = await get();
-    assert.deepEqual(res.body.layoutOrder, []);
-  });
-
-  test("layoutOrder entries with the wrong shape fall back to an empty array", async () => {
-    const { db, get } = await loadHarness();
-    for (const bad of [
-      [{ id: "1", outs: [] }], // id not an integer
-      [{ id: 1, outs: "nope" }], // outs not an array
-      [{ id: 1, outs: ["1-1"] }], // outs entries not integers
-      [{ id: 1 }], // missing outs
-      ["not-an-object"],
-    ]) {
-      db.setSetting("layoutOrder", JSON.stringify(bad));
-      const res = await get();
-      assert.deepEqual(
-        res.body.layoutOrder,
-        [],
-        `expected [] for ${JSON.stringify(bad)}`,
-      );
-    }
-  });
-
-  test('an empty-string layoutOrder setting is treated as "none set"', async () => {
-    const { db, get } = await loadHarness();
-    db.setSetting("layoutOrder", "");
-    const res = await get();
-    assert.deepEqual(res.body.layoutOrder, []);
+    const { pipelines, outputs } = (await get()).body as {
+      pipelines: { id: number }[];
+      outputs: { id: number }[];
+    };
+    assert.deepEqual(
+      pipelines.map((p) => p.id),
+      [p2, p1],
+    );
+    assert.deepEqual(
+      outputs.map((o) => o.id),
+      [b, a],
+    );
   });
 
   test("pipeline groups are present in the response, ordered by position", async () => {

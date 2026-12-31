@@ -3,7 +3,7 @@ import type { KeyVaultReporter } from "../services/keyVaultReporter.ts";
 import { isOutputInUse } from "../services/outputDesiredState.ts";
 import type { OutputService } from "../services/outputs.ts";
 import type { SharedEncodes } from "../services/renditions.ts";
-import type { Db } from "../types.ts";
+import type { Db, LayoutOrderEntry } from "../types.ts";
 import type { DiagnosticsLogger } from "../utils/diagnostics.ts";
 import { isValidPublicHost, parseName } from "../utils/inputLimits.ts";
 import {
@@ -21,19 +21,11 @@ import { BACKUP_INPUT_OPTION_SETTING } from "./config.ts";
 
 const MAX_PIPELINE_GROUPS = 50;
 
-// Custom pipeline/output display order: [{id: <pipelineId>, outs: [<outputId>, ...]}].
-// This is a pure UI concern — the backend only stores and returns it verbatim;
-// it never reorders pipelines/outputs itself or keeps this in sync with
-// creates/deletes. The frontend reconciles it against the current pipeline/
-// output list at render time (anything missing here just sorts to the end),
-// so stale or incomplete entries (deleted pipelines, new ones never dragged)
-// are harmless and self-heal on the next read.
-function normalizeLayoutOrder(
-  value: unknown,
-): { id: number; outs: number[] }[] | null {
+// The operator's order of the pipelines and their outputs, each in the array's order.
+function normalizeLayoutOrder(value: unknown): LayoutOrderEntry[] | null {
   if (!Array.isArray(value)) return null;
 
-  const order: { id: number; outs: number[] }[] = [];
+  const order: LayoutOrderEntry[] = [];
   for (const item of value) {
     if (!item || typeof item !== "object") return null;
     const row = item as Record<string, unknown>;
@@ -168,8 +160,8 @@ export function registerSettingsApi(
       return res.status(400).json({ error: "Invalid layout order" });
     }
 
-    db.setSetting("layoutOrder", JSON.stringify(order));
-    return res.json({ layoutOrder: order });
+    db.saveLayoutOrder(order);
+    return res.json({ ok: true });
   });
 
   app.post("/api/settings/pipeline-groups", (req, res) => {

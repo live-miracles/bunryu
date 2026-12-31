@@ -2587,6 +2587,16 @@ the copy path avoids); refusing the publish (an interlaced input is valid for SR
 **Revisit when:** an interlaced input is found that plays fine on YouTube, which would
 make the alert noise.
 
+### The dragged order is a column, so every list comes in it
+
+**Decision (December 2026):** pipelines and outputs have a `position` column, written whole by
+`POST /api/settings/layout-order`, and the database lists both by it. It is empty until the first
+drag, and rows without one come last by id, so a new pipeline or output goes to the end.
+
+**Why:** the order used to be a JSON setting beside the rows, which came in creation order and
+which the dashboard had to sort. What read the rows without sorting them got the wrong order: the
+form's dropdowns, and later a pipeline's Copy outputs.
+
 ### Copying a configuration to another server matches by pipeline name, so names are unique
 
 **Decision (November 2026):** Settings' Copy / Paste configuration puts the groups,

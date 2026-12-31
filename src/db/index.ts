@@ -4,6 +4,7 @@ import type {
   CreatePipelineOptions,
   Db,
   InputSettings,
+  LayoutOrderEntry,
   OnAirInput,
   Output,
   OutputErrorKind,
@@ -155,9 +156,12 @@ export function createDb(dbPath?: string): Db {
   // Read prepared statements — load entire tables, combine in JS.
   // The dataset is small (~30 pipelines / 300+ outputs) so full-table reads
   // are cheaper and simpler than maintaining targeted per-entity queries.
-  const stmtLoadPipelines = sqlite.prepare(`${PIPELINE_SELECT} ORDER BY id`);
+  // Listed in the operator's order, the rows never put in one last.
+  const stmtLoadPipelines = sqlite.prepare(
+    `${PIPELINE_SELECT} ORDER BY position NULLS LAST, id`,
+  );
   const stmtLoadOutputs = sqlite.prepare(
-    "SELECT * FROM outputs ORDER BY pipeline_id, id",
+    "SELECT * FROM outputs ORDER BY pipeline_id, position NULLS LAST, id",
   );
   // Targeted single-row lookups for the hot retry / process-exit paths.
   const stmtGetPipeline = sqlite.prepare(`${PIPELINE_SELECT} WHERE id = ?`);
@@ -165,7 +169,7 @@ export function createDb(dbPath?: string): Db {
   // Targeted per-pipeline lookups — avoids full-table scans in the hot restart
   // path where restartPipelineOutputs is called once per reconnecting pipeline.
   const stmtGetOutputsByPipeline = sqlite.prepare(
-    "SELECT * FROM outputs WHERE pipeline_id = ? ORDER BY id",
+    "SELECT * FROM outputs WHERE pipeline_id = ? ORDER BY position NULLS LAST, id",
   );
   const stmtListPipelineGroups = sqlite.prepare(
     "SELECT id, name, position FROM pipeline_groups ORDER BY position",
@@ -465,6 +469,26 @@ export function createDb(dbPath?: string): Db {
       return (stmtListPipelineGroups.all() as Record<string, unknown>[]).map(
         rowToPipelineGroup,
       );
+    },
+
+    saveLayoutOrder(order: readonly LayoutOrderEntry[]): void {
+      const placePipeline = sqlite.prepare(
+        "UPDATE pipelines SET position = ? WHERE id = ?",
+      );
+      const placeOutput = sqlite.prepare(
+        "UPDATE outputs SET position = ? WHERE id = ? AND pipeline_id = ?",
+      );
+      sqlite.transaction(() => {
+        sqlite.prepare("UPDATE pipelines SET position = NULL").run();
+        sqlite.prepare("UPDATE outputs SET position = NULL").run();
+        order.forEach(({ id, outs }, index) => {
+          placePipeline.run(index, id);
+          outs.forEach((outputId, i) => {
+            placeOutput.run(i, outputId, id);
+          });
+        });
+      })();
+      bumpConfigRev();
     },
 
     createPipeline(opts: CreatePipelineOptions = {}): Pipeline {

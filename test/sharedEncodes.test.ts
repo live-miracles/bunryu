@@ -17,7 +17,6 @@ import {
   sharedEncodeUsage,
 } from "../public/ts/features/shared-encodes.ts";
 import type {
-  LayoutOrderEntry,
   Output,
   OutputStatus,
   OutputView,
@@ -26,7 +25,6 @@ import type {
   PipelineView,
   SharedEncodeHealth,
 } from "../public/ts/types.ts";
-import type { Pipeline as ServerPipeline } from "../src/types.ts";
 import { buildHealthVerdicts } from "../src/utils/healthVerdicts.ts";
 import { sharedEncodeIssue } from "../src/utils/outputStatus.ts";
 import { sharedEncodeIds } from "../src/utils/renditions.ts";
@@ -36,9 +34,9 @@ import { noInputUrls } from "./helpers/inputUrls.ts";
 // health snapshot, under "<pipeline>:<recipe key>".
 const ENC = "1:720p_a1";
 
-const outputRow = (id: string, overrides: Partial<Output> = {}): Output => ({
+const outputRow = (id: number, overrides: Partial<Output> = {}): Output => ({
   id,
-  pipelineId: "1",
+  pipelineId: 1,
   name: `out ${id}`,
   desiredState: "running",
   videoEncoding: "copy",
@@ -122,35 +120,14 @@ function parse({
   outputs,
   health = {},
   encodes = ENCODES(),
-  layoutOrder = [],
 }: {
   outputs: Output[];
   health?: Record<string, OutputHealthRow>;
   encodes?: Record<string, SharedEncodeHealth>;
-  layoutOrder?: LayoutOrderEntry[];
 }): PipelineView {
-  // The server and the dashboard type a pipeline differently (a number id, no URLs).
-  const serverPipelines: ServerPipeline[] = [
-    {
-      id: 1,
-      name: "P1",
-      streamKey: "key01",
-      groupId: null,
-      backup: false,
-      autoSwitch: false,
-      onAir: "main",
-      record: false,
-      recordSplitMinutes: 0,
-      mainType: "rtmp",
-      backupType: "rtmp",
-      video: null,
-      videoMode: "loop",
-      videoStartSec: 0,
-    },
-  ];
   const pipelines: Pipeline[] = [
     {
-      id: "1",
+      id: 1,
       name: "P1",
       streamKey: "key01",
       groupId: null,
@@ -172,28 +149,22 @@ function parse({
     },
   ];
   const pipelineHealth = pipelineHealthOf(health, encodes);
-  const serverOutputs = outputs.map((o) => ({
-    ...o,
-    id: Number(o.id),
-    pipelineId: 1,
-  }));
-  const encodeIds = sharedEncodeIds(serverOutputs);
+  const encodeIds = sharedEncodeIds(outputs);
   return parsePipelines(
     {
       pipelines,
       // As /api/config sends them.
       outputs: outputs.map((o) => ({
         ...o,
-        sharedEncodeId: encodeIds.get(Number(o.id)) ?? null,
+        sharedEncodeId: encodeIds.get(o.id) ?? null,
       })),
-      layoutOrder,
     },
     {
       pipelines: { 1: pipelineHealth },
       // What the server sends: its verdicts on the same outputs and health.
       verdicts: buildHealthVerdicts({
-        pipelines: serverPipelines,
-        outputs: serverOutputs,
+        pipelines,
+        outputs,
         health: { 1: pipelineHealth },
       }),
     },
@@ -215,23 +186,23 @@ function firstMatch(html: string, re: RegExp): RegExpMatchArray {
 }
 
 const FLEET = () => [
-  outputRow("1", { name: "Plain", url: "rtmp://plain.example/live/k" }),
-  outputRow("3", {
+  outputRow(1, { name: "Plain", url: "rtmp://plain.example/live/k" }),
+  outputRow(3, {
     name: "YouTube",
     videoEncoding: "720p",
     audioEncoding: "1",
   }),
-  outputRow("4", {
+  outputRow(4, {
     name: "Twitch",
     videoEncoding: "720p",
     audioEncoding: "1",
   }),
-  outputRow("5", {
+  outputRow(5, {
     name: "Multi",
     audioEncoding: "0,1",
     url: "srt://dest.example:9000?mode=caller",
   }),
-  outputRow("7", {
+  outputRow(7, {
     name: "No encode yet",
     videoEncoding: "1080p",
     audioEncoding: "copy",
@@ -253,7 +224,7 @@ describe("parsePipelines: shared encodes", () => {
   });
 
   test("two stopped outputs with one recipe show an idle encode: grey, linked, not in use", () => {
-    const pair = ["1", "2"].map((id) =>
+    const pair = [1, 2].map((id) =>
       outputRow(id, { audioEncoding: "0", desiredState: "stopped" }),
     );
     const stopped = outputHealth({ status: "stopped", startedAtMs: null });
@@ -281,7 +252,7 @@ describe("parsePipelines: shared encodes", () => {
   test("a shared encode wanted running keeps delete disabled after the outputs stop", () => {
     const stop = "Stop all outputs before deleting";
     const user = (desiredState: "running" | "stopped") =>
-      outputRow("1", { desiredState });
+      outputRow(1, { desiredState });
     const hint = (
       desiredState: "running" | "stopped",
       encodes: Record<string, SharedEncodeHealth>,
@@ -303,7 +274,7 @@ describe("parsePipelines: shared encodes", () => {
   });
 
   test("a pipeline with no shared encodes has an empty renditions list", () => {
-    const p = parse({ outputs: [outputRow("1")], encodes: {} });
+    const p = parse({ outputs: [outputRow(1)], encodes: {} });
     assert.deepEqual(p.renditions, []);
     assert.equal(p.outs.length, 1);
   });
@@ -336,22 +307,6 @@ describe("parsePipelines: shared encodes", () => {
     assert.equal(p.renditions[0].ready, true);
     assert.equal(p.renditions[0].readers, 2);
     assert.equal(p.renditions[0].status, "running");
-  });
-
-  test("a stale layout order that mentions a rendition id changes nothing for outs", () => {
-    const p = parse({
-      outputs: FLEET(),
-      layoutOrder: [{ id: 1, outs: [4, 2, 3] }],
-    });
-
-    assert.deepEqual(
-      p.outs.map((o) => o.id),
-      ["4", "3", "1", "5", "7"],
-    );
-    assert.deepEqual(
-      p.renditions.map((o) => o.id),
-      [ENC],
-    );
   });
 });
 
@@ -474,7 +429,7 @@ describe("sharedEncodeIssue", () => {
     );
     const p = parse({
       outputs: FLEET().map((o) =>
-        o.id === "3" ? { ...o, desiredState: "stopped" as const } : o,
+        o.id === 3 ? { ...o, desiredState: "stopped" as const } : o,
       ),
     });
     assert.equal(sharedEncodeIssue(outOf(p, "3")), null);
@@ -779,7 +734,7 @@ describe("Shared encodes card", () => {
   test("renders nothing for a pipeline without renditions", () => {
     assert.equal(
       renderSharedEncodeRows(
-        parse({ outputs: [outputRow("1")], encodes: {} }),
+        parse({ outputs: [outputRow(1)], encodes: {} }),
         deps(),
       ),
       "",
@@ -939,7 +894,7 @@ describe("Shared encodes card", () => {
 
   test("every string from names and errors is escaped", () => {
     const evil = "<img src=x onerror=alert(1)>";
-    const rows = FLEET().map((o) => (o.id === "3" ? { ...o, name: evil } : o));
+    const rows = FLEET().map((o) => (o.id === 3 ? { ...o, name: evil } : o));
     const html = renderSharedEncodeRows(
       parse({
         outputs: rows,

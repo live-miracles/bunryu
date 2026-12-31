@@ -434,6 +434,51 @@ describe("Output CRUD", () => {
     assert.equal(outs[0].name, "A");
   });
 
+  test("a saved order holds in every listing; what it leaves out goes last, by id", () => {
+    const db = makeDb();
+    const [p1, p2, p3] = [1, 2, 3].map(() => db.createPipeline().id);
+    const [a, b, c] = ["A", "B", "C"].map(
+      (name) =>
+        db.createOutput({ pipelineId: p1, name, url: `rtmp://${name}` }).id,
+    );
+    const other = db.createOutput({
+      pipelineId: p2,
+      name: "D",
+      url: "rtmp://D",
+    }).id;
+    const pipelineIds = () => db.listPipelines().map((p) => p.id);
+    const outputIds = () => db.listOutputsForPipeline(p1).map((o) => o.id);
+    const rev = db.getConfigRev();
+
+    // 999 was deleted meanwhile, and `other` is not an output of this pipeline.
+    db.saveLayoutOrder([
+      { id: p3, outs: [] },
+      { id: 999, outs: [999] },
+      { id: p1, outs: [c, other, a, b] },
+      { id: p2, outs: [] },
+    ]);
+    assert.deepEqual(pipelineIds(), [p3, p1, p2]);
+    assert.deepEqual(outputIds(), [c, a, b]);
+    assert.deepEqual(
+      db.listOutputs().map((o) => o.id),
+      [c, a, b, other],
+    );
+    assert.ok(db.getConfigRev() > rev);
+
+    const p4 = db.createPipeline().id;
+    const e = db.createOutput({
+      pipelineId: p1,
+      name: "E",
+      url: "rtmp://E",
+    }).id;
+    assert.deepEqual(pipelineIds(), [p3, p1, p2, p4]);
+    assert.deepEqual(outputIds(), [c, a, b, e]);
+
+    db.saveLayoutOrder([{ id: p2, outs: [] }]);
+    assert.deepEqual(pipelineIds(), [p2, p1, p3, p4]);
+    assert.deepEqual(outputIds(), [a, b, c, e]);
+  });
+
   test("multiple outputs on same pipeline get sequential seq numbers", () => {
     const db = makeDb();
     const p = db.createPipeline();

@@ -189,13 +189,10 @@ export const updateKeyVaultSettings = (input: KeyVaultSettingsInput) =>
   });
 
 export const updateLayoutOrder = (order: LayoutOrderEntry[]) =>
-  apiRequest<{ layoutOrder: LayoutOrderEntry[] }>(
-    "/api/settings/layout-order",
-    {
-      method: "POST",
-      body: { order },
-    },
-  );
+  apiRequest<{ ok: true }>("/api/settings/layout-order", {
+    method: "POST",
+    body: { order },
+  });
 
 export const updatePipelineGroups = (groups: { id?: number; name: string }[]) =>
   apiRequest<{ groups: PipelineGroup[] }>("/api/settings/pipeline-groups", {

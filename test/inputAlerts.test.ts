@@ -34,7 +34,6 @@ function parseWithAlerts(alerts: PipelineAlert[]) {
         },
       ],
       outputs: [],
-      layoutOrder: [],
       encodings: ["copy"],
     }),
     fakeHealth({

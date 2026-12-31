@@ -104,7 +104,7 @@ describe("parsePipelines attaches the server verdicts", () => {
   const config: Partial<ConfigData> = {
     pipelines: [
       {
-        id: "1",
+        id: 1,
         name: "Hindi",
         streamKey: "k",
         groupId: null,
@@ -127,8 +127,8 @@ describe("parsePipelines attaches the server verdicts", () => {
     ],
     outputs: [
       {
-        id: "1-1",
-        pipelineId: "1",
+        id: 11,
+        pipelineId: 1,
         name: "YouTube",
         desiredState: "running",
         videoEncoding: "copy",
@@ -149,7 +149,7 @@ describe("parsePipelines attaches the server verdicts", () => {
       verdicts: {
         inputs: { 1: { status: "good", issues: [] } },
         outputs: {
-          "1-1": {
+          11: {
             status: "warn",
             issues: [{ severity: "warning", message: "Falling behind" }],
           },

@@ -114,18 +114,13 @@ function parseLastError(
   return { message: raw.slice(nl + 1), ts: Number.isNaN(ts) ? 0 : ts };
 }
 
-// Reorders `items` to match `orderIds` (drag-and-drop order, saved server-side
-// as an opaque blob — the server never applies it itself). Ids in `orderIds`
-// that no longer correspond to an item are ignored; items missing from
-// `orderIds` (never dragged, or created after the order was last saved) keep
-// their original relative order, appended after the explicitly ordered ones. A drag saves
-// through it too: it knows only the rows drawn, not those of a collapsed group.
+// `items` in the order of `orderIds`, those it does not name last in their own order. A drag
+// saves through it: it knows only the rows drawn, not those of a collapsed group.
 export function reconcileOrder<T>(
   items: T[],
-  orderIds: string[] | undefined,
+  orderIds: string[],
   keyOf: (item: T) => string,
 ): T[] {
-  if (!orderIds || orderIds.length === 0) return items;
   const byKey = new Map(items.map((item) => [keyOf(item), item]));
   const remaining = new Set(byKey.keys());
   const ordered: T[] = [];
@@ -203,19 +198,10 @@ export function parsePipelines(
   config: Partial<ConfigData>,
   health: Partial<HealthData>,
 ): PipelineView[] {
-  const layoutOrder = config.layoutOrder ?? [];
-  const outsOrderByPipeline = new Map(
-    layoutOrder.map((e) => [String(e.id), e.outs.map(String)]),
-  );
-  const pipelines = reconcileOrder(
-    config.pipelines ?? [],
-    layoutOrder.map((e) => String(e.id)),
-    (p) => String(p.id),
-  );
   const outputs = config.outputs ?? [];
   const pipelinesHealth = health.pipelines ?? {};
 
-  return pipelines.map((p) => {
+  return (config.pipelines ?? []).map((p) => {
     const ph = pipelinesHealth[String(p.id)];
     const input: InputHealth & { verdict: StatusVerdict } = {
       ...(ph?.input ?? EMPTY_INPUT),
@@ -223,14 +209,8 @@ export function parsePipelines(
       verdict: toStatusVerdict(health.verdicts?.inputs[String(p.id)]),
     };
 
-    const pipelineOutputs = reconcileOrder(
-      outputs
-        .filter((o) => String(o.pipelineId) === String(p.id))
-        .map((o) => ({ ...o, id: String(o.id) })),
-      outsOrderByPipeline.get(String(p.id)),
-      (o) => o.id,
-    );
-    const views: OutputView[] = pipelineOutputs.map((o) => {
+    const pipelineOutputs = outputs.filter((o) => o.pipelineId === p.id);
+    const outs: OutputView[] = pipelineOutputs.map((o) => {
       const oh = ph?.outputs?.[o.id];
       // Health carries the live lastError (polled every 5s); fall back to
       // config's value only on initial load before the first health response.
@@ -242,6 +222,8 @@ export function parsePipelines(
         ...o,
         ...STOPPED_PROCESS,
         ...oh,
+        id: String(o.id),
+        pipelineId: String(p.id),
         lastError: err?.message ?? null,
         hasErrorHistory,
         lastErrorAt: err?.ts ?? null,
@@ -258,7 +240,6 @@ export function parsePipelines(
     // pipeline's outputs (health.sharedEncodes, keyed "<pipeline>:<recipe key>"). They
     // are kept out of `outs` so nothing counted or listed per output (status dots,
     // start/stop-all, copy/paste, layout order) sees them.
-    const outs = views;
     const listed: OutputView[] = Object.entries(ph?.sharedEncodes ?? {}).map(
       ([id, e]) => {
         const err = parseLastError(e.lastError);

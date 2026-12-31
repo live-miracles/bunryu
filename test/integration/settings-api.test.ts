@@ -372,95 +372,62 @@ describe("Settings API integration", () => {
   });
 
   describe("POST /api/settings/layout-order", () => {
+    const save = (
+      harness: ReturnType<typeof createHarness>,
+      body: Record<string, unknown>,
+    ) => harness.request("POST", "/api/settings/layout-order", body);
+
+    // Pipelines 1 and 2, the first with two outputs, saved in the reverse of creation order.
+    async function reversed() {
+      const harness = createHarness();
+      const { db } = harness;
+      const [p1, p2] = [db.createPipeline().id, db.createPipeline().id];
+      const [a, b] = ["A", "B"].map(
+        (name) =>
+          db.createOutput({ pipelineId: p1, name, url: `rtmp://${name}` }).id,
+      );
+      const res = await save(harness, {
+        order: [
+          { id: p2, outs: [] },
+          { id: p1, outs: [b, a] },
+        ],
+      });
+      const saved = () => ({
+        pipelines: db.listPipelines().map((p) => p.id),
+        outputs: db.listOutputs().map((o) => o.id),
+      });
+      return { harness, res, saved, p1, p2, a, b };
+    }
+
     test("saves custom pipeline and output order", async () => {
-      const harness = createHarness();
-      const order = [
-        { id: 2, outs: [4, 3] },
-        { id: 1, outs: [1] },
-      ];
-
-      const res = await harness.request("POST", "/api/settings/layout-order", {
-        order,
-      });
-
+      const { res, saved, p1, p2, a, b } = await reversed();
       assert.equal(res.status, 200);
-      assert.deepEqual(res.body, { layoutOrder: order });
-      assert.deepEqual(storedJson(harness.db, "layoutOrder"), order);
+      assert.deepEqual(res.body, { ok: true });
+      assert.deepEqual(saved(), { pipelines: [p2, p1], outputs: [b, a] });
     });
 
-    test("rejects invalid layout order", async () => {
-      const harness = createHarness();
-      harness.db.setSetting(
-        "layoutOrder",
-        JSON.stringify([{ id: 1, outs: [1] }]),
-      );
-
-      const res = await harness.request("POST", "/api/settings/layout-order", {
-        order: [{ id: "1", outs: [1] }],
-      });
-
-      assert.equal(res.status, 400);
-      assert.deepEqual(storedJson(harness.db, "layoutOrder"), [
-        { id: 1, outs: [1] },
-      ]);
-    });
-
-    test("rejects a missing order field entirely", async () => {
-      const harness = createHarness();
-      const res = await harness.request(
-        "POST",
-        "/api/settings/layout-order",
+    test("rejects an invalid order and keeps the saved one", async () => {
+      const { harness, saved, p1, p2, a, b } = await reversed();
+      for (const body of [
         {},
-      );
-      assert.equal(res.status, 400);
-      assert.equal(harness.db.getSetting("layoutOrder"), null);
+        { order: "not-an-array" },
+        { order: ["not-an-object"] },
+        { order: [{ id: "1", outs: [1] }] },
+        { order: [{ id: 1.5, outs: [] }] },
+        { order: [{ id: 1 }] },
+        { order: [{ id: 1, outs: [1, "1-2"] }] },
+      ]) {
+        const res = await save(harness, body);
+        assert.equal(res.status, 400, JSON.stringify(body));
+      }
+      assert.deepEqual(saved(), { pipelines: [p2, p1], outputs: [b, a] });
     });
 
-    test("rejects a non-array order field", async () => {
-      const harness = createHarness();
-      const res = await harness.request("POST", "/api/settings/layout-order", {
-        order: "not-an-array",
-      });
-      assert.equal(res.status, 400);
-    });
-
-    test("rejects an entry whose outs array contains a non-integer", async () => {
-      const harness = createHarness();
-      const res = await harness.request("POST", "/api/settings/layout-order", {
-        order: [{ id: 1, outs: [1, "1-2"] }],
-      });
-      assert.equal(res.status, 400);
-    });
-
-    test("accepts an empty order array (clears the layout override)", async () => {
-      const harness = createHarness();
-      harness.db.setSetting(
-        "layoutOrder",
-        JSON.stringify([{ id: 1, outs: [] }]),
-      );
-
-      const res = await harness.request("POST", "/api/settings/layout-order", {
-        order: [],
-      });
-
+    test("an empty order goes back to creation order", async () => {
+      const { harness, saved, p1, p2, a, b } = await reversed();
+      const res = await save(harness, { order: [] });
       assert.equal(res.status, 200);
-      assert.deepEqual(storedJson(harness.db, "layoutOrder"), []);
-    });
-
-    test("accepts an entry with an empty outs array", async () => {
-      const harness = createHarness();
-      const res = await harness.request("POST", "/api/settings/layout-order", {
-        order: [{ id: 1, outs: [] }],
-      });
-      assert.equal(res.status, 200);
-    });
-
-    test("rejects a non-integer pipeline id", async () => {
-      const harness = createHarness();
-      const res = await harness.request("POST", "/api/settings/layout-order", {
-        order: [{ id: 1.5, outs: [] }],
-      });
-      assert.equal(res.status, 400);
+      assert.deepEqual(saved(), { pipelines: [p1, p2], outputs: [a, b] });
     });
   });
 

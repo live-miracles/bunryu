@@ -74,12 +74,12 @@ describe("dragging a pipeline in the sidebar", () => {
     state.pipelines = parsePipelines(
       {
         pipelines: [
-          pipeline(1, 1),
           pipeline(2, 1),
+          pipeline(1, 1),
           pipeline(3, null),
           pipeline(4, null),
         ],
-        outputs: [11, 12, 13].map((id) => ({
+        outputs: [13, 11, 12].map((id) => ({
           id,
           pipelineId: 1,
           name: `Out ${id}`,
@@ -88,12 +88,6 @@ describe("dragging a pipeline in the sidebar", () => {
           audioEncoding: "copy",
           url: `rtmp://example.com/${id}`,
         })),
-        layoutOrder: [
-          { id: 2, outs: [] },
-          { id: 1, outs: [13, 11, 12] },
-          { id: 3, outs: [] },
-          { id: 4, outs: [] },
-        ],
       } as unknown as Partial<ConfigData>,
       {},
     );

@@ -12,36 +12,6 @@ import { sharedEncodeIds } from "../utils/renditions.ts";
 import { rtmpPublishUrl, srtPublishUrl } from "../utils/srs.ts";
 import { srtPassphrasePending } from "../utils/srtPassphrase.ts";
 
-// Defensive parse for a value the UI wrote via /api/settings/layout-order —
-// never throws, since a blank/corrupt value should just mean "no custom
-// order yet", not a broken config load.
-function parseLayoutOrder(
-  raw: string | null,
-): { id: number; outs: number[] }[] {
-  if (!raw) return [];
-  try {
-    const parsed = JSON.parse(raw) as unknown;
-    if (!Array.isArray(parsed)) return [];
-
-    const order: { id: number; outs: number[] }[] = [];
-    for (const item of parsed) {
-      if (!item || typeof item !== "object") return [];
-      const row = item as Record<string, unknown>;
-      if (!Number.isInteger(row.id)) return [];
-      if (
-        !Array.isArray(row.outs) ||
-        !row.outs.every((o) => Number.isInteger(o))
-      ) {
-        return [];
-      }
-      order.push({ id: row.id as number, outs: row.outs as number[] });
-    }
-    return order;
-  } catch {
-    return [];
-  }
-}
-
 // The name the operator gave this server in Settings. It is also how the Key Vault
 // reports name this server, so a rename shows up there with the next report.
 export function serverNameOf(db: Pick<Db, "getSetting">): string {
@@ -112,7 +82,6 @@ export function registerConfigApi(app: Express, db: Db): void {
       keyVault: publicKeyVaultConfig(
         readStoredKeyVault(db.getSetting(KEY_VAULT_SETTING)).config,
       ),
-      layoutOrder: parseLayoutOrder(db.getSetting("layoutOrder")),
     });
   });
 }

@@ -4,7 +4,7 @@ import type Database from "better-sqlite3";
 // migrations: a database stamped with another version, or one that has tables but
 // no stamp, is refused at startup (see DatabaseSchemaError) and has to be
 // recreated. Only an empty database is stamped.
-export const SCHEMA_VERSION = 13;
+export const SCHEMA_VERSION = 14;
 
 export class DatabaseSchemaError extends Error {}
 
@@ -38,6 +38,8 @@ export function setupDatabaseSchema(db: Database.Database): void {
         )`,
     ).run();
 
+    // `position` of a pipeline and of an output is its place in the order saved by dragging.
+    // NULL until then, which lists last (see db/index.ts).
     db.prepare(
       `CREATE TABLE IF NOT EXISTS pipelines (
             id         INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -53,7 +55,8 @@ export function setupDatabaseSchema(db: Database.Database): void {
             record_split_min INTEGER NOT NULL DEFAULT 0,
             video       TEXT,
             video_mode  TEXT NOT NULL DEFAULT 'loop' CHECK (video_mode IN ('loop', 'once')),
-            video_start_sec INTEGER NOT NULL DEFAULT 0
+            video_start_sec INTEGER NOT NULL DEFAULT 0,
+            position    INTEGER
         )`,
     ).run();
 
@@ -71,6 +74,7 @@ export function setupDatabaseSchema(db: Database.Database): void {
             url             TEXT NOT NULL DEFAULT '',
             audio_encoding  TEXT NOT NULL DEFAULT 'copy',
             watch_url       TEXT NOT NULL DEFAULT '',
+            position        INTEGER,
             FOREIGN KEY(pipeline_id) REFERENCES pipelines(id) ON DELETE CASCADE
         )`,
     ).run();

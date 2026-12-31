@@ -41,8 +41,9 @@ export interface InputPublishUrls {
   srtPublishUrlLocal: string;
 }
 
+// As /api/config sends it; the views use a PipelineView, whose id is a string.
 export interface Pipeline extends InputSettings, VideoSettings {
-  id: string;
+  id: number;
   name: string;
   streamKey: string;
   groupId: number | null;
@@ -68,11 +69,10 @@ export interface PipelineGroup {
   position: number;
 }
 
-// The server sends an output's id as a number; the dashboard keeps it as the string the
-// DOM and the URLs use, as it does a pipeline's (see parsePipelines).
+// As /api/config sends it; the views use an OutputView, whose ids are strings.
 export interface Output {
-  id: string;
-  pipelineId: string;
+  id: number;
+  pipelineId: number;
   name: string;
   desiredState: "running" | "stopped";
   videoEncoding: string;
@@ -86,10 +86,8 @@ export interface Output {
   sharedEncodeId: string | null;
 }
 
-// Custom pipeline/output display order, verbatim from the server — see
-// registerSettingsApi's normalizeLayoutOrder for the write-side contract.
-// The backend never reorders anything itself; parsePipelines() reconciles
-// this against the actual pipeline/output lists to produce display order.
+// The order a drag saves: every pipeline with its outputs (src/types.ts LayoutOrderEntry). The
+// server lists both in it.
 export interface LayoutOrderEntry {
   id: number;
   outs: number[];
@@ -550,7 +548,6 @@ export interface ConfigData {
   backupInputOption: boolean;
   // The Key Vault link without its secret; null while it is off.
   keyVault: { url: string; secretSet: boolean } | null;
-  layoutOrder: LayoutOrderEntry[];
 }
 
 // Whether the reports reach Key Vault (GET /api/settings/key-vault/status). The server words
@@ -596,6 +593,7 @@ export interface MetricSample {
   txBps: number;
 }
 
+// The ids are strings, as the DOM and the URLs use them (see parsePipelines).
 export interface PipelineView extends InputSettings, VideoSettings {
   id: string;
   name: string;
@@ -634,7 +632,12 @@ export interface InputTab {
   srtBonding: SrtBondingStatus;
 }
 
-export interface OutputView extends Output, OutputStatus {
+export interface OutputView
+  extends Omit<Output, "id" | "pipelineId">,
+    OutputStatus {
+  // The output's id, or a shared encode's `<pipeline>:<recipe>`.
+  id: string;
+  pipelineId: string;
   lastErrorAt: number | null;
   // The shared encode this output is reading right now (health), else null.
   renditionId: string | null;

@@ -90,6 +90,12 @@ export interface CreatePipelineOptions {
   video?: VideoSettings;
 }
 
+// A pipeline and its outputs, by id, in the order a dashboard drag saves.
+export interface LayoutOrderEntry {
+  id: number;
+  outs: number[];
+}
+
 export interface PipelineGroup {
   id: number;
   name: string;
@@ -200,6 +206,10 @@ export interface Db {
   replacePipelineGroups(
     groups: { id?: number; name: string }[],
   ): PipelineGroup[];
+
+  // Replaces the whole order: a pipeline or output it leaves out is listed last, by id, and an
+  // id that no longer exists is ignored.
+  saveLayoutOrder(order: readonly LayoutOrderEntry[]): void;
 
   // With no options: the name "Pipeline <id>". The pipeline always gets a new stream key of
   // its own. Throws when the name is taken.
