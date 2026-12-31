@@ -58,9 +58,9 @@ examples. Measure them with their real inputs: 1080p, and 4K for `1080p`; produc
 
 Review the whole diff, then test in proportion (CI runs everything on each push):
 
-- Docs, comments, cosmetic styling: `npm run format:check`; for docs also
-  `node ../live-miracles.github.io/scripts/check-docs.js .` (links, anchors, and every page linked
-  from `docs/README.md`; CI fails on these).
+- Docs, comments, cosmetic styling: `npm run format:check`; for docs also `npm run check:docs`
+  (links, anchors, and every page linked from `docs/README.md`; CI fails on these). It needs the
+  `live-miracles.github.io` checkout beside the main one.
 - Anything else: `npm run format:check`, `npm run lint`, `npm run typecheck`, `npm run test:unit`,
   and `node --test test/integration/<name>.test.ts` for each API or shared state you touched.
 - The full fault run, the soak and the sizing benchmark are only for a major migration (runtime,

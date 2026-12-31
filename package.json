@@ -26,6 +26,7 @@
     "lint": "oxlint && node scripts/shellcheck.ts",
     "format": "biome check --write . && node scripts/format-sh.ts --write",
     "format:check": "biome check . && node scripts/format-sh.ts --check",
+    "check:docs": "node \"$(git rev-parse --path-format=absolute --git-common-dir)/../../live-miracles.github.io/scripts/check-docs.js\" .",
     "prepare": "husky"
   },
   "engines": {
