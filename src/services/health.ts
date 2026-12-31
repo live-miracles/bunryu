@@ -78,8 +78,8 @@ import {
   type KeyframeStats,
   type ProbeResult,
 } from "./mediaProbe.ts";
-import type { OutputService } from "./outputs.ts";
-import { createPipelineInputs } from "./pipelineInputs.ts";
+import type { OutputService, OutputStats } from "./outputs.ts";
+import type { PipelineInputs } from "./pipelineInputs.ts";
 import { createProbeScheduler, type ProbeStatus } from "./probeScheduler.ts";
 import type { RecordingStatus, Recordings } from "./recordings.ts";
 import type { SharedEncodes } from "./renditions.ts";
@@ -138,27 +138,9 @@ export interface InputHealth {
 // the output service) merged with the persisted lastError read from the DB.
 // lastError is not part of the runtime stats — it's joined in here so the UI can
 // show the last failure alongside live status.
-interface OutputHealth {
-  status: string;
-  pid: number | null;
-  bitrateKbps: number | null;
-  startedAtMs: number | null;
-  failures: number;
-  nextRetryAtMs: number | null;
-  warningReason: string | null;
-  warningSinceMs: number | null;
+interface OutputHealth extends OutputStats {
   lastError: string | null;
   hasErrorHistory: boolean;
-  memoryUsageBytes: number | null;
-  memoryLimitBytes: number | null;
-  cpuPercent: number | null;
-  speed: number | null;
-  lastOutTimeUs: number | null;
-  lastTotalSizeBytes: number | null;
-  progressAgeMs: number | null;
-  outputProgressAgeMs: number | null;
-  // The shared encode (see utils/renditions.ts) a running output pulls, else null.
-  renditionId: string | null;
 }
 
 // A shared encode's entry in the health snapshot: the process stats an output has, plus what
@@ -372,6 +354,8 @@ export interface HealthServiceDeps {
   outputService: OutputService;
   srtRelayService: SrtRelayService;
   inputState: InputState;
+  // The poll is its only writer (see createStandbyProbes for its probes).
+  pipelineInputs: PipelineInputs;
   diagnostics?: DiagnosticsLogger;
   getProcessUsage?: () => ProcessUsages;
   srs?: SrsApi;
@@ -386,6 +370,7 @@ export function createHealthService({
   outputService,
   srtRelayService,
   inputState,
+  pipelineInputs,
   diagnostics,
   getProcessUsage,
   srs = httpSrsApi,
@@ -458,24 +443,6 @@ export function createHealthService({
     switcher,
     probes,
     recordings,
-    diagnostics,
-  });
-  // What each pipeline's main and backup inputs are doing (only for pipelines with backup
-  // on). Their probes only say whether the input is usable: they write no pipeline log line,
-  // run no keyframe check and feed no restart rule, which stay with the on-air input above.
-  const standbyProbes = (input: PipelineInput) =>
-    createProbeScheduler({
-      db: { appendPipelineLog: () => 0 },
-      diagnostics: diagnostics && {
-        event: (event, fields = {}) =>
-          diagnostics.event(event, { ...fields, input }),
-        close: () => diagnostics.close(),
-      },
-      onUsableProbe: () => {},
-      keyframeChecks: false,
-    });
-  const pipelineInputs = createPipelineInputs({
-    probes: { main: standbyProbes("main"), backup: standbyProbes("backup") },
     diagnostics,
   });
   const ignoredPublishers = createIgnoredPublishers({ db, diagnostics });
@@ -1178,7 +1145,6 @@ export function createHealthService({
   }
 
   return {
-    pipelineInputs,
     inputsChanged,
     start,
     registerRoutes,

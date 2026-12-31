@@ -23,6 +23,10 @@ import type { InputState } from "../src/services/inputState.ts";
 import { createInputState } from "../src/services/inputState.ts";
 import type { ProbeResult } from "../src/services/mediaProbe.ts";
 import type { OutputService } from "../src/services/outputs.ts";
+import {
+  createPipelineInputs,
+  createStandbyProbes,
+} from "../src/services/pipelineInputs.ts";
 import { createPipelineSource } from "../src/services/pipelineSource.ts";
 import type { RecordingStatus } from "../src/services/recordings.ts";
 import type {
@@ -448,6 +452,7 @@ function healthDeps(
     outputService: makeFakeOutputService(),
     srtRelayService: makeFakeSrtRelay(),
     inputState: makeFakeInputState(),
+    pipelineInputs: createPipelineInputs({ probes: createStandbyProbes() }),
     switcher: NO_SWITCHER,
     sharedEncodes: NO_SHARED_ENCODES,
     recordings: NO_RECORDINGS,
@@ -867,9 +872,13 @@ describe("createHealthService poll orchestration", () => {
       },
       { id: 2, name: "Off", streamKey: "key02_b", backup: false },
     ]);
+    const pipelineInputs = createPipelineInputs({
+      probes: createStandbyProbes(),
+    });
     const service = createHealthService(
       healthDeps({
         db,
+        pipelineInputs,
         srs: fakeSrs({
           streams: [
             stream("key01_a"),
@@ -885,10 +894,10 @@ describe("createHealthService poll orchestration", () => {
     await settlePoll();
 
     const snapshot = await getSnapshot(app);
-    assert.equal(service.pipelineInputs.isLive(1, "main"), true);
-    assert.equal(service.pipelineInputs.isLive(1, "backup"), false);
+    assert.equal(pipelineInputs.isLive(1, "main"), true);
+    assert.equal(pipelineInputs.isLive(1, "backup"), false);
     assert.equal(
-      service.pipelineInputs.isLive(2, "main"),
+      pipelineInputs.isLive(2, "main"),
       false,
       "a pipeline with backup off has no inputs of its own",
     );

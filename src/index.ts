@@ -46,6 +46,10 @@ import { createKeyVaultReporter } from "./services/keyVaultReporter.ts";
 import { createMediaService } from "./services/media.ts";
 import { mediaUsage } from "./services/mediaUsage.ts";
 import { createOutputService } from "./services/outputs.ts";
+import {
+  createPipelineInputs,
+  createStandbyProbes,
+} from "./services/pipelineInputs.ts";
 import { createPipelineSource } from "./services/pipelineSource.ts";
 import { createPreviewService } from "./services/preview.ts";
 import { createRecordings } from "./services/recordings.ts";
@@ -192,22 +196,14 @@ const media = createMediaService({
   diagnostics,
   usage: mediaUsage(db, recordings),
 });
-// The Switchers read which inputs publish from the health service, which in turn reads
-// what each Switcher carries and reports its status: each is handed the other through a call
-// made after both exist.
+// Written by the health poll, read by it and the Switchers.
+const pipelineInputs = createPipelineInputs({
+  probes: createStandbyProbes(diagnostics),
+  diagnostics,
+});
 const switcher = createSwitcher({
   db,
-  inputs: {
-    isLive: (pipelineId, input) =>
-      healthService.pipelineInputs.isLive(pipelineId, input),
-    isReady: (pipelineId, input) =>
-      healthService.pipelineInputs.isReady(pipelineId, input),
-    isProbed: (pipelineId, input) =>
-      healthService.pipelineInputs.isProbed(pipelineId, input),
-    mismatch: (pipeline) => healthService.pipelineInputs.mismatch(pipeline),
-    probeOf: (pipelineId, input) =>
-      healthService.pipelineInputs.probeOf(pipelineId, input),
-  },
+  inputs: pipelineInputs,
   media,
   urls: localSwitcherUrls,
   jobs,
@@ -218,6 +214,7 @@ const healthService = createHealthService({
   outputService,
   srtRelayService,
   inputState,
+  pipelineInputs,
   diagnostics,
   getProcessUsage: resourceUsage.processUsage,
   switcher,

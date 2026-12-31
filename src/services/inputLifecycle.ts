@@ -106,10 +106,8 @@ export function createInputLifecycle({
   const liveStartMs = pipelineMaps.map<number>();
   const publisherCid = pipelineMaps.map<string>();
   const publisherChangedAt = pipelineMaps.map<number>();
-  // The format of each pipeline's last successfully probed input, kept across
-  // reconnects so a different one on the next publisher is noticed, with the probe it came
-  // from for a switch to or from the video input.
-  const formats = pipelineMaps.map<string>();
+  // Each pipeline's last successful probe, kept across reconnects so a different format on the
+  // next publisher is noticed.
   const lastProbes = pipelineMaps.map<ProbeResult>();
   // Pipelines whose switch since the last probe went to or from the video input: those are
   // compared by formatDifferences, which a frame rate or a scan type alone also fails.
@@ -478,7 +476,10 @@ export function createInputLifecycle({
       outputService.takeInputFault(id);
       connected.set(id, true);
       inputState.setPipelineState(id, true, type);
-      if (probe && (switched || switchedSinceProbe.has(id) || !formats.has(id)))
+      if (
+        probe &&
+        (switched || switchedSinceProbe.has(id) || !lastProbes.has(id))
+      )
         lifecycle.noteProbe(id, probe);
       makeDueRestarts(id);
       if (!prevLive) goLive(id, type, pipeline.video, staggers);
@@ -559,17 +560,15 @@ export function createInputLifecycle({
       const format = inputFormatOf(result);
       const switched = switchedSinceProbe.delete(pipelineId);
       const videoSwitch = videoSwitchSinceProbe.delete(pipelineId);
-      const previous = formats.get(pipelineId);
       const previousProbe = lastProbes.get(pipelineId);
-      formats.set(pipelineId, format);
       lastProbes.set(pipelineId, result);
-      if (previous === undefined) return;
+      if (!previousProbe) return;
+      const previous = inputFormatOf(previousProbe);
       // A switch to or from the video also counts a frame rate or a scan type that differ
       // (the confirmation of that switch named them).
-      const videoDifferences =
-        videoSwitch && previousProbe
-          ? formatDifferences(previousProbe, result)
-          : [];
+      const videoDifferences = videoSwitch
+        ? formatDifferences(previousProbe, result)
+        : [];
       if (previous === format && videoDifferences.length === 0) return;
       const now = Date.now();
       // Outputs that started after the new publisher connected already read the

@@ -42,7 +42,7 @@ export const ICON_ITERATION_CW = `<svg xmlns="http://www.w3.org/2000/svg" width=
 // How full an output's memory is against its limit: a warning from 70 %, an error from
 // 90 %. The badge and the Outputs table colour it the same way.
 export function outputMemoryLevel(
-  output: OutputView,
+  output: Pick<OutputView, "memoryUsageBytes" | "memoryLimitBytes">,
 ): "warning" | "error" | null {
   if (output.memoryUsageBytes == null || !output.memoryLimitBytes) return null;
   const percent = (output.memoryUsageBytes / output.memoryLimitBytes) * 100;
@@ -51,7 +51,9 @@ export function outputMemoryLevel(
   return null;
 }
 
-export function formatOutputMemory(output: OutputView): string | null {
+export function formatOutputMemory(
+  output: Pick<OutputView, "memoryUsageBytes">,
+): string | null {
   if (output.memoryUsageBytes == null) return null;
   return formatBytes(output.memoryUsageBytes);
 }

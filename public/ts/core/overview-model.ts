@@ -1,9 +1,10 @@
 import type {
-  OutputStatusVerdict,
   OutputView,
   PipelineView,
   ProcUsage,
+  RecordingView,
   SrtBondingLeg,
+  StatusVerdict,
   SystemMetrics,
 } from "../types.ts";
 import {
@@ -26,7 +27,7 @@ import {
 import type { RelayHealth } from "./relay-status.ts";
 import { sharedEncodeLabel } from "./renditions.ts";
 import type { OverviewFilter } from "./state.ts";
-import type { InputStatus, OutStatus } from "./status.ts";
+import type { InputStatus, OutStatus, StatusIssue } from "./status.ts";
 
 // Everything the Overview draws that is a decision and not markup: which rows each
 // table shows under the All / Active / Issues filter and the search boxes, how many
@@ -84,32 +85,40 @@ export interface UsageRow {
 
 // One row of the "Pipeline processes" table: an FFmpeg process the server runs for a
 // pipeline that is not one of its outputs. `kind` says which, `label` is how the row names
-// it after the pipeline ("Shared encode 720p"). A new kind of process is a new `kind`
-// here and a branch where the rows are made (below) and drawn (features/render.ts).
-export interface ProcessRow extends OutputRow {
+// it after the pipeline ("Shared encode 720p").
+export interface ProcessRow {
+  pipeline: PipelineView;
   kind: "shared-encode" | "switcher" | "recording";
+  // Tells a pipeline's shared encodes apart, for their History.
+  id: string;
   label: string;
+  status: OutStatus;
+  issues: StatusIssue[];
+  // "stopped" for a shared encode no output wants.
+  desiredState: OutputView["desiredState"];
+  figures: ProcessFigures;
 }
 
-// What the Switcher's or the recording's process is doing, for its row.
-type JobFigures = Pick<
+type ProcessFigures = Pick<
   OutputView,
-  | "status"
-  | "lastError"
-  | "pid"
-  | "bitrateKbps"
   | "startedAtMs"
-  | "failures"
-  | "nextRetryAtMs"
-  | "warningReason"
-  | "warningSinceMs"
+  | "bitrateKbps"
+  | "cpuPercent"
   | "memoryUsageBytes"
   | "memoryLimitBytes"
-  | "cpuPercent"
-> & {
-  verdict: OutputStatusVerdict;
-  hasHistory: boolean;
-  active: boolean;
+  | "failures"
+  | "lastError"
+>;
+
+// A Switcher the health poll has not reported yet.
+const NO_FIGURES: ProcessFigures = {
+  startedAtMs: null,
+  bitrateKbps: null,
+  cpuPercent: null,
+  memoryUsageBytes: null,
+  memoryLimitBytes: null,
+  failures: 0,
+  lastError: null,
 };
 
 export interface OverviewModel {
@@ -329,113 +338,60 @@ export function buildOverviewModel(input: OverviewModelInput): OverviewModel {
     active,
     matches: matchesName(input.outputSearch, pipeline.name, ...names),
   });
+  const processCandidate = (
+    row: ProcessRow,
+    issue: boolean,
+    active: boolean,
+  ): Candidate<ProcessRow> => ({
+    row,
+    issue,
+    active,
+    matches: matchesName(input.outputSearch, row.pipeline.name, row.label),
+  });
+  // The Switcher's or the recording's row; a Switcher has no verdict until the first poll
+  // reports it.
   const jobCandidate = (
     pipeline: PipelineView,
     kind: "switcher" | "recording",
     label: string,
-    job: JobFigures,
+    verdict: StatusVerdict | undefined,
+    figures: ProcessFigures,
+    active: boolean,
   ): Candidate<ProcessRow> => {
-    const { verdict, hasHistory, active, ...figures } = job;
-    const output = {
-      ...figures,
-      id: kind,
-      pipelineId: pipeline.id,
-      name: label,
-      desiredState: "running",
-      videoEncoding: "copy",
-      url: "",
-      audioEncoding: "copy",
-      watchUrl: "",
-      hasErrorHistory: hasHistory,
-      lastErrorAt: null,
-      speed: null,
-      renditionId: null,
-      sharedEncodeId: null,
-      ready: null,
-      readers: null,
-      isSharedEncode: false,
-      dependents: [],
-      sharedEncode: null,
-      verdict,
-    } as OutputView;
-    const found: OutputProblem = {
-      output,
-      status: verdict.status,
-      severity:
-        verdict.status === "error"
-          ? "error"
-          : verdict.status === "warn"
-            ? "warning"
-            : null,
-      message: verdict.issues[0]?.message ?? "",
-      issues: verdict.issues,
-      notices: [],
-    };
-    const candidate = outputCandidate(pipeline, found, [label], active);
-    return {
-      ...candidate,
-      row: { ...candidate.row, kind, label },
-    };
+    const status = verdict?.status ?? "off";
+    return processCandidate(
+      {
+        pipeline,
+        kind,
+        id: kind,
+        label,
+        status,
+        issues: verdict?.issues ?? [],
+        desiredState: "running",
+        figures,
+      },
+      isProblem(status),
+      active,
+    );
   };
-  // The Switcher and the recording of a pipeline, as rows of the process table: their
-  // status dressed as an output's, so the rows draw like the others.
-  const recordingCandidate = (
-    pipeline: PipelineView,
-  ): Candidate<ProcessRow> => {
-    const rec = pipeline.recording;
-    return jobCandidate(pipeline, "recording", "Recording", {
-      verdict: rec?.verdict ?? { status: "off", issues: [] },
-      status:
-        rec?.state === "recording"
-          ? "running"
-          : rec?.state === "retrying"
-            ? "failed"
-            : "stopped",
-      lastError: rec?.lastError ?? null,
-      hasHistory: rec?.hasHistory ?? false,
-      pid: rec?.pid ?? null,
-      bitrateKbps: null,
-      startedAtMs: rec?.startedAtMs ?? null,
-      failures: rec?.failures ?? 0,
-      nextRetryAtMs: rec?.nextRetryAtMs ?? null,
-      warningReason: rec?.warningReason ?? null,
-      warningSinceMs: rec?.warningSinceMs ?? null,
-      memoryUsageBytes: rec?.memoryUsageBytes ?? null,
-      memoryLimitBytes: rec?.memoryLimitBytes ?? null,
-      cpuPercent: rec?.cpuPercent ?? null,
-      active: rec?.state !== "waiting",
-    });
-  };
-  const switcherCandidate = (pipeline: PipelineView): Candidate<ProcessRow> => {
-    const sw = pipeline.switcher;
-    return jobCandidate(
+  const switcherCandidate = (pipeline: PipelineView) =>
+    jobCandidate(
       pipeline,
       "switcher",
       `Switcher (${inputLabel(pipeline.onAir)})`,
-      {
-        verdict: sw?.verdict ?? { status: "off", issues: [] },
-        status:
-          sw?.state === "running"
-            ? "running"
-            : sw?.state === "retrying"
-              ? "failed"
-              : "stopped",
-        lastError: sw?.lastError ?? null,
-        hasHistory: sw?.hasHistory ?? false,
-        pid: sw?.pid ?? null,
-        bitrateKbps: sw?.bitrateKbps ?? null,
-        startedAtMs: sw?.startedAtMs ?? null,
-        failures: sw?.failures ?? 0,
-        nextRetryAtMs: sw?.nextRetryAtMs ?? null,
-        warningReason: sw?.warningReason ?? null,
-        warningSinceMs: sw?.warningSinceMs ?? null,
-        memoryUsageBytes: sw?.memoryUsageBytes ?? null,
-        memoryLimitBytes: sw?.memoryLimitBytes ?? null,
-        cpuPercent: sw?.cpuPercent ?? null,
-        active: !!sw && sw.state !== "idle",
-      },
+      pipeline.switcher?.verdict,
+      pipeline.switcher ?? NO_FIGURES,
+      pipeline.switcher !== null && pipeline.switcher.state !== "idle",
     );
-  };
+  const recordingCandidate = (pipeline: PipelineView, rec: RecordingView) =>
+    jobCandidate(
+      pipeline,
+      "recording",
+      "Recording",
+      rec.verdict,
+      { ...rec, bitrateKbps: null },
+      rec.state !== "waiting",
+    );
   const outputs = buildTable(
     rolled.flatMap((r) =>
       r.outputs.map((o) =>
@@ -457,29 +413,30 @@ export function buildOverviewModel(input: OverviewModelInput): OverviewModel {
     },
   );
 
-  // The server's own FFmpeg processes of a pipeline (today the shared encodes several of its
-  // outputs read): not outputs, so not counted among them, but they cost CPU and RAM like one.
+  // The server's own FFmpeg processes of a pipeline (shared encodes, the Switcher, the
+  // recording): not outputs, so not counted among them, but they cost CPU and RAM like one.
   const processes = buildTable(
     rolled.flatMap((r) => [
-      ...r.renditions.map((o): Candidate<ProcessRow> => {
-        const label = `Shared encode ${sharedEncodeLabel(o.output)}`;
-        const found = outputCandidate(
-          r.pipeline,
-          o,
-          [label],
-          !isOffline(o.status),
-        );
-        return {
-          ...found,
-          row: {
-            ...found.row,
+      ...r.renditions.map((o) =>
+        processCandidate(
+          {
+            pipeline: r.pipeline,
             kind: "shared-encode",
-            label,
+            id: o.output.id,
+            label: `Shared encode ${sharedEncodeLabel(o.output)}`,
+            status: o.status,
+            issues: o.output.verdict.issues,
+            desiredState: o.output.desiredState,
+            figures: o.output,
           },
-        };
-      }),
+          outputHasIssue(o),
+          !isOffline(o.status),
+        ),
+      ),
       ...(r.pipeline.backup ? [switcherCandidate(r.pipeline)] : []),
-      ...(r.pipeline.recording ? [recordingCandidate(r.pipeline)] : []),
+      ...(r.pipeline.recording
+        ? [recordingCandidate(r.pipeline, r.pipeline.recording)]
+        : []),
     ]),
     filter,
     input.outputSearch,

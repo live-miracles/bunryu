@@ -253,7 +253,9 @@ async function persistOutputOrder(
   await refreshAfterMutation();
 }
 
-function memorySeverityClass(o: OutputView): string {
+function memorySeverityClass(
+  o: Parameters<typeof outputMemoryLevel>[0],
+): string {
   const level = outputMemoryLevel(o);
   return level ? `text-${level} font-semibold` : "";
 }
@@ -859,23 +861,20 @@ function renderOverview(): void {
   // ── Pipeline processes ────────────────────────────────
   // The output row's shape. The Overview changes nothing: a process is restarted from its card
   // on the pipeline page.
-  const processRows = tableRows(
-    model.processes,
-    7,
-    ({ pipeline: p, output: r, status: st, label, kind }) => {
-      const uptimeMs =
-        r.startedAtMs !== null ? healthNowMs() - r.startedAtMs : null;
-      return `<tr class="hover" ${statusBg(st === "error", st === "warn")}>
-            <td class="overview-name-col cursor-pointer hover:underline js-select-pipeline" data-id="${p.id}"><span class="text-muted text-xs">${escapeHtml(p.name)} ·</span> ${escapeHtml(label)} ${overviewHistoryBtn(r, kind, p.id)}</td>
+  const processRows = tableRows(model.processes, 7, (row) => {
+    const { pipeline: p, status: st, figures: r } = row;
+    const uptimeMs =
+      r.startedAtMs !== null ? healthNowMs() - r.startedAtMs : null;
+    return `<tr class="hover" ${statusBg(st === "error", st === "warn")}>
+            <td class="overview-name-col cursor-pointer hover:underline js-select-pipeline" data-id="${p.id}"><span class="text-muted text-xs">${escapeHtml(p.name)} ·</span> ${escapeHtml(row.label)} ${overviewHistoryBtn({ ...r, id: row.id, desiredState: row.desiredState }, row.kind, p.id)}</td>
             <td>${overviewStatusBadge(st)}</td>
-            <td>${renderOverviewIssues(r.verdict.issues)}</td>
+            <td>${renderOverviewIssues(row.issues)}</td>
             <td class="tabular-nums text-xs">${uptimeMs !== null ? formatUptime(uptimeMs) : "—"}</td>
             ${td(formatBitrate(r.bitrateKbps))}
             <td class="tabular-nums text-xs">${r.cpuPercent != null ? formatCpuPercent(r.cpuPercent) : "—"}</td>
             <td class="tabular-nums text-xs ${memorySeverityClass(r)}">${formatOutputMemory(r) ?? "—"}</td>
         </tr>`;
-    },
-  );
+  });
 
   const thead = (cols: string[]) =>
     `<thead><tr>${cols.map((c) => `<th>${c}</th>`).join("")}</tr></thead>`;
@@ -1635,7 +1634,7 @@ export function renderMetrics(): void {
 // The History button after a name on the Overview, only on a row with something wrong: every
 // started output has some History, so one on each row would say nothing.
 function overviewHistoryBtn(
-  o: OutputView,
+  o: Pick<OutputView, "id" | "desiredState" | "lastError" | "failures">,
   kind: "output" | ProcessRow["kind"],
   pipelineId: string,
 ): string {

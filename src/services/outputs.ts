@@ -27,6 +27,7 @@ import {
   type JobRunner,
   type JobSource,
   type JobState,
+  type JobStats,
   RESTART_STAGGER_MS,
   restartWording,
 } from "./jobs.ts";
@@ -39,28 +40,7 @@ import type { SharedEncodes } from "./renditions.ts";
 // reads a shared encode) and keeps the OutputService the API and the health poll
 // call, keyed by output id.
 
-interface OutputStats {
-  status: "running" | "stopped" | "failed";
-  pid: number | null;
-  bitrateKbps: number | null;
-  startedAtMs: number | null;
-  failures: number;
-  // When the pending retry after a failure is due (ms since epoch), else null.
-  nextRetryAtMs: number | null;
-  warningReason: string | null;
-  // When the warning in warningReason began (ms since epoch), else null.
-  warningSinceMs: number | null;
-  memoryUsageBytes: number | null;
-  memoryLimitBytes: number | null;
-  cpuPercent: number | null;
-  // Media seconds produced per wall second over the last finished speed window
-  // (1 is realtime), else null: not measured yet, progress paused, or not
-  // reported by this service.
-  speed: number | null;
-  lastOutTimeUs: number | null;
-  lastTotalSizeBytes: number | null;
-  progressAgeMs: number | null;
-  outputProgressAgeMs: number | null;
+export interface OutputStats extends Omit<JobStats, "upstream"> {
   // The shared encode (see utils/renditions.ts) a running output is currently
   // pulling, else null.
   renditionId: string | null;

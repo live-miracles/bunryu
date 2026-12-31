@@ -6,6 +6,7 @@ import {
   type OutputRow,
   type OverviewModelInput,
   type OverviewTable,
+  type ProcessRow,
 } from "../public/ts/core/overview-model.ts";
 import type {
   AudioTrackInfo,
@@ -168,6 +169,8 @@ const build = (
     ...over,
   });
 
+const processIds = (table: OverviewTable<ProcessRow>) =>
+  table.rows.map((r) => r.id);
 const outputNames = (table: OverviewTable<OutputRow>) =>
   table.rows.map((r) => r.output.name);
 
@@ -487,16 +490,16 @@ describe("the Shared encodes table", () => {
 
   test("are judged like outputs", () => {
     const m = build(withEncodes(), { filter: "issues" });
-    assert.deepEqual(outputNames(m.processes), ["Out r2"]);
+    assert.deepEqual(processIds(m.processes), ["r2"]);
     assert.equal(m.processes.issues, 1);
   });
 
   test("the Outputs search matches the pipeline or the encode label", () => {
     const names = (outputSearch: string) =>
-      outputNames(build(withEncodes(), { outputSearch }).processes);
-    assert.deepEqual(names("720p"), ["Out r1"]);
-    assert.deepEqual(names("t1"), ["Out r2"]);
-    assert.deepEqual(names("pipeline 1"), ["Out r1", "Out r2"]);
+      processIds(build(withEncodes(), { outputSearch }).processes);
+    assert.deepEqual(names("720p"), ["r1"]);
+    assert.deepEqual(names("t1"), ["r2"]);
+    assert.deepEqual(names("pipeline 1"), ["r1", "r2"]);
     assert.equal(
       build(withEncodes(), { outputSearch: "zzz" }).processes.empty,
       "No processes match “zzz”.",
@@ -543,7 +546,7 @@ describe("the recording in the Pipeline processes table", () => {
     const [row] = m.processes.rows;
     assert.equal(row.kind, "recording");
     assert.equal(row.label, "Recording");
-    assert.equal(row.output.hasErrorHistory, true);
+    assert.equal(row.figures.startedAtMs, 1000);
     assert.equal(m.outputs.total, 1);
   });
 
@@ -594,8 +597,8 @@ describe("the Switcher in the Pipeline processes table", () => {
     const [row] = m.processes.rows;
     assert.equal(row.kind, "switcher");
     assert.equal(row.label, "Switcher (Backup)");
-    assert.equal(row.output.bitrateKbps, 2500);
-    assert.equal(row.output.hasErrorHistory, true);
+    assert.equal(row.figures.bitrateKbps, 2500);
+    assert.equal(row.figures.startedAtMs, 1000);
     assert.equal(m.outputs.total, 1);
   });
 

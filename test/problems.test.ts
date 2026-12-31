@@ -460,6 +460,7 @@ describe("a pipeline with a backup input", () => {
       onAir: "main",
       switchHint: null,
       inputMismatch: null,
+      switcher: null,
       video: null,
       videoMissing: false,
       videoMismatch: null,

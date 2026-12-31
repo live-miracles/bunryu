@@ -17,7 +17,11 @@ import { createPipelineMaps } from "../utils/pipelineMaps.ts";
 import type { PollStaggers } from "./inputLifecycle.ts";
 import type { LiveStreams } from "./liveStreams.ts";
 import type { ProbeResult } from "./mediaProbe.ts";
-import type { ProbeScheduler, ProbeStatus } from "./probeScheduler.ts";
+import {
+  createProbeScheduler,
+  type ProbeScheduler,
+  type ProbeStatus,
+} from "./probeScheduler.ts";
 
 const formatOf = (probe: ProbeResult | null): string | null =>
   probe ? inputFormatOf(probe) : null;
@@ -88,6 +92,26 @@ export interface PipelineInputsDeps {
   // One scheduler per input: each keys its results by pipeline id.
   probes: Record<PipelineInput, InputProbes>;
   diagnostics?: DiagnosticsLogger;
+}
+
+// The probes of the main and backup inputs. They only say whether an input is usable: they write
+// no pipeline log line, run no keyframe check and feed no restart rule, which stay with the
+// health poll's probes of the on-air input.
+export function createStandbyProbes(
+  diagnostics?: DiagnosticsLogger,
+): PipelineInputsDeps["probes"] {
+  const probesOf = (input: PipelineInput) =>
+    createProbeScheduler({
+      db: { appendPipelineLog: () => 0 },
+      diagnostics: diagnostics && {
+        event: (event, fields = {}) =>
+          diagnostics.event(event, { ...fields, input }),
+        close: () => diagnostics.close(),
+      },
+      onUsableProbe: () => {},
+      keyframeChecks: false,
+    });
+  return { main: probesOf("main"), backup: probesOf("backup") };
 }
 
 interface Publisher {
