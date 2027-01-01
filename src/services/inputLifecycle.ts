@@ -658,11 +658,6 @@ export function createInputLifecycle({
       if (input === onAir) noteOnAirProbe(pipelineId, result);
     },
 
-    // How long the pipeline's input has been live; 0 when it is not known to be.
-    uptimeMs(pipelineId: number): number {
-      return Date.now() - (liveStartMs.get(pipelineId) ?? Date.now());
-    },
-
     // The pipeline reads another stream from now on, with no output in use: nothing known
     // about the old one holds. The input is live again when the next poll sees it.
     forget(pipelineId: number): void {

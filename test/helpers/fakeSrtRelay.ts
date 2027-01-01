@@ -32,7 +32,7 @@ export function fakeSrtRelay({
         input: { bonded: true, legs: [{}, {}] } as SrtRelayInputStatus,
       }) as SrtRelayStreamStatus,
     getPublisher: () =>
-      error === null ? { id: "srt-1", recvKbps: 6012.4 } : null,
+      error === null ? { id: "srt-1", sinceMs: 0, recvKbps: 6012.4 } : null,
     getReaders: () => (error === null ? readers : []),
   };
 }

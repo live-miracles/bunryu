@@ -83,6 +83,8 @@ export interface SrtRelayStreamStatus {
 export interface SrtPublisher {
   // Another id is another session (see samePublisher).
   id: string;
+  // When this session was first seen.
+  sinceMs: number;
   // What it sent over the last RECV_RATE_WINDOW_MS; null until two reads span enough time.
   recvKbps: number | null;
 }
@@ -353,6 +355,7 @@ const RECV_RATE_MIN_SPAN_MS = 4_000;
 
 interface PublisherSession {
   id: string;
+  sinceMs: number;
   input: SrtRelayInputStatus;
   packets: { at: number; total: number }[];
 }
@@ -429,7 +432,7 @@ export function createSrtRelayService(
       const session =
         before && samePublisher(before.input, input)
           ? before
-          : { id: `srt-${nextPublisher++}`, input, packets: [] };
+          : { id: `srt-${nextPublisher++}`, sinceMs: at, input, packets: [] };
       session.input = input;
       session.packets = session.packets.filter(
         (p) => at - p.at <= RECV_RATE_WINDOW_MS,
@@ -554,7 +557,9 @@ export function createSrtRelayService(
     getPublisher(streamId: string): SrtPublisher | null {
       if (!streamStates.get(streamId)?.inputActive) return null;
       const session = publishers.get(streamId);
-      return session ? { id: session.id, recvKbps: recvKbpsOf(session) } : null;
+      if (!session) return null;
+      const { id, sinceMs } = session;
+      return { id, sinceMs, recvKbps: recvKbpsOf(session) };
     },
 
     getReaders: (streamId: string) => readers.get(streamId) ?? [],

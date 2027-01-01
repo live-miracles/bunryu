@@ -13,6 +13,9 @@ export interface LiveStream {
   protocol: InputProtocol;
   // Another id is another publisher session: a reconnect, a takeover, a server restart.
   publisherId: string | null;
+  // When this publisher session was first seen: a switch of the on-air input or a server that
+  // could not be read for a while does not start it again, another publisher does.
+  sinceMs: number;
   publisherIp: string | null;
   publisherType: string | null;
   recvBitrateKbps: number | null;
@@ -54,16 +57,21 @@ export function createLiveStreams(
   const readable: Record<InputProtocol, boolean> = { rtmp: false, srt: false };
   let srsStreams = new Map<string, SrsStream>();
   let srsPublishers = new Map<string, SrsClient>();
+  // The RTMP publisher sessions of the last poll that could read SRS, by stream name.
+  // srtRelay.ts keeps the SRT ones.
+  let srsSessions = new Map<string, { cid: string | null; sinceMs: number }>();
 
   const find: Record<InputProtocol, (name: string) => LiveStream | null> = {
     rtmp(name) {
       const stream = srsStreams.get(name);
-      if (!stream) return null;
-      const cid = stream.publish.cid ?? null;
+      const session = srsSessions.get(name);
+      if (!stream || !session) return null;
+      const { cid, sinceMs } = session;
       const publisher = cid === null ? undefined : srsPublishers.get(cid);
       return {
         protocol: "rtmp",
         publisherId: cid,
+        sinceMs,
         publisherIp: publisher?.ip ?? null,
         publisherType: publisher?.type ?? null,
         recvBitrateKbps: stream.kbps?.recv_30s ?? null,
@@ -80,6 +88,7 @@ export function createLiveStreams(
       return {
         protocol: "srt",
         publisherId: publisher.id,
+        sinceMs: publisher.sinceMs,
         // None for a bonded group: each leg has its own.
         publisherIp: relay.getStreamStatus(name).input.peer?.ip ?? null,
         publisherType: "srt-publish",
@@ -100,6 +109,16 @@ export function createLiveStreams(
           .filter((s) => s.app === "live" && s.publish?.active)
           .map((s) => [s.name, s]),
       );
+      if (streams !== null) {
+        const now = Date.now();
+        srsSessions = new Map(
+          [...srsStreams].map(([name, { publish }]) => {
+            const cid = publish.cid ?? null;
+            const before = srsSessions.get(name);
+            return [name, before?.cid === cid ? before : { cid, sinceMs: now }];
+          }),
+        );
+      }
       srsPublishers = new Map(
         clients.filter((c) => c.publish && c.id).map((c) => [c.id, c]),
       );

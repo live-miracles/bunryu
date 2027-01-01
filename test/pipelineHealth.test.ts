@@ -83,7 +83,7 @@ describe("buildPipelineHealth", () => {
     ignoredPublisher: null,
     connected: false,
     type: "rtmp",
-    uptimeMs: 5000,
+    now: 15_000,
     probe: { status: null, inFlightSince: null, keyframes: null },
     relay: {
       status: rawRelay(),
@@ -109,6 +109,7 @@ describe("buildPipelineHealth", () => {
   test("a live RTMP input carries its stream figures, probe and publisher", () => {
     const stream = fake<LiveStream>({
       protocol: "rtmp",
+      sinceMs: 10_000,
       publisherIp: "203.0.113.9",
       publisherType: "rtmp-publish",
       recvBitrateKbps: 4000,

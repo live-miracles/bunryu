@@ -37,7 +37,7 @@ export interface PipelineReadings {
   // What the input lifecycle shows (false while that server cannot be read).
   connected: boolean;
   type: InputProtocol;
-  uptimeMs: number | null;
+  now: number;
   probe: {
     status: ProbeStatus | null;
     inFlightSince: number | null;
@@ -73,7 +73,7 @@ export function buildPipelineHealth(r: PipelineReadings): {
     recvBitrateKbps: s?.recvBitrateKbps ?? null,
     sendBitrateKbps: s?.sendBitrateKbps ?? null,
     readers: s?.readers ?? 0,
-    uptimeMs: connected ? r.uptimeMs : null,
+    uptimeMs: connected && s ? r.now - s.sinceMs : null,
     publisherIp: connected ? (s?.publisherIp ?? null) : null,
     publisherType: connected ? (s?.publisherType ?? null) : null,
     video,

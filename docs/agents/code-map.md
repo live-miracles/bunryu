@@ -31,7 +31,7 @@ Correct an entry when a change makes it stale; add one only for a new module.
 
 - `health.ts` - the 5 s poll behind `/api/health` and the per-minute diagnostics snapshot. It only
   puts together what these modules hold:
-  - `liveStreams.ts` - whether an input is live, from the server of its type (SRS for RTMP, Goryu for
+  - `liveStreams.ts` - whether an input is live, who publishes it and since when, from the server of its type (SRS for RTMP, Goryu for
     SRT through `srtRelay.ts`).
   - `inputLifecycle.ts` - the on-air input's transitions, and the restart of outputs when its format
     or type changes. `inputState.ts` has its readiness and pull URLs, `probeScheduler.ts` the

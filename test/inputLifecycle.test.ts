@@ -33,6 +33,7 @@ function stream(over: Partial<LiveStream> = {}): LiveStream {
   return {
     protocol: "rtmp",
     publisherId: "cid-1",
+    sinceMs: 0,
     publisherIp: null,
     publisherType: null,
     recvBitrateKbps: 0,

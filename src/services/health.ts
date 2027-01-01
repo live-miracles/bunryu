@@ -653,7 +653,7 @@ export function createHealthService({
         }),
         connected: status.live && status.known,
         type,
-        uptimeMs: status.liveSinceMs === null ? null : now - status.liveSinceMs,
+        now,
         probe: {
           status: status.probe,
           inFlightSince: null,
@@ -809,9 +809,7 @@ export function createHealthService({
               }),
         connected: displayConnected,
         type: inputType,
-        uptimeMs: displayConnected
-          ? inputLifecycle.uptimeMs(pipeline.id)
-          : null,
+        now,
         probe: {
           status: mediaProbe,
           inFlightSince:

@@ -24,6 +24,7 @@ function live(
     {
       protocol: "rtmp",
       publisherId: `cid-${name}`,
+      sinceMs: 0,
       publisherIp: null,
       publisherType: null,
       recvBitrateKbps: 0,

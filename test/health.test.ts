@@ -245,7 +245,7 @@ function makeFakeSrtRelay(
     getStreamStatus: statusOf,
     getPublisher: (name: string) =>
       statusOf(name).inputActive
-        ? { id: `srt-${name}`, recvKbps: recvKbps() }
+        ? { id: `srt-${name}`, sinceMs: 0, recvKbps: recvKbps() }
         : null,
     getReaders: () => [],
   } as unknown as SrtRelayService;
@@ -2435,7 +2435,7 @@ describe("createHealthService diagnostics and bonded-leg alerts", () => {
     });
 
     // The encoder connected anew: its group has none of the old one's legs.
-    relay.getPublisher = () => ({ id: "another", recvKbps: null });
+    relay.getPublisher = () => ({ id: "another", sinceMs: 0, recvKbps: null });
     relay.setStatus(withLegs("203.0.113.10"));
     await tickPoll(t);
     assert.deepEqual(await legDownAlert(), {
@@ -4404,6 +4404,45 @@ describe("pipelines with a backup input: the Switcher stream carries the on-air 
     service.shutdown();
   });
 
+  test("an RTMP input put on air has its own uptime, not the pipeline's", async (t) => {
+    const createHealthService = await loadHealthService(t);
+    const db = makeFakeDb([{ ...pipeline }]);
+    const streams = [plainStream({ name: "key11" })];
+    const service = createHealthService(
+      healthDeps({
+        db,
+        srs: fakeSrs({ streams: () => streams }),
+        switcher: fakeSwitcher(),
+      }),
+    );
+    const app = express();
+    service.registerRoutes(app);
+    t.mock.timers.enable({ apis: ["setInterval", "Date"], now: 1_000_000 });
+    service.start();
+    await settlePoll();
+    for (let i = 0; i < 12; i++) await tickPoll(t);
+    assert.equal(
+      (await getSnapshot(app)).pipelines["1"].input.uptimeMs,
+      60_000,
+    );
+
+    streams.push(
+      plainStream({
+        name: "back_key11",
+        publish: { active: true, cid: "c-back" },
+      }),
+    );
+    await tickPoll(t);
+    db.listPipelines()[0].onAir = "backup";
+    await tickPoll(t);
+    await tickPoll(t);
+    assert.equal(
+      (await getSnapshot(app)).pipelines["1"].input.uptimeMs,
+      10_000,
+    );
+    service.shutdown();
+  });
+
   test("the pipeline's relay status and leg health follow the on-air input's stream", async (t) => {
     const statusByStream = new Map<string, SrtRelayStreamStatus>();
     const asked: string[] = [];
@@ -4676,7 +4715,11 @@ describe("SRS and Goryu are read each for itself", () => {
         }),
       getPublisher: (name: string) =>
         goryuStreams.has(name)
-          ? { id: srtPublishers.get(name) ?? `srt-${name}`, recvKbps: 6000 }
+          ? {
+              id: srtPublishers.get(name) ?? `srt-${name}`,
+              sinceMs: 0,
+              recvKbps: 6000,
+            }
           : null,
       getReaders: () => [],
     } as unknown as SrtRelayService;

@@ -37,8 +37,6 @@ export interface PipelineInputStatus {
   // False while the server that carries it cannot be read: `live` is the last known state.
   known: boolean;
   protocol: InputProtocol | null;
-  // When this input's current publisher was first seen (ms since epoch); null while not live.
-  liveSinceMs: number | null;
   // When it stopped publishing; null while it is live, and for one that never was.
   droppedAtMs: number | null;
   probe: ProbeStatus | null;
@@ -90,7 +88,6 @@ export interface PipelineInputsDeps {
 interface Publisher {
   cid: string | null;
   protocol: InputProtocol;
-  sinceMs: number;
 }
 
 export function createPipelineInputs({
@@ -195,7 +192,6 @@ export function createPipelineInputs({
         publishers[input].set(id, {
           cid: cid ?? previous?.cid ?? null,
           protocol: type,
-          sinceMs: previous?.sinceMs ?? Date.now(),
         });
         if (probes.ensure(probeSourceOf(pipeline, input), staggers.ffprobe)) {
           staggers.ffprobe++;
@@ -249,7 +245,6 @@ export function createPipelineInputs({
         live: publisher !== undefined,
         known: known[input].get(pipeline.id) ?? false,
         protocol: publisher?.protocol ?? null,
-        liveSinceMs: publisher?.sinceMs ?? null,
         droppedAtMs: droppedAt[input].get(pipeline.id) ?? null,
         probe: probes.status(pipeline.id, input),
       };
