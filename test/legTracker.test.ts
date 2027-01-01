@@ -605,6 +605,44 @@ describe("leg health in the pipeline log and diagnostics", () => {
   });
 });
 
+describe("two legs from one IP", () => {
+  // Seen on production: two uplinks left the venue through one public IP.
+  const a = leg("10.0.0.1", { port: 4001, recvDropTotal: 655 });
+  const b = leg("10.0.0.1", { port: 4002, recvDropTotal: 42 });
+  const totals = (tracker: Tracker) =>
+    tracker.history(1).map((series) => ({
+      link: series.link,
+      port: series.port,
+      drops: series.samples.map((s) => s.dropTotal),
+    }));
+
+  test("each is judged on its own counters", () => {
+    const { tracker } = setup();
+    for (const t of [1000, 6000, 11_000]) {
+      const obs = tracker.observe(1, input([a, b]), true, t);
+      assert.deepEqual(codes(obs), []);
+    }
+    assert.deepEqual(totals(tracker), [
+      { link: 1, port: 4001, drops: [655, 655, 655] },
+      { link: 2, port: 4002, drops: [42, 42, 42] },
+    ]);
+  });
+
+  test("a leg keeps its history when either of them reconnects", () => {
+    const { tracker } = setup();
+    tracker.observe(1, input([a, b]), true, 1000);
+    // The first leaves; the second stays what it was, and the first returns on a new port.
+    tracker.observe(1, input([b]), true, 6000);
+    const back = { ...a, port: 4003, recvDropTotal: 0 };
+    const obs = tracker.observe(1, input([b, back]), true, 11_000);
+    assert.deepEqual(codes(obs), []);
+    assert.deepEqual(totals(tracker), [
+      { link: 1, port: 4003, drops: [655, 0] },
+      { link: 2, port: 4002, drops: [42, 42, 42] },
+    ]);
+  });
+});
+
 describe("leg history", () => {
   test("keeps the samples of the window, with the totals the relay reports", () => {
     const { tracker } = setup();

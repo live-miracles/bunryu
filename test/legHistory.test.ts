@@ -12,8 +12,10 @@ const series = (
   timestamps: number[],
   port = 5000,
   input: LegHistorySeries["input"] = "main",
+  link = 1,
 ): LegHistorySeries => ({
   input,
+  link,
   ip,
   port,
   samples: timestamps.map((ts) => ({ ts, lossTotal: 0, dropTotal: 0 })),
@@ -94,6 +96,23 @@ describe("leg history", () => {
     assert.deepEqual(
       history.legs("1")?.map((l) => l.input),
       ["main"],
+    );
+  });
+
+  test("two legs from one address stay apart", async () => {
+    const { history, load } = harness();
+    const both = (ts: number) => [
+      series("10.0.0.1", [ts], 5000),
+      series("10.0.0.1", [ts], 7000, "main", 2),
+    ];
+    await load("1", both(BASE));
+    await load("1", both(BASE + 5000));
+    assert.deepEqual(
+      history.legs("1")?.map((l) => [l.link, l.samples.map((s) => s.ts)]),
+      [
+        [1, [BASE, BASE + 5000]],
+        [2, [BASE, BASE + 5000]],
+      ],
     );
   });
 

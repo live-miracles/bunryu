@@ -64,7 +64,7 @@ describe("SRT recent counters", () => {
     const tracker = createSrtRecentTracker();
     const recent = tracker.update(1, 0, status({ legs: [leg("203.0.113.1")] }));
     assert.equal(recent.input, null);
-    assert.equal(recent.legs.get("203.0.113.1"), null);
+    assert.equal(recent.legs.get("203.0.113.1:40000"), null);
   });
 
   test("reports how much each counter grew, with the span it covers", () => {
@@ -95,7 +95,7 @@ describe("SRT recent counters", () => {
       retrans: null,
       drop: 3,
     });
-    assert.equal(recent.legs.get("a")!.loss, 4);
+    assert.equal(recent.legs.get("a:40000")!.loss, 4);
   });
 
   test("only counts the last ten minutes", () => {
@@ -121,13 +121,13 @@ describe("SRT recent counters", () => {
       status({ legs: [leg("a", { loss: 3 })] }),
     );
     // Not "-597": the old session's counts are gone, and one poll has no span.
-    assert.equal(recent.legs.get("a"), null);
+    assert.equal(recent.legs.get("a:40000"), null);
     const next = tracker.update(
       1,
       15 * SECOND,
       status({ legs: [leg("a", { loss: 4 })] }),
     );
-    assert.equal(next.legs.get("a")!.loss, 1);
+    assert.equal(next.legs.get("a:40000")!.loss, 1);
   });
 
   test("starts over after a gap between polls", () => {
@@ -140,7 +140,7 @@ describe("SRT recent counters", () => {
       70 * SECOND,
       status({ legs: [leg("a", { loss: 9 })] }),
     );
-    assert.equal(recent.legs.get("a"), null);
+    assert.equal(recent.legs.get("a:40000"), null);
   });
 
   test("forgets the input when it goes inactive", () => {
@@ -159,6 +159,28 @@ describe("SRT recent counters", () => {
     assert.equal(back.input!.drop, 2);
   });
 
+  test("two legs from one IP each keep their own figures, through a port change", () => {
+    const tracker = createSrtRecentTracker();
+    const poll = (t: number, aDrop: number, bDrop: number, aPort: number) =>
+      tracker.update(
+        1,
+        t,
+        status({
+          legs: [
+            { ...leg("a", { drop: aDrop }), port: aPort },
+            { ...leg("a", { drop: bDrop }), port: 2222 },
+          ],
+        }),
+      );
+    poll(0, 655, 42, 1111);
+    let recent = poll(5 * SECOND, 657, 42, 1111);
+    assert.equal(recent.legs.get("a:1111")!.drop, 2);
+    assert.equal(recent.legs.get("a:2222")!.drop, 0);
+    recent = poll(10 * SECOND, 660, 43, 3333);
+    assert.equal(recent.legs.get("a:3333")!.drop, 5);
+    assert.equal(recent.legs.get("a:2222")!.drop, 1);
+  });
+
   test("follows a leg by IP across a port change and keeps legs apart", () => {
     const tracker = createSrtRecentTracker();
     const poll = (t: number, aLoss: number, bLoss: number, port: number) =>
@@ -174,8 +196,8 @@ describe("SRT recent counters", () => {
       );
     poll(0, 0, 0, 1111);
     const recent = poll(5 * SECOND, 7, 2, 2222);
-    assert.equal(recent.legs.get("a")!.loss, 7);
-    assert.equal(recent.legs.get("b")!.loss, 2);
+    assert.equal(recent.legs.get("a:2222")!.loss, 7);
+    assert.equal(recent.legs.get("b:40000")!.loss, 2);
   });
 
   test("tracks each pipeline on its own", () => {

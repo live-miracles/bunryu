@@ -92,10 +92,11 @@ function renderLegHistoryCharts(pipelineId: string): void {
       const samples = leg.samples.filter(
         (s) => s.ts >= shown.from && s.ts <= shown.to,
       );
+      const source = leg.link > 1 ? `${leg.ip} (${leg.link})` : leg.ip;
       return {
         name: twoInputs
-          ? `${leg.input === "main" ? "Main" : "Backup"} ${leg.ip}`
-          : leg.ip,
+          ? `${leg.input === "main" ? "Main" : "Backup"} ${source}`
+          : source,
         samples,
         color: LEG_COLORS[index % LEG_COLORS.length],
         charts: LEG_CHARTS.filter(({ value }) =>

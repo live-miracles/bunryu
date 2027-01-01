@@ -1,5 +1,6 @@
 import type { PipelineLogEvent } from "../types.ts";
 import type { DiagnosticsLogger } from "../utils/diagnostics.ts";
+import { type LegLink, numberLegs } from "../utils/legLinks.ts";
 import {
   allowLegLogLine,
   createLegLogState,
@@ -39,6 +40,8 @@ export interface LegHistorySample {
 export interface LegHistorySeries {
   ip: string;
   port: number;
+  // Which of the legs from this IP: 1 unless two share it (utils/legLinks.ts).
+  link: number;
   samples: LegHistorySample[];
 }
 
@@ -51,7 +54,7 @@ export interface LegObservation {
   alerts: RaisedAlert[];
 }
 
-interface LegSample {
+interface LegSample extends LegLink {
   state: SrtRelayLegState;
   packets: number | null;
   noFlowSinceMs: number | null;
@@ -89,7 +92,7 @@ export function createLegTracker(options: LegTrackerOptions) {
   const pipelineMaps = createPipelineMaps();
   const samples = pipelineMaps.map<Map<string, LegSample>>();
   const history = pipelineMaps.map<Map<string, LegHistorySeries>>();
-  // Each link's packet growth over the health window, by IP like the history: a link that
+  // Each link's packet growth over the health window, keyed like the history: a link that
   // drops out for a few polls is still judged on the packets from before.
   const recentGrowth =
     pipelineMaps.map<Map<string, { ts: number; growth: LinkGrowth }[]>>();
@@ -270,8 +273,8 @@ export function createLegTracker(options: LegTrackerOptions) {
       const runningLegs = input.legs.filter(
         (leg) => leg.state === "running",
       ).length;
-      for (const leg of input.legs) {
-        const key = leg.ip;
+      const links = numberLegs(previousLegs.values(), input.legs);
+      for (const { leg, link, key } of links) {
         const transportKey = `${leg.ip}:${leg.port}`;
         const otherLegRunning = runningLegs > (leg.state === "running" ? 1 : 0);
         const packets = leg.recvUniquePacketsTotal ?? leg.recvPacketsTotal;
@@ -284,6 +287,9 @@ export function createLegTracker(options: LegTrackerOptions) {
             ? (previousLeg.noFlowSinceMs ?? now)
             : null;
         currentLegs.set(key, {
+          ip: leg.ip,
+          port: leg.port,
+          link,
           state: leg.state,
           packets,
           noFlowSinceMs,
@@ -341,8 +347,7 @@ export function createLegTracker(options: LegTrackerOptions) {
           )
           .filter(([, polls]) => polls.length > 0),
       );
-      for (const leg of input.legs) {
-        const key = leg.ip;
+      for (const { leg, link, key } of links) {
         const transportKey = `${leg.ip}:${leg.port}`;
         const previousLeg = previousLegs.get(key);
         const packets = leg.recvUniquePacketsTotal ?? leg.recvPacketsTotal;
@@ -365,6 +370,7 @@ export function createLegTracker(options: LegTrackerOptions) {
         const series = pipelineLegHistory.get(key) ?? {
           ip: leg.ip,
           port: leg.port,
+          link,
           samples: [],
         };
         series.port = leg.port;

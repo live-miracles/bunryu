@@ -26,13 +26,15 @@ const latestTs = (legs: LegHistorySeries[]): number | undefined => {
 };
 
 // Adds the samples just fetched and drops those the server no longer holds. A leg is
-// identified by its input and source IP: its port can change when the sender reconnects, so
-// including the port would split one source into several charts.
+// identified by its input, source IP and link number (which tells legs sharing an IP apart):
+// its port can change when the sender reconnects, so including the port would split one
+// source into several charts.
 function merge(
   held: LegHistorySeries[],
   fetched: LegHistorySeries[],
 ): LegHistorySeries[] {
-  const keyOf = (leg: LegHistorySeries): string => `${leg.input} ${leg.ip}`;
+  const keyOf = (leg: LegHistorySeries): string =>
+    `${leg.input} ${leg.ip} ${leg.link}`;
   const byKey = new Map(held.map((leg) => [keyOf(leg), leg]));
   for (const leg of fetched) {
     const lastTs = byKey.get(keyOf(leg))?.samples.at(-1)?.ts ?? 0;

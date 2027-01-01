@@ -90,14 +90,13 @@ export function buildPipelineHealth(r: PipelineReadings): {
       expectedLegs: relay.expectedLegs,
       recent: relay.recent.input,
       legs: raw.input.legs.map((leg) => {
-        // Health is kept per `ip:port`, the recent counters per IP: a leg's port
-        // changes when its sender reconnects, its counters should not restart.
-        const status = relay.legHealth.get(`${leg.ip}:${leg.port}`);
+        const key = `${leg.ip}:${leg.port}`;
+        const status = relay.legHealth.get(key);
         return {
           ...leg,
           health: status?.health ?? "ok",
           healthReason: status?.reason ?? null,
-          recent: relay.recent.legs.get(leg.ip) ?? null,
+          recent: relay.recent.legs.get(key) ?? null,
         };
       }),
     },

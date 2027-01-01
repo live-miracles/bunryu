@@ -197,7 +197,7 @@ describe("buildPipelineHealth", () => {
     assert.equal(idle.input.isSrt, false);
   });
 
-  test("a leg's health is looked up by ip:port and its recent counters by ip", () => {
+  test("a leg's health and recent counters are looked up by ip:port", () => {
     const legs = [
       fake<SrtRelayLegStatus>({
         ip: "203.0.113.1",
@@ -235,7 +235,7 @@ describe("buildPipelineHealth", () => {
           ]),
           recent: recent({
             input: legRecent,
-            legs: new Map([["203.0.113.2", legRecent]]),
+            legs: new Map([["203.0.113.2:4002", legRecent]]),
           }),
         },
       }),

@@ -299,6 +299,15 @@ raised a warning, so a three-leg group that lost one showed nothing.
 **Why a count and not the leg's address:** cellular legs change IP often, so a leg that
 comes back on a new address would stay "lost" if tracked by address.
 
+**A leg's counters are followed by its IP, numbered when two share it.** What is kept about a
+leg between polls (health, the 10-minute figures, the history chart) follows its source IP, since
+its port changes when the sender reconnects. Two legs can share one IP, two uplinks behind one
+NAT: on 2027-01-01 production kept both under one key, subtracted one leg's totals from the
+other's at every poll, and showed a standing drop error and no figures on a healthy input. A
+connection now keeps its number while it lasts and a new one takes the lowest free one. A leg
+listed beside its own old connection after an encoder restart gets the next number, so the
+history chart can show it as `(2)` until it next reconnects.
+
 **The history does name addresses.** The alert counts legs, but the pipeline log and
 the diagnostics record which link changed, because "which one" is what an operator
 needs after the fact: `Bonded legs went from 2 to 1: lost 198.51.100.7:49152 (now: ...)`

@@ -1,4 +1,5 @@
 import type { SrtRelayStreamStatus } from "../services/srtRelay.ts";
+import { type LegLink, numberLegs } from "./legLinks.ts";
 import { anyCounterReset } from "./srtLinkAlerts.ts";
 
 export const SRT_RECENT_WINDOW_MS = 10 * 60 * 1000;
@@ -75,13 +76,15 @@ class CounterWindow {
 
 export interface SrtRecentStats {
   input: SrtRecent | null;
-  // Keyed by leg IP: a leg's port changes when its sender reconnects.
+  // Keyed by `ip:port`, the legs of this poll.
   legs: Map<string, SrtRecent | null>;
 }
 
 interface PipelineWindows {
   input: CounterWindow;
+  // Keyed by link (legLinks.ts), which `links` holds for the legs of the last poll.
   legs: Map<string, CounterWindow>;
+  links: LegLink[];
 }
 
 // Rolling counters behind the "last 10 minutes" loss / retransmit / drop figures.
@@ -100,6 +103,7 @@ export function createSrtRecentTracker() {
       windows = {
         input: new CounterWindow(),
         legs: new Map(),
+        links: [],
       };
       pipelines.set(pipelineId, windows);
     }
@@ -115,11 +119,17 @@ export function createSrtRecentTracker() {
       windows.input = new CounterWindow();
     }
     const legs = new Map<string, SrtRecent | null>();
-    for (const leg of input.legs) {
-      let window = windows.legs.get(leg.ip);
+    const links = numberLegs(windows.links, input.legs);
+    windows.links = links.map(({ leg: { ip, port }, link }) => ({
+      ip,
+      port,
+      link,
+    }));
+    for (const { leg, key } of links) {
+      let window = windows.legs.get(key);
       if (!window) {
         window = new CounterWindow();
-        windows.legs.set(leg.ip, window);
+        windows.legs.set(key, window);
       }
       window.push(now, [
         leg.recvUniquePacketsTotal ?? leg.recvPacketsTotal,
@@ -127,12 +137,13 @@ export function createSrtRecentTracker() {
         leg.retransTotal,
         leg.recvDropTotal,
       ]);
-      legs.set(leg.ip, window.recent());
+      legs.set(`${leg.ip}:${leg.port}`, window.recent());
     }
     // Cellular legs change IP often; one that has been gone longer than the
     // window has nothing left to show.
-    for (const [ip, window] of windows.legs) {
-      if (now - window.lastTs() > SRT_RECENT_WINDOW_MS) windows.legs.delete(ip);
+    for (const [key, window] of windows.legs) {
+      if (now - window.lastTs() > SRT_RECENT_WINDOW_MS)
+        windows.legs.delete(key);
     }
     return {
       input: windows.input.recent(),

@@ -448,6 +448,8 @@ export interface LegHistorySeries {
   input: PipelineInput;
   ip: string;
   port: number;
+  // Which of the legs from this IP: 1 unless two share it.
+  link: number;
   samples: LegHistorySample[];
 }
 

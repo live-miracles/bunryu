@@ -535,10 +535,11 @@ export function createSupportBundles(deps: SupportBundleDeps): SupportBundles {
       const legs = deps.getLegHistory(id);
       if (legs.length === 0) continue;
       const read = () =>
-        legs.map(({ input, ip, port, samples }) => ({
+        legs.map(({ input, ip, port, link, samples }) => ({
           input,
           ip,
           port,
+          link,
           samples: samples.map((s) =>
             pick(s, ["ts", "lossTotal", "dropTotal"]),
           ),

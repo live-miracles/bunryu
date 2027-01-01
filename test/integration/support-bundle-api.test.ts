@@ -38,6 +38,7 @@ const LEG_HISTORY = [
     input: "main" as const,
     ip: "192.0.2.10",
     port: 5000,
+    link: 1,
     samples: [{ ts: 1, lossTotal: 3, dropTotal: null }],
   },
 ];
