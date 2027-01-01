@@ -32,7 +32,7 @@ import type { InputStatus, OutStatus, StatusIssue } from "./status.ts";
 // Everything the Overview draws that is a decision and not markup: which rows each
 // table shows under the All / Active / Issues filter and the search boxes, how many
 // there are in each count, the sentence an empty table shows, and the System usage
-// sums. `render.ts` turns the result into HTML. Pure, so a test needs no DOM.
+// sums. `overview-view.ts` turns the result into HTML. Pure, so a test needs no DOM.
 
 export interface OverviewTable<Row> {
   // The rows to draw: the filter and the search applied.

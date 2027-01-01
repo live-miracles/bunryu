@@ -14,7 +14,7 @@ import { refreshAfterMutation } from "./dashboard.ts";
 import { showPage } from "./navigation.ts";
 
 // The sidebar's group controls: add, rename and delete. Reordering groups and moving
-// pipelines between them is drag-and-drop in render.ts.
+// pipelines between them is drag-and-drop in pipeline-list.ts.
 
 type GroupDraft = { id?: number; name: string };
 

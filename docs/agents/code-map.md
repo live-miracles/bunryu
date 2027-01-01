@@ -95,7 +95,9 @@ wired in `features/dashboard-entry.ts`.
 - `core/problems.ts` - the one place that decides what is a Problem, an Issue and Active, for every
   view and filter.
 - `core/output-advice.ts` - advice on how outputs are configured: dashboard only, never a status.
-- `core/overview-model.ts` (drawn by `features/render.ts`) and `core/status-grid.ts` (drawn by
+- `features/render.ts` - which panel shows, and the selected pipeline with its outputs list;
+  `features/pipeline-list.ts` the left column, `features/list-drag.ts` what the drags of both lists share.
+- `core/overview-model.ts` (drawn by `features/overview-view.ts`) and `core/status-grid.ts` (drawn by
   `features/status-view.ts`) build the Overview and the Status view.
 - `core/backup-input.ts` and `features/backup-tabs.ts` - the Main, Backup and Video tabs, the
   On backup / On video badge and the Switcher card.
@@ -119,6 +121,8 @@ Dashboard code cannot import backend code: a rule both need is worked out on the
 - `test/helpers/`: `http.ts` (request and response doubles), `verdicts.ts`, `freshImport.ts` (loads a
   module again, for one that reads the environment at load), `waitFor.ts` (waits for a condition).
 - `scripts/stack-env.ts` - the test stack's ports and work directory, for every script that uses it.
+- `scripts/cdp.ts` - the headless Chrome of the test stack, started when needed, for every script that
+  drives the dashboard.
 - `scripts/scenario-harness.mjs` - checks, waiting, app API and diagnostics events of the two scenario scripts.
 - `scripts/dev-ready.ts` - the readiness gate of `npm run dev`.
 - `scripts/rtmp-port.sh` - which RTMP port the installer and the Docker entrypoint write into `srs.conf`.
