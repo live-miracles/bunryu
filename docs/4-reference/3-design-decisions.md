@@ -2742,8 +2742,10 @@ the outputs gave up). Outputs, shared encodes and the default preview read `swch
 (`services/pipelineSource.ts`) answers what a pipeline's readers read and whether it is ready, so none
 of them looks at the backup setting. A switch stops the Switcher, waits for it to exit
 (SRS refuses a second publisher on a busy name; a new publish succeeds at once after the old
-one exits), then starts the next. `-rw_timeout` is 10 s, so a dead input ends the process
-instead of hanging it.
+one exits), then starts the next. `-rw_timeout` is 10 s, so a dead RTMP input ends the process
+instead of hanging it. Over SRT the 10 min `timeout` in the pull URL wins over it, and Goryu ends the
+process by closing its readers about 10 s after the encoder went away; a 10 s limit of our own would end
+it just before an encoder that reconnects within Goryu's 10 s is back.
 
 **The timestamp offset** is the later of the seconds since the pipeline's first Switcher start
 (its epoch) and the point where the last process's timestamps ended: its own offset, plus the

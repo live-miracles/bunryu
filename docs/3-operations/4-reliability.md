@@ -760,7 +760,8 @@ line in the pipeline log (error) and a `switcher_recovered` line ends it; every 
 `ffmpeg-exited` diagnostics event with the stderr tail. A stop is SIGTERM, then SIGKILL
 after 5 s, and a new process starts only after the old one has exited: a switch is a stop, a
 wait for exit and a start of the one Job, so two of them never share the Switcher stream. An
-input that does not deliver for 10 s ends the process (`-rw_timeout`), so a dead input does
+RTMP input that does not deliver for 10 s ends the process (`-rw_timeout`), and the SRT server
+closes the connection about 10 s after an SRT encoder went away, so a dead input does
 not leave it hanging. A start that fails (the process cannot be spawned) is retried the same
 way, and a switch or a restart by the operator tries it at once. Its CPU, RAM and bitrate are measured like an output's, a stall or a high CPU is
 the Switcher's warning (`warningReason`), and its History is stored like an output's

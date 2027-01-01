@@ -284,7 +284,8 @@ export function isOutputFfmpegArgs(args: readonly string[]): boolean {
 }
 
 // A Switcher reads its input on this host, so a stall is a stuck session, not a slow network: ten seconds without data ends the process, and its supervisor starts it
-// again. Microseconds, like -rw_timeout.
+// again. Microseconds, like -rw_timeout. Over RTMP only: an SRT pull keeps to the limit in its URL
+// (srtPullUrl), and Goryu closes it about 10 s after the encoder went away.
 const SWITCHER_INPUT_TIMEOUT_US = 10 * 1_000_000;
 
 // The command of a Switcher (services/switcher.ts): copy everything the input has onto the

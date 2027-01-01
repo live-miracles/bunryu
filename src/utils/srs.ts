@@ -157,9 +157,10 @@ export function rtmpPullUrl(streamKey: string): string {
 //
 // `timeout` (libsrt's own socket-I/O timeout, microseconds) bounds how long ffmpeg blocks
 // when Goryu holds the connection open but sends nothing (Goryu itself closes a reader about
-// 10 s after the publisher went away). The generic `-rw_timeout` CLI flag used elsewhere does
-// NOT apply to the srt:// protocol (confirmed against ffmpeg's own protocol option list),
-// so without this the pull can block indefinitely. The same bound as `-rw_timeout`.
+// 10 s after the publisher went away). It wins over a `-rw_timeout` on the command line
+// (measured with the pinned ffmpeg), so the Switcher's and a recording's 10 s one works over RTMP
+// only. Don't shorten this to match: Goryu keeps its readers for 10 s after an encoder went away, and
+// one that gave up after 10 s without data would be gone just before the encoder is back.
 export function srtPullUrl(streamKey: string): string {
   return `srt://127.0.0.1:${readRelayConfig().reader_port}?streamid=${streamKey}&latency=200000&transtype=live&timeout=${INPUT_TIMEOUT_US}`;
 }
