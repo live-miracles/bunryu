@@ -18,7 +18,7 @@ objs
 build/
 hls/
 diagnostics/
-support-bundle/
+diagnostic-report/
 *.wav
 *.mkv
 # Local planning notes; the rest of docs/ is published documentation.

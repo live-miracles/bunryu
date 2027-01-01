@@ -192,12 +192,12 @@ as it is, including destination URLs. This is deliberate: a redacted log cannot 
 why an output failed during an incident. The logs are private to the server and to its
 operators, are rotated and size-capped, and the documentation says to redact before
 copying any of them elsewhere. They leave the server in two ways: in the report sent to Key
-Vault, where destinations are only an HMAC hash and error text is redacted, and in a support
-bundle, which is not redacted.
+Vault, where destinations are only an HMAC hash and error text is redacted, and in a diagnostic
+report, which is not redacted.
 
-### A support bundle takes unredacted logs off the server
+### A diagnostic report takes unredacted logs off the server
 
-Any signed-in user can download a [support bundle](../4-reference/1-api.md#support-bundle), so
+Any signed-in user can download a [diagnostic report](../4-reference/1-api.md#diagnostic-report), so
 that developers can explain a failure without SSH access. It holds the diagnostics, the
 journals, the pipelines and outputs with their stream keys and destination URLs, and the
 process list with FFmpeg's command lines. It is not redacted for the same reason the logs are
@@ -363,7 +363,7 @@ in a fixed-size structure and logged once a minute per key, with the stream name
 publisher that reconnects in a loop cannot flood the logs either. Login attempts are rate limited and their hashing does not block the
 event loop. Request bodies are capped at 1 MB, an upload chunk at 32 MiB. The dashboard is sized for about ten
 clients; authenticated API calls are not rate limited because the users are the operators.
-The heaviest one, the support bundle, runs one at a time and at the lowest CPU priority.
+The heaviest one, the diagnostic report, runs one at a time and at the lowest CPU priority.
 
 ### Third-party components
 

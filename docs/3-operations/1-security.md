@@ -41,8 +41,8 @@ Hardening that is on by default:
   destination URLs, stream keys and SRT passphrases. They are private to the
   server and its operators; redact before copying any of it into a commit or
   issue.
-- **A support bundle is a secret:** any signed-in user can download one from Server Logs
-  ([what it holds](../4-reference/1-api.md#support-bundle)): the logs above, every stream key
+- **A diagnostic report is a secret:** any signed-in user can download one from Server Logs
+  ([what it holds](../4-reference/1-api.md#diagnostic-report)): the logs above, every stream key
   and destination URL, and the SRT passphrase in FFmpeg command lines. Its filename says so.
   Send it privately to the developers, never attach it to an issue. The password hash,
   sessions, the Key Vault secret, the config files and process environments are not in it. If

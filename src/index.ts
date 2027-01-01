@@ -14,6 +14,7 @@ import {
   requireAuth,
 } from "./api/auth.ts";
 import { registerConfigApi, serverNameOf } from "./api/config.ts";
+import { registerDiagnosticReportApi } from "./api/diagnosticReport.ts";
 import { jsonErrorHandler } from "./api/errors.ts";
 import { registerEventsApi } from "./api/events.ts";
 import { registerMediaApi } from "./api/media.ts";
@@ -31,7 +32,6 @@ import {
   registerRejectedPublishesApi,
   registerSrsLogsApi,
 } from "./api/srs.ts";
-import { registerSupportBundleApi } from "./api/supportBundle.ts";
 import {
   readAppVersion,
   readVersions,
@@ -39,6 +39,7 @@ import {
 } from "./api/version.ts";
 import { createDb } from "./db/index.ts";
 import { DatabaseSchemaError } from "./db/schema.ts";
+import { createDiagnosticReports } from "./services/diagnosticReport.ts";
 import { createHealthService } from "./services/health.ts";
 import { createInputState } from "./services/inputState.ts";
 import { createJobRunner } from "./services/jobs.ts";
@@ -55,7 +56,6 @@ import { createRejectedPublishes } from "./services/rejectedPublishes.ts";
 import { createSharedEncodes } from "./services/renditions.ts";
 import { createResourceUsage } from "./services/resourceUsage.ts";
 import { createSrtRelayService } from "./services/srtRelay.ts";
-import { createSupportBundles } from "./services/supportBundle.ts";
 import { createSwitcher, localSwitcherUrls } from "./services/switcher.ts";
 import type { Db } from "./types.ts";
 import { readAppConfig } from "./utils/appConfig.ts";
@@ -236,7 +236,7 @@ const keyVaultReporter = createKeyVaultReporter({
   diagnostics,
 });
 
-const supportBundles = createSupportBundles({
+const diagnosticReports = createDiagnosticReports({
   db,
   getHealth: healthService.getHealth,
   getMetricsHistory: () => resourceUsage.history(),
@@ -244,7 +244,7 @@ const supportBundles = createSupportBundles({
   readVersions,
   diagnostics,
   diagnosticsDir,
-  workDir: path.join(dataDir, "support-bundle"),
+  workDir: path.join(dataDir, "diagnostic-report"),
   env: ffmpegEnv(),
 });
 
@@ -303,7 +303,7 @@ resourceUsage.start();
 registerMetricsApi(app, resourceUsage);
 healthService.registerRoutes(app);
 registerSrsLogsApi(app, healthService.getSrsEvents);
-registerSupportBundleApi(app, supportBundles);
+registerDiagnosticReportApi(app, diagnosticReports);
 registerEventsApi(app, db, healthService.getSrsEvents);
 registerRejectedPublishesApi(app, rejectedPublishes);
 
@@ -452,7 +452,7 @@ function shutdown(signal: string): void {
   step("resourceUsage", () => resourceUsage.stop());
   step("relay", () => srtRelayService.shutdown());
   step("preview", () => previewService.shutdown());
-  step("support-bundle", () => supportBundles.shutdown());
+  step("diagnostic-report", () => diagnosticReports.shutdown());
   // The killed Jobs' exit handlers never run before process.exit, so this
   // one record stands in for their ffmpeg-exited events.
   diagnostics.event("server-shutdown", {

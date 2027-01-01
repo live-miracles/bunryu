@@ -1,5 +1,5 @@
-// The support bundle, requested over HTTP and unpacked. Only the commands that read the host
-// are fakes: small scripts that come first on the PATH the bundle's child processes get. tar,
+// The diagnostic report, requested over HTTP and unpacked. Only the commands that read the host
+// are fakes: small scripts that come first on the PATH the report's child processes get. tar,
 // gzip and cat are the real ones.
 
 import assert from "node:assert/strict";
@@ -18,12 +18,12 @@ import {
   registerAuthApi,
   requireAuth,
 } from "../../src/api/auth.ts";
-import { registerSupportBundleApi } from "../../src/api/supportBundle.ts";
+import { registerDiagnosticReportApi } from "../../src/api/diagnosticReport.ts";
 import { createDb } from "../../src/db/index.ts";
 import {
-  createSupportBundles,
-  type SupportBundleLimits,
-} from "../../src/services/supportBundle.ts";
+  createDiagnosticReports,
+  type DiagnosticReportLimits,
+} from "../../src/services/diagnosticReport.ts";
 import { outputJobId } from "../../src/utils/jobId.ts";
 import { waitFor } from "../helpers/waitFor.ts";
 
@@ -79,7 +79,7 @@ interface Event {
 interface Options {
   // Scripts that replace the default ones above.
   commands?: Record<string, string>;
-  limits?: Partial<SupportBundleLimits>;
+  limits?: Partial<DiagnosticReportLimits>;
   serverName?: string | null;
   ffmpegVersion?: string;
 }
@@ -93,7 +93,7 @@ async function createHarness(
     ffmpegVersion = "n7.1.4",
   }: Options = {},
 ) {
-  const root = fs.mkdtempSync(path.join(os.tmpdir(), "bunryu-bundle-"));
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), "bunryu-report-"));
   const bin = path.join(root, "bin");
   fs.mkdirSync(bin);
   const setCommand = (name: string, script: string) =>
@@ -110,8 +110,8 @@ async function createHarness(
   fs.writeFileSync(path.join(diagnosticsDir, TODAYS_FILE), '{"event":"a"}\n');
   fs.writeFileSync(path.join(diagnosticsDir, OLDER_FILE), '{"event":"b"}\n');
 
-  // What a control plane killed in the middle of a bundle leaves behind.
-  const workDir = path.join(root, "support-bundle");
+  // What a control plane killed in the middle of a report leaves behind.
+  const workDir = path.join(root, "diagnostic-report");
   fs.mkdirSync(workDir);
   fs.writeFileSync(path.join(workDir, "leftover"), "");
 
@@ -128,7 +128,7 @@ async function createHarness(
   await initializePassword(db, PASSWORD);
 
   const events: Event[] = [];
-  const bundles = createSupportBundles({
+  const reports = createDiagnosticReports({
     db,
     getHealth: () => ({
       generatedAt: "2026-12-23T10:00:00.000Z",
@@ -170,12 +170,12 @@ async function createHarness(
   app.use(express.json());
   registerAuthApi(app, db);
   app.use("/api", requireAuth);
-  registerSupportBundleApi(app, bundles);
+  registerDiagnosticReportApi(app, reports);
   const server = http.createServer(app);
   await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
   const base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
   t.after(() => {
-    bundles.shutdown();
+    reports.shutdown();
     server.closeAllConnections();
     server.close();
     fs.rmSync(root, { recursive: true, force: true });
@@ -192,15 +192,15 @@ async function createHarness(
     root,
     db,
     events,
-    bundles,
+    reports,
     diagnosticsDir,
     workDir,
     cookie,
     setCommand,
-    url: `${base}/api/support-bundle`,
+    url: `${base}/api/diagnostic-report`,
     get: (init: RequestInit = {}) =>
-      fetch(`${base}/api/support-bundle`, { headers: { cookie }, ...init }),
-    // Waits until the bundle under way is over, then shows that nothing is left of it (no
+      fetch(`${base}/api/diagnostic-report`, { headers: { cookie }, ...init }),
+    // Waits until the report under way is over, then shows that nothing is left of it (no
     // child, no temporary folder) and that the next one works.
     async assertCleanedUp(childPids: number[] = []) {
       await waitFor(() => events.length > 1 && !fs.existsSync(workDir));
@@ -210,7 +210,7 @@ async function createHarness(
         tar: `exec ${REAL_TAR} "$@"`,
       }))
         setCommand(name, script);
-      const next = await fetch(`${base}/api/support-bundle`, {
+      const next = await fetch(`${base}/api/diagnostic-report`, {
         headers: { cookie },
       });
       await unpack(t, next);
@@ -230,7 +230,7 @@ function isRunning(pid: number): boolean {
 
 type Harness = Awaited<ReturnType<typeof createHarness>>;
 
-// A journalctl that never ends and says so: the bundle stays in its collecting phase, before
+// A journalctl that never ends and says so: the report stays in its collecting phase, before
 // any byte of the answer.
 const HANGING_JOURNALCTL = 'echo $$ >> "$(dirname "$0")/pids"; exec sleep 60';
 
@@ -293,7 +293,7 @@ async function unpack(t: TestContext, res: Response) {
   return { top, files, manifest: JSON.parse(files["manifest.json"]) };
 }
 
-describe("support bundle", () => {
+describe("diagnostic report", () => {
   test("a signed-in user downloads one archive with every part", async (t) => {
     const harness = await createHarness(t);
     const { db } = harness;
@@ -313,7 +313,7 @@ describe("support bundle", () => {
     assert.equal(res.headers.get("content-type"), "application/gzip");
     assert.match(
       top,
-      /^bunryu-support-Main-stage-2-\d{4}-\d\d-\d\d-\d\d_\d\d_\d\d-CONTAINS-SECRETS$/,
+      /^bunryu-diagnostic-report-Main-stage-2-\d{4}-\d\d-\d\d-\d\d_\d\d_\d\d-CONTAINS-SECRETS$/,
     );
     assert.equal(
       res.headers.get("content-disposition"),
@@ -399,7 +399,7 @@ describe("support bundle", () => {
         .sort(),
     );
 
-    // What a bundle must never hold.
+    // What a report must never hold.
     const everything = Object.values(files).join("\n");
     const passwordHash = db.getSetting("dashboardPasswordHash");
     assert.ok(passwordHash);
@@ -413,8 +413,8 @@ describe("support bundle", () => {
       assert.ok(!everything.includes(secret));
 
     assert.deepEqual(harness.eventNames(), [
-      "support-bundle-started",
-      "support-bundle-completed",
+      "diagnostic-report-started",
+      "diagnostic-report-completed",
     ]);
     const { fields } = harness.events[1];
     assert.equal(fields.bytes, Number(fields.bytes));
@@ -436,7 +436,7 @@ describe("support bundle", () => {
 
     const { top } = await unpack(t, await harness.get());
 
-    assert.match(top, /^bunryu-support-\d{4}-\d\d-\d\d-/);
+    assert.match(top, /^bunryu-diagnostic-report-\d{4}-\d\d-\d\d-/);
   });
 
   test("a part that fails or times out is in the manifest and the rest is still there", async (t) => {
@@ -517,7 +517,7 @@ exit $status`,
 
     assert.equal(`diagnostics/${OLDER_FILE}` in files, false);
     assert.match(files[`diagnostics/${TODAYS_FILE}`], /^{"event":"a"}\n/);
-    assert.equal(harness.eventNames().at(-1), "support-bundle-completed");
+    assert.equal(harness.eventNames().at(-1), "diagnostic-report-completed");
   });
 
   test("a folder a crash left behind is deleted at startup", async (t) => {
@@ -538,7 +538,7 @@ exit $status`,
 
     assert.equal(second.status, 409);
     assert.match((await second.json()).error, /already being prepared/);
-    assert.deepEqual(harness.eventNames(), ["support-bundle-started"]);
+    assert.deepEqual(harness.eventNames(), ["diagnostic-report-started"]);
     abort.abort();
     await first;
     await harness.assertCleanedUp();
@@ -556,20 +556,20 @@ exit $status`,
     await request;
 
     await harness.assertCleanedUp(pids);
-    assert.equal(harness.events[1].event, "support-bundle-cancelled");
+    assert.equal(harness.events[1].event, "diagnostic-report-cancelled");
     assert.equal(harness.events[1].fields.reason, "disconnected");
   });
 
-  test("a disconnect during the download ends the bundle", async (t) => {
+  test("a disconnect during the download ends the report", async (t) => {
     const harness = await createHarness(t);
     addLargeDiagnostics(harness);
     const res = await downloadUnread(harness);
-    assert.deepEqual(harness.eventNames(), ["support-bundle-started"]);
+    assert.deepEqual(harness.eventNames(), ["diagnostic-report-started"]);
 
     res.destroy();
 
     await harness.assertCleanedUp();
-    assert.equal(harness.events[1].event, "support-bundle-cancelled");
+    assert.equal(harness.events[1].event, "diagnostic-report-cancelled");
     assert.equal(harness.events[1].fields.reason, "disconnected");
   });
 
@@ -580,7 +580,7 @@ exit $status`,
 
     await harness.assertCleanedUp();
 
-    assert.equal(harness.events[1].event, "support-bundle-cancelled");
+    assert.equal(harness.events[1].event, "diagnostic-report-cancelled");
     assert.equal(harness.events[1].fields.reason, "stalled");
     res.resume();
     await waitFor(() => res.destroyed);
@@ -594,14 +594,14 @@ exit $status`,
     const request = harness.get().catch(() => null);
     const pids = await hangingPids(harness);
 
-    harness.bundles.shutdown();
+    harness.reports.shutdown();
 
     assert.equal(fs.existsSync(harness.workDir), false);
-    assert.equal(harness.events[1].event, "support-bundle-cancelled");
+    assert.equal(harness.events[1].event, "diagnostic-report-cancelled");
     assert.equal(harness.events[1].fields.reason, "shutdown");
     for (const pid of pids) await waitFor(() => !isRunning(pid));
     await request;
-    harness.bundles.shutdown();
+    harness.reports.shutdown();
     assert.equal(harness.events.length, 2);
   });
 
@@ -617,7 +617,7 @@ exit $status`,
 
     assert.equal(res.status, 200);
     await assert.rejects(res.arrayBuffer());
-    assert.equal(harness.events[1].event, "support-bundle-failed");
+    assert.equal(harness.events[1].event, "diagnostic-report-failed");
     assert.match(String(harness.events[1].fields.error), /read error/);
     await harness.assertCleanedUp();
   });
@@ -636,7 +636,7 @@ exit $status`,
     for (const res of [archiving, starting]) {
       assert.equal(res.status, 500);
       assert.equal(res.headers.get("content-disposition"), null);
-      assert.match((await res.json()).error, /support bundle/);
+      assert.match((await res.json()).error, /diagnostic report/);
     }
     await harness.assertCleanedUp();
   });

@@ -449,21 +449,22 @@ turned away since the server booted, with the time and the source address (`SRC=
 a few lines a minute are written, so it shows who was refused, not how often. It should be
 empty.
 
-### Support bundle
+### Diagnostic report
 
-**Download support bundle**, at the top of Server Logs, saves one `.tar.gz` for the developers to
+**Download diagnostic report**, at the top of Server Logs, saves one `.tar.gz` for the developers to
 explain a failure: the diagnostics, the logs of the dashboard, SRS, Goryu and the kernel, the
 pipelines and outputs with their Histories and pipeline logs, a snapshot of the server
 and the last 24 hours of its CPU, memory and network and of the SRT links' losses
-([full contents](../4-reference/1-api.md#support-bundle)). It can be downloaded while streams
-run ([how they are protected](../3-operations/4-reliability.md#support-bundle)).
+([full contents](../4-reference/1-api.md#diagnostic-report)). It can be downloaded while streams
+run ([how they are protected](../3-operations/4-reliability.md#diagnostic-report)).
 
 **It is not redacted: it holds stream keys and passwords. Send it privately to the developers,
 never post it publicly** or attach it to an issue ([Security](../3-operations/1-security.md)).
 
-The button stays disabled while the bundle is prepared (up to about a minute) and downloaded;
-closing or reloading the page cancels it. Only one bundle is prepared at a time. A download that
-breaks off saves nothing: press the button again.
+It is an ordinary download: the browser shows its progress and keeps it going if you leave the
+page. Preparing can take up to about a minute before it appears there. Only one report is
+prepared at a time, so a second download started meanwhile fails. If a download fails, start it
+again.
 
 ### Alert sound
 

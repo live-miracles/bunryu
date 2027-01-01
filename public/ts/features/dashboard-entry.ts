@@ -54,7 +54,6 @@ import {
 import { stopCurrentPreview } from "./preview.ts";
 import { setOutputsListFilter } from "./render.ts";
 import { initSoundAlerts } from "./sound-alerts.ts";
-import { downloadSupportBundle } from "./support-bundle.ts";
 import { initTheme } from "./theme.ts";
 import { showChosenVideoFormat } from "./video-input.ts";
 
@@ -160,7 +159,6 @@ const CLICK: Record<string, Handler> = {
   "open-settings": () => openPage({ view: "settings" }),
   "open-logs": () => window.openSrsLogsBtn(),
   "refresh-logs": () => showSrsLogs(),
-  "download-support-bundle": () => downloadSupportBundle(),
   "add-pipeline": () => openAddPipeline(),
   "pipeline-form": (el) => submitPipelineForm(button(el)),
   "add-pipeline-group": () => addPipelineGroup(),

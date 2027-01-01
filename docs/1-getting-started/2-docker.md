@@ -91,7 +91,7 @@ environment, for example `BUNRYU_DASHBOARD_PASSWORD='choose-a-long-password' doc
   variable must be the same, or the dashboard's publish URLs are wrong. Editing
   `/data/srs.conf` has no effect: it is written again on every start.
 - **Limitations**: the dashboard's SRS/Goryu/app log viewers read journald, so
-  they are empty in Docker; use `docker logs bunryu`. A support bundle
+  they are empty in Docker; use `docker logs bunryu`. A diagnostic report
   lacks those logs too, and the system parts whose command the image does not have; its
   manifest lists what is missing. The version panel
   shows the commit as `unknown`. Goryu needs UDP port 10081

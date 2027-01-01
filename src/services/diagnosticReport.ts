@@ -17,22 +17,22 @@ import type { HealthAnswer } from "./health.ts";
 import type { MetricSample } from "./resourceUsage.ts";
 import type { InputLegHistory } from "./srtLinks.ts";
 
-// The support bundle (GLOSSARY.md): one archive with everything on this server that explains
+// The diagnostic report (GLOSSARY.md): one archive with everything on this server that explains
 // a failure, streamed to the browser. It is not redacted, so what goes in is a list of what to
 // include, never a dump: the database file, settings, sessions, config files and process
 // environments stay out (docs/3-operations/6-security-review.md).
 //
 // Log contents are never held in this process: each host command writes to a file in a private
 // folder by itself, and `tar` reads that folder and the diagnostics files. Every child runs at
-// the lowest CPU priority, so a bundle takes no CPU an output needs.
+// the lowest CPU priority, so a report takes no CPU an output needs.
 
-export interface SupportBundleLimits {
+export interface DiagnosticReportLimits {
   journalMs: number;
   commandMs: number;
   stallMs: number;
 }
 
-const DEFAULT_LIMITS: SupportBundleLimits = {
+const DEFAULT_LIMITS: DiagnosticReportLimits = {
   // The parts are collected side by side and the answer starts after the last one, so this is
   // also the longest wait for it: under the 100 s a Cloudflare Tunnel waits for a first byte.
   journalMs: 60_000,
@@ -49,7 +49,7 @@ const STDERR_TAIL_CHARS = 2_000;
 
 const DIAGNOSTICS_FILE = /^diagnostics-.*\.jsonl$/;
 
-export interface SupportBundleDeps {
+export interface DiagnosticReportDeps {
   db: Pick<
     Db,
     | "getSetting"
@@ -67,20 +67,20 @@ export interface SupportBundleDeps {
   >;
   diagnostics: DiagnosticsLogger;
   diagnosticsDir: string;
-  // The private temporary folder. A fixed path holding one bundle at a time, so what a crash
+  // The private temporary folder. A fixed path holding one report at a time, so what a crash
   // left there is deleted at the next start and never adds up.
   workDir: string;
   // The environment of every child process.
   env: NodeJS.ProcessEnv;
   // Only for tests, which cannot wait as long as production does.
-  limits?: Partial<SupportBundleLimits>;
+  limits?: Partial<DiagnosticReportLimits>;
 }
 
-export interface SupportBundles {
-  // Prepares a bundle and answers the request with it, or with an error. False, with nothing
+export interface DiagnosticReports {
+  // Prepares a report and answers the request with it, or with an error. False, with nothing
   // sent, while another one is being prepared or downloaded.
   send(res: Response): Promise<boolean>;
-  // Ends the bundle under way: its children are killed and its folder is gone on return.
+  // Ends the report under way: its children are killed and its folder is gone on return.
   shutdown(): void;
 }
 
@@ -179,9 +179,9 @@ const HOST_COMMANDS: HostCommand[] = [
 ];
 
 // The state files. Each names the fields it takes, so a column or a health field added later
-// is in a bundle only once somebody has decided that it may be.
+// is in a report only once somebody has decided that it may be.
 type StateDeps = Pick<
-  SupportBundleDeps,
+  DiagnosticReportDeps,
   "db" | "getHealth" | "getMetricsHistory"
 >;
 
@@ -310,7 +310,7 @@ interface CollectedPart {
 interface FailedPart {
   part: string;
   reason: string;
-  // Set when the part is in the bundle with what was read before it failed.
+  // Set when the part is in the report with what was read before it failed.
   bytes?: number;
 }
 
@@ -322,7 +322,7 @@ interface Parts {
 const MAX_SERVER_NAME_CHARS = 60;
 
 // Server-local time, like the journals' and the diagnostics files' names.
-function bundleName(serverName: string | null, now: Date): string {
+function reportName(serverName: string | null, now: Date): string {
   const server = (serverName ?? "")
     .replace(/[^A-Za-z0-9._-]+/g, "-")
     .slice(0, MAX_SERVER_NAME_CHARS)
@@ -331,7 +331,7 @@ function bundleName(serverName: string | null, now: Date): string {
   const date = [now.getFullYear(), now.getMonth() + 1, now.getDate()];
   const time = [now.getHours(), now.getMinutes(), now.getSeconds()];
   return [
-    "bunryu-support",
+    "bunryu-diagnostic-report",
     ...(server ? [server] : []),
     ...date.map(pad),
     time.map(pad).join("_"),
@@ -429,25 +429,29 @@ function startChild(
   return { stdout: child.stdout, ended };
 }
 
-export function createSupportBundles(deps: SupportBundleDeps): SupportBundles {
+export function createDiagnosticReports(
+  deps: DiagnosticReportDeps,
+): DiagnosticReports {
   const { diagnostics, diagnosticsDir, workDir, env } = deps;
   const limits = { ...DEFAULT_LIMITS, ...deps.limits };
-  // The one slot: set while a bundle is prepared or downloaded.
+  // The one slot: set while a report is prepared or downloaded.
   let active: { cancel(reason: CancelReason): void } | null = null;
 
   // Never throws: a folder that stays is no reason to break a download that worked. The next
-  // bundle tries again, and fails if it still cannot.
+  // report tries again, and fails if it still cannot.
   function removeWorkDir(): void {
     try {
       fs.rmSync(workDir, { recursive: true, force: true, maxRetries: 3 });
     } catch (err) {
       const error = errorText(err);
-      console.error(`[support-bundle] could not delete ${workDir}: ${error}`);
-      diagnostics.event("support-bundle-cleanup-failed", { workDir, error });
+      console.error(
+        `[diagnostic-report] could not delete ${workDir}: ${error}`,
+      );
+      diagnostics.event("diagnostic-report-cleanup-failed", { workDir, error });
     }
   }
 
-  // What a crash or a SIGKILL in the middle of a bundle left there.
+  // What a crash or a SIGKILL in the middle of a report left there.
   removeWorkDir();
 
   // Runs a command with its output going straight to `file`.
@@ -691,7 +695,7 @@ export function createSupportBundles(deps: SupportBundleDeps): SupportBundles {
       const abort = new AbortController();
       const parts: Parts = { collected: [], failed: [] };
       let stallTimer: NodeJS.Timeout | undefined;
-      // A bundle has one ending, the first: the events after it are its consequences.
+      // A report has one ending, the first: the events after it are its consequences.
       let over = false;
       const end = (
         outcome: "completed" | "failed" | "cancelled",
@@ -700,7 +704,7 @@ export function createSupportBundles(deps: SupportBundleDeps): SupportBundles {
         if (over) return false;
         over = true;
         clearTimeout(stallTimer);
-        diagnostics.event(`support-bundle-${outcome}`, {
+        diagnostics.event(`diagnostic-report-${outcome}`, {
           durationMs: Date.now() - now.getTime(),
           failedParts: parts.failed,
           ...fields,
@@ -719,8 +723,8 @@ export function createSupportBundles(deps: SupportBundleDeps): SupportBundles {
 
       let failure: unknown = null;
       try {
-        const name = bundleName(deps.db.getSetting("serverName"), now);
-        diagnostics.event("support-bundle-started", { name });
+        const name = reportName(deps.db.getSetting("serverName"), now);
+        diagnostics.event("diagnostic-report-started", { name });
         const folder = path.join(workDir, name);
         await collect(folder, now, parts, abort.signal);
         stallTimer = setTimeout(() => cancel("stalled"), limits.stallMs);
@@ -741,13 +745,13 @@ export function createSupportBundles(deps: SupportBundleDeps): SupportBundles {
       active = null;
 
       if (failure !== null && end("failed", { error: errorText(failure) })) {
-        console.error("[support-bundle] failed:", failure);
+        console.error("[diagnostic-report] failed:", failure);
         // Broken off, so that a truncated archive never looks complete.
         if (res.headersSent) res.destroy();
         else
           res.status(500).json({
             error:
-              "The support bundle could not be prepared. The reason is in the server's log.",
+              "The diagnostic report could not be prepared. The reason is in the server's log.",
           });
       }
       return true;
