@@ -52,6 +52,7 @@ import { parseSplitMinutes } from "../core/recording.ts";
 import { parseSrtUrl, type SrtFormValues } from "../core/srt.ts";
 import { state, videoEncodings } from "../core/state.ts";
 import {
+  changedFields,
   confirmDialog,
   copyText,
   dialogCloser,
@@ -415,10 +416,7 @@ function syncInputFields(busyReason: string | null): void {
 }
 
 function editedPipelineBusyReason(): string | null {
-  const id = (
-    document.getElementById("pipe-id-input") as HTMLInputElement
-  ).value.trim();
-  const pipeline = state.pipelines.find((p) => p.id === id);
+  const pipeline = state.pipelines.find((p) => p.id === openedPipeline?.id);
   return pipeline ? inputsBusyReason(pipeline) : null;
 }
 
@@ -554,12 +552,15 @@ export async function submitRecordingSettings(
   });
 }
 
+// The pipeline as the dialog opened on it, or as its last Save left it; null for a new one.
+let openedPipeline: PipelineView | null = null;
+
 // The "+" opens the same dialog as Edit, empty.
 export function openAddPipeline(): void {
+  openedPipeline = null;
   const nameEl = document.getElementById("pipe-name-input") as HTMLInputElement;
   nameEl.value = "";
   nameEl.classList.remove("input-error");
-  (document.getElementById("pipe-id-input") as HTMLInputElement).value = "";
   (document.getElementById("pipe-modal-title") as HTMLElement).textContent =
     "Add Pipeline";
   populateGroupSelect(null);
@@ -578,11 +579,11 @@ export function openAddPipeline(): void {
 export function openEditPipeline(id: string): void {
   const pipeline = state.pipelines.find((p) => p.id === id);
   if (!pipeline) return;
+  openedPipeline = pipeline;
   const modal = pipeModal();
   const nameEl = document.getElementById("pipe-name-input") as HTMLInputElement;
   nameEl.value = pipeline.name;
   nameEl.classList.remove("input-error");
-  (document.getElementById("pipe-id-input") as HTMLInputElement).value = id;
   (document.getElementById("pipe-modal-title") as HTMLElement).textContent =
     "Edit Pipeline";
   populateGroupSelect(pipeline.groupId);
@@ -594,9 +595,6 @@ export function openEditPipeline(id: string): void {
 export async function submitPipelineForm(
   btn?: HTMLButtonElement,
 ): Promise<void> {
-  const id = (
-    document.getElementById("pipe-id-input") as HTMLInputElement
-  ).value.trim();
   const nameEl = document.getElementById("pipe-name-input") as HTMLInputElement;
   const name = nameEl.value.trim();
   nameEl.classList.toggle("input-error", !name);
@@ -613,15 +611,28 @@ export async function submitPipelineForm(
   const video = inputs.backup ? readVideoFields() : undefined;
   if (video === null) return;
   const closeDialog = dialogCloser(pipeModal());
+  const opened = openedPipeline;
   await withBusy(btn, async () => {
-    if (id === "") {
+    if (opened === null) {
       const created = await api.createPipeline({ name, groupId, inputs });
       if (!created) return;
       showPage({ pipeline: String(created.id) });
       // The pipeline is saved: a refused video leaves it without one, and the dialog closes.
-      if (video) await saveVideoSettings(String(created.id), video);
+      if (video) await saveVideoSettings(String(created.id), video, null);
     } else {
-      const saved = await api.updatePipeline(id, { name, groupId, ...inputs });
+      const { id } = opened;
+      const form = { name, groupId, ...inputs };
+      const saved = await api.updatePipeline(
+        id,
+        changedFields(
+          {
+            name: opened.name,
+            groupId: opened.groupId,
+            ...inputSettingsOf(opened),
+          },
+          form,
+        ),
+      );
       if (!saved) return;
       const count = saved.audioUpdatedOutputs ?? 0;
       if (count > 0)
@@ -629,7 +640,9 @@ export async function submitPipelineForm(
           `Audio updated on ${count} output${count === 1 ? "" : "s"} to suit the input type.`,
           "success",
         );
-      if (video && !(await saveVideoSettings(id, video))) {
+      if (video && !(await saveVideoSettings(id, video, opened))) {
+        // The dialog may be open on another pipeline by now.
+        if (openedPipeline === opened) openedPipeline = { ...opened, ...form };
         await refreshAfterMutation();
         return;
       }

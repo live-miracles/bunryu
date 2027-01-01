@@ -26,6 +26,19 @@ export function escapeHtml(s: string): string {
     .replace(/'/g, "&#39;");
 }
 
+// The fields of an edit form that differ from what it opened with: all that a save sends, so
+// it cannot undo a change made elsewhere meanwhile.
+export function changedFields<T extends object>(
+  opened: T,
+  form: T,
+): Partial<T> {
+  const changed: Partial<T> = {};
+  for (const key in form) {
+    if (form[key] !== opened[key]) changed[key] = form[key];
+  }
+  return changed;
+}
+
 export function getUrlParam(key: string): string | null {
   return new URLSearchParams(window.location.search).get(key);
 }

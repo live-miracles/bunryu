@@ -1,5 +1,6 @@
 import { getMedia, showError, updatePipelineVideo } from "../core/api.ts";
 import { videoChangeConfirmation } from "../core/backup-input.ts";
+import { NO_VIDEO } from "../core/config-payload.ts";
 import {
   formatClock,
   parseStartTime,
@@ -7,7 +8,7 @@ import {
   videoFormatHtml,
 } from "../core/media.ts";
 import { state } from "../core/state.ts";
-import { confirmDialog, escapeHtml } from "../core/utils.ts";
+import { changedFields, confirmDialog, escapeHtml } from "../core/utils.ts";
 import type { MediaFile, PipelineView, VideoMode } from "../types.ts";
 
 // The video input: chosen in the Add and Edit Pipeline dialog, under "Backup and video input",
@@ -145,32 +146,24 @@ export function readVideoFields(): VideoSettings | null {
   return { video, videoMode, videoStartSec };
 }
 
-// Saves the video settings of a saved pipeline when they changed, asking first when the change
-// restarts the outputs (a video of another format on air). False when it was refused or not
-// confirmed: the dialog stays open.
+// Saves what changed in the video settings since the dialog opened on `opened` (null for a new
+// pipeline), asking first when the change restarts the outputs (a video of another format on
+// air). False when it was refused or not confirmed: the dialog stays open.
 export async function saveVideoSettings(
   id: string,
   settings: VideoSettings,
+  opened: VideoSettings | null,
 ): Promise<boolean> {
-  const pipeline = state.pipelines.find((p) => p.id === id);
-  const before = pipeline ?? {
-    video: null,
-    videoMode: "loop",
-    videoStartSec: 0,
-  };
-  if (
-    before.video === settings.video &&
-    before.videoMode === settings.videoMode &&
-    before.videoStartSec === settings.videoStartSec
-  )
-    return true;
-  const answer = await updatePipelineVideo(id, settings, false);
+  const change = changedFields(opened ?? NO_VIDEO, settings);
+  if (Object.keys(change).length === 0) return true;
+  const answer = await updatePipelineVideo(id, change, false);
   if (answer === "switched") return true;
+  const pipeline = state.pipelines.find((p) => p.id === id);
   if (
     answer === "needs-confirmation" &&
     pipeline &&
     (await confirmDialog(videoChangeConfirmation(pipeline)))
   )
-    return (await updatePipelineVideo(id, settings, true)) === "switched";
+    return (await updatePipelineVideo(id, change, true)) === "switched";
   return false;
 }

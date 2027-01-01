@@ -58,6 +58,7 @@ describe("the Add Pipeline form", () => {
   let requests: { url: string; method: string; body: unknown }[];
   let urlParams: string[];
   let refused: boolean;
+  let refuseVideo: boolean;
   let modalOpened: number;
   let modalClosed: number;
   const realDocument = globals.document;
@@ -70,7 +71,6 @@ describe("the Add Pipeline form", () => {
 
   beforeEach(() => {
     elements = {
-      "pipe-id-input": fakeElement("7"),
       "pipe-name-input": Object.assign(fakeElement("Leftover"), { focus() {} }),
       "pipe-modal-title": fakeElement(),
       "pipe-group-select": fakeElement(),
@@ -125,6 +125,7 @@ describe("the Add Pipeline form", () => {
     };
     requests = [];
     refused = false;
+    refuseVideo = false;
     // Only the pipeline saves are answered; the refresh after one never settles.
     globals.fetch = (
       url: unknown,
@@ -150,7 +151,7 @@ describe("the Add Pipeline form", () => {
         method: "POST",
         body: JSON.parse(opts.body ?? "{}"),
       });
-      if (refused) {
+      if (refused || (refuseVideo && opts.body?.includes('"video"'))) {
         return Promise.resolve({
           ok: false,
           status: 409,
@@ -182,7 +183,6 @@ describe("the Add Pipeline form", () => {
 
     assert.equal(modalOpened, 1);
     assert.equal(elements["pipe-modal-title"].textContent, "Add Pipeline");
-    assert.equal(elements["pipe-id-input"].value, "");
     assert.equal(elements["pipe-name-input"].value, "");
     assert.match(elements["pipe-group-select"].innerHTML, /value="" selected/);
     assert.equal(requests.length, 0);
@@ -275,11 +275,7 @@ describe("the Add Pipeline form", () => {
 
     assert.equal(requests.length, 1);
     assert.equal(requests[0].url, "/api/pipelines/7");
-    assert.deepEqual(requests[0].body, {
-      name: "Hall 2",
-      groupId: null,
-      ...PLAIN,
-    });
+    assert.deepEqual(requests[0].body, { name: "Hall 2" }, "only the change");
     assert.equal(modalClosed, 1);
   });
 
@@ -579,6 +575,67 @@ describe("the Add Pipeline form", () => {
       assert.equal(requests.length, 1);
     });
 
+    test("Save leaves alone what another operator changed while the form was open", async () => {
+      const opened = {
+        ...PLAIN,
+        backup: true,
+        video: "slate.mp4",
+        videoMode: "loop",
+        videoStartSec: 0,
+      };
+      hall(opened);
+      editor().openEditPipeline("7");
+      await settle();
+      hall({ ...opened, groupId: 5, autoSwitch: true, video: "other.mp4" });
+      elements["pipe-name-input"].value = "Hall 2";
+
+      void editor().submitPipelineForm();
+      await settle();
+      await settle();
+      assert.deepEqual(
+        requests.map((r) => r.body),
+        [{ name: "Hall 2" }],
+      );
+
+      hall(opened);
+      editor().openEditPipeline("7");
+      await settle();
+      hall({ ...opened, video: "other.mp4" });
+      elements["pipe-video-mode"].value = "once";
+      void editor().submitPipelineForm();
+      await settle();
+      await settle();
+      assert.deepEqual(requests.at(-1)?.body, {
+        videoMode: "once",
+        confirmRestart: false,
+      });
+    });
+
+    test("after a refused video the form goes on from what was saved", async () => {
+      hall({
+        ...PLAIN,
+        backup: true,
+        video: null,
+        videoMode: "loop",
+        videoStartSec: 0,
+      });
+      editor().openEditPipeline("7");
+      await settle();
+      elements["pipe-name-input"].value = "Hall 2";
+      elements["pipe-video-file"].value = "slate.mp4";
+      refuseVideo = true;
+      void editor().submitPipelineForm();
+      await settle();
+      await settle();
+      assert.equal(modalClosed, 0);
+
+      elements["pipe-name-input"].value = "Hall";
+      void editor().submitPipelineForm();
+      await settle();
+      await settle();
+      assert.deepEqual(requests[2].body, { name: "Hall" });
+    });
+
     test("a looping video keeps its start time, for its first pass", async () => {
       hall({
         ...PLAIN,
@@ -596,8 +653,6 @@ describe("the Add Pipeline form", () => {
 
       assert.equal(requests.length, 2);
       assert.deepEqual(requests[1].body, {
-        video: "slate.mp4",
-        videoMode: "loop",
         videoStartSec: 30,
         confirmRestart: false,
       });

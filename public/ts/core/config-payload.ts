@@ -46,7 +46,7 @@ export const inputSettingsOf = (p: InputSettings): InputSettings => ({
   autoSwitch: p.backup && p.autoSwitch,
 });
 
-const NO_VIDEO: VideoSettings = {
+export const NO_VIDEO: VideoSettings = {
   video: null,
   videoMode: "loop",
   videoStartSec: 0,

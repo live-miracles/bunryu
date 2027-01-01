@@ -303,7 +303,7 @@ export const switchInput = (
 // on it.
 export const updatePipelineVideo = (
   id: string,
-  video: Pick<PipelineView, "video" | "videoMode" | "videoStartSec">,
+  video: Partial<Pick<PipelineView, "video" | "videoMode" | "videoStartSec">>,
   confirmRestart: boolean,
 ) => requestSwitchover(`/api/pipelines/${id}`, { ...video, confirmRestart });
 
