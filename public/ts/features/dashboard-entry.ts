@@ -88,47 +88,37 @@ function showContentPanel(): void {
   panel?.scrollIntoView({ block: "start" });
 }
 
-window.openSrsLogsBtn = async () => {
-  showPage({ view: "logs" });
+// Fills the views that are filled once when opened, not on every poll. Settings and Logs would
+// otherwise be an empty column on a page load that starts there (a bookmark, a reload) or when
+// the browser's Back returns to one.
+async function fillOpenView(): Promise<void> {
+  const view = getUrlParam("view");
+  if (view === "media") withMediaView();
   await refreshDashboard();
-  await showSrsLogs();
+  if (view === "settings") openSettings();
+  else if (view === "logs") await showSrsLogs();
+}
+
+// Opens a pipeline, a view or, with null, the Overview.
+async function openPage(page: Parameters<typeof showPage>[0]): Promise<void> {
+  showPage(page);
+  await fillOpenView();
   showContentPanel();
-};
+}
+
+window.openSrsLogsBtn = () => openPage({ view: "logs" });
 window.editPipelineGroupBtn = (id) => editPipelineGroup(id);
 window.removePipelineGroupBtn = (id) => removePipelineGroup(id);
 window.selectPipeline = (id) => {
-  showPage(id === null ? null : { pipeline: id });
-  void refreshDashboard().then(showContentPanel);
+  void openPage(id === null ? null : { pipeline: id });
 };
 
 // From a warning or error count to the Overview's Issues tab, at its tables: the charts above
 // them fill the first screen.
 async function openOverviewIssues(): Promise<void> {
   state.overviewFilter = "issues";
-  showPage(null);
-  await refreshDashboard();
-  showContentPanel();
+  await openPage(null);
   document.getElementById("ov-lists")?.scrollIntoView();
-}
-
-async function openStatus(): Promise<void> {
-  showPage({ view: "status" });
-  await refreshDashboard();
-  showContentPanel();
-}
-
-async function openMedia(): Promise<void> {
-  showPage({ view: "media" });
-  withMediaView();
-  await refreshDashboard();
-  showContentPanel();
-}
-
-async function openSettingsView(): Promise<void> {
-  showPage({ view: "settings" });
-  await refreshDashboard();
-  openSettings();
-  showContentPanel();
 }
 
 function byId<T extends HTMLElement>(id: string): T | null {
@@ -159,15 +149,15 @@ const button = (el: HTMLElement) => el as HTMLButtonElement;
 const CLICK: Record<string, Handler> = {
   "show-overview": () => window.selectPipeline(null),
   "show-issues": () => openOverviewIssues(),
-  "open-status": () => openStatus(),
-  "open-media": () => openMedia(),
+  "open-status": () => openPage({ view: "status" }),
+  "open-media": () => openPage({ view: "media" }),
   "media-upload": () => pickMediaFile(),
   "media-upload-cancel": () => cancelUpload(),
   "media-preview": (el) => openMediaPreview(el.dataset.name ?? ""),
   "media-rename": (el) => openRenameMedia(el.dataset.name ?? ""),
   "media-rename-save": () => saveMediaRename(),
   "media-delete": (el) => askDeleteMedia(el.dataset.name ?? ""),
-  "open-settings": () => openSettingsView(),
+  "open-settings": () => openPage({ view: "settings" }),
   "open-logs": () => window.openSrsLogsBtn(),
   "refresh-logs": () => showSrsLogs(),
   "download-support-bundle": () => downloadSupportBundle(),
@@ -319,16 +309,6 @@ document.addEventListener("submit", (event) => {
 initSoundAlerts();
 initTheme();
 
-// Fills the views that are filled once when opened, not on every poll. Settings and Logs would
-// otherwise be an empty column on a page load that starts there (a bookmark, a reload) or when
-// the browser's Back returns to one.
-async function fillOpenView(): Promise<void> {
-  const view = getUrlParam("view");
-  if (view === "media") withMediaView();
-  await refreshDashboard();
-  if (view === "settings") openSettings();
-  else if (view === "logs") await showSrsLogs();
-}
 const initialView = getUrlParam("view");
 if (initialView === "settings" || initialView === "logs") void fillOpenView();
 
