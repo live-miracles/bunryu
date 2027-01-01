@@ -4,6 +4,7 @@ import { getUrlParam } from "../core/utils.ts";
 import { copyConfig, pasteConfig } from "./config-copy.ts";
 import { refreshDashboard, startDashboardRefresh } from "./dashboard.ts";
 import {
+  confirmDeletePipeline,
   copyOutput,
   copyOutputs,
   logoutUser,
@@ -15,12 +16,14 @@ import {
   onSinkKeyPaste,
   openAddOutput,
   openAddPipeline,
+  openEditPipeline,
   openRecordingSettings,
   openSettings,
   pasteOutputIntoForm,
   pasteOutputs,
   resetSrtPassphraseBtn,
   saveBackupInputOption,
+  showPipelineLogs,
   showRecordingHistory,
   showSrsLogs,
   startAllOutputs,
@@ -163,6 +166,20 @@ const CLICK: Record<string, Handler> = {
   "pipeline-form": (el) => submitPipelineForm(button(el)),
   "add-pipeline-group": () => addPipelineGroup(),
   "pipeline-group-form": (el) => submitPipelineGroupForm(button(el)),
+  "pipeline-log": () => {
+    const id = getUrlParam("p");
+    if (id) void showPipelineLogs(id);
+  },
+  "pipeline-edit": () => {
+    const id = getUrlParam("p");
+    if (id) openEditPipeline(id);
+  },
+  "pipeline-delete": async (el) => {
+    const id = getUrlParam("p");
+    const btn = button(el);
+    if (id && btn && !btn.classList.contains("btn-disabled"))
+      await confirmDeletePipeline(id, btn);
+  },
   "pipeline-record": (el) => {
     const id = getUrlParam("p");
     if (id) void toggleRecord(id, button(el));

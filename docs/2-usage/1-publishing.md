@@ -337,10 +337,9 @@ next line, and every change is in the diagnostics.
 
 ## Pipeline buttons
 
-Hover a pipeline in the sidebar to show its **Log** (clock icon: input online and offline,
+The header of the selected pipeline ends with its **Log** (clock icon: input online and offline,
 probe results, legs joining or leaving), **Edit** (name, group, [input type](#input-type), [backup and video input](#video-input), [recording split](4-recording.md))
-and **Delete** buttons. Delete is greyed out while any of its outputs is running. A touch
-screen does not show them.
+and **Delete** buttons. Delete is greyed out while any of its outputs is running.
 
 ## Pipeline groups
 
@@ -348,8 +347,8 @@ Groups fold related pipelines together in the sidebar. Everything is done in the
 and each change is saved at once:
 
 - **Add:** the folder button beside **+** at the top of the list asks for a name.
-- **Rename or delete:** the pencil and bin on a group's header (shown on hover; a touch
-  screen does not show them). Deleting a group deletes the pipelines in it and their outputs,
+- **Rename or delete:** the pencil and bin on a group's header (shown on hover, and always
+  on a touch screen). Deleting a group deletes the pipelines in it and their outputs,
   and asks first, listing them. As for deleting one pipeline, it is refused while any of
   those pipelines has an output that is not stopped: stop those outputs, or drag the pipeline
   into another group, first.

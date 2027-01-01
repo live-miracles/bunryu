@@ -10,7 +10,7 @@ import {
   outputTabsHtml,
 } from "../core/outputs-filter.ts";
 import { type PendingOutputs, whilePending } from "../core/pending-outputs.ts";
-import { srtPassphraseResetBlock } from "../core/pipeline.ts";
+import { pipelineBusyHint, srtPassphraseResetBlock } from "../core/pipeline.ts";
 import { pipelineSummary } from "../core/pipeline-summary.ts";
 import {
   outputHasIssue,
@@ -215,6 +215,7 @@ function renderPipelineInfo(selectedId: string | null): void {
   }
 
   setInnerText("pipe-name", pipeline.name);
+  renderDeleteButton(pipeline);
   renderRecordingBadge(pipeline);
   // With backup on the cards below are those of the open tab's input; the header, the Switcher
   // and the shared encodes stay the pipeline's.
@@ -599,6 +600,16 @@ export function setOutputsListFilter(change: {
 
 export function renderMetrics(): void {
   renderMetricsView({ setMetricSeverity });
+}
+
+// Greyed out while an output or shared encode runs, as the server refuses the delete.
+function renderDeleteButton(pipeline: PipelineView): void {
+  const btn = document.getElementById("pipe-delete-btn");
+  if (!btn) return;
+  const busy = pipelineBusyHint(pipeline, "Stop all outputs before deleting");
+  btn.classList.toggle("btn-disabled", busy !== null);
+  btn.classList.toggle("opacity-40", busy !== null);
+  btn.title = busy ?? "Delete pipeline";
 }
 
 // The header's record button, a toggle like an output's start and stop, and its recording

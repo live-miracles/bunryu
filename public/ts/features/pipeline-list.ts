@@ -5,7 +5,7 @@ import {
   updatePipeline,
   updatePipelineGroups,
 } from "../core/api.ts";
-import { pipelineBusyHint, reconcileOrder } from "../core/pipeline.ts";
+import { reconcileOrder } from "../core/pipeline.ts";
 import { pipelineSections } from "../core/pipeline-sections.ts";
 import {
   groupProblems,
@@ -29,12 +29,7 @@ import {
   dragCancelled,
   insertAtPointer,
 } from "./list-drag.ts";
-import {
-  ICON_COPY_SMALL,
-  ICON_HISTORY,
-  ICON_PENCIL,
-  ICON_TRASH,
-} from "./output-badges.ts";
+import { ICON_COPY_SMALL, ICON_PENCIL, ICON_TRASH } from "./output-badges.ts";
 import { renderStatusTooltip, splitDotHtml } from "./status-tooltip.ts";
 
 function statusBadge(n: number, cls: string): string {
@@ -173,20 +168,11 @@ export function renderPipelineList(): void {
         ? `<span class="side-uptime tabular-nums text-xs text-muted shrink-0">${formatUptime(p.input.uptimeMs)}</span>`
         : "";
 
-    // History, edit and delete show while the row is hovered or has keyboard focus (like
-    // a group's); a touch screen has no hover and is for looking, so it never shows them.
-    // Delete is greyed out while an output or shared encode runs, as the server refuses it.
-    const busy = pipelineBusyHint(p, "Stop all outputs before deleting");
     const name = escapeHtml(p.name);
-    const tools = `<div class="hidden shrink-0 items-center gap-0.5 ml-auto -my-1 group-hover/pipe:flex group-focus-within/pipe:flex [@media(hover:none)]:!hidden">
-                    <button class="btn btn-xs btn-square btn-ghost js-pipeline-log" title="Pipeline log" aria-label="Log of pipeline ${name}">${ICON_HISTORY}</button>
-                    <button class="btn btn-xs btn-square btn-ghost js-edit-pipeline" title="Edit pipeline" aria-label="Edit pipeline ${name}">${ICON_PENCIL}</button>
-                    <button class="btn btn-xs btn-square btn-ghost text-error js-delete-pipeline ${busy ? "btn-disabled opacity-40" : ""}" title="${busy ? escapeHtml(busy) : "Delete pipeline"}" aria-label="Delete pipeline ${name}">${ICON_TRASH}</button>
-                </div>`;
 
     // The whole row drags; the buttons and the name inside it still click.
     return `<li data-pipeline-id="${p.id}" data-group-key="${groupKey}" draggable="true" class="cursor-grab" title="Drag to reorder">
-            <div class="group/pipe flex items-center gap-2 ${selected} cursor-pointer js-select-pipeline" data-id="${p.id}">
+            <div class="flex items-center gap-2 ${selected} cursor-pointer js-select-pipeline" data-id="${p.id}">
                 <div class="js-tooltip shrink-0">
                     ${splitDotHtml(problems.input.status, worstOfTally(problems.tally))}
                     <div class="js-tooltip-content hidden">${statusTooltip}</div>
@@ -198,7 +184,6 @@ export function renderPipelineList(): void {
                 <span class="truncate min-w-0">${name}</span>
                 ${uptimeSpan}
                 ${onAirBadgeHtml(p, "badge-sm shrink-0")}
-                ${tools}
             </div>
         </li>`;
   };
@@ -253,23 +238,6 @@ export function renderPipelineList(): void {
       else if (groupAction.classList.contains("js-edit-group"))
         window.editPipelineGroupBtn(groupId);
       else void window.removePipelineGroupBtn(groupId);
-      return;
-    }
-    const pipelineAction = (e.target as Element).closest(
-      ".js-pipeline-log, .js-edit-pipeline, .js-delete-pipeline",
-    ) as HTMLElement | null;
-    const pipelineId = pipelineAction?.closest<HTMLElement>(
-      "li[data-pipeline-id]",
-    )?.dataset.pipelineId;
-    if (pipelineAction && pipelineId) {
-      if (pipelineAction.classList.contains("btn-disabled")) return;
-      void import("../features/editor.ts").then((ed) => {
-        if (pipelineAction.classList.contains("js-pipeline-log"))
-          void ed.showPipelineLogs(pipelineId);
-        else if (pipelineAction.classList.contains("js-edit-pipeline"))
-          ed.openEditPipeline(pipelineId);
-        else void ed.confirmDeletePipeline(pipelineId);
-      });
       return;
     }
     const toggle = (e.target as Element).closest(
@@ -424,16 +392,16 @@ function renderGroupHeader(
     : "";
 
   // Copy, paste, rename and delete show on hover or keyboard focus, and take no room until
-  // then. A touch screen has no hover and is for looking, not configuring, so it never shows
-  // them.
+  // then. A touch screen has no hover, so it always shows them, on a line of their own when
+  // they do not fit beside the name.
   const name = escapeHtml(group.name);
 
   return `<li data-group-id="${group.id}" draggable="true" class="cursor-grab" title="Drag to reorder">
-        <div class="group/group flex items-center gap-2 cursor-pointer js-toggle-group font-semibold opacity-90" data-group-id="${group.id}">
+        <div class="group/group flex items-center gap-2 cursor-pointer js-toggle-group font-semibold opacity-90 [@media(hover:none)]:flex-wrap" data-group-id="${group.id}">
             ${collapsed ? ICON_CHEVRON_RIGHT : ICON_CHEVRON_DOWN}
             ${summary}
-            <span class="truncate min-w-0">${name}</span>
-            <div class="hidden items-center gap-0.5 ml-auto -my-1 shrink-0 group-hover/group:flex group-focus-within/group:flex [@media(hover:none)]:!hidden">
+            <span class="truncate min-w-0 [@media(hover:none)]:min-w-24 [@media(hover:none)]:flex-1">${name}</span>
+            <div class="hidden items-center gap-0.5 ml-auto -my-1 shrink-0 group-hover/group:flex group-focus-within/group:flex [@media(hover:none)]:flex">
                 <button class="btn btn-xs btn-square btn-ghost js-copy-group ${empty ? "btn-disabled opacity-40" : ""}" data-group-id="${group.id}" title="${empty ? "No pipelines to copy" : "Copy the group's pipelines to clipboard"}" aria-label="Copy the pipelines of group ${name}">${ICON_COPY_SMALL}</button>
                 <button class="btn btn-xs btn-square btn-ghost js-paste-group" data-group-id="${group.id}" title="Add the pipelines on the clipboard to this group" aria-label="Add the pipelines on the clipboard to group ${name}">${ICON_PASTE}</button>
                 <button class="btn btn-xs btn-square btn-ghost js-edit-group" data-group-id="${group.id}" title="Rename group" aria-label="Rename group ${name}">${ICON_PENCIL}</button>
