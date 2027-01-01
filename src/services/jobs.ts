@@ -75,8 +75,6 @@ const UPSTREAM_RECHECK_DELAY_MS = 1000;
 const SIGKILL_DELAY_MS = 5000;
 const STDERR_TAIL_BYTES = 3000;
 export const RESTART_STAGGER_MS = 200;
-// Watchdog ticks between backstop passes (~30 s at the default 5 s interval).
-const BACKSTOP_EVERY_TICKS = 6;
 // How often the owners' declarations are compared with what runs.
 const RECONCILE_INTERVAL_MS = 1000;
 // One line saying how an attempt failed, for the "stopped after N failed attempts"
@@ -540,11 +538,10 @@ export function createJobRunner(
       // When the pending retry after a failure is due (not set for a
       // re-check while the input is down), shown on the card.
       retryAtMs: number | null;
-      // Which start problems the current episode (since the last spawn)
-      // already put in the History, so a start that keeps failing
-      // adds one record, not one per attempt.
+      // The current episode (since the last spawn) already put a failed start in
+      // the History, so a start that keeps failing adds one record, not one
+      // per attempt.
       startFailureNoted: boolean;
-      backstopNoted: boolean;
     }
   >();
   // For the 'stopped' record of a stop that followed repeated failures.
@@ -640,28 +637,16 @@ export function createJobRunner(
     "job-watchdog",
     diagnostics,
   );
-  const backstopFailures = createLoopFailureReporter(
-    "job-backstop",
-    diagnostics,
-  );
   const reconcileFailures = createLoopFailureReporter(
     "job-reconcile",
     diagnostics,
   );
-  let watchdogTicks = 0;
   const watchdogTimer = setInterval(() => {
     try {
       checkWatchdog();
       watchdogFailures.succeeded();
     } catch (err) {
       watchdogFailures.failed(err);
-    }
-    if (++watchdogTicks % BACKSTOP_EVERY_TICKS !== 0) return;
-    try {
-      startOrphanedJobs();
-      backstopFailures.succeeded();
-    } catch (err) {
-      backstopFailures.failed(err);
     }
   }, OUTPUT_WATCHDOG_INTERVAL_MS);
   watchdogTimer.unref?.();
@@ -767,7 +752,7 @@ export function createJobRunner(
   }
 
   // A Job whose input is not live, or whose server cannot be read: the
-  // backstop leaves it waiting and the watchdog does not judge it.
+  // watchdog does not judge it.
   function inputDown(decl: JobDecl): boolean {
     return !serversReady(decl, ownerOf(decl.id).source(decl));
   }
@@ -815,27 +800,10 @@ export function createJobRunner(
         timer: null,
         retryAtMs: null,
         startFailureNoted: false,
-        backstopNoted: false,
       };
       retryState.set(id, r);
     }
     return r;
-  }
-
-  // A start that fails before spawning, or a Job nothing was starting, has
-  // no ffmpeg run to leave a history record, so write one here: otherwise the
-  // card shows nothing while the Job sits stopped.
-  function noteStartProblem(
-    id: string,
-    kind: "startFailure" | "backstop",
-    message: string,
-  ): void {
-    const r = getRetry(id);
-    const noted =
-      kind === "startFailure" ? "startFailureNoted" : "backstopNoted";
-    if (r[noted]) return;
-    r[noted] = true;
-    addHistory(id, message, kind === "startFailure" ? "crash" : "warning");
   }
 
   // A person started the Job. Written to its History, so a later failure
@@ -990,12 +958,22 @@ export function createJobRunner(
       }
       startJob(decl);
     } catch (err) {
-      // Not retried from here: the next input edge or manual start, or
-      // else the backstop (startOrphanedJobs), tries again.
       console.warn(red(`${tag(id)} auto-start failed:`), err);
       const error = err instanceof Error ? err.message : String(err);
       logEvent("job-start-failed", id, { error });
-      noteStartProblem(id, "startFailure", `Start failed: ${error}`);
+      const r = getRetry(id);
+      // No ffmpeg ran to leave a History record, so write one here: otherwise the
+      // card shows nothing while the Job sits stopped.
+      if (!r.startFailureNoted) {
+        r.startFailureNoted = true;
+        addHistory(id, `Start failed: ${error}`, "crash");
+      }
+      // The owner already chose when to try again (a Switcher whose video is missing).
+      if (r.timer) return;
+      r.failures++;
+      r.quickFailures++;
+      r.lastFailure = `Start failed: ${error}`;
+      scheduleRetry(id);
     }
   }
 
@@ -1678,42 +1656,6 @@ export function createJobRunner(
     return [...known].filter(isActive);
   }
 
-  // Jobs that should be running but have no process and no pending retry or
-  // re-check. Every normal path leaves one of those behind, so this only catches bugs and unexpected throws (see tryStart).
-  // A Job must look orphaned on two passes in a row, so Jobs about to be
-  // started by the health poll's staggered restart are left to it.
-  let orphansSeen = new Set<string>();
-  function startOrphanedJobs(): void {
-    if (shuttingDown) return;
-    const orphans = new Set<string>();
-    let kicked = 0;
-    for (const owner of owners) {
-      for (const decl of owner.list()) {
-        if (!decl.wanted || isActive(decl.id)) continue;
-        if (inputDown(decl)) continue;
-        if (!orphansSeen.has(decl.id)) {
-          orphans.add(decl.id);
-          continue;
-        }
-        console.warn(
-          yellow(
-            `${tag(decl.id)} (${decl.label}) should be running but nothing was starting it; starting it`,
-          ),
-        );
-        logEvent("job-restarted-by-backstop", decl.id, {
-          [owner.eventKeys.label]: decl.label,
-        });
-        noteStartProblem(
-          decl.id,
-          "backstop",
-          "Watchdog: it should have been running but nothing was starting it; starting it",
-        );
-        scheduleTryStart(decl.id, kicked++ * RESTART_STAGGER_MS);
-      }
-    }
-    orphansSeen = orphans;
-  }
-
   // A Job with a current crash that has since run for STABLE_RUN_MS and is
   // writing data has recovered: the crash stays in its History, marked
   // recovered, and stops being the current error (the card clears), and the
@@ -2005,10 +1947,7 @@ export function createJobRunner(
     processes.set(id, child);
     spawned.set(id, { decl, plan });
     const retry = retryState.get(id);
-    if (retry) {
-      retry.startFailureNoted = false;
-      retry.backstopNoted = false;
-    }
+    if (retry) retry.startFailureNoted = false;
     const runNumber = (runCounts.get(id) ?? 0) + 1;
     runCounts.set(id, runNumber);
     runs.set(id, {
@@ -2329,8 +2268,7 @@ export function createJobRunner(
   // (no process, no pending retry or re-check) is started, staggered, through tryStart and startJob's single-process guard. The first
   // pass only learns the declarations, so a boot does not spawn everything at
   // once (the health poll's staggered start does that). A Job whose start failed
-  // before spawning is left to the backstop, so a start that keeps failing is
-  // tried every 30-60 s, not on every pass.
+  // before spawning waits out its retry like one that crashed, so it is not idle.
   let firstPassDone = false;
   function reconcile(): void {
     if (shuttingDown) return;
@@ -2360,11 +2298,7 @@ export function createJobRunner(
         }
         continue;
       }
-      if (
-        firstPassDone &&
-        !isActive(id) &&
-        !retryState.get(id)?.startFailureNoted
-      )
+      if (firstPassDone && !isActive(id))
         scheduleTryStart(id, kicked++ * RESTART_STAGGER_MS);
     }
     firstPassDone = true;

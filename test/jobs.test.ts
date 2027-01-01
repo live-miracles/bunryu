@@ -616,7 +616,7 @@ describe("reconcile", () => {
     assert.equal(procs.length, 1, "never a second process");
   });
 
-  test("a Job whose start failed is left to the backstop, not retried on every pass", async (t) => {
+  test("a Job whose start failed waits out its retry, not retried on every pass", async (t) => {
     const { runner, decls, events, hooks } = await setup(t);
     hooks.planError = "bad destination";
     decls.set("test:a", decl("test:a", "rtmp://dest.example/live/one"));
@@ -629,6 +629,7 @@ describe("reconcile", () => {
     await sleep(20);
     const failed = events.filter((e) => e.event === "job-start-failed");
     assert.equal(failed.length, 1);
+    assert.equal(runner.state("test:a"), "retrying");
   });
 });
 

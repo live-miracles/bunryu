@@ -326,8 +326,9 @@ async function setup(
     },
     // Processes that have not ended.
     alive: () => procs.filter((p) => !p.exited),
-    status: () => switcher.status(db.getPipeline(pipeline.id) ?? pipeline),
+    status: () => switcher.status(h.stored()),
     // The pipeline as stored now.
+    stored: () => db.getPipeline(pipeline.id) ?? pipeline,
     onAir: () => db.getPipeline(pipeline.id)?.onAir,
     history: () => db.getJobHistory(`switcher:${pipeline.id}`),
   };
@@ -967,16 +968,16 @@ describe("Switcher: failures and restarts", () => {
     );
   });
 
-  test("spawn throwing does not crash the service, and the Job's watchdog starts it once spawn works", async (t) => {
+  test("spawn throwing does not crash the service, and its retry starts it once spawn works", async (t) => {
     const h = await setup(t);
     h.failSpawn(new Error("spawn ENOENT"));
     await h.settle();
     assert.equal(h.procs.length, 0);
-    assert.equal(h.status()?.state, "switching");
+    assert.equal(h.status()?.state, "retrying");
     assert.equal(h.warnings.length > 0, true, "the failure is logged");
 
     h.failSpawn(null);
-    await h.advance(30 * SEC);
+    await h.advance(SEC);
     assert.equal(h.alive().length, 1);
   });
 
@@ -1109,11 +1110,25 @@ describe("Switcher: the outputs that read it", () => {
     h.failSpawn(null);
     for (let i = 0; i < 60 && !h.switcher.stream(1)?.ready; i++)
       await h.advance(SEC);
-    assert.equal(h.switcher.stream(1)?.ready, true, "the backstop started it");
+    assert.equal(h.switcher.stream(1)?.ready, true, "its retry started it");
     for (const p of before) p.starved = false;
     await h.advance(2 * STALL_MS);
     assert.deepEqual(h.readers(), before);
     assert.deepEqual(h.crashes(), []);
+  });
+
+  test("get data at once from a switch after the Switcher's start failed", async (t) => {
+    const h = await withOutputs(t);
+    await h.advance(6 * SEC);
+    h.failSpawn(new Error("spawn ENOMEM"));
+    h.switcherProc().exit(1);
+    await h.advance(4 * SEC);
+    assert.equal(h.switcherProc(), undefined);
+
+    h.failSpawn(null);
+    await h.switcher.requestSwitch(1, "backup", false);
+    await h.advance(100);
+    assert.ok(h.switcherProc(), "the switch does not wait for the retry");
   });
 
   test("are not killed with a Switcher that hangs: only it is, by its own watchdog", async (t) => {

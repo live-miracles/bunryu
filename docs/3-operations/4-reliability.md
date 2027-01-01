@@ -68,16 +68,13 @@ event is retried after about a second. Each wait is shortened by up to a quarter
 at random, so outputs that fail together (a platform ingest blip) do not respawn
 in lockstep.
 
-Every second the Job runner's reconcile pass starts (staggered) any output that
-should be running but has no process and no pending retry,
-except one whose start threw. Every 30 s a backstop also looks for outputs in
-that state on a live input and starts them (with an
-`job-restarted-by-backstop` diagnostics event); an output has to look that
-way on two checks in a row. It is what retries a start that threw. Such a start leaves
-"Start failed: <error>" in the output's History (shown in red), and a backstop
-start leaves "Watchdog: it should have been running but nothing was starting it; starting it", each once
+A start that fails before FFmpeg runs (a locked database, no memory to spawn a process)
+is a failed attempt like any other and waits the same way. It leaves
+"Start failed: <error>" in the output's History (shown in red), once
 until the output spawns again, so a start that keeps failing does not fill the
-history. However a start is triggered (API, retry, health poll or backstop), the
+history. Every second the Job runner's reconcile pass also starts (staggered) any output
+that should be running but has no process and no pending retry.
+However a start is triggered (API, retry, health poll or reconcile pass), the
 spawn itself refuses to run a second FFmpeg for an output that already has one
 (`job-start-skipped` event), so overlapping triggers cannot leave an orphaned
 process.
@@ -764,8 +761,8 @@ line in the pipeline log (error) and a `switcher_recovered` line ends it; every 
 after 5 s, and a new process starts only after the old one has exited: a switch is a stop, a
 wait for exit and a start of the one Job, so two of them never share the Switcher stream. An
 input that does not deliver for 10 s ends the process (`-rw_timeout`), so a dead input does
-not leave it hanging. A start that fails (the process cannot be spawned) is not retried at
-once; the Job's backstop starts it within about a minute. Its CPU, RAM and bitrate are measured like an output's, a stall or a high CPU is
+not leave it hanging. A start that fails (the process cannot be spawned) is retried the same
+way, and a switch or a restart by the operator tries it at once. Its CPU, RAM and bitrate are measured like an output's, a stall or a high CPU is
 the Switcher's warning (`warningReason`), and its History is stored like an output's
 (`GET /api/pipelines/:id/switcher/history`), so it survives a restart of the server and is
 deleted with the pipeline. The Overview lists it in the Pipeline processes table. Starting and

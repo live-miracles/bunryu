@@ -1699,7 +1699,7 @@ describe("output stop/start race", () => {
     service.jobs.shutdown();
   });
 
-  test("an output left with nothing driving it is started again by the backstop", async (t) => {
+  test("a start that fails before spawning is retried with the back-off, with one History record per episode", async (t) => {
     const procs: FakeFfmpeg[] = [];
     const db = makeDb();
     const diagnostics = makeDiagnosticsSpy();
@@ -1712,59 +1712,29 @@ describe("output stop/start race", () => {
       },
       { progressStallMs: 1e9, socketWarmupMs: 1e9 },
     );
+    t.mock.timers.enable({ apis: ["setTimeout"] });
+    const settle = () => new Promise((resolve) => setImmediate(resolve));
     const service = createOutputService(db, makeReadyInputState(), diagnostics);
-
-    service.start(1);
-    // The retry's start throws (a transient DB error), which leaves the
-    // output desired-running with no process and no timer.
-    const getPipeline = db.getPipeline;
-    db.getPipeline = () => {
-      db.getPipeline = getPipeline;
-      throw new Error("database is locked");
-    };
-    procs[0].emit("close", 1, null);
-    await sleep(1500);
-
-    assert.equal(
-      procs.length,
-      2,
-      "the backstop must start the orphaned output",
-    );
-    assert.ok(diagnostics.events.some((e) => e.event === "job-start-failed"));
-    assert.ok(
-      diagnostics.events.some((e) => e.event === "job-restarted-by-backstop"),
-    );
-
-    service.jobs.shutdown();
-  });
-
-  test("a start that fails before spawning leaves one History record per episode", async (t) => {
-    const procs: FakeFfmpeg[] = [];
-    const db = makeDb();
-    const createOutputService = await loadOutputService(
-      t,
-      () => {
-        const proc = new FakeFfmpeg(1000 + procs.length);
-        procs.push(proc);
-        return proc;
-      },
-      { progressStallMs: 1e9, socketWarmupMs: 1e9 },
-    );
-    const service = createOutputService(db, makeReadyInputState());
     const started = () =>
       db.errorRecords.filter((r) => /^Start failed/.test(r.message));
-    const watchdog = () =>
-      db.errorRecords.filter((r) => /^Watchdog: /.test(r.message));
+    const delays = () =>
+      diagnostics.events
+        .filter((e) => e.event === "ffmpeg-retry-scheduled")
+        .map((e) => e.delayMs);
 
     service.start(1);
     const getPipeline = db.getPipeline;
-    db.getPipeline = () => {
+    const locked = () => {
       throw new Error("database is locked");
     };
+    db.getPipeline = locked;
     procs[0].emit("close", 1, null);
-    // The retry fails, then the backstop kicks and fails again, repeatedly.
-    await sleep(1700);
-
+    for (const delayMs of [1000, 2000, 4000]) {
+      t.mock.timers.tick(delayMs);
+      await settle();
+    }
+    assert.equal(procs.length, 1);
+    assert.deepEqual(delays(), [1000, 2000, 4000, 8000]);
     assert.equal(
       started().length,
       1,
@@ -1772,24 +1742,16 @@ describe("output stop/start race", () => {
     );
     assert.equal(started()[0].kind, "crash");
     assert.match(started()[0].message, /database is locked/);
-    assert.equal(watchdog().length, 1);
-    assert.equal(watchdog()[0].kind, "warning");
 
     // Once it spawns again the episode is over: the next one is recorded.
     db.getPipeline = getPipeline;
-    await sleep(400);
-    assert.equal(
-      procs.length,
-      2,
-      "the backstop must start the output once it can",
-    );
-    db.getPipeline = () => {
-      throw new Error("database is locked");
-    };
+    t.mock.timers.tick(8000);
+    await settle();
+    assert.equal(procs.length, 2, "the retry starts it once it can");
+    db.getPipeline = locked;
     procs[1].emit("close", 1, null);
-    // Its retry waits 2 s: the second quick failure in a row.
-    await sleep(2400);
-
+    t.mock.timers.tick(16_000);
+    await settle();
     assert.equal(started().length, 2);
 
     service.jobs.shutdown();
