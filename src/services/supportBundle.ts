@@ -7,14 +7,13 @@ import type { Readable } from "node:stream";
 import type { Response } from "express";
 import type { Db } from "../types.ts";
 import type { DiagnosticsLogger } from "../utils/diagnostics.ts";
-import type { HealthVerdicts } from "../utils/healthVerdicts.ts";
 import {
   encodeJobId,
   outputJobId,
   recordingJobId,
   switcherJobId,
 } from "../utils/jobId.ts";
-import type { HealthSnapshot } from "./health.ts";
+import type { HealthAnswer } from "./health.ts";
 import type { MetricSample } from "./resourceUsage.ts";
 import type { InputLegHistory } from "./srtLinks.ts";
 
@@ -50,8 +49,6 @@ const STDERR_TAIL_CHARS = 2_000;
 
 const DIAGNOSTICS_FILE = /^diagnostics-.*\.jsonl$/;
 
-type Health = HealthSnapshot & { verdicts: HealthVerdicts };
-
 export interface SupportBundleDeps {
   db: Pick<
     Db,
@@ -62,7 +59,7 @@ export interface SupportBundleDeps {
     | "getJobHistory"
     | "getPipelineLogs"
   >;
-  getHealth: () => Health;
+  getHealth: () => HealthAnswer;
   getMetricsHistory: () => MetricSample[];
   getLegHistory: (pipelineId: number) => InputLegHistory[];
   readVersions: () => Promise<

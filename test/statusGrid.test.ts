@@ -157,7 +157,7 @@ describe("buildStatusCards", () => {
     ]);
     assert.equal(card.inputStatus, "warn");
     assert.match(
-      card.inputMessage,
+      card.inputIssues[0].message,
       /Leg 203\.0\.113\.11: Leg packet quality is degraded/,
     );
     assert.equal(card.severity, "warn");
@@ -172,7 +172,7 @@ describe("buildStatusCards", () => {
       }),
     ]);
     assert.equal(card.inputStatus, "warn");
-    assert.match(card.inputMessage, /1 of 2 bonded legs down/);
+    assert.match(card.inputIssues[0].message, /1 of 2 bonded legs down/);
   });
 
   test("an ignored publisher colours the card although no input is live", () => {
@@ -187,7 +187,7 @@ describe("buildStatusCards", () => {
       ),
     ]);
     assert.equal(card.inputStatus, "error");
-    assert.match(card.inputMessage, /Receiving RTMP.*set to SRT/);
+    assert.match(card.inputIssues[0].message, /Receiving RTMP.*set to SRT/);
     assert.equal(card.severity, "error");
   });
 
@@ -208,7 +208,7 @@ describe("buildStatusCards", () => {
       ),
     ]);
     assert.equal(card.inputStatus, "warn");
-    assert.match(card.inputMessage, /Leg b: Leg is unstable/);
+    assert.match(card.inputIssues[0].message, /Leg b: Leg is unstable/);
   });
 
   test("a healthy relay leaves the card good, and a relay that is down is ignored", () => {
@@ -240,7 +240,7 @@ describe("buildStatusCards", () => {
       ),
     ]);
     assert.equal(card.inputStatus, "error");
-    assert.match(card.inputMessage, /No video/);
+    assert.match(card.inputIssues[0].message, /No video/);
   });
 
   test("a live input with running outputs is healthy", () => {
@@ -260,7 +260,7 @@ describe("buildStatusCards", () => {
     const [card] = cardsOf([pipeline(1, liveInput(), [warning("a")])]);
     assert.equal(card.dots[0].name, "Out a");
     assert.equal(card.dots[0].status, "warn");
-    assert.equal(card.dots[0].message, "Timestamp discontinuities");
+    assert.equal(card.dots[0].issues[0].message, "Timestamp discontinuities");
   });
 
   test("a failed output is an error and the card an issue", () => {
@@ -278,7 +278,6 @@ describe("buildStatusCards", () => {
   test("a dot lists every issue of the output, not only the first", () => {
     const [card] = cardsOf([pipeline(1, liveInput(), [failed("a")])]);
     assert.equal(card.dots[0].issues.length, 1);
-    assert.equal(card.dots[0].issues[0].message, card.dots[0].message);
     const [sibling] = cardsOf([
       pipeline(1, liveInput(), [
         output("a", { bitrateKbps: 100 }),
@@ -393,7 +392,7 @@ describe("buildStatusCards", () => {
       ]),
     ]);
     assert.equal(card.inputStatus, "error");
-    assert.equal(card.inputMessage, "No video");
+    assert.equal(card.inputIssues[0].message, "No video");
     assert.equal(card.hasIssue, true);
     assert.equal(card.severity, "error");
   });
@@ -516,11 +515,11 @@ describe("groupStatusCards", () => {
     pipeline(4, liveInput(), [output("d")], { groupId: 99 }),
   ]);
   const groups = [
-    { id: 10, name: "Main", position: 2 },
-    { id: 20, name: "Hall", position: 1 },
+    { id: 20, name: "Hall", position: 0 },
+    { id: 10, name: "Main", position: 1 },
   ];
 
-  test("groups come by position, then the ungrouped, each in pipeline order", () => {
+  test("groups come in their order, then the ungrouped, each in pipeline order", () => {
     const result = groupStatusCards(cards, groups, "all");
     assert.deepEqual(
       result.map((g) => [g.name, g.cards.map((c) => c.id)]),
@@ -530,12 +529,6 @@ describe("groupStatusCards", () => {
         ["Ungrouped", ["3", "4"]],
       ],
     );
-  });
-
-  test("a pipeline whose group was deleted counts as ungrouped", () => {
-    const ungrouped = groupStatusCards(cards, groups, "all").at(-1);
-    assert.ok(ungrouped);
-    assert.ok(ungrouped.cards.some((c) => c.id === "4"));
   });
 
   test("with no groups at all the cards are one unnamed list", () => {
@@ -633,7 +626,7 @@ describe("advice about how an output is configured", () => {
       assert.equal(card.hasIssue, true);
       assert.equal(card.severity, "none");
       assert.ok(
-        card.dots.every((d) => d.status === "good" && d.message === ""),
+        card.dots.every((d) => d.status === "good" && d.issues.length === 0),
       );
     }
     assert.equal(statusTotals(cards).pipelinesWithIssues, 2);
@@ -653,6 +646,6 @@ describe("advice about how an output is configured", () => {
         output("d", { url: shared, audioEncoding: "copy" }),
       ]),
     ];
-    assert.equal(cardsOf(rows)[0].dots[0].message, "Falling behind");
+    assert.equal(cardsOf(rows)[0].dots[0].issues[0].message, "Falling behind");
   });
 });

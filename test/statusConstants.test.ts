@@ -5,17 +5,13 @@
 import assert from "node:assert/strict";
 import { describe, test } from "node:test";
 import { isLinkAlert as dashboardIsLinkAlert } from "../public/ts/core/pipeline.ts";
-import {
-  summarizeOutputError as dashboardSummarize,
-  displayInputBitrateKbps,
-} from "../public/ts/core/status.ts";
+import { displayInputBitrateKbps } from "../public/ts/core/status.ts";
 import { LOW_BITRATE_KBPS } from "../public/ts/core/utils.ts";
 import type { AudioTrackInfo, InputHealth } from "../public/ts/types.ts";
 import { inputHealth } from "../src/utils/inputStatus.ts";
 import {
   type OutputStatusView,
   outputHealth,
-  summarizeOutputError,
 } from "../src/utils/outputStatus.ts";
 import { isLinkAlert } from "../src/utils/srtLinkAlerts.ts";
 
@@ -122,21 +118,6 @@ describe("what the dashboard repeats from the server", () => {
         inputHealth(at(uptimeMs)).status,
         status,
         `judged at ${uptimeMs}`,
-      );
-    }
-  });
-
-  test("an error is cut to one line of at most 160 characters the same way", () => {
-    const long = `first\n${"x".repeat(300)}  \n`;
-    const cases: [string | null, string][] = [
-      [long, "f"],
-      [null, "f"],
-      ["  a   b  \n", "f"],
-    ];
-    for (const [error, fallback] of cases) {
-      assert.equal(
-        summarizeOutputError(error, fallback),
-        dashboardSummarize(error, fallback),
       );
     }
   });

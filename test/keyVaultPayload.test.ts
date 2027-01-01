@@ -227,7 +227,6 @@ describe("buildPayload", () => {
     failures: 0,
     warningReason: null,
     warningSinceMs: null,
-    lastError: null,
     renditionId: null,
     ...over,
   });
@@ -240,6 +239,7 @@ describe("buildPayload", () => {
       name: "Shared encode 720p",
       videoEncoding: "720p",
       audioEncoding: "copy",
+      lastError: null,
       wanted: true,
       ready: true,
       ...over,
@@ -304,7 +304,7 @@ describe("buildPayload", () => {
       source({
         outputs: [
           out(1, 1),
-          out(2, 1),
+          out(2, 1, { lastError: `${T - 2000}\nstreamid=key01_x refused` }),
           out(3, 2, {
             desiredState: "stopped",
             lastError: `${T - 5000}\nConnection to rtmp://a.example/live/KEY123abc failed`,
@@ -321,17 +321,13 @@ describe("buildPayload", () => {
               "2": healthEntry({
                 status: "failed",
                 failures: 3,
-                lastError: `${T - 2000}\nstreamid=key01_x refused`,
               }),
             },
           },
           2: {
             input: { connected: true },
             outputs: {
-              "3": healthEntry({
-                status: "stopped",
-                lastError: `${T - 5000}\nConnection to rtmp://a.example/live/KEY123abc failed`,
-              }),
+              "3": healthEntry({ status: "stopped" }),
             },
           },
         },
@@ -360,7 +356,7 @@ describe("buildPayload", () => {
           1: {
             input: { connected: true },
             outputs: {
-              "1": healthEntry({ status: "stopped", lastError: null }),
+              "1": healthEntry({ status: "stopped" }),
             },
           },
         },

@@ -24,25 +24,22 @@ import {
   showNotice,
   withBusy,
 } from "../core/utils.ts";
+import type { PipelineGroup } from "../types.ts";
 import { refreshAfterMutation } from "./dashboard.ts";
 
 // Settings' Copy / Paste configuration and a group's own Copy / Paste: groups, pipelines and
 // outputs to the clipboard, and from the clipboard into this instance
 // (see core/config-payload.ts).
 
-function groupsInOrder() {
-  return [...(state.config.groups ?? [])].sort(
-    (a, b) => a.position - b.position,
-  );
-}
+const savedGroups = (): PipelineGroup[] => state.config.groups ?? [];
 
 export async function copyConfig(): Promise<void> {
-  const config = configToCopy(groupsInOrder(), state.pipelines);
+  const config = configToCopy(savedGroups(), state.pipelines);
   await copyText(JSON.stringify(config, null, 2));
 }
 
 export async function copyGroup(groupId: number): Promise<void> {
-  const group = groupsInOrder().find((g) => g.id === groupId);
+  const group = savedGroups().find((g) => g.id === groupId);
   if (!group) return;
   const config = groupToCopy(group, state.pipelines);
   await copyText(JSON.stringify(config, null, 2));
@@ -116,7 +113,7 @@ let pastingIntoGroup = false;
 // Adds the clipboard's pipelines to one group. It asks first, naming them, as it can create
 // many pipelines at once and in the wrong group.
 export async function pasteIntoGroup(groupId: number): Promise<void> {
-  const group = groupsInOrder().find((g) => g.id === groupId);
+  const group = savedGroups().find((g) => g.id === groupId);
   if (!group || pastingIntoGroup) return;
   pastingIntoGroup = true;
   try {
@@ -154,7 +151,7 @@ async function applyPlan(plan: ConfigPastePlan, into?: number): Promise<void> {
   );
   if (plan.newGroups.length > 0) {
     const saved = await api.updatePipelineGroups([
-      ...groupsInOrder().map((g) => ({ id: g.id, name: g.name })),
+      ...savedGroups().map((g) => ({ id: g.id, name: g.name })),
       ...plan.newGroups.map((name) => ({ name })),
     ]);
     if (!saved) return;

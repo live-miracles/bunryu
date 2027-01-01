@@ -75,13 +75,12 @@ export interface CopyablePipeline extends PastedInputs {
 // The groups in their sidebar order and the pipelines with the group's name; shared encodes
 // are left out like in a pipeline's own Copy.
 export function configToCopy(
-  groups: readonly { id: number; name: string; position: number }[],
+  groups: readonly { id: number; name: string }[],
   pipelines: readonly CopyablePipeline[],
 ): ConfigPayload {
-  const ordered = [...groups].sort((a, b) => a.position - b.position);
-  const nameOf = new Map(ordered.map((g) => [g.id, g.name]));
+  const nameOf = new Map(groups.map((g) => [g.id, g.name]));
   return {
-    groups: ordered.map((g) => g.name),
+    groups: groups.map((g) => g.name),
     pipelines: pipelines.map((p) => ({
       name: p.name,
       group: p.groupId === null ? null : (nameOf.get(p.groupId) ?? null),

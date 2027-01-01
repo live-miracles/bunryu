@@ -268,8 +268,9 @@ export function renderOverview(): void {
         .map((line, i) => {
           const inp = line.view.input;
           const affectedHere = line.onAir ? affected : 0;
-          const isWarn = line.status === "warn" || affectedHere > 0;
-          const isError = line.status === "error";
+          const { status } = inp.verdict;
+          const isWarn = status === "warn" || affectedHere > 0;
+          const isError = status === "error";
           const audioTracks =
             inp.audioTracks.length > 0 ? inp.audioTracks : null;
           const spec = streamSpec(inp.video, audioTracks, inp.audio);
@@ -295,7 +296,7 @@ export function renderOverview(): void {
           return `<tr class="${detail.rowClass}" ${tint}>
                 ${nameCell}
                 <td class="text-xs">${label}</td>
-                <td>${overviewStatusBadge(line.status)}</td>
+                <td>${overviewStatusBadge(status)}</td>
                 <td class="tabular-nums text-xs">${inp.connected ? formatUptime(inp.uptimeMs) : "—"}</td>
                 <td class="tabular-nums text-xs">${inp.connected ? formatBitrate(displayInputBitrateKbps(inp)) : "—"}</td>
                 <td>${typeBadge(line.type)}</td>

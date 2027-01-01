@@ -1,6 +1,6 @@
 import path from "node:path";
 import type { Express } from "express";
-import type { Db, Pipeline, PipelineInput } from "../types.ts";
+import type { Db, Output, Pipeline, PipelineInput } from "../types.ts";
 import { createAlertEpisodes } from "../utils/alertEpisodes.ts";
 import { readAppConfig } from "../utils/appConfig.ts";
 import {
@@ -15,7 +15,6 @@ import {
   switcherVerdict,
 } from "../utils/healthVerdicts.ts";
 import {
-  INPUT_LABELS,
   inputStreamName,
   inputTypeOf,
   onAirInputType,
@@ -23,9 +22,7 @@ import {
   onAirStreamName,
   otherInput,
   PIPELINE_INPUTS,
-  videoFallbackInput,
 } from "../utils/inputKeys.ts";
-import { formatDifferences } from "../utils/inputShape.ts";
 import { createLogThrottle } from "../utils/logThrottle.ts";
 import {
   MEDIA_DISK_FULL_PERCENT,
@@ -73,11 +70,7 @@ import { createInputLifecycle, type PollStaggers } from "./inputLifecycle.ts";
 import type { InputState } from "./inputState.ts";
 import { createLiveStreams } from "./liveStreams.ts";
 import type { MediaService, VideoProbe } from "./media.ts";
-import {
-  isProbeUsable,
-  type KeyframeStats,
-  type ProbeResult,
-} from "./mediaProbe.ts";
+import { isProbeUsable, type KeyframeStats } from "./mediaProbe.ts";
 import type { OutputService, OutputStats } from "./outputs.ts";
 import type { PipelineInputs } from "./pipelineInputs.ts";
 import {
@@ -138,18 +131,23 @@ export interface InputHealth {
   ignoredPublisher: ShownIgnoredPublisher | null;
 }
 
-// Per-output entry in the health snapshot: live process stats (OutputStats from
-// the output service) merged with the persisted lastError read from the DB.
-// lastError is not part of the runtime stats — it's joined in here so the UI can
-// show the last failure alongside live status.
-interface OutputHealth extends OutputStats {
-  lastError: string | null;
-  hasErrorHistory: boolean;
-}
+// What `/api/health` answers: the last poll, the verdicts, and with each output's process
+// figures its current error, read from its row at the request and not by the poll, so a Start
+// does not show the error it has just ended.
+type OutputAnswer = OutputStats & Pick<Output, "lastError" | "hasErrorHistory">;
+export type HealthAnswer = Omit<HealthSnapshot, "pipelines"> & {
+  pipelines: Record<
+    string,
+    Omit<PipelineHealth, "outputs"> & { outputs: Record<string, OutputAnswer> }
+  >;
+  verdicts: HealthVerdicts;
+};
 
 // A shared encode's entry in the health snapshot: the process stats an output has, plus what
 // the encode is, whether it is writing data and how many outputs pull its stream.
-interface SharedEncodeHealth extends Omit<OutputHealth, "renditionId"> {
+interface SharedEncodeHealth extends Omit<OutputStats, "renditionId"> {
+  lastError: string | null;
+  hasErrorHistory: boolean;
   name: string;
   videoEncoding: string;
   audioEncoding: string;
@@ -168,6 +166,7 @@ export type HealthSwitcher = Pick<
   | "requestAutoSwitch"
   | "leaveMissingVideo"
   | "alerts"
+  | "videoMismatch"
 >;
 
 // The relay block of the video input: a file has no SRT link.
@@ -204,18 +203,6 @@ const SWITCHER_SILENT_MS = 20_000;
 
 // The alert of a pipeline whose part of the poll failed (doPoll).
 const PIPELINE_UNCHECKED_CODE = "pipeline-unchecked";
-
-// How a pipeline's video differs from the live input `input` (VideoMismatch in the snapshot).
-function videoMismatch(
-  input: PipelineInput,
-  video: ProbeResult | null,
-  live: ProbeResult | null,
-): string | null {
-  const differences = video && live ? formatDifferences(live, video) : [];
-  return differences.length === 0
-    ? null
-    : `The video differs from ${INPUT_LABELS[input]} in ${differences.join(", ")}: a switch to or from it restarts the running outputs`;
-}
 
 function switcherAlerts(
   status: SwitcherStatus | null,
@@ -275,7 +262,7 @@ export interface PipelineInputHealth {
 
 export interface PipelineHealth {
   input: InputHealth;
-  outputs: Record<string, OutputHealth>;
+  outputs: Record<string, OutputStats>;
   // By shared encode id (`<pipelineId>:<recipe key>`): the pipeline's shared encodes that
   // exist now. They are no outputs.
   sharedEncodes: Record<string, SharedEncodeHealth>;
@@ -296,9 +283,8 @@ export interface PipelineHealth {
   switchHint: string | null;
   // The pipeline's video input is chosen but its file is not in the media folder.
   videoMissing: boolean;
-  // Advice like inputMismatch: how the video differs from the live input it replaces (the
-  // on-air one, or main while the video is on air), which restarts the running outputs at a
-  // switch to or from it; null when nothing known differs.
+  // Advice like inputMismatch: how the video differs from the live input (see
+  // Switcher.videoMismatch).
   videoMismatch: string | null;
   // The chosen video's format and length as the media folder last probed it (a listing, the
   // choice, a switch; a poll never starts a probe), for the Video tab; null with no video, a
@@ -552,14 +538,10 @@ export function createHealthService({
       else encodesByPipeline.set(e.pipelineId, [e]);
     }
     const outputsByPipeline = new Map<number, number[]>();
-    const lastErrorById = new Map<number, string | null>();
-    const hasErrorHistoryById = new Map<number, boolean>();
     for (const o of outputRows) {
       const ids = outputsByPipeline.get(o.pipelineId);
       if (ids) ids.push(o.id);
       else outputsByPipeline.set(o.pipelineId, [o.id]);
-      lastErrorById.set(o.id, o.lastError);
-      hasErrorHistoryById.set(o.id, o.hasErrorHistory);
     }
 
     const answer: SrsAnswer | null = srsAnswer;
@@ -684,14 +666,9 @@ export function createHealthService({
     const processesOf = (
       pipelineId: number,
     ): Pick<PipelineHealth, "outputs" | "sharedEncodes"> => {
-      const outputsHealth: Record<string, OutputHealth> = {};
-      for (const outId of outputsByPipeline.get(pipelineId) ?? []) {
-        outputsHealth[outId] = {
-          ...outputService.getStats(outId),
-          lastError: lastErrorById.get(outId) ?? null,
-          hasErrorHistory: hasErrorHistoryById.get(outId) ?? false,
-        };
-      }
+      const outputsHealth: Record<string, OutputStats> = {};
+      for (const outId of outputsByPipeline.get(pipelineId) ?? [])
+        outputsHealth[outId] = outputService.getStats(outId);
       const sharedEncodesHealth: Record<string, SharedEncodeHealth> = {};
       for (const encode of encodesByPipeline.get(pipelineId) ?? []) {
         const stats = sharedEncodes.getStats(encode.id);
@@ -767,13 +744,6 @@ export function createHealthService({
         displayConnected ? (displayVideo?.height ?? null) : null,
       );
       const now = Date.now();
-      // The live input the video replaces: the one on air, or while the video is on air the
-      // one it would give way to.
-      const videoComparedWith =
-        onAirInput ??
-        videoFallbackInput((input) =>
-          pipelineInputs.isLive(pipeline.id, input),
-        );
       const srtLink =
         onAirInput === null
           ? NO_SRT_LINK
@@ -916,11 +886,7 @@ export function createHealthService({
               )
             : null,
         videoMissing: video !== null && !video.exists,
-        videoMismatch: videoMismatch(
-          videoComparedWith,
-          video?.probe?.probe ?? null,
-          pipelineInputs.probeOf(pipeline.id, videoComparedWith),
-        ),
+        videoMismatch: switcher.videoMismatch(pipeline, video?.probe ?? null),
         videoProbe: video?.probe ?? null,
         srtBonding,
       };
@@ -1091,30 +1057,45 @@ export function createHealthService({
     });
   }
 
-  // The verdicts are worked out when they are asked for, from the saved pipelines and
-  // outputs as they are now and the last poll, so a change the operator just made (an
-  // output started, a pipeline added) is in them before the next poll. If the database
-  // cannot be read there are none, which the dashboard shows as "unknown" instead of
+  // What `/api/health` answers. The verdicts are worked out when they are asked for, from the
+  // saved pipelines and outputs as they are now and the last poll, so a change the operator
+  // just made (an output started, a pipeline added) is in them before the next poll. If the
+  // database cannot be read there are none, which the dashboard shows as "unknown" instead of
   // failing the whole health response.
-  function currentVerdicts(): HealthVerdicts {
+  function getHealth(): HealthAnswer {
+    let outputs: Output[] = [];
+    let verdicts: HealthVerdicts = {
+      inputs: {},
+      outputs: {},
+      backupInputs: {},
+    };
     try {
-      return buildHealthVerdicts(
-        {
-          pipelines: db.listPipelines(),
-          outputs: db.listOutputs(),
-          health: snapshot.pipelines,
-        },
+      outputs = db.listOutputs();
+      verdicts = buildHealthVerdicts(
+        { pipelines: db.listPipelines(), outputs, health: snapshot.pipelines },
         reportVerdictError,
       );
     } catch (err) {
       reportVerdictError("verdicts", "all", err);
-      return { inputs: {}, outputs: {}, backupInputs: {} };
     }
-  }
-
-  // What `/api/health` answers.
-  function getHealth(): HealthSnapshot & { verdicts: HealthVerdicts } {
-    return { ...snapshot, verdicts: currentVerdicts() };
+    const rows = new Map(outputs.map((o) => [String(o.id), o]));
+    const withError = (id: string, stats: OutputStats): OutputAnswer => ({
+      ...stats,
+      lastError: rows.get(id)?.lastError ?? null,
+      hasErrorHistory: rows.get(id)?.hasErrorHistory ?? false,
+    });
+    const pipelines = Object.fromEntries(
+      Object.entries(snapshot.pipelines).map(([id, p]) => [
+        id,
+        {
+          ...p,
+          outputs: Object.fromEntries(
+            Object.entries(p.outputs).map(([o, s]) => [o, withError(o, s)]),
+          ),
+        },
+      ]),
+    );
+    return { ...snapshot, pipelines, verdicts };
   }
 
   function registerRoutes(app: Express): void {

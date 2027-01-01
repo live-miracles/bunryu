@@ -4,7 +4,7 @@ import {
   wantRunning,
   wantStopped,
 } from "../src/services/outputDesiredState.ts";
-import type { OutputService } from "../src/services/outputs.ts";
+import type { OutputService, OutputStats } from "../src/services/outputs.ts";
 import type { Db } from "../src/types.ts";
 
 // One log for both the database and the process, so a test reads the order they were called in.
@@ -26,7 +26,8 @@ function harness({
       if (dbFailsOn === state) throw new Error("db down");
     },
   } as unknown as Pick<Db, "setOutputDesiredState">;
-  const outputService: Pick<OutputService, "start" | "stop"> = {
+  const outputService: Pick<OutputService, "start" | "stop" | "getStats"> = {
+    getStats: () => ({ status: "stopped" }) as OutputStats,
     start(id: number, options?: { byUser?: boolean }) {
       log.push(`start:${id}:${options?.byUser ? "user" : "auto"}`);
       if (startFails) throw new Error("Invalid output URL");
@@ -70,15 +71,23 @@ describe("wantRunning", () => {
 });
 
 describe("wantStopped", () => {
+  const running = { id: 1, desiredState: "running" } as const;
+
+  test("leaves an output that is stopped already alone, so its History keeps why it was failing", () => {
+    const h = harness();
+    wantStopped(h.db, h.outputService, { id: 1, desiredState: "stopped" });
+    assert.deepEqual(h.log, []);
+  });
+
   test("marks the output desired-stopped before it stops the process", () => {
     const h = harness();
-    wantStopped(h.db, h.outputService, 1);
+    wantStopped(h.db, h.outputService, running);
     assert.deepEqual(h.log, ["db:1:stopped", "stop:1"]);
   });
 
   test("does not touch the process when the database write fails", () => {
     const h = harness({ dbFailsOn: "stopped" });
-    assert.throws(() => wantStopped(h.db, h.outputService, 1), /db down/);
+    assert.throws(() => wantStopped(h.db, h.outputService, running), /db down/);
     assert.deepEqual(h.log, ["db:1:stopped"]);
   });
 });

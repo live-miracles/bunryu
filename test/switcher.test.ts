@@ -1553,6 +1553,10 @@ describe("Switcher: the video input", () => {
     h.setVideo("slate.mp4");
     h.videos.set("slate.mp4", readable(probeOf({ fps: 25 })));
     await h.settle();
+    assert.equal(
+      h.switcher.videoMismatch(h.stored(), readable(probeOf({ fps: 25 }))),
+      "The video differs from Main in frame rate (50 vs 25 fps): switching between them restarts the running outputs",
+    );
 
     const refused = await h.switcher.requestSwitch(1, "video", false);
     assert.deepEqual(refused, {
@@ -1573,6 +1577,23 @@ describe("Switcher: the video input", () => {
       /^Main differs from the video in frame rate \(25 vs 50 fps\)/,
     );
     assert.equal((await h.switcher.requestSwitch(1, "main", true)).ok, true);
+  });
+
+  test("the video on air differs beforehand from a live input of another type than the stream carries", async (t) => {
+    const h = await setup(t);
+    h.setInputs({ backupType: "srt" });
+    h.liveProbes.main = probeOf();
+    h.liveProbes.backup = probeOf();
+    h.setVideo("slate.mp4");
+    h.videos.set("slate.mp4", readable());
+    await h.settle();
+    await h.switcher.requestSwitch(1, "video", false);
+    await h.settle();
+    const mismatch = () => h.switcher.videoMismatch(h.stored(), readable());
+    assert.equal(mismatch(), null, "it would go back to Main");
+
+    h.live.delete("main");
+    assert.match(mismatch() ?? "", /^Backup differs .* in protocol/);
   });
 
   test("a video changed while it was probed is probed again, so the switch is checked against the new file", async (t) => {

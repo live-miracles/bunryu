@@ -60,8 +60,8 @@ Correct an entry when a change makes it stale; add one only for a new module.
   `MediaUsage` is how the rest of the server says a file is in use, filled by `services/mediaUsage.ts`
   (the pipelines' video inputs and the recordings). Routes in `api/media.ts`.
 - The video input: its settings are parsed and checked in `api/pipelines.ts`, run by `switcher.ts`
-  (`utils/ffmpeg.ts` `buildSwitcherFileArgs`), its missing file and `videoMismatch` found in
-  `health.ts`, and the format comparison is `formatDifferences` in `utils/inputShape.ts`.
+  (`utils/ffmpeg.ts` `buildSwitcherFileArgs`), its missing file found in
+  `health.ts`; the switcher also says how it differs (`videoMismatch`), and the format comparison is `formatDifferences` in `utils/inputShape.ts`.
 - `services/videoCheck.ts` - looks at a video's file before a switch or a save puts it on air, and
   says why it cannot be played.
 - `services/preview.ts` - also plays a video (`startFile`), keyed by `filePreviewKey`.

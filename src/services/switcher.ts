@@ -212,6 +212,10 @@ export interface Switcher {
   // The warning for a pipeline whose video lately gave way to a live input because it kept
   // failing; empty otherwise.
   alerts(pipelineId: number, now: number): RaisedAlert[];
+  // How a switch to the video on offer, or from the one on air to the live input it would give
+  // way to, changes the outputs' stream, which restarts the running ones; null when nothing
+  // known differs. `video` is the chosen video's last probe.
+  videoMismatch(pipeline: Pipeline, video: VideoProbe | null): string | null;
   // What the Switcher stream carries now; null when the pipeline has no Switcher (backup off).
   stream(pipelineId: number): SwitcherStream | null;
   // Stops the Switcher and waits for its process to exit, and keeps it stopped until
@@ -703,7 +707,8 @@ export function createSwitcher({
   }
 
   // How the outputs' stream would change with a switch to or from the video, one phrase for
-  // each difference; empty when nothing known differs. `video` is its probe, fresh.
+  // each difference; null when nothing known differs. `video` is its probe: fresh for a switch,
+  // the last one for the advice beforehand.
   function videoDifferences(
     pipeline: Pipeline,
     to: OnAirInput,
@@ -967,6 +972,15 @@ export function createSwitcher({
           plan !== undefined &&
           sameSpec(plan.spec, specOf(pipeline)),
       };
+    },
+
+    videoMismatch(pipeline, video) {
+      const to =
+        pipeline.onAir === "video" ? liveFallback(pipeline.id) : "video";
+      const differ = videoDifferences(pipeline, to, video);
+      return differ === null
+        ? null
+        : `${differ}: switching between them restarts the running outputs`;
     },
 
     status(pipeline) {

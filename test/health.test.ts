@@ -14,6 +14,7 @@ import {
 import express from "express";
 import type { HealthSwitcher } from "../src/services/health.ts";
 import {
+  type HealthAnswer,
   type HealthService,
   type HealthServiceDeps,
   type HealthSnapshot,
@@ -40,7 +41,6 @@ import type {
 } from "../src/services/switcher.ts";
 import type { Db, Output, Pipeline, PipelineInput } from "../src/types.ts";
 import type { DiagnosticsLogger } from "../src/utils/diagnostics.ts";
-import type { HealthVerdicts } from "../src/utils/healthVerdicts.ts";
 import {
   NO_SIGNAL_MESSAGE,
   reportedInputState,
@@ -117,10 +117,7 @@ async function settlePoll() {
   await sleep(5);
 }
 
-// What GET /api/health serves: the snapshot plus the verdicts of every input and output.
-type HealthResponse = HealthSnapshot & { verdicts: HealthVerdicts };
-
-function getSnapshot(app: object): Promise<HealthResponse> {
+function getSnapshot(app: object): Promise<HealthAnswer> {
   return dispatch(app, "GET", "/api/health").then((res) => res.body);
 }
 
@@ -407,6 +404,7 @@ const NO_SWITCHER: HealthSwitcher = {
   status: () => null,
   restart: () => false,
   leaveMissingVideo: () => false,
+  videoMismatch: () => null,
   alerts: () => [],
   requestAutoSwitch: () => ({
     ok: false,
@@ -546,8 +544,8 @@ describe("createHealthService poll orchestration", () => {
         videoEncoding: "copy",
         url: "rtmp://a.example/live/key",
         audioEncoding: "copy",
-        lastError: null,
-        hasErrorHistory: false,
+        lastError: "1000\nStopped after 5 failed attempts",
+        hasErrorHistory: true,
       },
     ];
     const db = makeFakeDb(
@@ -570,13 +568,18 @@ describe("createHealthService poll orchestration", () => {
     service.start();
     await settlePoll();
 
-    let { verdicts } = await getSnapshot(app);
+    let { verdicts, pipelines } = await getSnapshot(app);
+    assert.match(pipelines["1"].outputs["1"].lastError ?? "", /^1000\n/);
     assert.deepEqual(verdicts.inputs[1], { status: "off", issues: [] });
     assert.deepEqual(verdicts.outputs["1"], { status: "off", issues: [] });
 
-    // The operator starts the output: its verdict follows at once, not at the next poll.
+    // The operator starts the output, which ends its error: both follow at once, not at the
+    // next poll.
     outputs[0].desiredState = "running";
-    ({ verdicts } = await getSnapshot(app));
+    outputs[0].lastError = null;
+    ({ verdicts, pipelines } = await getSnapshot(app));
+    assert.equal(pipelines["1"].outputs["1"].lastError, null);
+    assert.equal(pipelines["1"].outputs["1"].hasErrorHistory, true);
     assert.equal(verdicts.outputs["1"].status, "warn");
     assert.match(verdicts.outputs["1"].issues[0].message, /waiting to start/);
 
@@ -3982,6 +3985,7 @@ describe("pipelines with a backup input: the Switcher stream carries the on-air 
         return this.warnings;
       },
       leftVideo: [] as number[],
+      videoMismatch: () => null,
       // Set by the test: puts a live input on air, as the real one does.
       leaveMissingVideo(id: number) {
         this.leftVideo.push(id);

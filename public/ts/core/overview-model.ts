@@ -218,7 +218,7 @@ export function attentionItems(
       return item(
         r.pipeline,
         "Input",
-        affected && r.status !== "error" ? "warn" : r.status,
+        affected ? "warn" : r.status,
         affected
           ? [affectedOutputsIssue(r.affectedOutputs)]
           : r.pipeline.input.verdict.issues,

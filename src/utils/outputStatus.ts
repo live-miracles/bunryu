@@ -19,16 +19,17 @@ export interface OutputHealthEntry {
   failures: number;
   warningReason: string | null;
   warningSinceMs: number | null;
-  lastError: string | null;
   renditionId: string | null;
 }
 
-// A shared encode's entry: the same fields, plus what the encode is.
+// A shared encode's entry: the same fields, plus what the encode is and, as it has no row, its
+// current error (an output's is read from its row).
 export interface SharedEncodeHealthEntry
   extends Omit<OutputHealthEntry, "renditionId"> {
   name: string;
   videoEncoding: string;
   audioEncoding: string;
+  lastError: string | null;
   // Meant to run (an output's desired state).
   wanted: boolean;
   // Running and already writing data.
@@ -111,9 +112,9 @@ export function buildOutputViews(
           renditionId?: string | null;
         })
       | undefined,
-    storedError: string | null,
+    lastError: string | null,
   ): OutputStatusView => {
-    const err = parseLastError(oh !== undefined ? oh.lastError : storedError);
+    const err = parseLastError(lastError);
     return {
       ...base,
       status:
@@ -142,7 +143,7 @@ export function buildOutputViews(
         audioEncoding: e.audioEncoding,
       },
       e,
-      null,
+      e.lastError,
     ),
     ready: e.ready,
     isSharedEncode: true,

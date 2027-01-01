@@ -31,15 +31,17 @@ export function wantRunning(
   }
 }
 
-// Desired-stopped, then stop. Does not wait for the process to exit: use `retire()` when the
-// row is about to be deleted.
+// Desired-stopped, then stop. One that is stopped already is left alone: its History can say
+// why it was failing, and another stop would end that. Does not wait for the process to exit:
+// use `retire()` when the row is about to be deleted.
 export function wantStopped(
   db: Pick<Db, "setOutputDesiredState">,
-  outputService: Pick<OutputService, "stop">,
-  outputId: number,
+  outputService: Pick<OutputService, "stop" | "getStats">,
+  output: Pick<Output, "id" | "desiredState">,
 ): void {
-  db.setOutputDesiredState(outputId, "stopped");
-  outputService.stop(outputId);
+  if (!isOutputInUse(output, outputService)) return;
+  db.setOutputDesiredState(output.id, "stopped");
+  outputService.stop(output.id);
 }
 
 // The one rule for "in use", for every check that refuses a change while an output is busy

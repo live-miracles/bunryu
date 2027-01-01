@@ -8,7 +8,6 @@ import { parsePipelines } from "../public/ts/core/pipeline.ts";
 import {
   errorTone,
   lastErrorLine,
-  summarizeOutputError,
   toOutputStatusVerdict,
   toStatusVerdict,
 } from "../public/ts/core/status.ts";
@@ -29,14 +28,6 @@ describe("the error helpers", () => {
   test("lastErrorLine is the last non-empty line", () => {
     assert.equal(lastErrorLine(outputWith("a\nb\n\n")), "b");
     assert.equal(lastErrorLine(outputWith(null)), "");
-  });
-
-  test("summarizeOutputError keeps one line, at most 160 characters", () => {
-    assert.equal(summarizeOutputError(null, "fallback"), "fallback");
-    assert.equal(summarizeOutputError("  a   b  \n", "fallback"), "a b");
-    const long = summarizeOutputError("x".repeat(300), "fallback");
-    assert.equal(long.length, 160);
-    assert.ok(long.endsWith("..."));
   });
 });
 

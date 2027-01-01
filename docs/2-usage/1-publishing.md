@@ -99,7 +99,7 @@ Inputs table, and one on its video an **On video** badge. There a pipeline with 
 two rows, **Main** and **Backup** (and a third, **Video**, while a video is chosen), under
 one name; the **Input** column marks the one that is **On air** (and says "—" for a pipeline
 without backup), and Status, Issues, Uptime, Bitrate, Type and Stream Specification are each
-input's own. **Type** is the input's type, shown before an encoder connects, and reads **Bonded**
+input's own, except that the on-air row's Status and Issues are the pipeline's. **Type** is the input's type, shown before an encoder connects, and reads **Bonded**
 while a bonded group feeds an SRT input. An input's own issues are on its row; the advice
 about the pipeline (below) is on the on-air row. The pipeline's
 status follows the on-air input, and a [standby input in trouble](#a-standby-input-in-trouble) adds to it. The "switch in the Backup tab" line and the format difference are
@@ -240,8 +240,9 @@ off. In the API these are the pipeline's `video` (a file name, or `null`), `vide
   the live input it replaces: codec, profile, level, resolution, frame rate, interlacing and each
   audio track's codec, profile, sample rate and channels. Otherwise the Video tab warns beforehand
   (`videoMismatch` in the pipeline's health), and a switch to the video and the switch back are
-  each refused until confirmed, then restart the running outputs once. Export the video in the
-  encoder's format.
+  each refused until confirmed, then restart the running outputs once. While the video is on
+  air, a live input of another type (SRT or RTMP) than the stream carries counts as a difference too.
+  Export the video in the encoder's format.
 - **Tracks.** The video and its audio tracks are played: all of them on an SRT input type, the
   first on RTMP. Subtitles, a cover image and other tracks are left out.
 - **Play once** ends with the video: the Switcher puts Main back on air, or Backup when only

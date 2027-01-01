@@ -1749,7 +1749,8 @@ view, the Overview and the Outputs list draw its answer. The input half is the s
 verdict raised to the SRT link's warning or error, so an unstable or lost leg shows on the
 dot even while the input is off; the link never turns an input
 that is off into a healthy one. **Status** (dot colour, the counts beside it) and **Problem**
-(lists, filters, "has issues") stay separate in the code, though both now follow the verdict.
+(lists, filters, "has issues") are separate terms, but an output's Problem is only its verdict being
+a warning or an error.
 An output stopped after repeated failures (status off, error kept) is neither: its card shows
 the error as a yellow line and the pipeline is not marked (November 2026; before, it was an
 error Problem that put a red outline on the pipeline's Status card). There are always a few

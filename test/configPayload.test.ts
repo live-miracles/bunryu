@@ -72,8 +72,8 @@ describe("configToCopy", () => {
   test("lists the groups in order and each pipeline with its group name and outputs", () => {
     const config = configToCopy(
       [
-        { id: 2, name: "Evening", position: 1 },
-        { id: 1, name: "Morning", position: 0 },
+        { id: 1, name: "Morning" },
+        { id: 2, name: "Evening" },
       ],
       [
         { name: "A", groupId: 1, ...plainInputs, outs: [out("rtmp://h/a")] },
@@ -90,7 +90,7 @@ describe("configToCopy", () => {
 describe("parseConfigPayload", () => {
   test("round-trips what Copy makes", () => {
     const config = configToCopy(
-      [{ id: 1, name: "Morning", position: 0 }],
+      [{ id: 1, name: "Morning" }],
       [{ name: "A", groupId: 1, ...plainInputs, outs: [out("rtmp://h/a")] }],
     );
     // An empty watch link reads as none, like any blank field.

@@ -6,7 +6,6 @@ import {
   lastErrorLine,
   type OutStatus,
   type StatusIssue,
-  summarizeOutputError,
 } from "./status.ts";
 
 // What is a Problem, and what status a pipeline's dot shows, worked out once. The sidebar,
@@ -68,19 +67,10 @@ export function affectedOutputCount(
   return inputStatus === "off" ? outputStatuses.filter(isProblem).length : 0;
 }
 
-export type ProblemSeverity = "error" | "warning";
-
 export interface OutputProblem {
   output: OutputView;
-  // The dot's status: the server's verdict.
+  // The dot's status and what is wrong with it: the server's verdict.
   status: OutStatus;
-  // null when the output is not a Problem.
-  severity: ProblemSeverity | null;
-  // The first thing to look at, or '': its verdict's first issue, else its current error
-  // (for a stopped output, the one it was stopped after).
-  message: string;
-  // Everything wrong with it, for a tooltip: its verdict's issues, else the error line of
-  // `message`.
   issues: StatusIssue[];
   // The advice about it (see "notice" above); empty when it has none.
   notices: string[];
@@ -88,7 +78,8 @@ export interface OutputProblem {
 
 // An output's own error line, which an output keeps while stopped only after repeated
 // failures (the server clears it otherwise). While it is wanted running the verdict is already
-// red for it; while stopped it is not a Problem, only the stop's notice.
+// red for it; while stopped it is not a Problem, only a notice (stoppedAdvice in
+// core/output-advice.ts).
 function hasErrorLine(output: OutputView): boolean {
   return output.lastErrorAt !== null && lastErrorLine(output) !== "";
 }
@@ -97,34 +88,8 @@ export function outputProblem(
   output: OutputView,
   notices: readonly string[] = [],
 ): OutputProblem {
-  const status = output.verdict.status;
-  const errorLine = hasErrorLine(output);
-  const severity: ProblemSeverity | null =
-    status === "error"
-      ? "error"
-      : status === "warn" || output.warningReason
-        ? "warning"
-        : null;
-  // The stop after repeated failures is already one of the notices (stoppedAdvice in
-  // core/output-advice.ts), so a view that shows notices does not list it as an issue too.
-  const stopIsNotice =
-    errorLine && output.desiredState === "stopped" && notices.length > 0;
-  const message =
-    output.verdict.issues[0]?.message ||
-    (errorLine && !stopIsNotice
-      ? summarizeOutputError(
-          output.lastError,
-          "Stopped after repeated failures.",
-        )
-      : "") ||
-    "";
-  const issues: StatusIssue[] =
-    output.verdict.issues.length > 0
-      ? output.verdict.issues
-      : message
-        ? [{ severity: "warning", message }]
-        : [];
-  return { output, status, severity, message, issues, notices: [...notices] };
+  const { status, issues } = output.verdict;
+  return { output, status, issues, notices: [...notices] };
 }
 
 // What a render needs to judge pipelines: whether the relay runs, and the time.
@@ -142,13 +107,8 @@ export interface PipelineProblems {
   relay: RelayHealth;
   // The left half of the pipeline's dot: the input's verdict, raised to the relay's
   // warning or error when the relay is worse. The relay never turns an input that is off
-  // into a healthy one. `issues` is the input's and the relay's, for the tooltip, and
-  // `message` the one that explains the status.
-  input: {
-    status: InputStatus;
-    issues: StatusIssue[];
-    message: string;
-  };
+  // into a healthy one. `issues` is the input's and the relay's, for the tooltip.
+  input: { status: InputStatus; issues: StatusIssue[] };
   // One entry per output of the pipeline, in order, and per shared encode (not counted
   // among the outputs).
   outputs: OutputProblem[];
@@ -181,38 +141,30 @@ export function pipelineProblems(
   let status: InputStatus = verdict.status;
   if (isProblem(relay.status)) status = worstStatus(status, relay.status);
   const issues = [...verdict.issues, ...relay.issues];
-  const wanted = status === "error" ? "error" : "warning";
-  const message =
-    (issues.find((i) => i.severity === wanted) ?? issues[0])?.message ?? "";
 
   const outputs = pipeline.outs.map((o) =>
     outputProblem(o, ctx.advice?.get(o.id)),
   );
   const renditions = pipeline.renditions.map((o) => outputProblem(o));
-  const severity =
-    status === "error" || outputs.some((o) => o.severity === "error")
-      ? "error"
-      : status === "warn" || outputs.some((o) => o.severity === "warning")
-        ? "warn"
-        : "none";
+  let worst: Status = status;
+  for (const o of outputs) worst = worstStatus(worst, o.status);
   const notices = pipelineNotices(pipeline);
-  const hasProblem =
-    isProblem(status) || outputs.some((o) => o.severity !== null);
+  const hasProblem = isProblem(worst);
   const active =
     hasProblem ||
     pipeline.input.connected ||
     issues.length > 0 ||
     outputs.some(outputIsActive) ||
-    renditions.some((o) => o.message !== "");
+    renditions.some((o) => isProblem(o.status) || hasErrorLine(o.output));
   return {
     pipeline,
     relay,
-    input: { status, issues, message },
+    input: { status, issues },
     outputs,
     renditions,
     tally: tallyStatuses(outputs.map((o) => o.status)),
     notices,
-    severity,
+    severity: worst === "error" || worst === "warn" ? worst : "none",
     hasProblem,
     hasIssue:
       hasProblem ||
@@ -224,14 +176,14 @@ export function pipelineProblems(
 
 // The output belongs in an Issues filter: it is a Problem or it has advice.
 export const outputHasIssue = (o: OutputProblem): boolean =>
-  o.severity !== null || o.notices.length > 0;
+  isProblem(o.status) || o.notices.length > 0;
 
 // The output belongs in an Active filter: the operator wants it running, or something is
 // wrong with it (a Problem, or the error it was stopped after). An output set to run and
 // waiting for its input is active.
 export const outputIsActive = (o: OutputProblem): boolean =>
   o.output.desiredState === "running" ||
-  o.severity !== null ||
+  isProblem(o.status) ||
   hasErrorLine(o.output);
 
 // A pipeline group's dot: the worst input among its pipelines, and the outputs of all of

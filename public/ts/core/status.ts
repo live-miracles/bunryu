@@ -84,26 +84,6 @@ export function lastErrorLine(source: { lastError: string | null }): string {
   );
 }
 
-export function summarizeOutputError(
-  error: string | null | undefined,
-  fallback: string,
-): string {
-  if (!error) return fallback;
-
-  const lastLine =
-    error
-      .split(/\r?\n/)
-      .map((line) => line.trim())
-      .filter(Boolean)
-      .pop() ?? "";
-  if (!lastLine) return fallback;
-
-  const singleLine = lastLine.replace(/\s+/g, " ");
-  return singleLine.length > 160
-    ? `${singleLine.slice(0, 157)}...`
-    : singleLine;
-}
-
 // SRS reports a zero receive bitrate until its rolling bitrate statistics are
 // populated. Do not show that startup placeholder as a bitrate. (The server holds the
 // same 40 s for the input's low-bitrate warning; test/statusConstants.test.ts pins it.)

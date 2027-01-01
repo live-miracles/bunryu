@@ -186,14 +186,21 @@ describe("what the views say about backup", () => {
 
   test("the inputs table has a line for Main and Backup with backup on, the on-air one carrying the advice, and one line without", () => {
     const p = backupPipeline("backup", tab(true, "good"), tab(false, "off"));
+    // The on-air row has the pipeline's verdict, so its badge agrees with its issue lines.
+    p.input.verdict = verdict("warn");
     p.switchHint = "Main is live";
     p.inputMismatch = null;
     const lines = inputLines(p);
     assert.deepEqual(
-      lines.map((l) => [l.label, l.onAir, l.status, l.notices]),
+      lines.map((l) => [
+        l.label,
+        l.onAir,
+        l.view.input.verdict.status,
+        l.notices,
+      ]),
       [
         ["Main", false, "good", []],
-        ["Backup", true, "off", ["Main is live"]],
+        ["Backup", true, "warn", ["Main is live"]],
       ],
     );
     assert.equal(lines[0].view.input, p.inputTabs?.main.input);

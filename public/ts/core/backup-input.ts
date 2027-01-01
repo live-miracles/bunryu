@@ -179,7 +179,6 @@ export interface InputLine {
   // The line the pipeline's own advice and outputs belong to: the on-air input, or the only
   // input.
   onAir: boolean;
-  status: InputStatus;
   // The Overview's Type: the input's type, "Bonded" while a bonded group feeds it, or "File".
   type: string;
   // The pipeline-level advice (pipelineNotices), on the on-air line only.
@@ -206,7 +205,6 @@ export function inputLines(pipeline: PipelineView): InputLine[] {
         view: pipeline,
         label: null,
         onAir: true,
-        status: pipeline.input.verdict.status,
         type: typeLabel(pipeline, "main"),
         notices: [],
       },
@@ -218,7 +216,6 @@ export function inputLines(pipeline: PipelineView): InputLine[] {
       view,
       label: tab.label,
       onAir: tab.onAir,
-      status: tab.status,
       type: typeLabel(view, tab.input),
       notices: tab.onAir ? pipelineNotices(pipeline) : [],
     };

@@ -10,7 +10,7 @@ const group = (id: number, position: number) => ({
 const pipe = (id: string, groupId: number | null) => ({ id, groupId });
 
 describe("pipelineSections: the sidebar order", () => {
-  test("groups by position, each with its pipelines in the order given, then the ungrouped", () => {
+  test("the groups in their order, each with its pipelines in the order given, then the ungrouped", () => {
     const { groups, ungrouped } = pipelineSections(
       [
         pipe("a", null),
@@ -19,7 +19,7 @@ describe("pipelineSections: the sidebar order", () => {
         pipe("d", 2),
         pipe("e", null),
       ],
-      [group(1, 1), group(2, 0)],
+      [group(2, 0), group(1, 1)],
     );
 
     assert.deepEqual(

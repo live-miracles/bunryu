@@ -18,14 +18,10 @@ import { showPage } from "./navigation.ts";
 
 type GroupDraft = { id?: number; name: string };
 
-function sortedGroups(): PipelineGroup[] {
-  return [...(state.config.groups ?? [])].sort(
-    (a, b) => a.position - b.position,
-  );
-}
+const savedGroups = (): PipelineGroup[] => state.config.groups ?? [];
 
 function groupDrafts(): GroupDraft[] {
-  return sortedGroups().map((g) => ({ id: g.id, name: g.name }));
+  return savedGroups().map((g) => ({ id: g.id, name: g.name }));
 }
 
 // Every change is saved on the spot: the server replaces the whole list, so this sends
@@ -67,7 +63,7 @@ function openPipelineGroupModal(group?: PipelineGroup): void {
 }
 
 export function addPipelineGroup(): void {
-  if (sortedGroups().length >= MAX_PIPELINE_GROUPS) {
+  if (savedGroups().length >= MAX_PIPELINE_GROUPS) {
     api.showError(`At most ${MAX_PIPELINE_GROUPS} groups are allowed.`);
     return;
   }
@@ -75,7 +71,7 @@ export function addPipelineGroup(): void {
 }
 
 export function editPipelineGroup(id: number): void {
-  const group = sortedGroups().find((g) => g.id === id);
+  const group = savedGroups().find((g) => g.id === id);
   if (group) openPipelineGroupModal(group);
 }
 
@@ -115,7 +111,7 @@ export async function submitPipelineGroupForm(
 // output that is not stopped blocks it; the server enforces this too, this only says so
 // before asking.
 export async function removePipelineGroup(id: number): Promise<void> {
-  const group = sortedGroups().find((g) => g.id === id);
+  const group = savedGroups().find((g) => g.id === id);
   if (!group) return;
   const members = state.pipelines.filter((p) => p.groupId === id);
   const running = members.filter((p) =>

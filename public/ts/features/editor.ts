@@ -335,9 +335,7 @@ function populateGroupSelect(currentGroupId: number | null): void {
   const select = document.getElementById(
     "pipe-group-select",
   ) as HTMLSelectElement;
-  const groups = [...(state.config.groups ?? [])].sort(
-    (a, b) => a.position - b.position,
-  );
+  const groups = state.config.groups ?? [];
   const options = [
     `<option value=""${currentGroupId === null ? " selected" : ""}>— No Group —</option>`,
     ...groups.map(

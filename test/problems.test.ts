@@ -6,7 +6,6 @@ import {
   groupProblems,
   isOffline,
   isProblem,
-  outputProblem,
   pipelineProblems,
   tallyStatuses,
   worstOfTally,
@@ -22,14 +21,13 @@ import type {
   SrtBondingStatus,
 } from "../public/ts/types.ts";
 import { noInputUrls } from "./helpers/inputUrls.ts";
-import { withVerdict, withVerdicts } from "./helpers/verdicts.ts";
+import { withVerdicts } from "./helpers/verdicts.ts";
 
 type Status = OutStatus | InputStatus;
 type OverviewInput = Parameters<typeof buildOverviewModel>[0];
 
 // The fixtures below set only the fields a test checks and the rules read nothing else,
-// so they meet the real view types at these two casts.
-const asOutputView = (view: object) => view as unknown as OutputView;
+// so they meet the real view type at this one cast.
 const asPipelineView = (pipeline: object) =>
   pipeline as unknown as PipelineView;
 
@@ -193,59 +191,6 @@ describe("status helpers", () => {
   });
 });
 
-describe("outputProblem", () => {
-  const problem = (over: Partial<OutputView>) =>
-    outputProblem(asOutputView(withVerdict(output("a", over), rtmpInput())));
-
-  test("a healthy output is not a problem", () => {
-    const p = problem({});
-    assert.equal(p.severity, null);
-    assert.equal(p.status, "good");
-    assert.equal(p.message, "");
-  });
-
-  test("an error status, or a crash not yet recovered from, is an error", () => {
-    assert.equal(problem({ status: "failed" }).severity, "error");
-    assert.equal(
-      problem({ lastError: "boom", lastErrorAt: 1 }).severity,
-      "error",
-    );
-  });
-
-  test("stopped after repeated failures: status off, not a problem, but its error is the message", () => {
-    const p = problem({
-      ...stopped,
-      lastError: "Connection refused",
-      lastErrorAt: 1,
-    });
-    assert.equal(p.status, "off");
-    assert.equal(p.severity, null);
-    assert.equal(p.message, "Connection refused");
-  });
-
-  test("an old error that is no longer current is not a problem", () => {
-    assert.equal(
-      problem({ ...stopped, lastError: "boom", lastErrorAt: null }).severity,
-      null,
-    );
-  });
-
-  test("a warning status or a warning reason is a warning", () => {
-    assert.equal(problem({ bitrateKbps: 100 }).severity, "warning");
-    assert.equal(problem({ warningReason: "timestamps" }).severity, "warning");
-  });
-
-  test("an error outranks a warning, and the verdict is the first message", () => {
-    const p = problem({
-      warningReason: "x",
-      lastError: "boom",
-      lastErrorAt: 1,
-    });
-    assert.equal(p.severity, "error");
-    assert.equal(p.message, "boom");
-  });
-});
-
 describe("pipelineProblems: the input half", () => {
   const legs = [okLeg("a"), okLeg("b")];
   const relayed = (
@@ -263,7 +208,7 @@ describe("pipelineProblems: the input half", () => {
       [],
     );
     assert.equal(problemsOf(bad).input.status, "error");
-    assert.equal(problemsOf(bad).input.message, "No video");
+    assert.equal(problemsOf(bad).input.issues[0].message, "No video");
   });
 
   test("a relay warning or error raises a good input", () => {
@@ -280,7 +225,10 @@ describe("pipelineProblems: the input half", () => {
       srtBonding: relayBonding(unstable),
     });
     assert.equal(problemsOf(p).input.status, "warn");
-    assert.match(problemsOf(p).input.message, /Leg b: Leg is unstable/);
+    assert.match(
+      problemsOf(p).input.issues[0].message,
+      /Leg b: Leg is unstable/,
+    );
     const down = [{ ...unstable[1], health: "error" }];
     const worse = pipeline(1, rtmpInput({ isSrt: true }), [], {
       srtBonding: relayBonding(down),
@@ -288,13 +236,13 @@ describe("pipelineProblems: the input half", () => {
     assert.equal(problemsOf(worse).input.status, "error");
   });
 
-  test("a relay error beats a warning verdict, and the message explains the status", () => {
+  test("a relay error beats a warning verdict", () => {
     const slow = rtmpInput({ isSrt: true, recvBitrateKbps: 50 });
     const p = relayed(slow, {
       input: { bonded: true, expectedLegs: 1, legs: [deadLeg] },
     });
     assert.equal(problemsOf(p).input.status, "error");
-    assert.match(problemsOf(p).input.message, /Leg b: Leg is down/);
+    assert.match(problemsOf(p).input.issues[1].message, /Leg b: Leg is down/);
   });
 
   test("a relay problem shows even while the input is off", () => {
@@ -326,8 +274,8 @@ describe("pipelineProblems: the outputs", () => {
     assert.equal(p.severity, "none");
     assert.equal(p.hasProblem, false);
     assert.deepEqual(
-      p.outputs.map((o) => o.severity),
-      [null, null, null],
+      p.outputs.map((o) => o.status),
+      ["good", "good", "off"],
     );
   });
 
@@ -366,7 +314,7 @@ describe("pipelineProblems: the outputs", () => {
     const p = problemsOf(
       pipeline(1, rtmpInput(), [output("a")], { renditions: [encode] }),
     );
-    assert.equal(p.renditions[0].severity, "error");
+    assert.equal(p.renditions[0].status, "error");
     assert.deepEqual(p.tally, { good: 1, warn: 0, error: 0, off: 0 });
     assert.equal(p.hasProblem, false);
   });

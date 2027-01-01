@@ -6,6 +6,7 @@ import type {
 } from "../types.ts";
 import { onAirBadge } from "./backup-input.ts";
 import { adviceByOutput } from "./output-advice.ts";
+import { pipelineSections } from "./pipeline-sections.ts";
 import { isProblem, pipelineProblems, type StatusTally } from "./problems.ts";
 import { sharedEncodeLabel } from "./renditions.ts";
 import type { InputStatus, OutStatus, StatusIssue } from "./status.ts";
@@ -17,8 +18,6 @@ export interface StatusDot {
   id: string;
   name: string;
   status: OutStatus;
-  // The first thing wrong with it, or '': a problem with its status, else its current error.
-  message: string;
   // Everything wrong with it, for the tooltip (empty when nothing is).
   issues: StatusIssue[];
   // The advice about it: the dot gets a yellow outline and the tooltip lists these. Not a
@@ -31,7 +30,6 @@ export interface StatusCard {
   name: string;
   groupId: number | null;
   inputStatus: InputStatus;
-  inputMessage: string;
   // The input dot's tooltip: what is wrong with the input and the link in.
   inputIssues: StatusIssue[];
   dots: StatusDot[];
@@ -69,24 +67,21 @@ export function buildStatusCards(
       name: p.name,
       groupId: p.groupId,
       inputStatus: rolled.input.status,
-      inputMessage: rolled.input.message,
       inputIssues: rolled.input.issues,
       dots: rolled.outputs.map(
-        ({ output, status, message, issues, notices }): StatusDot => ({
+        ({ output, status, issues, notices }): StatusDot => ({
           id: output.id,
           name: output.name,
           status,
-          message,
           issues,
           notices,
         }),
       ),
       encodes: rolled.renditions.map(
-        ({ output, status, message, issues }): StatusDot => ({
+        ({ output, status, issues }): StatusDot => ({
           id: output.id,
           name: `Shared encode ${sharedEncodeLabel(output)}`,
           status,
-          message,
           issues,
           notices: [],
         }),
@@ -155,27 +150,22 @@ export function shownStatusCards(
   return cards;
 }
 
-// The cards in the sidebar's order: groups by position, each with its pipelines in order,
-// then the ungrouped ones. A group with nothing to show is left out, and a pipeline whose
-// group no longer exists counts as ungrouped.
+// The cards in the sidebar's order (pipelineSections). A group with nothing to show is left out.
 export function groupStatusCards(
   cards: StatusCard[],
   groups: PipelineGroup[],
   filter: StatusFilter,
 ): StatusGroup[] {
-  const shown = shownStatusCards(cards, filter);
-  const known = new Set(groups.map((g) => g.id));
-  const result: StatusGroup[] = [...groups]
-    .sort((a, b) => a.position - b.position)
-    .map((g) => ({
-      id: g.id,
-      name: g.name,
-      cards: shown.filter((c) => c.groupId === g.id),
-    }));
+  const sections = pipelineSections(shownStatusCards(cards, filter), groups);
+  const result: StatusGroup[] = sections.groups.map((s) => ({
+    id: s.group.id,
+    name: s.group.name,
+    cards: s.pipelines,
+  }));
   result.push({
     id: null,
     name: result.length > 0 ? "Ungrouped" : "",
-    cards: shown.filter((c) => c.groupId === null || !known.has(c.groupId)),
+    cards: sections.ungrouped,
   });
   return result.filter((g) => g.cards.length > 0);
 }
