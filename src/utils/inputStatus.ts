@@ -226,7 +226,14 @@ export function reportedInputState(
       ? { status: "error", message: NO_SIGNAL_MESSAGE }
       : { status: "stopped", message: "" };
   }
-  if (health.status === "good") return { status: "running", message: "" };
+  if (health.status === "good") {
+    // Media the SRT input lost for good reaches Key Vault, as a warning: it is still arriving.
+    // The other link alerts are about what SRT or a bonded group's other legs make up for.
+    const lost = reported.find((alert) => alert.code === "srt-packets-dropped");
+    return lost
+      ? { status: "warning", message: lost.message }
+      : { status: "running", message: "" };
+  }
   return {
     status: health.status === "error" ? "error" : "warning",
     message: health.issues[0].message,

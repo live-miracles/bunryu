@@ -590,14 +590,30 @@ describe("buildPayload", () => {
             alerts: [
               {
                 severity: "warning",
-                code: "srt-packets-dropped",
-                message: "SRT input dropped 3 packets.",
+                code: "srt-retransmissions",
+                message: "SRT input retransmissions are 6%.",
                 sinceMs: T,
               },
             ],
           },
           "running",
           "",
+        ],
+        [
+          "warn: packets the SRT input dropped",
+          inputEntry(),
+          {
+            alerts: [
+              {
+                severity: "warning",
+                code: "srt-packets-dropped",
+                message: "SRT input dropped 3 packets.",
+                sinceMs: T,
+              },
+            ],
+          },
+          "warning",
+          "SRT input dropped 3 packets.",
         ],
         [
           "error: a failed probe",

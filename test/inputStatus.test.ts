@@ -306,6 +306,22 @@ describe("reportedInputState: the status Key Vault gets", () => {
     outputsShouldRun = true,
   ) => reportedInputState(i, alerts, outputsShouldRun);
 
+  test("packets the input itself dropped are a warning; the rest of the link alerts are not", () => {
+    // Amber even at error severity: the signal is still arriving.
+    assert.deepEqual(
+      reported(input(), [alert("srt-packets-dropped", "error")]),
+      { status: "warning", message: "srt-packets-dropped happened" },
+    );
+    // A leg's trouble is covered by the other leg, and loss that was resent lost nothing.
+    assert.deepEqual(
+      reported(input(), [
+        alert("bonded-leg-quality", "error"),
+        alert("srt-packet-loss", "error"),
+      ]),
+      { status: "running", message: "" },
+    );
+  });
+
   test("good is running, warn is warning with the first problem, error is error", () => {
     assert.deepEqual(reported(input()), { status: "running", message: "" });
     assert.deepEqual(reported(input({ audioTracks: [] })), {

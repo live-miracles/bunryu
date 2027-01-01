@@ -219,15 +219,16 @@ The report is a JSON `POST` with the token as a bearer token:
 - Shared-encode rows, which Bunryu manages itself, are not reported.
 
 `inputs` has one entry for every pipeline, also one with no outputs. It is the state of the
-signal coming in, from the same rules as the input's dot on the dashboard:
+signal coming in, from the same rules as the input's dot on the dashboard, except for the SRT
+link: of its alerts only packets the input dropped are reported, as a warning.
 
-| Dashboard input                                                          | Reported `status`                 | Key Vault shows |
-| ------------------------------------------------------------------------ | --------------------------------- | --------------- |
-| Good                                                                     | `running`                         | Receiving       |
-| Warning (no audio, low bitrate, still probing, an alert about the input) | `warning`                         | Unstable        |
-| Error (the probe failed, an error alert)                                 | `error`                           | Not arriving    |
-| Off, and at least one output of the pipeline is set to run               | `error`, "No signal is arriving." | Not arriving    |
-| Off, and no output of the pipeline is set to run                         | `stopped`                         | Idle            |
+| Dashboard input                                                                                         | Reported `status`                 | Key Vault shows |
+| ------------------------------------------------------------------------------------------------------- | --------------------------------- | --------------- |
+| Good                                                                                                    | `running`                         | Receiving       |
+| Warning (no audio, low bitrate, still probing, an alert about the input, packets the SRT input dropped) | `warning`                         | Unstable        |
+| Error (the probe failed, an error alert)                                                                | `error`                           | Not arriving    |
+| Off, and at least one output of the pipeline is set to run                                              | `error`, "No signal is arriving." | Not arriving    |
+| Off, and no output of the pipeline is set to run                                                        | `stopped`                         | Idle            |
 
 - **`pipeline`** is the pipeline's name exactly as it is typed. Key Vault matches it to the
   input of the same name, ignoring case, leading and trailing spaces and repeated spaces

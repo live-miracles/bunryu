@@ -1931,7 +1931,9 @@ dot, minus the advice (see
   otherwise read as a problem. The cost is that before an event, with outputs set to run
   and no encoder connected yet, every input reads "Not arriving"; Bunryu runs during events
   and this is the state somebody wants to know about, so it was accepted. Alerts count only
-  when they are about the input (every code without the `srt-` or `bonded-` prefix); the SRT link alerts do not. A standby input's
+  when they are about the input (every code without the `srt-` or `bonded-` prefix); of the SRT link alerts
+  only `srt-packets-dropped` does, as a warning: that media is lost, and Key Vault read "Receiving" through
+  it. A single leg's trouble and loss that SRT resent stay on the dashboard. A standby input's
   trouble is a warning with a fixed text, since its own can hold an encoder's address. The report carries no `hint`: Key Vault writes its own advice for the media team
   (see [Hints are a dashboard lookup, not an API field](#hints-are-a-dashboard-lookup-not-an-api-field)).
 
