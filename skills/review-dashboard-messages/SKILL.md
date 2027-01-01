@@ -51,8 +51,8 @@ export WORK=/tmp/bunryu-ui REVIEW_DIR=/tmp/bunryu-message-review
 H=scripts/test-stack.sh
 ```
 
-1. `$H start` (the stack, see `run-bunryu`), then `$H eval 0 500` once: it starts
-   the Chrome that `capture.mts` attaches to (port 9333).
+1. `$H start` (the stack, see `run-bunryu`), then `$H eval 0 500` once: it builds the dashboard.
+   `capture.mts` starts Chrome (port 9333) when none is running.
 2. Start the proxy in the background (the Bash tool's `run_in_background`, not `nohup … &`: a
    detached process is killed when the call ends):
    `node skills/review-dashboard-messages/proxy.mts`

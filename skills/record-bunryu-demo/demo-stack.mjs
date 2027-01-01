@@ -155,6 +155,31 @@ export async function untilHealth(what, test, timeoutMs = 90_000) {
   throw new Error(`timed out waiting for: ${what}`);
 }
 
+// Every warning and error the server reports now, which is what the dashboard colours.
+export async function flagged() {
+  const [{ pipelines, outputs }, { verdicts }] = await Promise.all([
+    api("GET", "/api/config"),
+    api("GET", "/api/health"),
+  ]);
+  const name = new Map(pipelines.map((p) => [p.id, p.name]));
+  const found = (verdict, pipelineId, what) =>
+    verdict?.status === "warn" || verdict?.status === "error"
+      ? [
+          {
+            pipeline: name.get(pipelineId),
+            what,
+            message: verdict.issues.map((i) => i.message).join("; "),
+          },
+        ]
+      : [];
+  return [
+    ...pipelines.flatMap((p) => found(verdicts.inputs[p.id], p.id, "input")),
+    ...outputs.flatMap((o) =>
+      found(verdicts.outputs[o.id], o.pipelineId, o.name),
+    ),
+  ];
+}
+
 // Running, probed and nothing flagged. With a bitrate too, which a new RTMP input
 // gets only after 30 to 35 s.
 export const clean = (p) =>

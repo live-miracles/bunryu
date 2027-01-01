@@ -104,15 +104,10 @@ build_frontend() {
   }
 }
 
-# Rebuilds the dashboard, starts the headless Chrome if needed, then loads the page afresh,
-# so a shot always shows the current source.
+# Rebuilds the dashboard, then loads the page afresh, so a shot always shows the current source.
+# The client starts the headless Chrome if needed.
 cdp() {
   build_frontend
-  if [ -z "$(own "$CDP_PORT")" ]; then
-    bg "$WORK/chrome.log" google-chrome --headless=new --no-sandbox --disable-gpu --remote-debugging-port="$CDP_PORT" \
-      --user-data-dir="$WORK/chrome-profile" --window-size=1500,1000 about:blank
-    sleep 3
-  fi
   node "$HERE/test-stack-cdp.ts" "$@"
 }
 

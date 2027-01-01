@@ -1,8 +1,10 @@
-// Minimal Chrome DevTools Protocol client for the headless Chrome that `test-stack.sh shot`
-// starts. Shared by scripts/test-stack-cdp.ts and skills/review-dashboard-messages/capture.mts.
+// Minimal Chrome DevTools Protocol client for the test stack's headless Chrome. Shared by
+// scripts/test-stack-cdp.ts and the skills that drive the dashboard.
 // No playwright needed: Node's global WebSocket.
+import { type ChildProcess, spawn } from "node:child_process";
 import fs from "node:fs";
-import { PORTS } from "./stack-env.ts";
+import path from "node:path";
+import { PORTS, WORK } from "./stack-env.ts";
 
 type CdpReply = {
   id: number;
@@ -22,13 +24,60 @@ export type Page = {
 export const sleep = (ms: number) =>
   new Promise<void>((r) => setTimeout(r, ms));
 
+// The page's DevTools URL, or null while no Chrome answers on the port.
+async function pageUrl(): Promise<string | null> {
+  try {
+    const targets = (await (
+      await fetch(`http://127.0.0.1:${PORTS.CDP_PORT}/json`)
+    ).json()) as Array<{ type: string; webSocketDebuggerUrl: string }>;
+    return targets.find((t) => t.type === "page")?.webSocketDebuggerUrl ?? null;
+  } catch {
+    return null; // refused: not started, or not listening yet
+  }
+}
+
+// Starts the stack's headless Chrome. It outlives this script, so the next one reuses it, and
+// runs in $WORK, by which `test-stack.sh stop` knows it as the stack's own.
+export function startChrome(
+  profile = "chrome-profile",
+  args: string[] = [],
+): ChildProcess {
+  const log = fs.openSync(path.join(WORK, "chrome.log"), "a");
+  const chrome = spawn(
+    "google-chrome",
+    [
+      ...["--headless=new", "--no-sandbox", "--disable-gpu"],
+      `--remote-debugging-port=${PORTS.CDP_PORT}`,
+      `--user-data-dir=${path.join(WORK, profile)}`,
+      "--window-size=1500,1000",
+      ...args,
+      "about:blank",
+    ],
+    { cwd: WORK, detached: true, stdio: ["ignore", log, log] },
+  );
+  fs.closeSync(log);
+  chrome.on("error", (err) => {
+    throw new Error("could not start google-chrome", { cause: err });
+  });
+  chrome.unref();
+  return chrome;
+}
+
+// The first page of the Chrome on this stack's DevTools port, which is started if there is none.
 export async function connectPage(): Promise<Page> {
-  const targets = (await (
-    await fetch(`http://127.0.0.1:${PORTS.CDP_PORT}/json`)
-  ).json()) as Array<{ type: string; webSocketDebuggerUrl: string }>;
-  const target = targets.find((t) => t.type === "page");
-  if (!target) throw new Error("no page target on the DevTools port");
-  const ws = new WebSocket(target.webSocketDebuggerUrl);
+  let url = await pageUrl();
+  if (!url) {
+    startChrome();
+    for (let i = 0; !url && i < 75; i++) {
+      await sleep(200);
+      url = await pageUrl();
+    }
+  }
+  if (!url)
+    throw new Error(
+      `no Chrome page on port ${PORTS.CDP_PORT} after 15 s: see ${WORK}/chrome.log`,
+    );
+  const ws = new WebSocket(url);
   await new Promise((r) => (ws.onopen = r));
   let id = 0;
   const pending = new Map<number, (reply: CdpReply) => void>();

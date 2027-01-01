@@ -107,6 +107,10 @@ export async function walkthrough(d) {
   await d.say(""); // it would cover the last rows
   await d.sleep(1500);
 }
+// What may be flagged on camera, by pipeline: anything else ends the recording
+walkthrough.flagged = {
+  "Main Stage": /^Output is waiting to start or retry\.$/,
+};
 walkthrough.video = { width: 1280, height: 800, gifWidth: 960, speed: 1.25 };
 
 const EVENT = {
@@ -193,6 +197,7 @@ export async function outage(d) {
   await d.say("A minute later: the outputs restarted by themselves");
   await d.sleep(3000);
 }
+outage.flagged = { "Main Stage": /./ };
 outage.video = { width: 1280, height: 720, gifWidth: 1100 };
 
 // 50 inputs and 500 outputs. The outputs are the stack's stand-in for FFmpeg: no receiver.
@@ -241,4 +246,5 @@ export async function ceiling(d) {
   await d.scroll("#overview-col", 1e6, 3500);
   await d.sleep(1500);
 }
+ceiling.flagged = { "Stage 03": /./, "Hall 02": /./ };
 ceiling.video = { width: 1280, height: 800, gifWidth: 960 };

@@ -1,12 +1,12 @@
 // Records the README's GIFs and stills from the running test stack (SKILL.md):
 //   PORT_OFFSET=3000 node skills/record-bunryu-demo/record.mjs <walkthrough|outage|ceiling|stills> <out dir>
 // Headless Chrome's screencast gives a PNG per change with its time; ffmpeg makes the GIF.
-import { spawn, spawnSync } from "node:child_process";
+import { spawnSync } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
-import { connectPage, login } from "../../scripts/cdp.ts";
-import { PORTS, WORK } from "../../scripts/stack-env.ts";
-import { APP, sleep, stopAll } from "./demo-stack.mjs";
+import { connectPage, login, startChrome } from "../../scripts/cdp.ts";
+import { WORK } from "../../scripts/stack-env.ts";
+import { APP, flagged, sleep, stopAll } from "./demo-stack.mjs";
 import { ceiling, outage, stills, walkthrough } from "./scenarios.mjs";
 
 const [name, out] = process.argv.slice(2);
@@ -21,19 +21,11 @@ fs.mkdirSync(frames, { recursive: true });
 
 const { width, height, gifWidth, speed = 1 } = scenario.video;
 // A new profile each time: the dashboard remembers folded groups in the browser
-const profile = path.join(WORK, "chrome-demo");
-fs.rmSync(profile, { recursive: true, force: true });
-const chrome = spawn(
-  "google-chrome",
-  [
-    ...["--headless=new", "--no-sandbox", "--disable-gpu", "--mute-audio"],
-    `--remote-debugging-port=${PORTS.CDP_PORT}`,
-    `--user-data-dir=${profile}`,
-    `--window-size=${width},${height}`,
-    "about:blank",
-  ],
-  { stdio: "ignore" },
-);
+fs.rmSync(path.join(WORK, "chrome-demo"), { recursive: true, force: true });
+const chrome = startChrome("chrome-demo", [
+  "--mute-audio",
+  `--window-size=${width},${height}`,
+]);
 process.on("exit", () => chrome.kill());
 await sleep(3000);
 const page = await connectPage();
@@ -73,6 +65,31 @@ const js = async (expression) => {
   return reply.result?.result?.value;
 };
 const q = JSON.stringify;
+
+// ---- nothing may be flagged on camera but what the scenario expects: { pipeline: /message/ } ----
+const expected = scenario.flagged ?? {};
+async function unexpectedFlags() {
+  return (await flagged()).filter(
+    (f) => !expected[f.pipeline]?.test(f.message),
+  );
+}
+const complain = (flags) =>
+  new Error(
+    `flagged on camera, and not in ${name}.flagged:\n${flags.map((f) => `  ${f.pipeline}: ${f.what}: ${f.message}`).join("\n")}`,
+  );
+let filming = true;
+// Rejects at the first one, so a spoiled take ends there
+async function watchFilm() {
+  while (filming) {
+    const stretch = since;
+    if (stretch !== null) {
+      const flags = await unexpectedFlags();
+      // Read wholly within one stretch: what shows off camera does not count
+      if (flags.length > 0 && since === stretch) throw complain(flags);
+    }
+    await sleep(1000);
+  }
+}
 
 // ---- what a scenario drives ----
 let mouse = [width / 2, height / 2];
@@ -195,6 +212,8 @@ const d = {
   },
   // A still for the README at twice the size, without the cursor and the caption
   async still(file) {
+    const flags = await unexpectedFlags();
+    if (flags.length > 0) throw complain(flags);
     const show = (v) =>
       js(
         `for (const id of ['__cursor', '__caption']) document.getElementById(id).style.visibility = ${q(v)}`,
@@ -216,7 +235,7 @@ const d = {
 };
 
 try {
-  await scenario({
+  const play = scenario({
     ...d,
     async startFilm() {
       await page.send("Page.startScreencast", { format: "png" });
@@ -224,6 +243,7 @@ try {
       d.record();
     },
   });
+  await Promise.race([play, watchFilm()]);
   d.pause();
 } catch (err) {
   const shot = await page.send("Page.captureScreenshot", { format: "png" });
@@ -233,6 +253,7 @@ try {
   );
   throw err;
 } finally {
+  filming = false;
   stopAll();
 }
 
@@ -259,7 +280,7 @@ ffmpeg(
 const seconds = (film + hold) / speed;
 ffmpeg(
   ...["-i", gif, "-vf"],
-  `fps=${(12 / seconds).toFixed(4)},scale=800:-1,tile=3x4`,
+  `fps=${(12 / seconds).toFixed(4)},scale=500:-1,tile=3x4`,
   ...["-frames:v", "1", `${name}-sheet.png`],
 );
 const mb = fs.statSync(path.join(out, gif)).size / 1e6;

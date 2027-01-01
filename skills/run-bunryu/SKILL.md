@@ -41,6 +41,38 @@ Both rebuild the frontend and load the page afresh, so they show the current sou
 `CLIP=<selector>` (one element), `VIEWPORT=390x844` (default 1500x1000; under 1024 wide emulates a
 phone), `MOVE=x,y` (hover first; 46,194 is the first pipeline's status dot), `SCALE=2` (README images).
 
+For several steps or states in one page (click, resize, wait), write a script in the scratchpad on
+[`scripts/cdp.ts`](../../scripts/cdp.ts) and run it with the stack's `PORT_OFFSET`. It starts Chrome
+when none is running; `$H stop` ends it. Run `npm run build:frontend` first if the source changed.
+
+```js
+import {
+  connectPage,
+  login,
+  screenshot,
+  sleep,
+} from "<checkout>/scripts/cdp.ts";
+import { PORTS } from "<checkout>/scripts/stack-env.ts";
+const page = await connectPage();
+await login(page, `http://127.0.0.1:${PORTS.APP_PORT}`);
+await page.send("Page.navigate", {
+  url: `http://127.0.0.1:${PORTS.APP_PORT}/?p=1`,
+});
+await sleep(2000);
+for (const width of [1500, 935, 390]) {
+  await page.send("Emulation.setDeviceMetricsOverride", {
+    width,
+    height: 900,
+    deviceScaleFactor: 1,
+    mobile: width < 1024,
+  });
+  await sleep(500);
+  console.log(width, await page.evalJs("document.documentElement.scrollWidth"));
+}
+await screenshot(page, "phone.png");
+page.close();
+```
+
 For a UI change prefer `eval` for sizes, wraps and computed styles: a screenshot costs far more
 context. Shoot only what a number can't show, clipped to the element, and look at the PNG. For a
 layout change measure the element **before** editing too, at 1280 and 390 wide: one that gets taller

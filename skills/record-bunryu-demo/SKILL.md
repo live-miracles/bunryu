@@ -53,8 +53,13 @@ running on the machine: its CPU is in the top bar (`ceiling` also needs about 3 
 Look at `<out>/<scenario>-sheet.png` (12 frames of the GIF) and the stills, and at single frames in
 `<out>/frames/` where something is unclear. Good means: every step's result is visible, nothing is
 flagged that the caption does not explain, no banner, error toast or black preview, and the GIF is
-under 5 MB. A failed run leaves `<out>/error.png`. Then copy the files to `.github/assets/` under
-the names above, and check that the README's captions and alt texts still say what they show.
+under 5 MB. A failed run leaves `<out>/error.png`. Then copy the
+files to `.github/assets/` under the names above, and check that the README's captions and alt texts
+still say what they show.
+
+While it films, and before each still, `record.mjs` reads the server's verdicts: a warning or error
+that the scenario's `flagged` does not expect ends the run and says which. Add to `flagged` only what
+the caption explains.
 
 ## What is on screen
 
